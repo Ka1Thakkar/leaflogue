@@ -1,12 +1,12 @@
-
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { CUSTOM_WIDGET_VERSION, WIDGET_CHARTS, WIDGET_COUNTS, WIDGET_LIMITS, type CustomWidget, type WidgetChart, type WidgetCount, type WidgetField, type WidgetFilter, type WidgetSort } from "@leaflogue/contracts";
 import { customWidgetIdFor, GROUPED_CHARTS, WIDGET_FIELD_INFO, widgetDefaults, widgetFieldsFor, type WidgetValue } from "@leaflogue/domain";
 import { Icon } from "@leaflogue/ui";
 import { InlineError } from "../shared";
 import { useModalDialog } from "../dismiss";
 import { CustomWidgetView, useWidgetResults } from "./custom";
+import { keepEscapeInside } from "./helpers";
 import styles from "./builder.module.css";
 
 const COUNT_LABELS: Readonly<Record<WidgetCount, string>> = { passages: "Passages", books: "Books on your shelf", notes: "Notes" };
@@ -116,11 +116,6 @@ function useFieldValues(fields: readonly WidgetField[]): ReadonlyMap<WidgetField
     }
     return values;
   }, [fields, results]);
-}
-
-/** Escape closes the builder, not the customising behind it. */
-function keepEscapeInside(event: KeyboardEvent) {
-  if (event.key === "Escape") event.stopPropagation();
 }
 
 export function WidgetBuilder({ initial, taken, onSave, onClose }: {

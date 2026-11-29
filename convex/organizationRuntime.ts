@@ -1,6 +1,6 @@
-import type { DataModelFromSchemaDefinition, FunctionReference, GenericMutationCtx, MutationBuilder } from "convex/server";
-import { makeFunctionReference, mutationGeneric } from "convex/server";
-import { requireLibraryAccess } from "./accessControl";
+import type { DataModelFromSchemaDefinition, MutationBuilder } from "convex/server";
+import { mutationGeneric } from "convex/server";
+import { internalMutationRef as reference, writeGuarded as guarded } from "./accessControl";
 import {
   collectionValidator,
   createCollectionArgs,
@@ -52,14 +52,3 @@ export const deleteTag = mutation({ args: deleteTagArgs, handler: guarded(intern
 export const setBookCollectionMembership = mutation({ args: setBookCollectionMembershipArgs, returns: membershipValidator, handler: guarded(internal.setBookCollectionMembership) });
 export const setBookTagMembership = mutation({ args: setBookTagMembershipArgs, returns: membershipValidator, handler: guarded(internal.setBookTagMembership) });
 export const setHighlightTagMembership = mutation({ args: setHighlightTagMembershipArgs, returns: membershipValidator, handler: guarded(internal.setHighlightTagMembership) });
-
-function guarded<Args extends { readonly libraryId: string }, Result>(target: FunctionReference<"mutation", "internal", Args, Result>) {
-  return async (ctx: GenericMutationCtx<DataModel>, args: Args): Promise<Result> => {
-    await requireLibraryAccess(ctx, args.libraryId, "write");
-    return ctx.runMutation(target as never, args as never) as Promise<Result>;
-  };
-}
-
-function reference<Args extends Record<string, unknown>, Result>(name: string): FunctionReference<"mutation", "internal", Args, Result> {
-  return makeFunctionReference<"mutation", Args, Result>(name) as unknown as FunctionReference<"mutation", "internal", Args, Result>;
-}

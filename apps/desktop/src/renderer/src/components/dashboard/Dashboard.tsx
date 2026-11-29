@@ -1,6 +1,5 @@
-
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useEffect, useMemo, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react";
 import { customWidgetSlot,DASHBOARD_WIDGET_IDS, isCustomWidgetSlot, type CustomWidget, type DashboardId, type DashboardItemId, type DashboardLayouts, type DashboardPlacement, type DashboardSlotId, type DashboardWidth, type LibraryStatistics } from "@leaflogue/contracts";
 import { Icon, Panel, StatTile } from "@leaflogue/ui";
 import { useCustomWidgets } from "../../host";
@@ -11,6 +10,7 @@ import { CustomWidgetView, describeWidget, useWidgetResults } from "./custom";
 import { add, customWidgetsBySlot, DEFAULT_LAYOUTS, isShelf, isTile, move, normalize, remove, sameLayout, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type Layout } from "./layout";
 import { WidgetBuilder } from "./WidgetBuilder";
 import { WIDGETS } from "./widgets";
+import { keepEscapeInside } from "./helpers";
 import styles from "./dashboard.module.css";
 
 export interface DashboardState {
@@ -185,11 +185,6 @@ function Placeholder({ widget }: { readonly widget: DashboardWidgetIdOnly }) {
 }
 
 type DashboardWidgetIdOnly = Exclude<DashboardItemId, `custom:${string}`>;
-
-/** A confirmation's Escape answers it, and does not also end customising. */
-function keepEscapeInside(event: KeyboardEvent) {
-  if (event.key === "Escape") event.stopPropagation();
-}
 
 export function Dashboard({ state, statistics, summary, shelf }: {
   readonly state: DashboardState;

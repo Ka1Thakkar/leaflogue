@@ -40,6 +40,13 @@ export function containsUnsupportedControlCharacter(value: string): boolean {
   return false;
 }
 
+/** A database number (bigint when the driver returns one) as a finite JavaScript number, if it is one. */
+export function numeric(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "bigint" && Number.isSafeInteger(Number(value))) return Number(value);
+  return undefined;
+}
+
 export async function sha256Hex(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");

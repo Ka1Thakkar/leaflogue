@@ -5,6 +5,7 @@ import { Bars, FillHeatmap, Panel, Ranked, StatTile, type Bar } from "@leaflogue
 import { href } from "../../router";
 import { formatDay } from "../reading-summary";
 import { authorsLabel, countOf, statusLabel } from "../shared";
+import { sub, hourName } from "./helpers";
 import styles from "./dashboard.module.css";
 
 export const COUNT_NOUNS: Readonly<Record<WidgetCount, string>> = { passages: "passage", books: "book", notes: "note" };
@@ -53,18 +54,9 @@ export function useWidgetResults(widgets: readonly CustomWidget[], refresh: unkn
   return results.values;
 }
 
-function sub(text: string): ReactNode {
-  return <span className="ui-sub">{text}</span>;
-}
-
 /** Long names would crowd a column's label; the hover card has the whole name. */
 function short(label: string): string {
   return label.length > 9 ? `${label.slice(0, 8)}…` : label;
-}
-
-function hourName(hour: number): string {
-  const time = (value: number) => new Date(2000, 0, 1, value % 24).toLocaleTimeString(undefined, { hour: "numeric" });
-  return `${time(hour)} – ${time(hour + 1)}`;
 }
 
 function bars(widget: CustomWidget, result: Extract<WidgetResult, { kind: "groups" }>): Bar[] {

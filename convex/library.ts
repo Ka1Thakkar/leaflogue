@@ -4,7 +4,7 @@ import type { GenericId } from "convex/values";
 import { v } from "convex/values";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
 import {
-  causallySuperseded, dailySelectionWins, isUuid, optionalText, organizationName, requiredNote, requiredText, requireRevision, syncedBody,
+  causallySuperseded, dailySelectionWins, isCanonicalUuid, isUuid, optionalText, organizationName, requiredNote, requiredText, requireRevision, syncedBody,
   syncedEntityId, syncedParentBookId,
 } from "@leaflogue/contracts";
 import type { ReadingStatusEvent, SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
@@ -1610,10 +1610,6 @@ function validEpoch(value: number | undefined, optional = false): number {
   }
   if (!Number.isSafeInteger(value) || value < 0) throw new Error("Synced timestamp is invalid");
   return value;
-}
-
-function isCanonicalUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
 }
 
 async function requireLibrary(ctx: MutationContext, libraryId: string): Promise<DocumentByName<DataModel, "libraries">> {

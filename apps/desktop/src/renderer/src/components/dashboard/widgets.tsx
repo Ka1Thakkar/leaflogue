@@ -5,6 +5,7 @@ import { href } from "../../router";
 import { DailyHighlight } from "../DailyHighlight";
 import { countOf } from "../shared";
 import { formatDay, parseDay, type ReadingSummary } from "../reading-summary";
+import { sub, hourName } from "./helpers";
 import styles from "./dashboard.module.css";
 
 export interface WidgetContext {
@@ -79,11 +80,6 @@ function ago(day: string): string {
   return format.format(-Math.round(days / 365.25), "year");
 }
 
-function hourName(hour: number): string {
-  const time = (value: number) => new Date(2000, 0, 1, value % 24).toLocaleTimeString(undefined, { hour: "numeric" });
-  return `${time(hour)} – ${time(hour + 1)}`;
-}
-
 function timeOfDay(hour: number): string {
   if (hour < 5) return "late at night";
   if (hour < 12) return "in the morning";
@@ -126,10 +122,6 @@ function Progress({ books, quote }: { readonly books: readonly LibraryProgressSt
       ))}
     </ul>
   );
-}
-
-function sub(text: string): ReactNode {
-  return <span className="ui-sub">{text}</span>;
 }
 
 export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {

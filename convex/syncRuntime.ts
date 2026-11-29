@@ -11,7 +11,7 @@ import type { Infer } from "convex/values";
 import { v } from "convex/values";
 import { MAX_SYNC_CHANGE_PAGE, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT } from "@leaflogue/contracts";
 import type { SyncedChangeOutcome } from "@leaflogue/contracts";
-import { accessFailure } from "./accessControl";
+import { accessFailure, requireGeneration } from "./accessControl";
 import { requireSyncKey } from "./syncKey";
 import { applySyncedChangeArgs, syncedChangeOutcomeValidator, syncedChangeValidator } from "./libraryContracts";
 import { syncChangeValidator } from "./readContracts";
@@ -299,11 +299,6 @@ async function requireMigrationsComplete(ctx: QueryContext, libraryId: string): 
 
 function requireCursor(cursor: { generation: number; afterSequence: number }) {
   return { generation: requireGeneration(cursor.generation), afterSequence: requireSequence(cursor.afterSequence) };
-}
-
-function requireGeneration(value: number): number {
-  if (!Number.isSafeInteger(value) || value < 1) throw new Error("Library sync generation is invalid");
-  return value;
 }
 
 function requireSequence(value: number): number {

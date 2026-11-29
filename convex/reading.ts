@@ -5,7 +5,7 @@ import type {
   QueryBuilder,
 } from "convex/server";
 import { queryGeneric } from "convex/server";
-import { requireLibraryAccess } from "./accessControl";
+import { requireGeneration, requireLibraryAccess } from "./accessControl";
 import {
   bookPageValidator,
   changePageValidator,
@@ -141,11 +141,6 @@ function requireCursor(cursor: string | null): void {
 
 function requiredSequence(value: number): number {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error("Change sequence is invalid");
-  return value;
-}
-
-function requireGeneration(value: number): number {
-  if (!Number.isSafeInteger(value) || value < 1) throw new Error("Library sync generation is invalid");
   return value;
 }
 
