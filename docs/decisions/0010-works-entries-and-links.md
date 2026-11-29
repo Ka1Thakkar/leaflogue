@@ -1,0 +1,157 @@
+# ADR 0010: works, entries and links for multimedia
+
+Status: proposed on 29 November 2026. Needs maintainer approval before any
+migration is registered. Applies to `feat/multimedia-library`.
+
+## Context
+
+Leaflogue's identity root is the `books` row. Every dependant references it:
+highlights, notes, import provenance (`source_books`, `source_annotations`,
+`import_conflicts`), collections, tags, reading-status history, reader sidecars,
+sync tombstones and sync conflicts, in SQLite, PostgreSQL and Convex alike.
+Multimedia adds films, shows and episodes, albums and recordings, and games, all
+of which need the same quotes, reflections, organisation, status, import, sync
+and export behaviour. Owner decisions on 29 November: no ratings or likes; daily
+highlight drawn from a chosen set of media (default all); simple per-medium
+counts in statistics, with book statistics unchanged.
+
+## Decision
+
+### 1. The existing root becomes the Work root
+
+Add `medium`, `release_year` and `details_json` to the root table instead of
+introducing a parallel `works` table. Existing rows become `medium = 'book'`.
+Every ID and foreign key stays as it is, in all three backends.
+
+- `medium` is one of `book`, `film`, `show`, `episode`, `album`, `recording`,
+  `game`. Articles stay `book`, as captured by ADR 0008, until the article
+  stage decides otherwise.
+- Book-only columns (ISBN, publisher, series) are rejected on other media by
+  a database trigger as well as the domain layer, so a film is never a fake book.
+  Book-only behaviour (reader, Calibre, ISBN matching, reading statistics) is
+  selected by medium through the WorkAdapter registry, not by ad hoc checks.
+- Contracts gain `Work` with `medium`; `Book` remains `Work & { medium: "book" }`
+  so current book code keeps its type.
+- Physical names (`books`, `book_id`) stay. Renaming them touches every query in
+  three backends for no user benefit. The contracts and UI say Work.
+
+Rejected: a new `works` table with `books` as a one-to-one extension. It
+rewrites nine foreign-key tables per backend, multiplies migration and rollback
+risk, and gives the same end state.
+
+### 2. Entries: quotes and reflections reuse what exists
+
+A quote is a highlight. A reflection is a standalone note: `notes.highlight_id`
+is already nullable. Reflections join threads and tags through `thread_notes`
+and `note_tags`, mirroring the highlight tables. Membership syncs on the note
+upsert (`threadIds`, `tagIds`), as it already does on highlights, so no new
+entity type is needed. Search gains typed results (quote or reflection) in
+stage 1.
+
+### 3. One typed link table
+
+`work_links(id, kind, from_work_id, to_work_id, season, number, disc, position,
+deleted_at, revision, …)` carries both containment (show to episode, album to
+recording) and related-work links (`adaptation`, `same-story`, `sequel`,
+`series`). Each link has its own identity and syncs as one new entity,
+`work-link`. Concurrent additions on two devices therefore both survive. Edits
+to one link use last writer wins, and unlinking leaves a tombstone. Symmetric
+kinds are stored with `from < to`. A live link is unique per
+`(kind, from, to)`. Containment is limited to show to episode and album to
+recording; a recording may appear on many albums, while an episode has one
+show (enforced by the domain layer). Linking never moves or merges writing.
+Deleting a work tombstones its links.
+
+### 4. Typed quote locations
+
+`highlights.location_json` holds a versioned, discriminated location:
+`{kind: "time", version: 1, at, speaker}`, `{kind: "scene", chapter,
+character, scene}`, `{kind: "page", …}`. Legacy `source_location` book anchors
+are unchanged. A refreshed source creates a new version; rematching is never
+silent.
+
+Dialogue and lyric lines reach a quote by three routes: typed or pasted, read
+from the user's own subtitle or lyrics files (including lyrics embedded in music
+files), or fetched from an opted-in provider (OpenSubtitles with the user's key,
+a lyrics provider such as LRCLIB). Every route saves the same quote: its own
+text plus a location. The saved quote never depends on the source staying
+available. Opened files are read in place and never copied into the library.
+
+### 5. Status, ratings, daily highlight, statistics
+
+- One status machine, one `reading_status_events` table. Each medium offers a
+  subset of the four states under its own labels (film: want to watch,
+  watched; show: want to watch, watching, on hold, watched; and so on).
+  Children (episodes, songs on an album) have no status. Event sources add
+  `goodreads` and `letterboxd`.
+- No ratings or likes. Imports drop them and say so in the preview.
+- Daily highlight candidates are quotes whose work medium is in the chosen set.
+  Open choice: library settings do not sync today. Recommendation: store the
+  set as a synced library setting, because daily picks already sync and a
+  device-only filter would let another device's pick override it.
+- Statistics: book metrics and saved widgets are unchanged. Add "finished this
+  year" per medium from status events, plus quote and reflection counts by
+  medium. No streaks, watch time or play time.
+
+### 6. Migration, recovery and mixed versions
+
+- SQLite migration 22 is one transaction. It adds columns, a medium index,
+  `work_links`, `thread_notes`, `note_tags` and `location_json`. It rebuilds
+  `reading_status_events`, then the outbox, incoming-writer and tombstone tables
+  with the new entity type, following migration 17's pattern. The existing
+  pre-upgrade backup and older-build refusal apply.
+- PostgreSQL gets migration 15 and Convex gets schema 18 with mutation contract
+  25. Both gates are exact (ADR 0009): an older desktop stops before any
+  exchange, keeps its queued changes and is told to update. Hosted web deploys
+  with Convex. Upgrade the backend and desktops together. Queued work is kept in
+  either order.
+- The portable export format gains works, links and note memberships; older
+  exports still import, and a newer export fails cleanly in an older app.
+- Fetched subtitle and lyric bodies never enter this database (stage 4 keeps
+  them in a separate per-device cache store).
+
+### 7. Host capabilities
+
+| Capability | Desktop (SQLite) | PostgreSQL sync | Convex and hosted web |
+| --- | --- | --- | --- |
+| Works, links, statuses, quotes, reflections | Stage 1 | Stage 1 | Stage 1 |
+| Letterboxd import | Stage 1 (file) | via desktop | Stage 1 (file, like Goodreads) |
+| Catalogue lookup (TMDB, IGDB, MusicBrainz) | Stage 3, device keys | n/a | Not planned |
+| Dialogue search | Stage 4, local cache | n/a | Not planned |
+| Reader, Calibre | Books only | n/a | As today |
+
+## Validation (stage zero)
+
+A local spike script, not in this repository, bundles the current storage package
+and a copy with the candidate migration appended. It runs only on disposable
+copies of an isolated library snapshot; the snapshot itself is opened read-only.
+Results from 29 November, all 22 checks passing:
+
+- A real library copy (schema 20 → 21 → 22):
+  every existing read is identical, all 24 pre-existing tables keep their rows
+  and values, every ID is unchanged, `integrity_check` and `foreign_key_check`
+  are clean, and an older build refuses the upgraded file.
+- New rows behave as designed: book-only fields are rejected on a film,
+  containment and duplicate links are rejected, untyped locations are rejected,
+  and the outbox records `work-link`, note and quote changes.
+- Synthetic library (5,000 works, 45,000 passages, 5,000 reflections, sync
+  enabled, 5,100 pending changes): migrates in about 80 ms. Pending changes and
+  the outbox sequence survive the rebuild. Interleaved `listBooks` p50 went from
+  11.2 to 12.1 ms (p95 13.4 to 13.6 ms); `getBookContents` stayed at 0.08 ms.
+  This is within the proposed p50 ≤ 100 ms and p95 ≤ 200 ms local budget.
+
+The spike found two problems:
+
+1. **Book queries are not scoped by medium.** Unchanged `listBooks` returns a
+   film. Before any non-book row can exist, stage 1 must scope every book path
+   by medium: shelf, matching, statistics, daily highlight, MCP, exports and AI
+   context.
+2. **A `CHECK` on `json_type(...) = 'text'` passes when the key is missing**,
+   because NULL counts as success. Use `IS 'text'`. The candidate is fixed.
+
+## Still required before implementation approval
+
+PostgreSQL and Convex migration drafts with their tests; a two-replica test of
+an old client against a new backend; maintainer approval of this ADR; whether a
+work's medium may change after creation (recommended: only while it has no
+medium-specific links); and where the daily-highlight setting lives.
