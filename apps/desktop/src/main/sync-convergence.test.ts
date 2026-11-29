@@ -538,6 +538,24 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(history(fresh.library, book.id)).toEqual(history(first.library, book.id));
   });
 
+  it("picks the web's daily quote from the synced daily-media choice, defaulting to every medium", async () => {
+    const laptop = device("daily-media-laptop");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const quote = laptop.library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilization." });
+    await laptop.sync();
+    const web = new PostgresLibraryMutations(client, libraryId);
+    // No setting stored yet: every medium counts, as on the desktop.
+    const first = await web.ensureDailySelection({ id: randomUUID() as never, timezone: "UTC" });
+    expect(first.highlightId).toBe(quote.id);
+
+    const book = laptop.library.createBook({ title: "Piranesi" });
+    laptop.library.createHighlight({ bookId: book.id, text: "The Beauty of the House is immeasurable." });
+    laptop.library.setDailyMedia(["book"], laptop.library.getDailyMedia().revision);
+    await laptop.sync();
+    const next = await web.ensureDailySelection({ id: randomUUID() as never, timezone: "UTC", another: true });
+    expect(next.highlightId).not.toBe(quote.id);
+  });
+
   it("settles two devices' offline daily picks on the earlier one and shares later reselection", async () => {
     const first = device("first");
     const second = device("second");

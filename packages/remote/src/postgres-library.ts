@@ -1,6 +1,6 @@
 import {
   causallySuperseded, isCanonicalUuid, normalizeHighlightColour, optionalText, organizationName, organizationOptionalText, requiredNote,
-  requiredText, requireRevision, syncedBody, syncedEntityId, syncedLinkedWorkIds, syncedParentBookId, SYNC_ENTITY_TYPES,
+  requiredText, requireRevision, syncedBody, syncedEntityId, syncedLinkedWorkIds, syncedParentBookId, SYNC_ENTITY_TYPES, WORK_MEDIA,
 } from "@leaflogue/contracts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
@@ -71,7 +71,7 @@ import type {
   WorkMedium,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, containsLinkSurvives, normalizeLibrarySetting, normalizeSyncedWork, normalizeWorkLinkBetween, quoteLocationClearance, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, containsLinkSurvives, normalizeDailyMedia, normalizeLibrarySetting, normalizeSyncedWork, normalizeWorkLinkBetween, quoteLocationClearance, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -1925,6 +1925,14 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
     });
   }
 
+  /** The synced daily-media choice, defaulting to every medium as each desktop does. */
+  async #dailyMedia(): Promise<readonly WorkMedium[]> {
+    const row = (await this.#client.query<{ value_json: unknown }>(
+      "SELECT value_json FROM leaflogue.library_settings WHERE library_id = $1 AND key = 'daily.media'", [this.#libraryId],
+    )).rows[0];
+    return row ? normalizeDailyMedia(row.value_json) : WORK_MEDIA;
+  }
+
   async ensureDailySelection(input: EnsureDailySelection): Promise<DailySelection> {
     const requestedId = requiredId(input.id);
     const now = Date.now();
@@ -1936,9 +1944,9 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         JOIN leaflogue.books ON books.library_id = highlights.library_id AND books.id = highlights.book_id
         WHERE highlights.library_id = $1 AND highlights.archived = false AND highlights.deleted_at IS NULL
           AND length(trim(highlights.text)) > 0
-          AND books.medium = 'book' AND books.archived = false AND books.deleted_at IS NULL
+          AND books.medium = ANY($2::text[]) AND books.archived = false AND books.deleted_at IS NULL
         ORDER BY highlights.book_id, highlights.id LIMIT 10001
-      `, [this.#libraryId]);
+      `, [this.#libraryId, await this.#dailyMedia()]);
       if (candidateResult.rows.length > 10_000 ||
           new Set(candidateResult.rows.map((row) => row.book_id)).size > 500) {
         throw new Error("Library is too large for daily selection");

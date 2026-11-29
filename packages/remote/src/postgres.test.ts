@@ -396,7 +396,8 @@ describe("PostgreSQL daily-selection parity", () => {
     const now = Date.parse("2026-09-23T08:00:00.000Z");
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const client = new FakeClient();
-    client.selectedRows.push([{ id: highlightId, book_id: bookId }], [], []);
+    // No daily-media setting stored, then the candidates.
+    client.selectedRows.push([], [{ id: highlightId, book_id: bookId }], [], []);
     client.returningRows.push([{
       id: selectionId,
       local_day: "2026-09-23",
@@ -445,7 +446,7 @@ describe("PostgreSQL daily-selection parity", () => {
       revision: 4,
     };
     const client = new FakeClient();
-    client.selectedRows.push([{ id: highlightId, book_id: bookId }], [row]);
+    client.selectedRows.push([], [{ id: highlightId, book_id: bookId }], [row]);
     try {
       const mutations = new PostgresLibraryMutations(client, libraryId);
       await expect(mutations.ensureDailySelection({ id: selectionId, timezone: "utc", another: true }))
