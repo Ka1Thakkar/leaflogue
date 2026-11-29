@@ -838,6 +838,13 @@ export interface SyncedNoteUpsert {
   readonly deviceId: string;
   readonly deviceRevision: number;
   readonly note: Note;
+  /**
+   * A reflection's complete tag and thread membership (always empty for a
+   * passage's own note). Absent only from a provider that cannot store it, in
+   * which case the receiver keeps the memberships it already has.
+   */
+  readonly tagIds?: readonly TagId[];
+  readonly threadIds?: readonly ThreadId[];
 }
 
 export interface SyncedNoteTombstone {

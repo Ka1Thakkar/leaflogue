@@ -1,7 +1,16 @@
 import pg from "pg";
 
 const { Client } = pg;
-export const REMOTE_SCHEMA_VERSION = 17;
+export const REMOTE_SCHEMA_VERSION = 18;
+
+/**
+ * The multimedia payloads schema REMOTE_SCHEMA_VERSION stores: typed quote
+ * locations (15), work metadata (16), work links (17) and reflection
+ * membership (18). Valid only after an exact schema check.
+ */
+export const POSTGRES_SYNC_CAPABILITIES = Object.freeze({
+  typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true,
+} as const);
 
 export interface RemoteSchemaStatus {
   readonly reachable: boolean;
@@ -576,6 +585,30 @@ const SCHEMA_VERSION_17 = `
   ALTER TABLE leaflogue.sync_tombstones ADD CONSTRAINT sync_tombstones_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_17});
 `;
 
+/** Reflections join tags and threads exactly like passages. */
+const SCHEMA_VERSION_18 = `
+  CREATE TABLE leaflogue.note_tags (
+    library_id uuid NOT NULL,
+    tag_id uuid NOT NULL,
+    note_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (library_id, tag_id, note_id),
+    FOREIGN KEY (library_id, tag_id) REFERENCES leaflogue.tags(library_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (library_id, note_id) REFERENCES leaflogue.notes(library_id, id) ON DELETE CASCADE
+  );
+  CREATE INDEX note_tags_library_note ON leaflogue.note_tags(library_id, note_id, tag_id);
+  CREATE TABLE leaflogue.thread_notes (
+    library_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    note_id uuid NOT NULL,
+    added_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (library_id, thread_id, note_id),
+    FOREIGN KEY (library_id, thread_id) REFERENCES leaflogue.threads(library_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (library_id, note_id) REFERENCES leaflogue.notes(library_id, id) ON DELETE CASCADE
+  );
+  CREATE INDEX thread_notes_library_note ON leaflogue.thread_notes(library_id, note_id, thread_id);
+`;
+
 const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 1, sql: SCHEMA_VERSION_1 },
   { version: 2, sql: SCHEMA_VERSION_2 },
@@ -594,4 +627,5 @@ const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 15, sql: SCHEMA_VERSION_15 },
   { version: 16, sql: SCHEMA_VERSION_16 },
   { version: 17, sql: SCHEMA_VERSION_17 },
+  { version: 18, sql: SCHEMA_VERSION_18 },
 ] as const;

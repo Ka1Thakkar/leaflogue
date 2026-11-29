@@ -92,10 +92,13 @@ export interface SyncCapabilities {
   readonly typedQuoteLocations: boolean;
   readonly workMetadata: boolean;
   readonly workLinks: boolean;
+  readonly reflectionMembership: boolean;
 }
 
 /** The book-only protocol every provider understands. */
-export const LEGACY_SYNC: SyncCapabilities = Object.freeze({ typedQuoteLocations: false, workMetadata: false, workLinks: false });
+export const LEGACY_SYNC: SyncCapabilities = Object.freeze({
+  typedQuoteLocations: false, workMetadata: false, workLinks: false, reflectionMembership: false,
+});
 
 export function validateIncomingChange(value: unknown, capabilities: SyncCapabilities): asserts value is SyncedChange {
   if (!isRecord(value) || !isSyncEntityType(value.entityType) ||
@@ -155,7 +158,7 @@ export function validateIncomingChange(value: unknown, capabilities: SyncCapabil
   if ((change.entityType === "book" && ((!capabilities.workMetadata && "work" in value) ||
         "medium" in entity || "details" in entity || "releaseYear" in entity)) ||
       (change.entityType === "highlight" && !capabilities.typedQuoteLocations && "location" in entity) ||
-      (change.entityType === "note" && ("tagIds" in value || "threadIds" in value))) {
+      (change.entityType === "note" && !capabilities.reflectionMembership && ("tagIds" in value || "threadIds" in value))) {
     throw new Error("Incoming multimedia sync requires the coordinated backend and client upgrade");
   }
   if (change.entityType === "book") {
@@ -209,7 +212,9 @@ export function validateIncomingChange(value: unknown, capabilities: SyncCapabil
   }
   if (typeof change.note.markdown !== "string" || typeof change.note.origin !== "string" ||
       !["reader", "import", "ai"].includes(change.note.origin) ||
-      !optionalUuidField(annotation, "highlightId")) {
+      !optionalUuidField(annotation, "highlightId") ||
+      (change.tagIds !== undefined && !validSyncIds(change.tagIds)) ||
+      (change.threadIds !== undefined && (!validSyncIds(change.threadIds) || change.threadIds.length > MAX_THREADS_PER_HIGHLIGHT))) {
     throw new Error("Incoming synced change is invalid");
   }
 }

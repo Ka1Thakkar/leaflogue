@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { initializePostgres, PostgresLibraryMutations, PostgresSyncTransport, type PostgresClient } from "@leaflogue/remote";
+import { initializePostgres, POSTGRES_SYNC_CAPABILITIES, PostgresLibraryMutations, PostgresSyncTransport, type PostgresClient } from "@leaflogue/remote";
 import { LocalLibrary } from "@leaflogue/storage";
 import { createSyncRunner } from "./sync-runner";
 
@@ -51,7 +51,7 @@ afterEach(async () => {
 function device(name: string): { readonly library: LocalLibrary; readonly sync: () => Promise<unknown> } {
   const library = new LocalLibrary(join(directory, `${name}.sqlite`));
   opened.push(library);
-  const runner = createSyncRunner({ ledger: library.syncLedgerFor({ typedQuoteLocations: true, workMetadata: true, workLinks: true }), transport: new PostgresSyncTransport(client, libraryId) });
+  const runner = createSyncRunner({ ledger: library.syncLedgerFor(POSTGRES_SYNC_CAPABILITIES), transport: new PostgresSyncTransport(client, libraryId) });
   return {
     library,
     sync: async () => {
@@ -159,6 +159,25 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(laptop.library.listWorkLinks(show.id).items).toEqual([]);
   });
 
+  it("carries a reflection's tags and threads between devices", async () => {
+    const laptop = device("reflection-laptop");
+    const phone = device("reflection-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const note = laptop.library.createNote({ bookId: film.id, markdown: "Language shapes time." });
+    const tag = laptop.library.createTag({ name: "Language" });
+    const thread = laptop.library.createThread({ name: "Time" });
+    laptop.library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [tag.id], threadIds: [thread.id] });
+    await laptop.sync();
+    await phone.sync();
+    const received = phone.library.getNoteMembership(film.id, note.id)!;
+    expect(received).toMatchObject({ tagIds: [tag.id], threadIds: [thread.id] });
+
+    phone.library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: received.revision, tagIds: [tag.id], threadIds: [] });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getNoteMembership(film.id, note.id)).toMatchObject({ tagIds: [tag.id], threadIds: [] });
+  });
+
   it("settles two links made offline for the same works on the earlier one everywhere", async () => {
     const laptop = device("pair-laptop");
     const phone = device("pair-phone");
@@ -217,10 +236,10 @@ describe("two-device sync convergence through PostgreSQL", () => {
     await sender.sync();
     // Recreate the shape of schema 14 with real rows before exercising the upgrade.
     await client.query("ALTER TABLE leaflogue.highlights DROP COLUMN location_json");
-    await client.query("DROP TABLE leaflogue.work_links");
+    await client.query("DROP TABLE leaflogue.work_links, leaflogue.note_tags, leaflogue.thread_notes");
     await client.query("ALTER TABLE leaflogue.books DROP COLUMN medium, DROP COLUMN release_year, DROP COLUMN details_json");
     await client.query("DELETE FROM leaflogue.schema_migrations WHERE version > 14");
-    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 17 });
+    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 18 });
 
     expect((await client.query("SELECT medium, release_year, details_json FROM leaflogue.books WHERE id = $1", [book.id])).rows)
       .toEqual([{ medium: "book", release_year: null, details_json: {} }]);

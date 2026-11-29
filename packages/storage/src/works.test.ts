@@ -124,7 +124,7 @@ it("keeps multimedia queued instead of projecting it into the old book-only prot
 });
 
 describe("work metadata sync (provider confirmed)", () => {
-  const capable = { typedQuoteLocations: true, workMetadata: true, workLinks: false } as const;
+  const capable = { typedQuoteLocations: true, workMetadata: true } as const;
   const remoteDevice = "d0000000-0000-4000-8000-0000000000aa";
   const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });
   const filmRoot = (id: string, deviceRevision: number, work: unknown) => ({
@@ -165,10 +165,83 @@ describe("work metadata sync (provider confirmed)", () => {
     expect(library.getSyncState().remoteCursor).toEqual(cursor(1));
 
     using older = new LocalLibrary(":memory:");
-    const legacy = older.syncLedgerFor({ typedQuoteLocations: true, workMetadata: false, workLinks: false });
+    const legacy = older.syncLedgerFor({ typedQuoteLocations: true });
     legacy.bootstrapSync(cursor(0));
     expect(() => legacy.applyIncomingSyncedChange({ change: filmRoot(id, 1, film), sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) }))
       .toThrow(/coordinated backend and client upgrade/);
+  });
+});
+
+describe("reflection membership sync (provider confirmed)", () => {
+  const capable = { typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true } as const;
+  const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });
+
+  it("sends a reflection's tags and threads with its writing", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const note = library.createNote({ bookId: film.id, markdown: "Language shapes time." });
+    const tag = library.createTag({ name: "Language" });
+    const thread = library.createThread({ name: "Time" });
+    library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [tag.id], threadIds: [thread.id] });
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const sent = ledger.resolvePendingSyncChanges(100).changes.map(({ change }) => change);
+    expect(sent.find(({ entityType }) => entityType === "note")).toMatchObject({ operation: "upsert",
+      note: { id: note.id, markdown: "Language shapes time." }, tagIds: [tag.id], threadIds: [thread.id] });
+    expect(() => library.syncLedgerFor({ ...capable, reflectionMembership: false }).resolvePendingSyncChanges(100))
+      .toThrow("Multimedia sync requires");
+  });
+
+  it("applies an incoming reflection's tags and threads, and keeps them when a payload carries none", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const tag = library.createTag({ name: "Language" });
+    const thread = library.createThread({ name: "Time" });
+    const noteId = "a0000000-0000-4000-8000-0000000000b1";
+    const reflection = (deviceRevision: number, membership: object) => ({
+      entityType: "note", operation: "upsert", deviceId: "d0000000-0000-4000-8000-0000000000aa", deviceRevision,
+      note: { id: noteId, bookId: film.id, markdown: "Language shapes time.", origin: "reader", createdAt: 1, updatedAt: 1, revision: deviceRevision },
+      ...membership,
+    }) as never;
+    expect(ledger.applyIncomingSyncedChange({ change: reflection(1, { tagIds: [tag.id], threadIds: [thread.id] }),
+      sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) })).toBe("applied");
+    expect(library.getNoteMembership(film.id, noteId as never)).toMatchObject({ tagIds: [tag.id], threadIds: [thread.id] });
+
+    expect(ledger.applyIncomingSyncedChange({ change: reflection(2, {}), sequence: 2, expectedCursor: cursor(1), nextCursor: cursor(2) }))
+      .toBe("applied");
+    expect(library.getNoteMembership(film.id, noteId as never)).toMatchObject({ tagIds: [tag.id], threadIds: [thread.id] });
+
+    expect(ledger.applyIncomingSyncedChange({ change: reflection(3, { tagIds: [], threadIds: [] }), sequence: 3,
+      expectedCursor: cursor(2), nextCursor: cursor(3) })).toBe("applied");
+    expect(library.getNoteMembership(film.id, noteId as never)).toMatchObject({ tagIds: [], threadIds: [] });
+  });
+
+  it("edits a received reflection or link with a revision above the sender's, so the edit cannot tie and lose", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const story = library.createWork({ medium: "book", title: "Story of Your Life" });
+    const tag = library.createTag({ name: "Language" });
+    const noteId = "a0000000-0000-4000-8000-0000000000b2";
+    const linkId = "a0000000-0000-4000-8000-0000000000b3";
+    const sender = "d0000000-0000-4000-8000-0000000000aa";
+    ledger.applyIncomingSyncedChange({ sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1), change: {
+      entityType: "note", operation: "upsert", deviceId: sender, deviceRevision: 5, tagIds: [], threadIds: [],
+      note: { id: noteId, bookId: film.id, markdown: "Received", origin: "reader", createdAt: 1, updatedAt: 1, revision: 5 } } as never });
+    ledger.applyIncomingSyncedChange({ sequence: 2, expectedCursor: cursor(1), nextCursor: cursor(2), change: {
+      entityType: "work-link", operation: "upsert", deviceId: sender, deviceRevision: 4,
+      link: { id: linkId, kind: "adaptation", fromWorkId: story.id, toWorkId: film.id, createdAt: 1, updatedAt: 1, revision: 4 } } as never });
+
+    const note = library.getNoteMembership(film.id, noteId as never)!;
+    library.setNoteMembership({ workId: film.id, noteId: noteId as never, expectedRevision: note.revision, tagIds: [tag.id], threadIds: [] });
+    const link = library.listWorkLinks(film.id).items[0]!;
+    library.deleteWorkLink({ id: link.id, expectedRevision: link.revision });
+    const sent = ledger.resolvePendingSyncChanges(100).changes.map(({ change }) => change);
+    expect(sent.find(({ entityType }) => entityType === "note")?.deviceRevision).toBeGreaterThan(5);
+    expect(sent.find(({ entityType }) => entityType === "work-link")?.deviceRevision).toBeGreaterThan(4);
   });
 });
 

@@ -85,7 +85,7 @@ describe("PostgreSQL schema setup", () => {
   it("initializes inside an advisory-locked transaction", async () => {
     const client = new FakeClient();
     await expect(initializePostgres("postgres://user:secret@db/leaflogue", factoryFor(client)))
-      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 17 });
+      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 18 });
     expect(client.queries.map(({ text }) => text.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual([
       "BEGIN",
       "SELECT pg_advisory_xact_lock(1279671367)",
@@ -124,6 +124,8 @@ describe("PostgreSQL schema setup", () => {
       "ALTER TABLE leaflogue.books",
       "INSERT INTO leaflogue.schema_migrations",
       "CREATE TABLE leaflogue.work_links",
+      "INSERT INTO leaflogue.schema_migrations",
+      "CREATE TABLE leaflogue.note_tags",
       "INSERT INTO leaflogue.schema_migrations",
       "COMMIT",
     ]);
@@ -286,7 +288,7 @@ describe("PostgreSQL organization mutation parity", () => {
     await expect(deletion.deleteTag({ id: tagId, expectedRevision: 7 })).resolves.toBeUndefined();
     expect(deleteClient.queries.filter(({ text }) => text.includes("sync_changes"))).toHaveLength(4);
     expect(deleteClient.queries.filter(({ text }) => text.includes("DELETE FROM leaflogue.")).map(({ text }) => text.trim().split(/\s+/).slice(0, 4).join(" ")))
-      .toEqual(["DELETE FROM leaflogue.book_tags WHERE", "DELETE FROM leaflogue.highlight_tags WHERE"]);
+      .toEqual(["DELETE FROM leaflogue.book_tags WHERE", "DELETE FROM leaflogue.highlight_tags WHERE", "DELETE FROM leaflogue.note_tags WHERE"]);
   });
 
   it("uses the same database-level library lock across separate clients", async () => {

@@ -3,6 +3,7 @@ import {
   PostgresSyncTransport,
   assertCurrentPostgresSchema,
   ensurePostgresSyncLibrary,
+  POSTGRES_SYNC_CAPABILITIES,
   type ConvexMigrationPreparation,
   type PostgresClient,
   type RemoteConfig,
@@ -86,9 +87,8 @@ export function createDesktopSyncService(options: {
       const libraryId = await ensurePostgresSyncLibrary(client, library.getSyncState().deviceId);
       if (shuttingDown) return { ...EMPTY_COUNTS, status: "cancelled" };
       const transport = new PostgresSyncTransport(client, libraryId);
-      // The exact schema check above guarantees PostgreSQL stores typed quote
-      // locations (schema 15), work metadata (16) and work links (17).
-      runner = createSyncRunner({ ledger: library.syncLedgerFor({ typedQuoteLocations: true, workMetadata: true, workLinks: true }), transport, onProgress: report });
+      // The exact schema check above is what makes these capabilities true.
+      runner = createSyncRunner({ ledger: library.syncLedgerFor(POSTGRES_SYNC_CAPABILITIES), transport, onProgress: report });
       const result = await runUntilSettled(runner);
       return result;
     } catch (error) {

@@ -240,7 +240,13 @@ const SYNCED_STATE_QUERIES = {
        FROM leaflogue.thread_highlights AS links
        WHERE links.library_id = $1 AND links.highlight_id = entity.id) AS thread_ids`),
   note: syncedStateQuery("note", "notes", `entity.book_id::text AS book_id, entity.highlight_id::text AS highlight_id,
-      entity.markdown, entity.origin`),
+      entity.markdown, entity.origin,
+      (SELECT coalesce(jsonb_agg(links.tag_id ORDER BY links.tag_id), '[]'::jsonb)
+       FROM leaflogue.note_tags AS links
+       WHERE links.library_id = $1 AND links.note_id = entity.id) AS tag_ids,
+      (SELECT coalesce(jsonb_agg(links.thread_id ORDER BY links.thread_id), '[]'::jsonb)
+       FROM leaflogue.thread_notes AS links
+       WHERE links.library_id = $1 AND links.note_id = entity.id) AS thread_ids`),
   collection: syncedStateQuery("collection", "collections", `entity.name, entity.description,
       (SELECT count(*) FROM leaflogue.collection_books AS links
        WHERE links.library_id = $1 AND links.collection_id = entity.id) AS book_count`),
@@ -658,10 +664,19 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         RETURNING revision, book_id
       `, [this.#libraryId, entityId]);
       currentBookId = removed.rows[0]?.book_id ?? currentBookId;
+      await this.#detachSyncedNote(entityId);
       revision = await this.#recordSyncedTombstone("note", entityId, currentBookId ?? bookId, removed.rows[0]?.revision);
     } else {
       const markdown = requiredNote(change.note.markdown);
       if (!["reader", "import", "ai"].includes(change.note.origin)) throw new Error("Synced note origin is invalid");
+      if (change.note.highlightId && ((change.tagIds?.length ?? 0) > 0 || (change.threadIds?.length ?? 0) > 0)) {
+        throw new Error("Only a reflection can join tags and threads");
+      }
+      // Absent membership comes only from an older client: keep what is stored.
+      const tagIds = change.tagIds === undefined ? undefined
+        : await this.#activeSyncedContainers("tag", requireSyncIds(change.tagIds, "Reflection tag membership"));
+      const threadIds = change.threadIds === undefined ? undefined
+        : await this.#activeSyncedContainers("thread", requireSyncIds(change.threadIds, "Reflection thread membership", MAX_THREADS_PER_HIGHLIGHT));
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.notes
           (library_id, id, book_id, highlight_id, markdown, origin, revision, created_at, updated_at)
@@ -690,10 +705,29 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced note's book or highlight no longer exists");
       await this.#clearSyncedTombstone("note", entityId);
+      if (tagIds) await this.#replaceNoteMembership("note_tags", "tag_id", entityId, tagIds);
+      if (threadIds) await this.#replaceNoteMembership("thread_notes", "thread_id", entityId, threadIds);
     }
     if (revision !== undefined) await this.#recordChange("note", entityId, Number(revision));
     await this.#touchSyncedBooks(change.operation === "upsert" ? currentBookId : undefined, currentBookId ?? bookId);
     return "applied";
+  }
+
+  /** Replace a reflection's membership in one container kind; surviving entries keep their original time. */
+  async #replaceNoteMembership(table: "note_tags" | "thread_notes", column: "tag_id" | "thread_id", noteId: string, ids: readonly string[]): Promise<void> {
+    await this.#client.query(`DELETE FROM leaflogue.${table} WHERE library_id = $1 AND note_id = $2 AND NOT (${column} = ANY($3::uuid[]))`,
+      [this.#libraryId, noteId, ids]);
+    if (ids.length > 0) await this.#client.query(`
+      INSERT INTO leaflogue.${table} (library_id, ${column}, note_id) SELECT $1, unnest($2::uuid[]), $3
+      ON CONFLICT (library_id, ${column}, note_id) DO NOTHING
+    `, [this.#libraryId, ids, noteId]);
+  }
+
+  /** A deleted reflection leaves its containers in the same transaction. */
+  async #detachSyncedNote(noteId: string): Promise<void> {
+    for (const table of ["note_tags", "thread_notes"] as const) {
+      await this.#client.query(`DELETE FROM leaflogue.${table} WHERE library_id = $1 AND note_id = $2`, [this.#libraryId, noteId]);
+    }
   }
 
   async #applySyncedCollection(
@@ -743,6 +777,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       `, [this.#libraryId, entityId]);
       await this.#client.query("DELETE FROM leaflogue.book_tags WHERE library_id = $1 AND tag_id = $2", [this.#libraryId, entityId]);
       await this.#client.query("DELETE FROM leaflogue.highlight_tags WHERE library_id = $1 AND tag_id = $2", [this.#libraryId, entityId]);
+      await this.#client.query("DELETE FROM leaflogue.note_tags WHERE library_id = $1 AND tag_id = $2", [this.#libraryId, entityId]);
       const revision = await this.#recordSyncedTombstone(
         "tag", entityId, entityId, removed.rows[0] === undefined ? undefined : Number(removed.rows[0].revision),
       );
@@ -959,6 +994,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       `, [this.#libraryId, entityId]);
       // A thread never owns its passages: only memberships go.
       await this.#client.query("DELETE FROM leaflogue.thread_highlights WHERE library_id = $1 AND thread_id = $2", [this.#libraryId, entityId]);
+      await this.#client.query("DELETE FROM leaflogue.thread_notes WHERE library_id = $1 AND thread_id = $2", [this.#libraryId, entityId]);
       const revision = await this.#recordSyncedTombstone(
         "thread", entityId, entityId, removed.rows[0] === undefined ? undefined : Number(removed.rows[0].revision),
       );
@@ -1342,6 +1378,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       `, [this.#libraryId, input.id, input.bookId, input.expectedRevision]);
       const row = result.rows[0];
       if (!row) throw new Error("Note changed elsewhere or no longer exists");
+      await this.#detachSyncedNote(input.id);
       const bookRevision = await this.#touchBook(input.bookId);
       await this.#recordWebChange("book", input.bookId, bookRevision);
       await this.#recordWebChange("note", input.id, Number(row.revision));
@@ -1636,6 +1673,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       }
       await this.#client.query("DELETE FROM leaflogue.book_tags WHERE library_id = $1 AND tag_id = $2", [this.#libraryId, input.id]);
       await this.#client.query("DELETE FROM leaflogue.highlight_tags WHERE library_id = $1 AND tag_id = $2", [this.#libraryId, input.id]);
+      await this.#client.query("DELETE FROM leaflogue.note_tags WHERE library_id = $1 AND tag_id = $2", [this.#libraryId, input.id]);
     });
   }
 
@@ -1727,6 +1765,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         "DELETE FROM leaflogue.thread_highlights WHERE library_id = $1 AND thread_id = $2",
         [this.#libraryId, input.id],
       );
+      await this.#client.query("DELETE FROM leaflogue.thread_notes WHERE library_id = $1 AND thread_id = $2", [this.#libraryId, input.id]);
       await this.#recordWebChange("thread", input.id, Number(row.revision));
     });
   }
@@ -2469,7 +2508,9 @@ function syncedChangeFromState(
       tagIds: requireSyncIds(row.tag_ids, "Passage tag membership") as TagId[],
       threadIds: requireSyncIds(row.thread_ids, "Passage thread membership", MAX_THREADS_PER_HIGHLIGHT) as ThreadId[] };
   }
-  if (entityType === "note") return { entityType, operation: "upsert", ...claim, note: mapNote(row as unknown as NoteRow) };
+  if (entityType === "note") return { entityType, operation: "upsert", ...claim, note: mapNote(row as unknown as NoteRow),
+    tagIds: requireSyncIds(row.tag_ids, "Reflection tag membership") as TagId[],
+    threadIds: requireSyncIds(row.thread_ids, "Reflection thread membership", MAX_THREADS_PER_HIGHLIGHT) as ThreadId[] };
   if (entityType === "collection") return {
     entityType, operation: "upsert", ...claim,
     collection: mapCollection(row as unknown as CollectionRow),

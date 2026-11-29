@@ -136,7 +136,7 @@ import {
 } from "./rows";
 import { fingerprint, readSnapshot } from "./sqlite-utils";
 import { LocalSync } from "./sync";
-import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LocalSyncState, type SyncCapabilities } from "./sync-state";
+import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LEGACY_SYNC, LocalSyncState, type SyncCapabilities } from "./sync-state";
 import { tombstoneBook } from "./tombstones";
 import { LocalWorkLinks } from "./work-links";
 import { getDailyMedia, setDailyMedia } from "./daily-media";
@@ -295,10 +295,11 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   /**
    * Bind replay to a provider whose exact version the caller has already
-   * checked, enabling only the multimedia payloads that version stores.
+   * checked, enabling only the multimedia payloads that version stores. A
+   * capability left unnamed stays off.
    */
-  syncLedgerFor(capabilities: SyncCapabilities): LocalSync {
-    return new LocalSync(this.#database, (id) => this.getBookOrganization(id), capabilities);
+  syncLedgerFor(capabilities: Partial<SyncCapabilities>): LocalSync {
+    return new LocalSync(this.#database, (id) => this.getBookOrganization(id), { ...LEGACY_SYNC, ...capabilities });
   }
 
   /** Apply one provider change and advance its cursor without echoing an outbox row. */

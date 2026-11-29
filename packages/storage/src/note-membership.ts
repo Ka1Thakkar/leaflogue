@@ -21,8 +21,7 @@ export class LocalNoteMembership {
        WHERE notes.id = ? AND notes.book_id = ? AND notes.highlight_id IS NULL AND notes.deleted = 0 AND books.deleted_at IS NULL`,
     ).get(noteId, workId) as { revision: number } | undefined;
     if (!note) return undefined;
-    return { workId, noteId, revision: note.revision,
-      tagIds: this.ids("tag", noteId) as TagId[], threadIds: this.ids("thread", noteId) as ThreadId[] };
+    return { workId, noteId, revision: note.revision, ...noteMembershipIds(this.database, noteId) };
   }
 
   setNoteMembership(input: SetNoteMembership): NoteMembership {
@@ -42,7 +41,7 @@ export class LocalNoteMembership {
       const now = Date.now();
       for (const kind of ["tag", "thread"] as const) {
         const policy = CONTAINERS[kind];
-        const before = this.ids(kind, input.noteId);
+        const before = containerIds(this.database, kind, input.noteId);
         const additions = wanted[kind].filter((id) => !before.includes(id));
         const removals = before.filter((id) => !wanted[kind].some((wantedId) => wantedId === id));
         for (const id of wanted[kind]) {
@@ -63,15 +62,20 @@ export class LocalNoteMembership {
       return this.getNoteMembership(input.workId, input.noteId)!;
     });
   }
+}
 
-  private ids(kind: keyof typeof CONTAINERS, noteId: NoteId): string[] {
-    const policy = CONTAINERS[kind];
-    return (this.database.prepare(
-      `SELECT membership.${policy.column} AS id FROM ${policy.membership} AS membership
-       JOIN ${policy.table} AS container ON container.id = membership.${policy.column} AND container.deleted_at IS NULL
-       WHERE membership.note_id = ? ORDER BY membership.${policy.column}`,
-    ).all(noteId) as unknown as { id: string }[]).map(({ id }) => id);
-  }
+/** A note's live tag and thread membership, as the editor and sync both read it. */
+export function noteMembershipIds(database: DatabaseSync, noteId: string): { tagIds: TagId[]; threadIds: ThreadId[] } {
+  return { tagIds: containerIds(database, "tag", noteId) as TagId[], threadIds: containerIds(database, "thread", noteId) as ThreadId[] };
+}
+
+function containerIds(database: DatabaseSync, kind: keyof typeof CONTAINERS, noteId: string): string[] {
+  const policy = CONTAINERS[kind];
+  return (database.prepare(
+    `SELECT membership.${policy.column} AS id FROM ${policy.membership} AS membership
+     JOIN ${policy.table} AS container ON container.id = membership.${policy.column} AND container.deleted_at IS NULL
+     WHERE membership.note_id = ? ORDER BY membership.${policy.column}`,
+  ).all(noteId) as unknown as { id: string }[]).map(({ id }) => id);
 }
 
 /** Called inside a container deletion transaction; removed memberships must travel in note revisions. */

@@ -78,6 +78,7 @@ import {
   validIncomingEpoch,
 } from "./sync-state";
 import { nextTombstoneRevision, tombstoneBook, writeTombstone } from "./tombstones";
+import { noteMembershipIds } from "./note-membership";
 import { type LinkRow, liveLinksInto, mapLink } from "./work-links";
 
 /** Sync shares the repository connection; only the public sync operations start transactions. */
@@ -184,7 +185,8 @@ export class LocalSync {
             ? [["book", change.highlight.bookId], ...change.tagIds.map((id) => ["tag", id] as const),
                 ...(change.threadIds ?? []).map((id) => ["thread", id] as const)]
             : change.entityType === "note"
-              ? [["book", change.note.bookId], ...(change.note.highlightId ? [["highlight", change.note.highlightId] as const] : [])]
+              ? [["book", change.note.bookId], ...(change.note.highlightId ? [["highlight", change.note.highlightId] as const] : []),
+                  ...(change.tagIds ?? []).map((id) => ["tag", id] as const), ...(change.threadIds ?? []).map((id) => ["thread", id] as const)]
               : syncedLinkedWorkIds(change).map((id) => ["book", id] as const);
         for (const [type, id] of parents) {
           const key = `${type}:${id}`;
@@ -308,7 +310,8 @@ export class LocalSync {
       const row = current as NoteRow & { deleted: number };
       change = row.deleted === 1
         ? { entityType: "note", operation: "tombstone", ...claim, entityId: row.id as NoteId, bookId: row.book_id as BookId }
-        : { entityType: "note", operation: "upsert", ...claim, note: mapNote(row) };
+        : { entityType: "note", operation: "upsert", ...claim, note: mapNote(row),
+            ...(this.capabilities.reflectionMembership ? noteMembershipIds(this.#database, row.id) : {}) };
     } else if (type === "collection") {
       const row = current as CollectionRow & { deleted_at: number | null };
       change = row.deleted_at !== null
@@ -582,7 +585,7 @@ export class LocalSync {
     else if (change.entityType === "collection") revision = this.#applyIncomingCollection(change, current, now);
     else if (change.entityType === "tag") revision = this.#applyIncomingTag(change, current, now);
     else if (change.entityType === "thread") revision = this.#applyIncomingThread(change, current, now);
-    else if (change.entityType === "work-link") revision = this.#applyIncomingWorkLink(change, now);
+    else if (change.entityType === "work-link") revision = this.#applyIncomingWorkLink(change, current, now);
     else revision = this.#applyIncomingDailySelection(change, current, now);
     this.#writeIncomingWriter(change, entityId, change.operation, revision);
     return "applied";
@@ -736,9 +739,7 @@ export class LocalSync {
     const location = normalizeQuoteLocation("book", change.highlight.location);
     const locationJson = location ? JSON.stringify(location) : null;
     validIncomingEpoch(change.highlight.sourceCreatedAt, true);
-    // A new replica must inherit the observed writer clock. Otherwise its next
-    // edit can tie an older device's edit and lose by device ID ordering.
-    const revision = Math.max(current ? current.revision + 1 : 1, change.deviceRevision, change.highlight.revision);
+    const revision = replicaRevision(current?.revision, change.deviceRevision, change.highlight.revision);
     if (current) this.#database.prepare(
       `UPDATE highlights SET book_id = ?, text = ?, source_location = ?, source_created_at = ?, location_json = ?, archived = 0,
        deleted = 0, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
@@ -795,10 +796,19 @@ export class LocalSync {
       this.#database.prepare(
         "UPDATE import_conflicts SET status = 'superseded' WHERE note_id = ? AND status = 'pending'",
       ).run(entityId);
+      // As with passages, the tombstone tells replicas the reflection left its containers.
+      this.#database.prepare("DELETE FROM note_tags WHERE note_id = ?").run(entityId);
+      this.#database.prepare("DELETE FROM thread_notes WHERE note_id = ?").run(entityId);
       writeTombstone(this.#database, "note", entityId, bookId, revision, now);
       return revision;
     }
     requireIncomingParent(this.#database, bookId);
+    if (change.note.highlightId && ((change.tagIds?.length ?? 0) > 0 || (change.threadIds?.length ?? 0) > 0)) {
+      throw new Error("Only a reflection can join tags and threads");
+    }
+    // Absent membership comes only from an older provider: keep local links.
+    const tagIds = change.tagIds === undefined ? undefined : activeOrTombstonedContainerIds(this.#database, "tag", change.tagIds);
+    const threadIds = change.threadIds === undefined ? undefined : activeOrTombstonedContainerIds(this.#database, "thread", change.threadIds);
     if (change.note.highlightId) {
       const highlight = this.#database.prepare(
         "SELECT book_id FROM highlights WHERE id = ? AND deleted = 0",
@@ -813,7 +823,7 @@ export class LocalSync {
     const importedAttachment = this.#database.prepare(
       "SELECT highlight_id FROM notes WHERE id = ? AND origin = 'import'",
     ).get(entityId) as { highlight_id: string | null } | undefined;
-    const revision = current ? current.revision + 1 : 1;
+    const revision = replicaRevision(current?.revision, change.deviceRevision, change.note.revision);
     if (current) this.#database.prepare(
       `UPDATE notes SET book_id = ?, highlight_id = ?, markdown = ?, origin = ?, deleted = 0,
        deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
@@ -829,7 +839,19 @@ export class LocalSync {
         .run(importedAttachment.highlight_id);
     }
     this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'note' AND entity_id = ?").run(entityId);
+    if (tagIds) this.#replaceMembership("note_tags", "tag_id", "created_at", entityId, tagIds, now);
+    if (threadIds) this.#replaceMembership("thread_notes", "thread_id", "added_at", entityId, threadIds, now);
     return revision;
+  }
+
+  /** Replace a reflection's membership in one container kind; surviving entries keep their original time. */
+  #replaceMembership(table: "note_tags" | "thread_notes", column: "tag_id" | "thread_id", timestamp: "created_at" | "added_at",
+    noteId: string, ids: readonly string[], now: number): void {
+    const kept = new Map((this.#database.prepare(`SELECT ${column} AS id, ${timestamp} AS at FROM ${table} WHERE note_id = ?`)
+      .all(noteId) as unknown as Array<{ id: string; at: number }>).map((row) => [row.id, row.at]));
+    this.#database.prepare(`DELETE FROM ${table} WHERE note_id = ?`).run(noteId);
+    const insert = this.#database.prepare(`INSERT INTO ${table} (${column}, note_id, ${timestamp}) VALUES (?, ?, ?)`);
+    for (const id of ids) insert.run(id, noteId, kept.get(id) ?? now);
   }
 
   #applyIncomingCollection(
@@ -876,6 +898,7 @@ export class LocalSync {
       ).run(now, now, revision, entityId);
       this.#database.prepare("DELETE FROM book_tags WHERE tag_id = ?").run(entityId);
       this.#database.prepare("DELETE FROM highlight_tags WHERE tag_id = ?").run(entityId);
+      this.#database.prepare("DELETE FROM note_tags WHERE tag_id = ?").run(entityId);
       writeTombstone(this.#database, "tag", entityId, entityId, revision, now);
       return revision;
     }
@@ -908,6 +931,7 @@ export class LocalSync {
       ).run(now, now, revision, entityId);
       // A thread never owns its passages: deleting it removes only memberships.
       this.#database.prepare("DELETE FROM thread_highlights WHERE thread_id = ?").run(entityId);
+      this.#database.prepare("DELETE FROM thread_notes WHERE thread_id = ?").run(entityId);
       writeTombstone(this.#database, "thread", entityId, entityId, revision, now);
       return revision;
     }
@@ -932,7 +956,11 @@ export class LocalSync {
    * while offline. The earlier link keeps that slot here exactly as on the
    * provider, and the other is retired as a tombstone, whichever arrives first.
    */
-  #applyIncomingWorkLink(change: Extract<SyncedChange, { entityType: "work-link" }>, now: number): number {
+  #applyIncomingWorkLink(
+    change: Extract<SyncedChange, { entityType: "work-link" }>,
+    current: { revision: number } | undefined,
+    now: number,
+  ): number {
     const entityId = syncedEntityId(change);
     if (change.operation === "tombstone") return this.#tombstoneWorkLink(entityId, now);
     const incoming = change.link;
@@ -947,8 +975,8 @@ export class LocalSync {
     const { keepsSlot, retire } = settleWorkLinkSlot(claim, holders.map(({ holder }) => holder));
     const retired = retire.map((id) => this.#tombstoneWorkLink(id, now));
     if (!keepsSlot) return retired[0]!;
-    const stored = this.#database.prepare("SELECT revision FROM work_links WHERE id = ?").get(entityId) as { revision: number } | undefined;
-    const revision = stored ? stored.revision + 1 : nextTombstoneRevision(this.#database, "work-link", entityId, 1);
+    const stored = Boolean(this.#database.prepare("SELECT 1 FROM work_links WHERE id = ?").get(entityId));
+    const revision = replicaRevision(current?.revision, change.deviceRevision, incoming.revision);
     const fields = [link.kind, link.fromWorkId, link.toWorkId, link.season ?? null, link.number ?? null, link.disc ?? null,
       link.position ?? null] as const;
     if (stored) this.#database.prepare(
@@ -1071,15 +1099,24 @@ export class LocalSync {
   }
 }
 
+/**
+ * The local revision for an applied upsert. A replica inherits the highest
+ * writer clock it has seen; otherwise its next edit can tie the sender's
+ * revision and lose by device ID ordering.
+ */
+function replicaRevision(current: number | undefined, deviceRevision: number, entityRevision: number): number {
+  return Math.max(current === undefined ? 1 : current + 1, deviceRevision, entityRevision);
+}
+
 /** Removed when work payloads join the exact-version sync contract in step 5. Never discard unsupported local state. */
 function requireCurrentWorkSync(database: DatabaseSync, capabilities: SyncCapabilities): void {
   const unsupported = database.prepare(`SELECT 1 WHERE
     (? = 0 AND EXISTS (SELECT 1 FROM books WHERE medium != 'book' OR release_year IS NOT NULL OR details_json != '{}'))
     OR (? = 0 AND (EXISTS (SELECT 1 FROM work_links) OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'work-link')))
-    OR EXISTS (SELECT 1 FROM note_tags)
-    OR EXISTS (SELECT 1 FROM thread_notes)
+    OR (? = 0 AND (EXISTS (SELECT 1 FROM note_tags) OR EXISTS (SELECT 1 FROM thread_notes)))
     OR (? = 0 AND EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL))
     OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'setting')`)
-    .get(capabilities.workMetadata ? 1 : 0, capabilities.workLinks ? 1 : 0, capabilities.typedQuoteLocations ? 1 : 0);
+    .get(capabilities.workMetadata ? 1 : 0, capabilities.workLinks ? 1 : 0, capabilities.reflectionMembership ? 1 : 0,
+      capabilities.typedQuoteLocations ? 1 : 0);
   if (unsupported) throw new Error("Multimedia sync requires the coordinated backend and client upgrade; local changes remain queued");
 }
