@@ -16,6 +16,7 @@ import {
   notePageValidator,
 } from "./readContracts";
 import schema from "./schema";
+import { isBookMedium } from "./workMetadata";
 
 const MAX_PAGE_ITEMS = 100;
 const MAX_PAGE_ROWS_READ = 100;
@@ -42,7 +43,7 @@ export const listBooks = query({
             .eq("archived", false))
           .order("asc")
           .paginate(pagination);
-    return { ...page, page: page.page.map(mapBook) };
+    return { ...page, page: page.page.filter((book) => isBookMedium(book.medium)).map(mapBook) };
   },
 });
 

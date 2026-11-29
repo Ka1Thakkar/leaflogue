@@ -1,3 +1,4 @@
+import { isBookMedium, requireBookSnapshot } from "./workMetadata";
 import type { DataModelFromSchemaDefinition, DocumentByName, FunctionReference, GenericMutationCtx, MutationBuilder } from "convex/server";
 import { internalMutationGeneric, makeFunctionReference } from "convex/server";
 import type { GenericId } from "convex/values";
@@ -201,6 +202,7 @@ async function applySyncedBook(
   const metadata = normalizeBookMetadata(change.book);
   const completedOn = change.book.status === "finished" ? validateCompletionDate(change.book.completedOn) : undefined;
   const existing = await findBook(ctx, libraryId, entityId);
+  if (existing) requireBookSnapshot(existing);
   await setBookCandidatesActive(ctx, libraryId, entityId, !change.book.archived);
   let revision = 1;
   if (existing) {
@@ -639,7 +641,7 @@ export const updateBookMetadata = internalMutation({
     requireRevision(args.expectedRevision, "Book");
     const metadata = normalizeBookMetadata(args);
     const [library, book] = await Promise.all([requireLibrary(ctx, args.libraryId), findBook(ctx, args.libraryId, args.id)]);
-    if (!book || book.archived === true || book.deletedAt !== undefined || book.revision !== args.expectedRevision) {
+    if (!book || !isBookMedium(book.medium) || book.archived === true || book.deletedAt !== undefined || book.revision !== args.expectedRevision) {
       throw new Error("Book changed elsewhere or no longer exists");
     }
     if (metadata.isbn13) {
@@ -692,7 +694,7 @@ export const createHighlight = internalMutation({
       archived: false, revision: 1, createdAt: now, updatedAt: now,
     });
     await ctx.db.insert("dailyCandidates", {
-      libraryId: args.libraryId, highlightId: id, bookId: args.bookId, bookActive: true,
+      libraryId: args.libraryId, highlightId: id, bookId: args.bookId, bookActive: isBookMedium(book.medium),
     });
     if (noteMarkdown && noteId) {
       await requireUnusedNoteId(ctx, args.libraryId, noteId);
@@ -1004,7 +1006,7 @@ export const setBookArchived = internalMutation({
     const now = Date.now();
     const revision = args.expectedRevision + 1;
     await ctx.db.patch(book._id, { archived: args.archived, revision, updatedAt: now });
-    for (const candidate of dailyCandidates) await ctx.db.patch(candidate._id, { bookActive: !args.archived });
+    for (const candidate of dailyCandidates) await ctx.db.patch(candidate._id, { bookActive: isBookMedium(book.medium) && !args.archived });
     await recordWebChanges(ctx, library, [{ entityType: "book", entityId: args.id, revision }], now);
     return { bookId: args.id, archived: args.archived, revision, updatedAt: now };
   },
@@ -1019,7 +1021,7 @@ export const setBookReadingStatus = internalMutation({
       requireLibrary(ctx, args.libraryId),
       findBook(ctx, args.libraryId, args.id),
     ]);
-    if (!book || book.archived === true || book.deletedAt !== undefined || book.revision !== args.expectedRevision) {
+    if (!book || !isBookMedium(book.medium) || book.archived === true || book.deletedAt !== undefined || book.revision !== args.expectedRevision) {
       throw new Error("Book changed elsewhere or no longer exists");
     }
     if (book.status === args.status) return { changed: false, book: mapBook(book) };
@@ -1073,7 +1075,7 @@ export const setBookCompletionDate = internalMutation({
       requireLibrary(ctx, args.libraryId),
       findBook(ctx, args.libraryId, args.id),
     ]);
-    if (!book || book.archived === true || book.deletedAt !== undefined || book.revision !== args.expectedRevision) {
+    if (!book || !isBookMedium(book.medium) || book.archived === true || book.deletedAt !== undefined || book.revision !== args.expectedRevision) {
       throw new Error("Book changed elsewhere or no longer exists");
     }
     if (book.status !== "finished") throw new Error("Set the book to Finished before adding a completion date");
@@ -1101,8 +1103,8 @@ export const mergeBooks = internalMutation({
       findBook(ctx, args.libraryId, args.sourceBookId),
       findBook(ctx, args.libraryId, args.targetBookId),
     ]);
-    if (!target || target.archived === true || target.deletedAt !== undefined || target.revision !== args.expectedTargetRevision) throw new Error("Target book changed or no longer exists");
-    if (!source || source.archived === true || source.deletedAt !== undefined || source.revision !== args.expectedSourceRevision) throw new Error("Source book changed or no longer exists");
+    if (!target || !isBookMedium(target.medium) || target.archived === true || target.deletedAt !== undefined || target.revision !== args.expectedTargetRevision) throw new Error("Target book changed or no longer exists");
+    if (!source || !isBookMedium(source.medium) || source.archived === true || source.deletedAt !== undefined || source.revision !== args.expectedSourceRevision) throw new Error("Source book changed or no longer exists");
     if (source.highlightCount + source.noteCount > MAX_ATOMIC_MERGE_ITEMS || source.readingDataBytes > MAX_ATOMIC_MERGE_BYTES) {
       throw new Error("Book merge exceeds the safe Convex transaction limit");
     }
@@ -1248,7 +1250,7 @@ async function applySyncedHighlight(
     validEpoch(change.highlight.sourceCreatedAt, true);
     const createdAt = validEpoch(change.highlight.createdAt);
     revision = current ? Number(current.revision) + 1 : 1;
-    const location = normalizeQuoteLocation("book", change.highlight.location);
+    const location = normalizeQuoteLocation(book.medium ?? "book", change.highlight.location);
     newBytes = highlightBytes({ text, sourceLocation, location });
     if (current && wasActive) oldBytes = highlightBytes(current);
     if (current) {
@@ -1264,8 +1266,9 @@ async function applySyncedHighlight(
     const candidates = await ctx.db.query("dailyCandidates").withIndex("by_library_and_highlight", (q) =>
       q.eq("libraryId", String(library.externalId)).eq("highlightId", entityId)).take(2);
     if (candidates.length > 1) throw new Error("Synced highlight has duplicate daily candidates");
-    if (candidates[0]) await ctx.db.patch(candidates[0]._id, { bookId: suppliedBookId, bookActive: !book.archived });
-    else await ctx.db.insert("dailyCandidates", { libraryId: String(library.externalId), highlightId: entityId, bookId: suppliedBookId, bookActive: !book.archived });
+    const bookActive = isBookMedium(book.medium) && !book.archived;
+    if (candidates[0]) await ctx.db.patch(candidates[0]._id, { bookId: suppliedBookId, bookActive });
+    else await ctx.db.insert("dailyCandidates", { libraryId: String(library.externalId), highlightId: entityId, bookId: suppliedBookId, bookActive });
     await clearSyncedTombstone(ctx, String(library.externalId), "highlight", entityId);
   }
   await adjustSyncedBooks(ctx, String(library.externalId), now, [

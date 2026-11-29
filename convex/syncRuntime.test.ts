@@ -199,6 +199,31 @@ describe("sync-key-gated Convex sync", () => {
     })]);
   });
 
+  it("uses the stored work medium when replaying a quote and blocks a book-only overwrite", async () => {
+    const t = convexTest(schema, convexModules);
+    await seedLibrary(t);
+    const sessionArgs = { libraryId: LIBRARY, syncKey: KEY };
+    const writeArgs = { ...sessionArgs, deviceId: DEVICE };
+    await t.run((ctx) => ctx.db.insert("books", {
+      libraryId: LIBRARY, id: BOOK, title: "A film", authors: [], medium: "film", releaseYear: 2016,
+      details: { durationSeconds: 6_960 }, status: "unread", archived: false, highlightCount: 0,
+      noteCount: 0, readingDataBytes: 0, revision: 1, createdAt: 1, updatedAt: 1,
+    }));
+    await expect(t.mutation(apply, { ...writeArgs, change: bookUpsert(DEVICE, 1) }))
+      .rejects.toThrow(/coordinated backend and client upgrade/);
+    const highlight = { id: MISSING_HIGHLIGHT, bookId: BOOK, text: "A line", revision: 1, createdAt: 1, updatedAt: 1 };
+    const replay = { entityType: "highlight", operation: "upsert", deviceId: DEVICE, deviceRevision: 1, tagIds: [], threadIds: [] };
+    await expect(t.mutation(apply, { ...writeArgs, change: { ...replay,
+      highlight: { ...highlight, location: { version: 1, kind: "page", page: 2 } } } }))
+      .rejects.toThrow(/unsupported/);
+    const location = { version: 1, kind: "time", at: 10 };
+    await expect(t.mutation(apply, { ...writeArgs, change: { ...replay, highlight: { ...highlight, location } } }))
+      .resolves.toBe("applied");
+    expect(await t.run((ctx) => ctx.db.query("highlights").first())).toMatchObject({ location });
+    expect(await t.run((ctx) => ctx.db.query("books").first())).toMatchObject({ title: "A film", medium: "film", releaseYear: 2016 });
+    expect(await t.run((ctx) => ctx.db.query("dailyCandidates").first())).toMatchObject({ bookActive: false });
+  });
+
   it("replays, pulls and clears a typed quote location alongside the source anchor", async () => {
     const t = convexTest(schema, convexModules);
     await seedLibrary(t);

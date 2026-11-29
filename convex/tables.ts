@@ -1,3 +1,4 @@
+import { WORK_MEDIA } from "@leaflogue/contracts";
 import { highlightColourValidator, quoteLocationValidator } from "./libraryContracts";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
@@ -59,6 +60,14 @@ export const leaflogueTables = {
     language: v.optional(v.string()),
     isbn13: v.optional(v.string()),
     coverUrl: v.optional(v.string()),
+    // Rows created before multimedia have no medium and are books.
+    medium: v.optional(v.union(...WORK_MEDIA.map((medium) => v.literal(medium)))),
+    releaseYear: v.optional(v.number()),
+    details: v.optional(v.object({
+      version: v.optional(v.string()),
+      durationSeconds: v.optional(v.number()),
+      platforms: v.optional(v.array(v.string())),
+    })),
     status: readingStatus,
     completedOn: v.optional(v.string()),
     archived: v.boolean(),
@@ -75,6 +84,7 @@ export const leaflogueTables = {
     // The web shelf: live (not archived, not deleted) books only, so
     // tombstones never take places in its bounded read.
     .index("by_library_archived_deleted_and_id", ["libraryId", "archived", "deletedAt", "id"])
+    .index("by_library_archived_deleted_medium_and_id", ["libraryId", "archived", "deletedAt", "medium", "id"])
     .index("by_library_and_isbn13", ["libraryId", "isbn13"]),
 
   readingStatusEvents: defineTable({

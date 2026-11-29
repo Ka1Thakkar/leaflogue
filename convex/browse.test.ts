@@ -197,6 +197,26 @@ const updateNote = m<{ id: string; revision: number }>("runtime:updateNote");
 const deleteNote = m("runtime:deleteNote");
 
 describe("web parity with the other backends", () => {
+  it("keeps both legacy and explicit books on the shelf and excludes films", async () => {
+    const { t, owner, libraryId, first } = await library();
+    await t.run(async (ctx) => {
+      const orchard = await ctx.db.query("books").withIndex("by_library_and_id", (q) =>
+        q.eq("libraryId", libraryId).eq("id", ORCHARD)).unique();
+      const atlas = await ctx.db.query("books").withIndex("by_library_and_id", (q) =>
+        q.eq("libraryId", libraryId).eq("id", ATLAS)).unique();
+      const legacy = await ctx.db.query("books").withIndex("by_library_and_id", (q) =>
+        q.eq("libraryId", libraryId).eq("id", SHELVED)).unique();
+      if (!orchard || !atlas || !legacy) throw new Error("Expected the seeded books");
+      await ctx.db.patch(orchard._id, { medium: "film" });
+      await ctx.db.patch(atlas._id, { medium: "book" });
+      await ctx.db.patch(legacy._id, { archived: false });
+    });
+    expect((await owner.query(books, { libraryId })).map(({ id }) => id)).toEqual([ATLAS, SHELVED]);
+    expect(await owner.query(book, { libraryId, bookId: ORCHARD })).toBeNull();
+    expect(await owner.query(highlight, { libraryId, highlightId: first.id })).toBeNull();
+    expect(await owner.query(book, { libraryId, bookId: SHELVED })).toMatchObject({ id: SHELVED });
+  });
+
   it("keeps deleted books from crowding live ones off the shelf", async () => {
     const { t, owner, libraryId } = await library();
     // More tombstones than the shelf bound, all sorting before a live book.

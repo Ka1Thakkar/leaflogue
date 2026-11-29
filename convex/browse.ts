@@ -1,3 +1,4 @@
+import { isBookMedium } from "./workMetadata";
 import { MAX_NOTES_PER_HIGHLIGHT } from "@leaflogue/contracts";
 import { importedHighlightDiffers } from "@leaflogue/domain";
 import type {
@@ -84,10 +85,13 @@ export const books = query({
   args: { libraryId: v.string() },
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "read");
-    // Only live books are read, so deleted ones never crowd live ones out of the bound.
-    const shelf = await ctx.db.query("books")
-      .withIndex("by_library_archived_deleted_and_id", (q) => q.eq("libraryId", args.libraryId).eq("archived", false).eq("deletedAt", undefined))
-      .take(MAX_BOOKS + 1);
+    // Separate index ranges keep non-book works out of the bounded shelf reads.
+    const activeBooks = (medium: "book" | undefined) =>
+      ctx.db.query("books").withIndex("by_library_archived_deleted_medium_and_id", (q) =>
+        q.eq("libraryId", args.libraryId).eq("archived", false).eq("deletedAt", undefined).eq("medium", medium))
+        .take(MAX_BOOKS + 1);
+    const [olderBooks, explicitBooks] = await Promise.all([activeBooks(undefined), activeBooks("book")]);
+    const shelf = [...olderBooks, ...explicitBooks].sort((first, second) => first.id.localeCompare(second.id));
     if (shelf.length > MAX_BOOKS) tooLarge("books");
     const collectionLinks = await ctx.db.query("collectionBooks")
       .withIndex("by_library_and_collection", (q) => q.eq("libraryId", args.libraryId)).take(MAX_MEMBERSHIPS + 1);
@@ -106,7 +110,7 @@ export const book = query({
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "read");
     const found = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", args.bookId)).unique();
-    if (!found || found.deletedAt !== undefined) return null;
+    if (!found || !isBookMedium(found.medium) || found.deletedAt !== undefined) return null;
     const collectionIds = (await ctx.db.query("collectionBooks")
       .withIndex("by_library_and_book", (q) => q.eq("libraryId", args.libraryId).eq("bookId", found.id)).take(200)).map((row) => row.collectionId);
     const tagIds = (await ctx.db.query("bookTags")
@@ -147,7 +151,7 @@ async function passageView(ctx: Reader, libraryId: string, highlight: Highlight,
     owner = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", highlight.bookId)).unique();
     books.set(highlight.bookId, owner);
   }
-  if (!owner || owner.deletedAt !== undefined || owner.archived) return null;
+  if (!owner || !isBookMedium(owner.medium) || owner.deletedAt !== undefined || owner.archived) return null;
   const notes = await activeNotes(ctx, libraryId, highlight.id);
   const link = await ctx.db.query("importSourceAnnotations")
     .withIndex("by_library_and_highlight", (q) => q.eq("libraryId", libraryId).eq("highlightId", highlight.id)).first();
