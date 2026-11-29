@@ -224,7 +224,8 @@ export class LocalSync {
   ): SyncedChange | undefined {
     const query = type === "book" ? `${bookSelect} WHERE books.id = ?`
       : type === "highlight"
-        ? `SELECT id, book_id, text, colour, source_location, source_created_at, location_json, created_at, updated_at, revision, archived, deleted
+        ? `SELECT id, book_id, text, colour, source_location, source_created_at, location_json, created_at, updated_at, revision, archived, deleted,
+             (SELECT medium FROM books WHERE books.id = highlights.book_id) AS work_medium
            FROM highlights WHERE id = ?`
         : type === "note"
           ? `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision, deleted
@@ -285,7 +286,7 @@ export class LocalSync {
             collectionIds: organization?.collectionIds ?? [], tagIds: organization?.tagIds ?? [],
             statusEvents: statusEvents.map(mapReadingStatusEvent) };
     } else if (type === "highlight") {
-      const row = current as HighlightRow & { archived: number; deleted: number };
+      const row = current as HighlightRow & { archived: number; deleted: number; work_medium: WorkMedium };
       // SyncedChange has no archived passage, and replay would unarchive it on
       // every other device. Nothing in this build archives a passage, so this
       // is fail-closed protection for legacy rows rather than a normal path.
@@ -297,7 +298,7 @@ export class LocalSync {
         "SELECT thread_id FROM thread_highlights WHERE highlight_id = ? ORDER BY thread_id",
       ).all(id) as unknown as Array<{ thread_id: ThreadId }>;
       const location = row.deleted === 0 && typeof row.location_json === "string"
-        ? normalizeQuoteLocation("book", JSON.parse(row.location_json)) : undefined;
+        ? normalizeQuoteLocation(row.work_medium, JSON.parse(row.location_json)) : undefined;
       change = row.deleted === 1
         ? { entityType: "highlight", operation: "tombstone", ...claim, entityId: row.id as HighlightId, bookId: row.book_id as BookId }
         : { entityType: "highlight", operation: "upsert", ...claim, highlight: {
@@ -751,7 +752,8 @@ export class LocalSync {
     const previous = this.#database.prepare("SELECT text, source_location, location_json FROM highlights WHERE id = ?").get(entityId) as { text: string; source_location: string | null; location_json: string | null } | undefined;
     const text = requiredText(change.highlight.text, "Highlight", 100_000);
     const sourceLocation = optionalText(change.highlight.sourceLocation, 2_000);
-    const location = normalizeQuoteLocation("book", change.highlight.location);
+    const { medium } = this.#database.prepare("SELECT medium FROM books WHERE id = ?").get(bookId) as { medium: WorkMedium };
+    const location = normalizeQuoteLocation(medium, change.highlight.location);
     const locationJson = location ? JSON.stringify(location) : null;
     validIncomingEpoch(change.highlight.sourceCreatedAt, true);
     const revision = replicaRevision(current?.revision, change.deviceRevision, change.highlight.revision);

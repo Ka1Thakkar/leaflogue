@@ -145,6 +145,22 @@ describe("work metadata sync (provider confirmed)", () => {
     expect(() => library.resolvePendingSyncChanges(100)).toThrow("Multimedia sync requires");
   });
 
+  it("sends and applies a film quote's time location, checked against the film's medium", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const at = { version: 1, kind: "time", at: 754, speaker: "Louise" } as const;
+    const quote = library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilization.", location: at });
+    const sent = ledger.resolvePendingSyncChanges(100).changes.find(({ change }) => change.entityType === "highlight")?.change;
+    expect(sent).toMatchObject({ highlight: { id: quote.id, location: at } });
+
+    const incoming = { ...sent!, deviceId: remoteDevice, deviceRevision: 9,
+      highlight: { ...(sent as { highlight: object }).highlight, location: { version: 1, kind: "time", at: 800 } } } as never;
+    expect(ledger.applyIncomingSyncedChange({ change: incoming, sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) })).toBe("applied");
+    expect(library.getWorkContents(film.id)?.highlights).toEqual([expect.objectContaining({ id: quote.id, location: { version: 1, kind: "time", at: 800 } })]);
+  });
+
   it("applies an incoming film and refuses to change its medium or drop its metadata through sync", () => {
     using library = new LocalLibrary(":memory:");
     const ledger = library.syncLedgerFor(capable);
