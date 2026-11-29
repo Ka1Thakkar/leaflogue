@@ -1,6 +1,6 @@
 import type { DataModelFromSchemaDefinition, DocumentByName, GenericMutationCtx, MutationBuilder } from "convex/server";
 import { internalMutationGeneric } from "convex/server";
-import { normalizeOrganizationName } from "@leaflogue/contracts";
+import { normalizeOrganizationName, organizationName, organizationOptionalText, requireRevision } from "@leaflogue/contracts";
 import {
   collectionValidator,
   createCollectionArgs,
@@ -35,7 +35,7 @@ export const createCollection = internalMutation({
     const id = requiredId(args.id);
     const name = organizationName(args.name, "Collection", 120);
     const normalizedName = normalizeOrganizationName(name);
-    const description = optionalText(args.description, "Collection description", 2_000);
+    const description = organizationOptionalText(args.description, "Collection description", 2_000);
     const library = await requireLibrary(ctx, args.libraryId);
     const existing = await findCollection(ctx, args.libraryId, id);
     if (existing) {
@@ -62,7 +62,7 @@ export const updateCollection = internalMutation({
     requireRevision(args.expectedRevision, "Collection");
     const name = organizationName(args.name, "Collection", 120);
     const normalizedName = normalizeOrganizationName(name);
-    const description = optionalText(args.description, "Collection description", 2_000);
+    const description = organizationOptionalText(args.description, "Collection description", 2_000);
     const [library, collection] = await Promise.all([requireLibrary(ctx, args.libraryId), findCollection(ctx, args.libraryId, args.id)]);
     if (!collection || collection.deletedAt !== undefined || collection.revision !== args.expectedRevision) throw new Error("Collection changed elsewhere or no longer exists");
     await requireAvailableCollectionName(ctx, args.libraryId, normalizedName, collection._id);
@@ -108,7 +108,7 @@ export const createTag = internalMutation({
     const id = requiredId(args.id);
     const name = organizationName(args.name, "Tag", 80);
     const normalizedName = normalizeOrganizationName(name);
-    const color = optionalText(args.color, "Tag color", 32);
+    const color = organizationOptionalText(args.color, "Tag color", 32);
     const library = await requireLibrary(ctx, args.libraryId);
     const existing = await findTag(ctx, args.libraryId, id);
     if (existing) {
@@ -132,7 +132,7 @@ export const updateTag = internalMutation({
     requireRevision(args.expectedRevision, "Tag");
     const name = organizationName(args.name, "Tag", 80);
     const normalizedName = normalizeOrganizationName(name);
-    const color = optionalText(args.color, "Tag color", 32);
+    const color = organizationOptionalText(args.color, "Tag color", 32);
     const [library, tag] = await Promise.all([requireLibrary(ctx, args.libraryId), findTag(ctx, args.libraryId, args.id)]);
     if (!tag || tag.deletedAt !== undefined || tag.revision !== args.expectedRevision) throw new Error("Tag changed elsewhere or no longer exists");
     await requireAvailableTagName(ctx, args.libraryId, normalizedName, tag._id);
@@ -281,7 +281,4 @@ async function requireAvailableTagName(ctx: MutationContext, libraryId: string, 
 function mapCollection(value: DocumentByName<DataModel, "collections">) { return { id: value.id, name: value.name, ...(value.description ? { description: value.description } : {}), bookCount: value.bookCount, createdAt: value.createdAt, updatedAt: value.updatedAt, revision: value.revision }; }
 function mapTag(value: DocumentByName<DataModel, "tags">) { return { id: value.id, name: value.name, ...(value.color ? { color: value.color } : {}), bookCount: value.bookCount, highlightCount: value.highlightCount, createdAt: value.createdAt, updatedAt: value.updatedAt, revision: value.revision }; }
 function requiredId(value: string) { if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value)) throw new Error("Entity ID is invalid"); return value; }
-function organizationName(value: string, label: string, maximum: number) { const name = value.trim().replace(/\s+/gu, " "); if (!name) throw new Error(`${label} name is required`); if (name.length > maximum || normalizeOrganizationName(name).length > maximum) throw new Error(`${label} name is too long`); return name; }
-function optionalText(value: string | undefined, label: string, maximum: number) { if (value === undefined) return undefined; const text = value.trim(); if (text.length > maximum) throw new Error(`${label} is too long`); return text || undefined; }
-function requireRevision(value: number, label: string) { if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${label} revision is invalid`); }
 function requireBounded(length: number, maximum: number) { if (length > maximum) throw new Error("Organization change exceeds the safe Convex transaction limit"); }

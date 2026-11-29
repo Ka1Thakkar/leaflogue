@@ -4,7 +4,8 @@ import type { GenericId } from "convex/values";
 import { v } from "convex/values";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
 import {
-  causallySuperseded, dailySelectionWins, isUuid, optionalText, requiredNote, requiredText, requireRevision, syncedParentBookId,
+  causallySuperseded, dailySelectionWins, isUuid, optionalText, organizationName, requiredNote, requiredText, requireRevision, syncedBody,
+  syncedEntityId, syncedParentBookId,
 } from "@leaflogue/contracts";
 import type { ReadingStatusEvent, SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
 import { validateCompletionDate } from "@leaflogue/domain";
@@ -1446,26 +1447,8 @@ async function blockHighlightProjection(
   else await ctx.db.insert("highlightProjectionBlocks", { libraryId, highlightId, operation, targetBookId, createdAt: now });
 }
 
-function syncedEntityId(change: SyncedChange): string {
-  if (change.operation === "tombstone") return change.entityId;
-  if (change.entityType === "book") return change.book.id;
-  if (change.entityType === "highlight") return change.highlight.id;
-  if (change.entityType === "note") return change.note.id;
-  if (change.entityType === "collection") return change.collection.id;
-  if (change.entityType === "tag") return change.tag.id;
-  if (change.entityType === "thread") return change.thread.id;
-  return change.dailySelection.id;
-}
-
 function isAnnotationChange(change: SyncedChange): change is AnnotationChange {
   return change.entityType === "highlight" || change.entityType === "note";
-}
-
-function syncedBody(change: SyncedChange): string | undefined {
-  if (change.operation === "tombstone" || !isAnnotationChange(change)) return undefined;
-  return change.entityType === "highlight"
-    ? requiredText(change.highlight.text, "Highlight", 100_000)
-    : requiredNote(change.note.markdown);
 }
 
 function validateSyncedReferences(change: SyncedChange): void {
@@ -1821,11 +1804,4 @@ function annotationBytes(...values: Array<string | undefined>): number {
   return 512 + values.reduce((total, value) => total + (value ? new TextEncoder().encode(value).byteLength : 0), 0);
 }
 
-/** Matches the interactive organization-name grammar in `organization.ts`. */
-function organizationName(value: string, label: string, maximum: number): string {
-  const name = value.trim().replace(/\s+/gu, " ");
-  if (!name) throw new Error(`${label} name is required`);
-  if (name.length > maximum || normalizeOrganizationName(name).length > maximum) throw new Error(`${label} name is too long`);
-  return name;
-}
 

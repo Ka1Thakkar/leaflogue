@@ -18,6 +18,24 @@ export function normalizeOrganizationName(value: string): string {
   return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 }
 
+/** A collection, tag or thread name as stored: spaces collapsed, required, and within `maximum` both raw and normalized. */
+export function organizationName(value: string, label: string, maximum: number): string {
+  const name = value.trim().replace(/\s+/gu, " ");
+  if (!name) throw new Error(`${label} name is required`);
+  if (name.length > maximum || normalizeOrganizationName(name).length > maximum) {
+    throw new Error(`${label} name is too long`);
+  }
+  return name;
+}
+
+/** An optional organization description: trimmed, and absent when blank. */
+export function organizationOptionalText(value: string | undefined, label: string, maximum: number): string | undefined {
+  if (value === undefined) return undefined;
+  const text = value.trim();
+  if (text.length > maximum) throw new Error(`${label} is too long`);
+  return text || undefined;
+}
+
 export interface FeatureFlags {
   readonly ai: boolean;
   readonly metadata: boolean;
@@ -918,6 +936,29 @@ export function syncedParentBookId(change: SyncedChange): BookId | undefined {
   return undefined;
 }
 
+/** The identity of the entity a replayed change writes or deletes. */
+export function syncedEntityId(change: SyncedChange): string {
+  if (change.operation === "tombstone") return change.entityId;
+  if (change.entityType === "book") return change.book.id;
+  if (change.entityType === "highlight") return change.highlight.id;
+  if (change.entityType === "note") return change.note.id;
+  if (change.entityType === "collection") return change.collection.id;
+  if (change.entityType === "tag") return change.tag.id;
+  if (change.entityType === "thread") return change.thread.id;
+  return change.dailySelection.id;
+}
+
+/**
+ * The reader's own writing a change carries, validated: a passage's text or a
+ * note's Markdown. These are the bodies sync never discards silently (ADR 0005).
+ */
+export function syncedBody(change: SyncedChange): string | undefined {
+  if (change.operation === "tombstone" || (change.entityType !== "highlight" && change.entityType !== "note")) return undefined;
+  return change.entityType === "highlight"
+    ? requiredText(change.highlight.text, "Highlight", 100_000)
+    : requiredNote(change.note.markdown);
+}
+
 /**
  * Whether a replayed change took effect. "superseded" is an ordinary outcome,
  * not a failure: a delivery that arrives twice, or after a change that already
@@ -1079,7 +1120,7 @@ export interface ImportPreview {
 
 export { IMPORT_PROVIDERS, IMPORT_PROVIDER_NAMES, isImportProvider, suggestedImportSourceName } from "./import-providers";
 export { causallySuperseded, isCanonicalUuid, isUuid, optionalText, requiredNote, requiredText, requireRevision } from "./validation";
-import { isCanonicalUuid, isUuid } from "./validation";
+import { isCanonicalUuid, isUuid, requiredNote, requiredText } from "./validation";
 export type { ImportProvider } from "./import-providers";
 import type { ImportProvider } from "./import-providers";
 

@@ -1,5 +1,6 @@
 import {
-  causallySuperseded, isUuid, normalizeHighlightColour, optionalText, requiredNote, requiredText, requireRevision, syncedParentBookId,
+  causallySuperseded, isUuid, normalizeHighlightColour, optionalText, organizationName, organizationOptionalText, requiredNote, requiredText,
+  requireRevision, syncedBody, syncedEntityId, syncedParentBookId,
 } from "@leaflogue/contracts";
 import { chmodSync, constants as fsConstants, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -4261,23 +4262,6 @@ function validSyncIds(value: readonly string[]): boolean {
     new Set(value).size === value.length && value.every(isUuid);
 }
 
-function syncedEntityId(change: SyncedChange): string {
-  if (change.operation === "tombstone") return change.entityId;
-  if (change.entityType === "book") return change.book.id;
-  if (change.entityType === "highlight") return change.highlight.id;
-  if (change.entityType === "note") return change.note.id;
-  if (change.entityType === "collection") return change.collection.id;
-  if (change.entityType === "tag") return change.tag.id;
-  if (change.entityType === "thread") return change.thread.id;
-  return change.dailySelection.id;
-}
-
-function syncedBody(change: SyncedChange): string | undefined {
-  if (change.operation === "tombstone" || (change.entityType !== "highlight" && change.entityType !== "note")) return undefined;
-  return change.entityType === "highlight"
-    ? requiredText(change.highlight.text, "Highlight", 100_000)
-    : requiredNote(change.note.markdown);
-}
 
 function incomingWriterWins(
   change: SyncedChange,
@@ -4413,22 +4397,6 @@ function deviceIdentityForLibrary(path: string): string {
 function importedNoteBody(value: string | undefined): string | undefined {
   const body = value?.trim();
   return body ? body : undefined;
-}
-
-function organizationName(value: string, label: string, maximum: number): string {
-  const name = value.trim().replace(/\s+/gu, " ");
-  if (!name) throw new Error(`${label} name is required`);
-  if (name.length > maximum || normalizeOrganizationName(name).length > maximum) {
-    throw new Error(`${label} name is too long`);
-  }
-  return name;
-}
-
-function organizationOptionalText(value: string | undefined, label: string, maximum: number): string | undefined {
-  if (value === undefined) return undefined;
-  const text = value.trim();
-  if (text.length > maximum) throw new Error(`${label} is too long`);
-  return text || undefined;
 }
 
 export { applyMigrations, latestSchemaVersion, migrations } from "./migrations";
