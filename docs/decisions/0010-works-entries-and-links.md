@@ -101,7 +101,13 @@ available. Opened files are read in place and never copied into the library.
   The set is a synced library setting (maintainer decision): daily picks
   already sync, and a device-only filter would let another device's pick
   override it. Library settings do not sync today, so this adds one small
-  synced entity for library-scoped settings, with last writer wins.
+  synced entity for library-scoped settings, with last writer wins. The config
+  file stays the place to edit it, like every other setting: the app mirrors the
+  synced value into `config.json`, and a hand edit there becomes the new synced
+  value.
+- Every other new setting (lookup switches, provider keys, cache limits) lives
+  only in `config.json` on that device, as settings do today, and stays
+  editable by hand.
 - Statistics: book metrics and saved widgets are unchanged. Add "finished this
   year" per medium from status events, plus quote and reflection counts by
   medium. No streaks, watch time or play time.
