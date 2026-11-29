@@ -1,0 +1,115 @@
+import { WORK_MEDIA, type NewWork, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
+import { normalizeLibraryMetadata } from "./book-metadata";
+
+function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly WorkStatusOption[] {
+  return Object.freeze(Object.entries(labels).map(([value, label]) => Object.freeze({ value: value as ReadingStatus, label })));
+}
+
+function adapter<const T extends WorkAdapter>(value: T): T {
+  for (const field of value.detailFields) Object.freeze(field);
+  Object.freeze(value.detailFields);
+  Object.freeze(value.capabilities);
+  return Object.freeze(value);
+}
+
+const VERSION = { key: "version", label: "Version", kind: "text" } as const;
+const DURATION = { key: "durationSeconds", label: "Duration", kind: "duration" } as const;
+const PLATFORMS = { key: "platforms", label: "Platforms", kind: "platforms" } as const;
+
+/** Every supported medium has exactly one stateless policy, checked when the registry changes. */
+const WORK_ADAPTERS = Object.freeze({
+  book: adapter({ medium: "book", detailFields: [], label: "Book", plural: "Books", creatorLabel: "Author",
+    statuses: statuses({ unread: "Want to read", reading: "Reading", finished: "Read", paused: "Paused" }),
+    capabilities: { reader: true, calibre: true, dialogue: false, lyrics: false } }),
+  film: adapter({ medium: "film", detailFields: [VERSION, DURATION], label: "Film", plural: "Films", creatorLabel: "Director",
+    statuses: statuses({ unread: "Want to watch", finished: "Watched" }),
+    capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
+  show: adapter({ medium: "show", detailFields: [VERSION], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
+    statuses: statuses({ unread: "Want to watch", reading: "Watching", finished: "Watched", paused: "On hold" }),
+    capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
+  episode: adapter({ medium: "episode", detailFields: [VERSION, DURATION], label: "Episode", plural: "Episodes", creatorLabel: "Director",
+    statuses: statuses({}), capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
+  album: adapter({ medium: "album", detailFields: [VERSION], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
+    statuses: statuses({ unread: "Want to listen", reading: "Listening", finished: "Listened", paused: "On hold" }),
+    capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
+  recording: adapter({ medium: "recording", detailFields: [VERSION, DURATION], label: "Song", plural: "Songs", creatorLabel: "Artist",
+    statuses: statuses({}), capabilities: { reader: false, calibre: false, dialogue: false, lyrics: true } }),
+  game: adapter({ medium: "game", detailFields: [VERSION, PLATFORMS], label: "Game", plural: "Games", creatorLabel: "Studio",
+    statuses: statuses({ unread: "Want to play", reading: "Playing", finished: "Finished", paused: "On hold" }),
+    capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
+} satisfies { readonly [M in WorkMedium]: WorkAdapter<M> });
+
+/** An untrusted medium never indexes Object.prototype or silently becomes a book. */
+export function getWorkAdapter<M extends WorkMedium>(medium: M): WorkAdapter<M>;
+export function getWorkAdapter(medium: unknown): WorkAdapter;
+export function getWorkAdapter(medium: unknown): WorkAdapter {
+  if (typeof medium !== "string" || !Object.hasOwn(WORK_ADAPTERS, medium)) throw new Error("Choose a supported work medium");
+  return WORK_ADAPTERS[medium as WorkMedium];
+}
+
+export function listWorkAdapters(): readonly WorkAdapter[] {
+  return Object.freeze(WORK_MEDIA.map((medium) => getWorkAdapter(medium)));
+}
+
+function record(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`${label} is invalid`);
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown, label: string, maximum: number): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error(`${label} is invalid`);
+  const normalized = value.normalize("NFC").trim().replace(/\s+/gu, " ");
+  if (normalized.length > maximum) throw new Error(`${label} is too long`);
+  return normalized || undefined;
+}
+
+/** Validate editor/import metadata before any persistence adapter sees it. */
+export function normalizeWorkMetadata<M extends WorkMedium>(input: NewWork<M>): WorkMetadata<M>;
+export function normalizeWorkMetadata(input: unknown): WorkMetadata;
+export function normalizeWorkMetadata(input: unknown): WorkMetadata {
+  const value = record(input, "Work metadata");
+  const policy = getWorkAdapter(value.medium);
+  const common = ["medium", "title", "authors", "description", "language", "coverUrl", "releaseYear", "details"];
+  const bookFields = ["publisher", "series", "seriesNumber", "isbn13"];
+  const allowed = new Set(policy.medium === "book" ? [...common, ...bookFields] : common);
+  if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("Work metadata contains fields unsupported by its medium");
+  if (typeof value.title !== "string") throw new Error("Work title is required");
+  if (value.authors !== undefined && (!Array.isArray(value.authors) || !value.authors.every((author) => typeof author === "string"))) {
+    throw new Error("Work creators are invalid");
+  }
+  for (const field of ["description", "language", "coverUrl", ...bookFields]) {
+    if (value[field] !== undefined && typeof value[field] !== "string") throw new Error(`Work ${field} is invalid`);
+  }
+  const metadata = normalizeLibraryMetadata({
+    title: value.title,
+    authors: (value.authors ?? []) as readonly string[],
+    ...Object.fromEntries(["description", "language", "coverUrl", ...bookFields].filter((field) => value[field] !== undefined).map((field) => [field, value[field]])),
+  }, "Work");
+  if (value.releaseYear !== undefined && (typeof value.releaseYear !== "number" || !Number.isInteger(value.releaseYear) || value.releaseYear < 1 || value.releaseYear > 9999)) {
+    throw new Error("Release year must be between 1 and 9999");
+  }
+  const incomingDetails = value.details === undefined ? {} : record(value.details, "Work details");
+  const fields = policy.detailFields;
+  if (Object.keys(incomingDetails).some((key) => !fields.some((field) => field.key === key))) throw new Error("Work details contain fields unsupported by its medium");
+  const details: Record<string, string | number | readonly string[]> = {};
+  for (const field of fields) {
+    const candidate = incomingDetails[field.key];
+    if (candidate === undefined) continue;
+    if (field.kind === "text") {
+      const normalized = text(candidate, field.label, 500);
+      if (normalized !== undefined) details[field.key] = normalized;
+    } else if (field.kind === "duration") {
+      if (typeof candidate !== "number" || !Number.isSafeInteger(candidate) || candidate < 1) throw new Error("Duration must be a positive number of seconds");
+      details[field.key] = candidate;
+    } else {
+      if (!Array.isArray(candidate) || candidate.length > 50) throw new Error("Platforms are invalid");
+      const platforms = [...new Set(candidate.map((platform) => {
+        if (typeof platform !== "string") throw new Error("Platform is invalid");
+        return text(platform, "Platform", 200);
+      }).filter((platform): platform is string => platform !== undefined))];
+      if (platforms.length > 0) details[field.key] = platforms;
+    }
+  }
+  return { ...metadata, medium: policy.medium, ...(value.releaseYear !== undefined ? { releaseYear: value.releaseYear } : {}), details } as WorkMetadata;
+}

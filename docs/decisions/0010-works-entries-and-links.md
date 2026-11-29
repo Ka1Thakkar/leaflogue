@@ -1,7 +1,9 @@
 # ADR 0010: works, entries and links for multimedia
 
 Status: accepted by the maintainer on 29 November 2026. Applies to
-`feat/multimedia-library`; nothing is implemented yet.
+`feat/multimedia-library`. SQLite migration 22, book-only read scoping, the Work
+contracts and the typed medium adapter registry are implemented. Work persistence,
+new sync entities and the multimedia UI remain later steps.
 
 ## Context
 
@@ -44,6 +46,12 @@ Every ID and foreign key stays as it is, in all three backends.
   the database (reader sidecars, Calibre links) is detached, not deleted.
 - Contracts gain `Work` with `medium`; `Book` remains `Work & { medium: "book" }`
   so current book code keeps its type.
+- During the staged build, `Book` remains the existing book read/transport
+  projection. The new discriminated `Work` contract shares its identity and
+  metadata fields, and excludes book-only fields on other media. Narrowing the
+  existing Book transport to include `medium` must ship with the coordinated
+  sync contract 25 change (step 5), rather than changing one side of the protocol
+  in this contracts-only step. There is no runtime fallback or conversion layer.
 - Physical names (`books`, `book_id`) stay. Renaming them touches every query in
   three backends for no user benefit. The contracts and UI say Work.
 

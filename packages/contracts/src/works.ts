@@ -1,0 +1,79 @@
+import type { Book, BookId, ReadingStatus } from "./index";
+
+/** Work identities use the existing library root; links never allocate another book identity. */
+export type WorkId = BookId;
+export const WORK_MEDIA = Object.freeze(["book", "film", "show", "episode", "album", "recording", "game"] as const);
+export type WorkMedium = typeof WORK_MEDIA[number];
+export type ChildWorkMedium = "episode" | "recording";
+
+export interface WorkDetailsByMedium {
+  readonly book: Readonly<Record<string, never>>;
+  readonly film: { readonly version?: string; readonly durationSeconds?: number };
+  readonly show: { readonly version?: string };
+  readonly episode: { readonly version?: string; readonly durationSeconds?: number };
+  readonly album: { readonly version?: string };
+  readonly recording: { readonly version?: string; readonly durationSeconds?: number };
+  readonly game: { readonly version?: string; readonly platforms?: readonly string[] };
+}
+
+type BookFields = Pick<Book, "publisher" | "series" | "seriesNumber" | "isbn13">;
+type MediumBookFields<M extends WorkMedium> = M extends "book" ? BookFields : { readonly [K in keyof BookFields]?: never };
+type SharedMetadata = Pick<Book, "title" | "authors" | "description" | "language" | "coverUrl">;
+
+/** `authors` holds the creators, with the role named by the medium's adapter. */
+export type WorkMetadata<M extends WorkMedium = WorkMedium> = {
+  [K in M]: SharedMetadata & MediumBookFields<K> & {
+    readonly medium: K;
+    readonly releaseYear?: number;
+    readonly details: WorkDetailsByMedium[K];
+  }
+}[M];
+
+/** Input to the shared work editor; omitted creators/details normalize to empty values. */
+export type NewWork<M extends WorkMedium = WorkMedium> = {
+  [K in M]: Omit<WorkMetadata<K>, "authors" | "details"> & {
+    readonly authors?: readonly string[];
+    readonly details?: WorkDetailsByMedium[K];
+  }
+}[M];
+
+type WorkIdentity = Pick<Book, "id" | "archived" | "createdAt" | "updatedAt" | "revision" | "highlightCount">;
+export type Work<M extends WorkMedium = WorkMedium> = {
+  [K in M]: WorkIdentity & WorkMetadata<K> & (K extends ChildWorkMedium
+    ? { readonly status?: never; readonly completedOn?: never }
+    : Pick<Book, "status" | "completedOn">)
+}[M];
+
+export interface WorkStatusOption {
+  readonly value: ReadingStatus;
+  readonly label: string;
+}
+
+export type WorkDetailField<M extends WorkMedium = WorkMedium> = M extends "book" ? never : M extends WorkMedium ? {
+  [K in keyof WorkDetailsByMedium[M]]-?: {
+    readonly key: K;
+    readonly label: string;
+    readonly kind: NonNullable<WorkDetailsByMedium[M][K]> extends string ? "text"
+      : NonNullable<WorkDetailsByMedium[M][K]> extends number ? "duration"
+        : NonNullable<WorkDetailsByMedium[M][K]> extends readonly string[] ? "platforms" : never;
+  }
+}[keyof WorkDetailsByMedium[M]] : never;
+
+/** Medium policy only: transports, persistence and UI components are shared by callers. */
+interface WorkAdapterDefinition<M extends WorkMedium> {
+  readonly medium: M;
+  readonly label: string;
+  readonly plural: string;
+  readonly creatorLabel: string;
+  readonly statuses: readonly WorkStatusOption[];
+  readonly detailFields: readonly WorkDetailField<M>[];
+  readonly childMedium?: M extends "show" ? "episode" : M extends "album" ? "recording" : never;
+  readonly capabilities: {
+    readonly reader: boolean;
+    readonly calibre: boolean;
+    readonly dialogue: boolean;
+    readonly lyrics: boolean;
+  };
+}
+
+export type WorkAdapter<M extends WorkMedium = WorkMedium> = { [K in M]: WorkAdapterDefinition<K> }[M];
