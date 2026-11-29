@@ -3472,6 +3472,41 @@ describe("works for every medium (schema 22, ADR 0010)", () => {
     } finally { database.close(); }
   });
 
+  it("relates works across any media, like a book series, its films and a show", () => {
+    const database = migratedDatabase();
+    const book1 = "a1000000-0000-4000-8000-000000000000";
+    const book2 = "a2000000-0000-4000-8000-000000000000";
+    const film1 = "b1000000-0000-4000-8000-000000000000";
+    const show = "c1000000-0000-4000-8000-000000000000";
+    const album = "d1000000-0000-4000-8000-000000000000";
+    const game = "e1000000-0000-4000-8000-000000000000";
+    const link = database.prepare(`INSERT INTO work_links (id, kind, from_work_id, to_work_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 1, 1)`);
+    let n = 0;
+    const id = () => `f${String(++n).padStart(7, "0")}-0000-4000-8000-000000000000`;
+    try {
+      addWork(database, book1, "Harry Potter and the Philosopher's Stone", "book");
+      addWork(database, book2, "Harry Potter and the Chamber of Secrets", "book");
+      addWork(database, film1, "Harry Potter and the Philosopher's Stone", "film");
+      addWork(database, show, "Harry Potter", "show");
+      addWork(database, album, "Harry Potter and the Philosopher's Stone (Soundtrack)", "album");
+      addWork(database, game, "Hogwarts Legacy", "game");
+
+      link.run(id(), "sequel", book2, book1);
+      link.run(id(), "adaptation", film1, book1);
+      link.run(id(), "adaptation", show, book1);
+      link.run(id(), "same-story", film1 < show ? film1 : show, film1 < show ? show : film1);
+      link.run(id(), "series", album < film1 ? album : film1, album < film1 ? film1 : album);
+      link.run(id(), "series", book1 < game ? book1 : game, book1 < game ? game : book1);
+
+      const related = database.prepare(`SELECT count(*) AS n FROM work_links
+        WHERE deleted_at IS NULL AND (from_work_id = ? OR to_work_id = ?)`).get(book1, book1);
+      expect(related).toEqual({ n: 4 });
+      expect(database.prepare("SELECT DISTINCT b.medium FROM work_links l JOIN books b ON b.id IN (l.from_work_id, l.to_work_id) ORDER BY 1").all()
+        .map((row) => (row as { medium: string }).medium)).toEqual(["album", "book", "film", "game", "show"]);
+    } finally { database.close(); }
+  });
+
   it("lets a reflection join threads and tags, and leaves them when it is removed", () => {
     const database = migratedDatabase();
     const thread = "40000000-0000-4000-8000-000000000000";
