@@ -1,6 +1,6 @@
 import {
   causallySuperseded, isCanonicalUuid, normalizeHighlightColour, optionalText, organizationName, organizationOptionalText, requiredNote,
-  requiredText, requireRevision, syncedBody, syncedEntityId, syncedParentBookId,
+  requiredText, requireRevision, syncedBody, syncedEntityId, syncedLinkedWorkIds, syncedParentBookId, earlierCreatedWins, SYNC_ENTITY_TYPES,
 } from "@leaflogue/contracts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
@@ -65,9 +65,12 @@ import type {
   UpdateNote,
   UpdateTag,
   UpdateThread,
+  WorkLink,
+  WorkLinkId,
+  WorkMedium,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeSyncedWork, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -191,7 +194,7 @@ interface SyncedStateRow extends Record<string, unknown> {
 /** PostgreSQL keeps its whole change history, so its cursor generation never advances. */
 export const POSTGRES_SYNC_GENERATION = 1;
 
-function syncedStateQuery(entityType: "book" | "highlight" | "note" | "collection" | "tag" | "thread", table: string, columns: string): string {
+function syncedStateQuery(entityType: Exclude<SyncEntityType, "daily-selection">, table: string, columns: string): string {
   return `
     SELECT ids.id::text AS entity_id, entity.id::text AS id, entity.deleted_at IS NOT NULL AS deleted, ${columns},
       floor(extract(epoch FROM entity.created_at) * 1000)::bigint AS created_at_ms,
@@ -249,6 +252,8 @@ const SYNCED_STATE_QUERIES = {
   thread: syncedStateQuery("thread", "threads", `entity.name, entity.description,
       (SELECT count(*) FROM leaflogue.thread_highlights AS links
        WHERE links.library_id = $1 AND links.thread_id = entity.id) AS passage_count`),
+  "work-link": syncedStateQuery("work-link", "work_links", `entity.kind, entity.from_work_id::text AS from_work_id,
+      entity.to_work_id::text AS to_work_id, entity.season, entity.number, entity.disc, entity.position`),
   "daily-selection": `
     SELECT ids.id::text AS entity_id, entity.id::text AS id, false AS deleted,
       entity.local_day::text AS local_day, entity.timezone, entity.highlight_id::text AS highlight_id,
@@ -276,6 +281,7 @@ const WEB_CLAIM_TABLES: Readonly<Record<SyncEntityType, string>> = {
   tag: "tags",
   thread: "threads",
   "daily-selection": "daily_selections",
+  "work-link": "work_links",
 };
 
 const clientTransactionTails = new WeakMap<PostgresClient, Promise<void>>();
@@ -360,6 +366,11 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
           return "superseded";
         }
       }
+      const linkedWorkIds = syncedLinkedWorkIds(change);
+      if (linkedWorkIds.length > 0 && (await this.#client.query(`
+        SELECT 1 FROM leaflogue.books WHERE library_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NOT NULL
+        UNION ALL SELECT 1 FROM leaflogue.sync_tombstones WHERE library_id = $1 AND entity_type = 'book' AND entity_id = ANY($2::uuid[]) LIMIT 1
+      `, [this.#libraryId, linkedWorkIds])).rows.length > 0) return "superseded";
       // Claiming the entity and writing it share one transaction, so a change
       // that loses the claim never touches the row.
       const claim = await this.#client.query(`
@@ -404,6 +415,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       if (change.entityType === "tag") return this.#applySyncedTag(change);
       if (change.entityType === "thread") return this.#applySyncedThread(change);
       if (change.entityType === "daily-selection") return this.#applySyncedDailySelection(change);
+      if (change.entityType === "work-link") return this.#applySyncedWorkLink(change);
 
       if (change.operation === "tombstone") {
         const revision = await this.#tombstoneBook(entityId);
@@ -500,7 +512,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         checkpoint: row.checkpoint,
       }));
       const states = new Map<string, SyncedChange | undefined>();
-      for (const entityType of ["book", "highlight", "note", "collection", "tag", "thread", "daily-selection"] as const) {
+      for (const entityType of SYNC_ENTITY_TYPES) {
         const ids = [...new Set(changes.filter((change) => change.entityType === entityType).map(({ entityId }) => entityId))];
         if (ids.length === 0) continue;
         const result = await this.#client.query<SyncedStateRow>(SYNCED_STATE_QUERIES[entityType], [this.#libraryId, ids]);
@@ -864,6 +876,73 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
     return "applied";
   }
 
+  /**
+   * Two devices can link the same works, or file one episode under two shows,
+   * while offline. The earlier link keeps the slot and the other is retired,
+   * the same rule every desktop applies, whichever arrives first.
+   */
+  async #applySyncedWorkLink(change: Extract<SyncedChange, { entityType: "work-link" }>): Promise<SyncedChangeOutcome> {
+    const entityId = syncedEntityId(change);
+    if (change.operation === "tombstone") {
+      await this.#retireSyncedWorkLink(entityId, false);
+      return "applied";
+    }
+    const incoming = change.link;
+    const media = new Map((await this.#client.query<{ id: string; medium: WorkMedium }>(`
+      SELECT id::text AS id, medium FROM leaflogue.books
+      WHERE library_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL FOR UPDATE
+    `, [this.#libraryId, [incoming.fromWorkId, incoming.toWorkId]])).rows.map((row) => [row.id, row.medium]));
+    const fromMedium = media.get(incoming.fromWorkId);
+    const toMedium = media.get(incoming.toWorkId);
+    if (!fromMedium || !toMedium) throw new Error("Synced link's works no longer exist");
+    const link = normalizeWorkLinkBetween(incoming, fromMedium, toMedium);
+    const claim = { id: entityId, createdAt: validEpoch(incoming.createdAt)! };
+    const occupants = (await this.#client.query<{ id: string; created_at_ms: number | string }>(`
+      SELECT id::text AS id, floor(extract(epoch FROM created_at) * 1000)::bigint AS created_at_ms
+      FROM leaflogue.work_links
+      WHERE library_id = $1 AND deleted_at IS NULL AND id <> $2
+        AND ((kind = $3 AND from_work_id = $4 AND to_work_id = $5)
+          OR ($3 = 'contains' AND kind = 'contains' AND $6 = 'episode' AND to_work_id = $5))
+      FOR UPDATE
+    `, [this.#libraryId, entityId, link.kind, link.fromWorkId, link.toWorkId, toMedium])).rows;
+    if (occupants.some((occupant) => !earlierCreatedWins(claim, { id: occupant.id, createdAt: Number(occupant.created_at_ms) }))) {
+      await this.#retireSyncedWorkLink(entityId, true);
+      return "applied";
+    }
+    for (const occupant of occupants) await this.#retireSyncedWorkLink(occupant.id, true);
+    const written = await this.#client.query<{ revision: number | string }>(`
+      INSERT INTO leaflogue.work_links
+        (library_id, id, kind, from_work_id, to_work_id, season, number, disc, position, revision, created_at, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1, to_timestamp($10::double precision / 1000.0), now())
+      ON CONFLICT (library_id, id) DO UPDATE SET
+        kind = excluded.kind, from_work_id = excluded.from_work_id, to_work_id = excluded.to_work_id,
+        season = excluded.season, number = excluded.number, disc = excluded.disc, position = excluded.position,
+        deleted_at = NULL, revision = leaflogue.work_links.revision + 1, updated_at = now()
+      RETURNING revision
+    `, [this.#libraryId, entityId, link.kind, link.fromWorkId, link.toWorkId, link.season ?? null, link.number ?? null,
+      link.disc ?? null, link.position ?? null, claim.createdAt]);
+    const revision = Number(written.rows[0]?.revision);
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("Synced link could not be written");
+    await this.#clearSyncedTombstone("work-link", entityId);
+    await this.#recordChange("work-link", entityId, revision);
+    return "applied";
+  }
+
+  /** A link that lost its slot keeps a tombstone claim, so pulls express the retirement and it never comes back. */
+  async #retireSyncedWorkLink(id: string, lostSlot: boolean): Promise<void> {
+    const removed = await this.#client.query<{ revision: number | string }>(`
+      UPDATE leaflogue.work_links SET deleted_at = now(), revision = revision + 1, updated_at = now()
+      WHERE library_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING revision
+    `, [this.#libraryId, id]);
+    const revision = await this.#recordSyncedTombstone("work-link", id, id,
+      removed.rows[0] === undefined ? undefined : Number(removed.rows[0].revision));
+    if (lostSlot) await this.#client.query(`
+      UPDATE leaflogue.synced_writers SET operation = 'tombstone', applied_at = now()
+      WHERE library_id = $1 AND entity_type = 'work-link' AND entity_id = $2
+    `, [this.#libraryId, id]);
+    await this.#recordChange("work-link", id, revision);
+  }
+
   async #requireStatusHistoryCapacity(bookIds: readonly string[], adding: number): Promise<void> {
     const count = await this.#client.query<{ count: number | string }>(`
       SELECT count(*) AS count FROM leaflogue.reading_status_events
@@ -965,7 +1044,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
   }
 
   async #recordSyncedTombstone(
-    entityType: "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection",
+    entityType: SyncEntityType,
     entityId: string,
     bookId: string,
     rowRevision: number | undefined,
@@ -985,7 +1064,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
     return revision;
   }
 
-  async #clearSyncedTombstone(entityType: "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection", entityId: string): Promise<void> {
+  async #clearSyncedTombstone(entityType: SyncEntityType, entityId: string): Promise<void> {
     await this.#client.query(`
       DELETE FROM leaflogue.sync_tombstones
       WHERE library_id = $1 AND entity_type = $2 AND entity_id = $3
@@ -2348,7 +2427,7 @@ function isReadingStatus(value: unknown): value is ReadingStatus {
  * left unexpressed and the pull stops before it rather than inventing a device.
  */
 function syncedChangeFromState(
-  entityType: "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection",
+  entityType: SyncEntityType,
   row: SyncedStateRow,
 ): SyncedChange | undefined {
   const deviceRevision = Number(row.device_revision);
@@ -2366,6 +2445,7 @@ function syncedChangeFromState(
     if (entityType === "daily-selection") {
       return { entityType, operation: "tombstone", ...claim, entityId: row.entity_id as DailySelectionId };
     }
+    if (entityType === "work-link") return { entityType, operation: "tombstone", ...claim, entityId: row.entity_id as WorkLinkId };
     const bookId = (row.book_id ?? row.tombstone_book_id) as BookId | null;
     if (!bookId) return undefined;
     return entityType === "highlight"
@@ -2405,10 +2485,21 @@ function syncedChangeFromState(
     entityType, operation: "upsert", ...claim,
     dailySelection: { ...mapDailySelection(row as unknown as DailySelectionRow), createdAt: Number(row.created_at_ms) },
   };
+  if (entityType === "work-link") return { entityType, operation: "upsert", ...claim, link: mapWorkLink(row) };
   return {
     entityType, operation: "upsert", ...claim,
     tag: mapTag(row as unknown as TagRow),
   };
+}
+
+function mapWorkLink(row: SyncedStateRow): WorkLink {
+  const occurrence: { season?: number; number?: number; disc?: number; position?: number } = {};
+  for (const key of ["season", "number", "disc", "position"] as const) {
+    if (row[key] !== null && row[key] !== undefined) occurrence[key] = Number(row[key]);
+  }
+  return { id: row.entity_id as WorkLinkId, kind: row.kind as WorkLink["kind"], fromWorkId: row.from_work_id as BookId,
+    toWorkId: row.to_work_id as BookId, ...occurrence, createdAt: Number(row.created_at_ms), updatedAt: Number(row.updated_at_ms),
+    revision: Number(row.revision) };
 }
 
 function requireSyncedDailySelection(pick: SyncedDailySelection): SyncedDailySelection {

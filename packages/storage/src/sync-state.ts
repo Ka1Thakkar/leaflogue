@@ -5,6 +5,7 @@ import type {
   SyncOutboxEntry,
 } from "@leaflogue/contracts";
 import {
+  isSyncEntityType,
   isUuid,
   MAX_SYNC_ORGANIZATION_MEMBERSHIPS,
   MAX_SYNCED_STATUS_EVENTS_PER_BOOK,
@@ -45,12 +46,12 @@ export interface OutboxRow {
 export type SyncedEntityType = SyncedChange["entityType"];
 
 export const SYNCED_ENTITY_RANK: Readonly<Record<SyncedEntityType, number>> = {
-  collection: 0, tag: 1, thread: 2, book: 3, highlight: 4, note: 5, "daily-selection": 6,
+  collection: 0, tag: 1, thread: 2, book: 3, highlight: 4, note: 5, "daily-selection": 6, "work-link": 7,
 };
 
 export const SYNCED_ENTITY_TABLE: Readonly<Record<SyncedEntityType, string>> = {
   book: "books", highlight: "highlights", note: "notes", collection: "collections", tag: "tags", thread: "threads",
-  "daily-selection": "daily_selections",
+  "daily-selection": "daily_selections", "work-link": "work_links",
 };
 
 export function mapOutboxEntry(row: OutboxRow): SyncOutboxEntry {
@@ -90,18 +91,21 @@ export function validateCursorAdvance(expected: SyncCursor, next: SyncCursor): v
 export interface SyncCapabilities {
   readonly typedQuoteLocations: boolean;
   readonly workMetadata: boolean;
+  readonly workLinks: boolean;
 }
 
 /** The book-only protocol every provider understands. */
-export const LEGACY_SYNC: SyncCapabilities = Object.freeze({ typedQuoteLocations: false, workMetadata: false });
+export const LEGACY_SYNC: SyncCapabilities = Object.freeze({ typedQuoteLocations: false, workMetadata: false, workLinks: false });
 
 export function validateIncomingChange(value: unknown, capabilities: SyncCapabilities): asserts value is SyncedChange {
-  if (!isRecord(value) || typeof value.entityType !== "string" ||
-      !["book", "highlight", "note", "collection", "tag", "thread", "daily-selection"].includes(value.entityType) ||
+  if (!isRecord(value) || !isSyncEntityType(value.entityType) ||
       typeof value.operation !== "string" || !["upsert", "tombstone"].includes(value.operation) ||
       typeof value.deviceId !== "string" || !isCanonicalUuid(value.deviceId) ||
       !isPositiveSafeInteger(value.deviceRevision)) {
     throw new Error("Incoming synced change is invalid");
+  }
+  if (value.entityType === "work-link" && !capabilities.workLinks) {
+    throw new Error("Incoming multimedia sync requires the coordinated backend and client upgrade");
   }
   const change = value as unknown as SyncedChange;
   if (change.operation === "tombstone") {
@@ -130,10 +134,21 @@ export function validateIncomingChange(value: unknown, capabilities: SyncCapabil
     change.entityType === "highlight" ? change.highlight :
       change.entityType === "note" ? change.note :
         change.entityType === "collection" ? change.collection :
-          change.entityType === "tag" ? change.tag : change.thread;
+          change.entityType === "tag" ? change.tag :
+            change.entityType === "work-link" ? change.link : change.thread;
   if (!isRecord(entity) || typeof entity.id !== "string" || !isUuid(entity.id) ||
       !isPositiveSafeInteger(entity.revision) || !isEpoch(entity.createdAt) || !isEpoch(entity.updatedAt)) {
     throw new Error("Incoming synced change is invalid");
+  }
+  if (change.entityType === "work-link") {
+    // Kind, direction and occurrence are checked against both works' media when applied.
+    const link = entity as unknown as Record<string, unknown>;
+    if (typeof link.kind !== "string" || typeof link.fromWorkId !== "string" || !isUuid(link.fromWorkId) ||
+        typeof link.toWorkId !== "string" || !isUuid(link.toWorkId) ||
+        !["season", "number", "disc", "position"].every((key) => link[key] === undefined || isEpoch(link[key]))) {
+      throw new Error("Incoming synced change is invalid");
+    }
+    return;
   }
   // These fields require coordinated replay across all providers. Reject them
   // before applying a partial snapshot or advancing its cursor.

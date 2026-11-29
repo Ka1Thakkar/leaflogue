@@ -117,7 +117,7 @@ it("keeps multimedia queued instead of projecting it into the old book-only prot
 });
 
 describe("work metadata sync (provider confirmed)", () => {
-  const capable = { typedQuoteLocations: true, workMetadata: true } as const;
+  const capable = { typedQuoteLocations: true, workMetadata: true, workLinks: false } as const;
   const remoteDevice = "d0000000-0000-4000-8000-0000000000aa";
   const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });
   const filmRoot = (id: string, deviceRevision: number, work: unknown) => ({
@@ -158,10 +158,120 @@ describe("work metadata sync (provider confirmed)", () => {
     expect(library.getSyncState().remoteCursor).toEqual(cursor(1));
 
     using older = new LocalLibrary(":memory:");
-    const legacy = older.syncLedgerFor({ typedQuoteLocations: true, workMetadata: false });
+    const legacy = older.syncLedgerFor({ typedQuoteLocations: true, workMetadata: false, workLinks: false });
     legacy.bootstrapSync(cursor(0));
     expect(() => legacy.applyIncomingSyncedChange({ change: filmRoot(id, 1, film), sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) }))
       .toThrow(/coordinated backend and client upgrade/);
+  });
+});
+
+describe("work link sync (provider confirmed)", () => {
+  const linked = { typedQuoteLocations: true, workMetadata: true, workLinks: true } as const;
+  const remoteDevice = "d0000000-0000-4000-8000-0000000000aa";
+  const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });
+  const remoteLink = (link: Record<string, unknown>, deviceRevision = 1) => ({
+    entityType: "work-link", operation: "upsert", deviceId: remoteDevice, deviceRevision,
+    link: { createdAt: 1, updatedAt: 1, revision: deviceRevision, ...link },
+  }) as never;
+  const connect = (library: LocalLibrary) => {
+    const ledger = library.syncLedgerFor(linked);
+    ledger.bootstrapSync(cursor(0));
+    let sequence = 0;
+    const apply = (change: never) => {
+      const outcome = ledger.applyIncomingSyncedChange({ change, sequence: sequence + 1, expectedCursor: cursor(sequence), nextCursor: cursor(sequence + 1) });
+      sequence += 1;
+      return outcome;
+    };
+    return { ledger, apply };
+  };
+
+  it("sends a link after both works it joins, and its deletion as a tombstone", () => {
+    using library = new LocalLibrary(":memory:");
+    const story = library.createWork({ medium: "book", title: "Story of Your Life" });
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const link = library.createWorkLink({ kind: "adaptation", fromWorkId: story.id, toWorkId: film.id });
+    const ledger = library.syncLedgerFor(linked);
+    ledger.bootstrapSync(cursor(0));
+    const sent = ledger.resolvePendingSyncChanges(100).changes.map(({ change }) => change);
+    expect(sent.map(({ entityType }) => entityType)).toEqual(["book", "book", "work-link"]);
+    expect(sent.at(-1)).toMatchObject({ operation: "upsert", deviceRevision: 1,
+      link: { id: link.id, kind: "adaptation", fromWorkId: story.id, toWorkId: film.id, revision: 1 } });
+    expect(() => library.syncLedgerFor({ ...linked, workLinks: false }).resolvePendingSyncChanges(100)).toThrow("Multimedia sync requires");
+
+    library.deleteWorkLink({ id: link.id, expectedRevision: link.revision });
+    expect(ledger.resolvePendingSyncChanges(100).changes.at(-1)?.change).toEqual({ entityType: "work-link", operation: "tombstone",
+      deviceId: library.getSyncState().deviceId, deviceRevision: 2, entityId: link.id });
+  });
+
+  it("brings an unsent work ahead of a link that joins it", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor(linked);
+    ledger.bootstrapSync(cursor(0));
+    const show = library.createWork({ medium: "show", title: "Severance" });
+    const episode = library.createWork({ medium: "episode", title: "Good News About Hell" });
+    const pending = ledger.resolvePendingSyncChanges(100);
+    const entries = pending.changes.flatMap((change) => change.entries);
+    ledger.acknowledgeSyncChanges(entries, { operationIds: entries.map((entry) => `${entry.deviceId}:${entry.sequence}`) });
+    library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id, season: 1, number: 1 });
+    library.updateWorkMetadata({ id: episode.id, expectedRevision: episode.revision, medium: "episode", title: "Good News About Hell (Pilot)" });
+    // The page holds only the link; the episode's newer state is outside it and must travel first.
+    const batch = ledger.resolvePendingSyncChanges(1);
+    expect(batch.changes.map(({ change }) => change.entityType)).toEqual(["book", "work-link"]);
+    expect(batch.changes[0]?.change).toMatchObject({ book: { id: episode.id, title: "Good News About Hell (Pilot)" } });
+  });
+
+  it("applies an incoming link, waits for works it has not seen, and drops one whose work was deleted", () => {
+    using library = new LocalLibrary(":memory:");
+    const { apply } = connect(library);
+    const show = library.createWork({ medium: "show", title: "Severance" });
+    const episode = library.createWork({ medium: "episode", title: "Pilot" });
+    const id = "a0000000-0000-4000-8000-0000000000a1";
+    expect(apply(remoteLink({ id, kind: "contains", fromWorkId: show.id, toWorkId: episode.id, season: 1, number: 1 }))).toBe("applied");
+    expect(library.listWorkLinks(show.id).items).toEqual([expect.objectContaining({ id, kind: "contains", season: 1, number: 1 })]);
+
+    const unseen = "b0000000-0000-4000-8000-0000000000b1";
+    expect(() => apply(remoteLink({ id: "a0000000-0000-4000-8000-0000000000a2", kind: "sequel", fromWorkId: show.id, toWorkId: unseen })))
+      .toThrow(/parent no longer exists/);
+    expect(library.getSyncState().remoteCursor).toEqual(cursor(1));
+
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const archived = library.setBookArchived({ id: film.id, archived: true, expectedRevision: film.revision });
+    library.deleteBook({ id: film.id, expectedRevision: archived.revision });
+    expect(apply(remoteLink({ id: "a0000000-0000-4000-8000-0000000000a3", kind: "same-story",
+      fromWorkId: show.id < film.id ? show.id : film.id, toWorkId: show.id < film.id ? film.id : show.id }))).toBe("superseded");
+    expect(library.listWorkLinks(show.id).items).toHaveLength(1);
+  });
+
+  it("keeps the earlier of two links made offline for the same works, whichever arrives first", () => {
+    using library = new LocalLibrary(":memory:");
+    const { ledger, apply } = connect(library);
+    const story = library.createWork({ medium: "book", title: "Story of Your Life" });
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const local = library.createWorkLink({ kind: "adaptation", fromWorkId: story.id, toWorkId: film.id });
+    const later = "c0000000-0000-4000-8000-0000000000c1";
+    expect(apply(remoteLink({ id: later, kind: "adaptation", fromWorkId: story.id, toWorkId: film.id,
+      createdAt: local.createdAt + 1, updatedAt: local.createdAt + 1 }))).toBe("applied");
+    expect(library.listWorkLinks(story.id).items.map(({ id }) => id)).toEqual([local.id]);
+
+    const earlier = "c0000000-0000-4000-8000-0000000000c2";
+    expect(apply(remoteLink({ id: earlier, kind: "adaptation", fromWorkId: story.id, toWorkId: film.id }))).toBe("applied");
+    expect(library.listWorkLinks(story.id).items.map(({ id }) => id)).toEqual([earlier]);
+    const pending = ledger.resolvePendingSyncChanges(100);
+    expect(pending.changes.some(({ change }) => change.entityType === "work-link")).toBe(false);
+    expect(pending.superseded.some(({ entityId }) => entityId === local.id)).toBe(true);
+  });
+
+  it("keeps an episode in one show when two devices filed it under different shows", () => {
+    using library = new LocalLibrary(":memory:");
+    const { apply } = connect(library);
+    const first = library.createWork({ medium: "show", title: "First" });
+    const second = library.createWork({ medium: "show", title: "Second" });
+    const episode = library.createWork({ medium: "episode", title: "Pilot" });
+    const local = library.createWorkLink({ kind: "contains", fromWorkId: first.id, toWorkId: episode.id });
+    const earlier = "e0000000-0000-4000-8000-0000000000e1";
+    expect(apply(remoteLink({ id: earlier, kind: "contains", fromWorkId: second.id, toWorkId: episode.id }))).toBe("applied");
+    expect(library.listWorkLinks(episode.id).items.map(({ id }) => id)).toEqual([earlier]);
+    expect(library.listWorkLinks(first.id).items.map(({ id }) => id)).not.toContain(local.id);
   });
 });
 

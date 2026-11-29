@@ -718,7 +718,11 @@ export { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "./conve
  * links never need unstable composite change identifiers and a fresh replica
  * can reconstruct them without a separate change stream.
  */
-export type SyncEntityType = "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection";
+export const SYNC_ENTITY_TYPES = Object.freeze(["book", "highlight", "note", "collection", "tag", "thread", "daily-selection", "work-link"] as const);
+export type SyncEntityType = typeof SYNC_ENTITY_TYPES[number];
+export function isSyncEntityType(value: unknown): value is SyncEntityType {
+  return (SYNC_ENTITY_TYPES as readonly unknown[]).includes(value);
+}
 export type SyncOperation = "upsert" | "tombstone";
 export const MAX_SYNC_CHANGE_PAGE = 100;
 /** Keeps one owner snapshot bounded while still allowing unusually rich organization. */
@@ -746,7 +750,7 @@ export interface SyncCursor {
 export interface SyncOutboxEntry {
   readonly sequence: number;
   readonly deviceId: string;
-  readonly entityType: SyncEntityType | "work-link" | "setting";
+  readonly entityType: SyncEntityType | "setting";
   readonly entityId: string;
   readonly revision: number;
   readonly operation: SyncOperation;
@@ -920,20 +924,51 @@ export interface SyncedDailySelectionTombstone {
 }
 
 /**
- * Whether `candidate` keeps a (day, time zone) slot against `other`: the
- * earlier `createdAt` wins, then the lower ID. Both fields are immutable.
+ * Whether `candidate` keeps a slot only one entity may hold (a day's pick, a
+ * pair of linked works) against `other`: the earlier `createdAt` wins, then the
+ * lower ID. Both fields are immutable, so every node settles it the same way.
  */
-export function dailySelectionWins(
+export function earlierCreatedWins(
   candidate: { readonly id: string; readonly createdAt: number },
   other: { readonly id: string; readonly createdAt: number },
 ): boolean {
   return candidate.createdAt < other.createdAt || (candidate.createdAt === other.createdAt && candidate.id < other.id);
 }
 
+/** Whether `candidate` keeps a (day, time zone) slot against `other`. */
+export const dailySelectionWins = earlierCreatedWins;
+
+/**
+ * A link between two works. Two devices can link the same works (or file one
+ * episode under two shows) while offline; the earlier link keeps the slot and
+ * the other is retired on every node, whichever arrives first.
+ */
+export interface SyncedWorkLinkUpsert {
+  readonly entityType: "work-link";
+  readonly operation: "upsert";
+  readonly deviceId: string;
+  readonly deviceRevision: number;
+  readonly link: import("./works").WorkLink;
+}
+
+export interface SyncedWorkLinkTombstone {
+  readonly entityType: "work-link";
+  readonly operation: "tombstone";
+  readonly deviceId: string;
+  readonly deviceRevision: number;
+  readonly entityId: import("./works").WorkLinkId;
+}
+
 export type SyncedChange = SyncedBookUpsert | SyncedBookTombstone |
   SyncedHighlightUpsert | SyncedHighlightTombstone | SyncedNoteUpsert | SyncedNoteTombstone |
   SyncedCollectionUpsert | SyncedCollectionTombstone | SyncedTagUpsert | SyncedTagTombstone |
-  SyncedThreadUpsert | SyncedThreadTombstone | SyncedDailySelectionUpsert | SyncedDailySelectionTombstone;
+  SyncedThreadUpsert | SyncedThreadTombstone | SyncedDailySelectionUpsert | SyncedDailySelectionTombstone |
+  SyncedWorkLinkUpsert | SyncedWorkLinkTombstone;
+
+/** Both works a link joins; a link waits for both and dies with either. */
+export function syncedLinkedWorkIds(change: SyncedChange): readonly BookId[] {
+  return change.entityType === "work-link" && change.operation === "upsert" ? [change.link.fromWorkId, change.link.toWorkId] : [];
+}
 
 /** Annotation upserts inherit their parent's deletion; an absent parent still requires ordered replay. */
 export function syncedParentBookId(change: SyncedChange): BookId | undefined {
@@ -952,6 +987,7 @@ export function syncedEntityId(change: SyncedChange): string {
   if (change.entityType === "collection") return change.collection.id;
   if (change.entityType === "tag") return change.tag.id;
   if (change.entityType === "thread") return change.thread.id;
+  if (change.entityType === "work-link") return change.link.id;
   return change.dailySelection.id;
 }
 
@@ -1067,7 +1103,7 @@ export function assertSyncChangePage(cursor: SyncCursor, page: SyncChangePage): 
     if (!Number.isSafeInteger(change.sequence) || change.sequence <= previous ||
         !Number.isSafeInteger(change.revision) || change.revision < 1 ||
         !Number.isSafeInteger(change.changedAt) || change.changedAt < 0 ||
-        !["book", "highlight", "note", "collection", "tag", "thread", "daily-selection"].includes(change.entityType) || !isUuid(change.entityId) ||
+        !isSyncEntityType(change.entityType) || !isUuid(change.entityId) ||
         (change.checkpoint !== undefined && !isCanonicalUuid(change.checkpoint))) {
       throw new Error("Sync change is invalid");
     }

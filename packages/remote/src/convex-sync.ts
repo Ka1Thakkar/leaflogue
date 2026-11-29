@@ -380,6 +380,7 @@ export function convexSyncedChange(change: SyncedChange): Record<string, unknown
       selectedAt: pick.selectedAt, updatedAt: pick.updatedAt, revision: pick.revision, createdAt: pick.createdAt,
     }) };
   }
+  if (change.entityType === "work-link") throw codedError("Convex stores work links after its coordinated upgrade", "LEAFLOGUE_PROVIDER_PROTOCOL");
   const tag = change.tag;
   return { ...claim, tag: defined({
     id: tag.id, name: tag.name, color: tag.color, bookCount: tag.bookCount, highlightCount: tag.highlightCount,

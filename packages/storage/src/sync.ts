@@ -14,11 +14,14 @@ import type {
   SyncOutboxEntry,
   TagId,
   ThreadId,
+  WorkLinkId,
+  WorkMedium,
 } from "@leaflogue/contracts";
 import {
   assertSyncAcknowledgement,
   causallySuperseded,
   dailySelectionWins,
+  earlierCreatedWins,
   MAX_NOTE_BYTES,
   MAX_NOTES_PER_HIGHLIGHT,
   MAX_SYNC_CHANGE_PAGE,
@@ -32,9 +35,10 @@ import {
   requiredText,
   syncedBody,
   syncedEntityId,
+  syncedLinkedWorkIds,
   syncedParentBookId,
 } from "@leaflogue/contracts";
-import { includesSyncedWorkFields, normalizeBookMetadata, normalizeQuoteLocation, normalizeSyncedWork, validateCompletionDate } from "@leaflogue/domain";
+import { includesSyncedWorkFields, normalizeBookMetadata, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, validateCompletionDate } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -75,6 +79,7 @@ import {
   validIncomingEpoch,
 } from "./sync-state";
 import { nextTombstoneRevision, tombstoneBook, writeTombstone } from "./tombstones";
+import { type LinkRow, mapLink } from "./work-links";
 
 /** Sync shares the repository connection; only the public sync operations start transactions. */
 export class LocalSync {
@@ -149,7 +154,7 @@ export class LocalSync {
       const rows = this.#database.prepare(
         `SELECT sequence, device_id, entity_type, entity_id, revision, operation, created_at
          FROM sync_outbox
-         WHERE acknowledged_at IS NULL AND entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection')
+         WHERE acknowledged_at IS NULL AND entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link')
          ORDER BY sequence LIMIT ?`,
       ).all(limit + 1) as unknown as OutboxRow[];
       const groups = new Map<string, { type: SyncedEntityType; id: string; first: number; entries: SyncOutboxEntry[] }>();
@@ -181,7 +186,7 @@ export class LocalSync {
                 ...(change.threadIds ?? []).map((id) => ["thread", id] as const)]
             : change.entityType === "note"
               ? [["book", change.note.bookId], ...(change.note.highlightId ? [["highlight", change.note.highlightId] as const] : [])]
-              : [];
+              : syncedLinkedWorkIds(change).map((id) => ["book", id] as const);
         for (const [type, id] of parents) {
           const key = `${type}:${id}`;
           if (considered.has(key)) continue;
@@ -232,7 +237,10 @@ export class LocalSync {
                 ? `SELECT id, name, description, created_at, updated_at, revision, deleted_at,
                      (SELECT count(*) FROM thread_highlights WHERE thread_id = threads.id) AS passage_count
                    FROM threads WHERE id = ?`
-                : `SELECT id, local_day, timezone, highlight_id, candidate_digest, recent_highlight_ids_json,
+                : type === "work-link"
+                  ? `SELECT id, kind, from_work_id, to_work_id, season, number, disc, position,
+                       created_at, updated_at, revision, deleted_at FROM work_links WHERE id = ?`
+                  : `SELECT id, local_day, timezone, highlight_id, candidate_digest, recent_highlight_ids_json,
                      selected_at, updated_at, revision, created_at
                    FROM daily_selections WHERE id = ?`;
     const current = this.#database.prepare(query).get(id) as { revision: number } | undefined;
@@ -317,6 +325,11 @@ export class LocalSync {
       change = row.deleted_at !== null
         ? { entityType: "thread", operation: "tombstone", ...claim, entityId: row.id as ThreadId }
         : { entityType: "thread", operation: "upsert", ...claim, thread: mapThread(row) };
+    } else if (type === "work-link") {
+      const row = current as LinkRow & { deleted_at: number | null };
+      change = row.deleted_at !== null
+        ? { entityType: "work-link", operation: "tombstone", ...claim, entityId: row.id as WorkLinkId }
+        : { entityType: "work-link", operation: "upsert", ...claim, link: mapLink(row) };
     } else {
       const row = current as DailySelectionRow;
       change = { entityType: "daily-selection", operation: "upsert", ...claim,
@@ -429,6 +442,7 @@ export class LocalSync {
         ["tag", "tags", "deleted_at IS NOT NULL"],
         ["thread", "threads", "deleted_at IS NOT NULL"],
         ["daily-selection", "daily_selections", "0"],
+        ["work-link", "work_links", "deleted_at IS NOT NULL"],
       ] as const) {
         const result = this.#database.prepare(
           `INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
@@ -516,6 +530,7 @@ export class LocalSync {
     // A snapshot can contain old child claims after its book tombstone. They
     // must not block a fresh replica or recreate writing under a deleted item.
     if (parentId && this.#incomingEntity("book", parentId)?.deleted) return "superseded";
+    if (syncedLinkedWorkIds(change).some((id) => this.#incomingEntity("book", id)?.deleted)) return "superseded";
     const entityId = syncedEntityId(change);
     const current = this.#incomingEntity(change.entityType, entityId);
     const recordedWriter = this.#database.prepare(
@@ -568,6 +583,7 @@ export class LocalSync {
     else if (change.entityType === "collection") revision = this.#applyIncomingCollection(change, current, now);
     else if (change.entityType === "tag") revision = this.#applyIncomingTag(change, current, now);
     else if (change.entityType === "thread") revision = this.#applyIncomingThread(change, current, now);
+    else if (change.entityType === "work-link") revision = this.#applyIncomingWorkLink(change, now);
     else revision = this.#applyIncomingDailySelection(change, current, now);
     this.#writeIncomingWriter(change, entityId, change.operation, revision);
     return "applied";
@@ -913,6 +929,56 @@ export class LocalSync {
   }
 
   /**
+   * Two devices can link the same works, or file one episode under two shows,
+   * while offline. The earlier link keeps that slot here exactly as on the
+   * provider, and the other is retired as a tombstone, whichever arrives first.
+   */
+  #applyIncomingWorkLink(change: Extract<SyncedChange, { entityType: "work-link" }>, now: number): number {
+    const entityId = syncedEntityId(change);
+    if (change.operation === "tombstone") return this.#tombstoneWorkLink(entityId, now);
+    const incoming = change.link;
+    const media = new Map((this.#database.prepare("SELECT id, medium FROM books WHERE id IN (?, ?) AND deleted_at IS NULL")
+      .all(incoming.fromWorkId, incoming.toWorkId) as unknown as Array<{ id: string; medium: WorkMedium }>).map((row) => [row.id, row.medium]));
+    const fromMedium = media.get(incoming.fromWorkId);
+    const toMedium = media.get(incoming.toWorkId);
+    if (!fromMedium || !toMedium) throw new Error("Incoming synced parent no longer exists");
+    const link = normalizeWorkLinkBetween(incoming, fromMedium, toMedium);
+    const occupants = this.#database.prepare(
+      `SELECT id, created_at FROM work_links WHERE deleted_at IS NULL AND id != ?
+         AND ((kind = ? AND from_work_id = ? AND to_work_id = ?)
+           OR (kind = 'contains' AND ? = 'contains' AND ? = 'episode' AND to_work_id = ?))`,
+    ).all(entityId, link.kind, link.fromWorkId, link.toWorkId, link.kind, toMedium, link.toWorkId) as unknown as
+      Array<{ id: string; created_at: number }>;
+    const claim = { id: entityId, createdAt: validIncomingEpoch(incoming.createdAt) };
+    if (occupants.some((occupant) => !earlierCreatedWins(claim, { id: occupant.id, createdAt: occupant.created_at }))) {
+      return this.#tombstoneWorkLink(entityId, now);
+    }
+    for (const occupant of occupants) this.#tombstoneWorkLink(occupant.id, now);
+    const stored = this.#database.prepare("SELECT revision FROM work_links WHERE id = ?").get(entityId) as { revision: number } | undefined;
+    const revision = stored ? stored.revision + 1 : nextTombstoneRevision(this.#database, "work-link", entityId, 1);
+    const fields = [link.kind, link.fromWorkId, link.toWorkId, link.season ?? null, link.number ?? null, link.disc ?? null,
+      link.position ?? null] as const;
+    if (stored) this.#database.prepare(
+      `UPDATE work_links SET kind = ?, from_work_id = ?, to_work_id = ?, season = ?, number = ?, disc = ?, position = ?,
+       deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
+    ).run(...fields, now, revision, entityId);
+    else this.#database.prepare(
+      `INSERT INTO work_links (id, kind, from_work_id, to_work_id, season, number, disc, position, created_at, updated_at, revision)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(entityId, ...fields, claim.createdAt, now, revision);
+    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'work-link' AND entity_id = ?").run(entityId);
+    return revision;
+  }
+
+  #tombstoneWorkLink(id: string, now: number): number {
+    const row = this.#database.prepare("SELECT revision FROM work_links WHERE id = ?").get(id) as { revision: number } | undefined;
+    const revision = row ? row.revision + 1 : nextTombstoneRevision(this.#database, "work-link", id, 1);
+    if (row) this.#database.prepare("UPDATE work_links SET deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?").run(now, now, revision, id);
+    writeTombstone(this.#database, "work-link", id, id, revision, now);
+    return revision;
+  }
+
+  /**
    * One pick per (day, time zone). When two devices picked offline, the
    * earlier pick (then the lower ID) keeps the slot everywhere and the other
    * is retired as a tombstone, whichever arrives first.
@@ -1016,11 +1082,11 @@ export class LocalSync {
 function requireCurrentWorkSync(database: DatabaseSync, capabilities: SyncCapabilities): void {
   const unsupported = database.prepare(`SELECT 1 WHERE
     (? = 0 AND EXISTS (SELECT 1 FROM books WHERE medium != 'book' OR release_year IS NOT NULL OR details_json != '{}'))
-    OR EXISTS (SELECT 1 FROM work_links)
+    OR (? = 0 AND (EXISTS (SELECT 1 FROM work_links) OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'work-link')))
     OR EXISTS (SELECT 1 FROM note_tags)
     OR EXISTS (SELECT 1 FROM thread_notes)
     OR (? = 0 AND EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL))
-    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type IN ('work-link', 'setting'))`)
-    .get(capabilities.workMetadata ? 1 : 0, capabilities.typedQuoteLocations ? 1 : 0);
+    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'setting')`)
+    .get(capabilities.workMetadata ? 1 : 0, capabilities.workLinks ? 1 : 0, capabilities.typedQuoteLocations ? 1 : 0);
   if (unsupported) throw new Error("Multimedia sync requires the coordinated backend and client upgrade; local changes remain queued");
 }

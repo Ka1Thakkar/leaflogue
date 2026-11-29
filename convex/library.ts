@@ -8,7 +8,7 @@ import {
   causallySuperseded, dailySelectionWins, isCanonicalUuid, isUuid, optionalText, organizationName, requiredNote, requiredText, requireRevision, syncedBody,
   syncedEntityId, syncedParentBookId,
 } from "@leaflogue/contracts";
-import type { ReadingStatusEvent, SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
+import type { ReadingStatusEvent, SyncedChange as ProtocolSyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
 import { normalizeQuoteLocation, normalizeSyncedWork, validateCompletionDate } from "@leaflogue/domain";
 import {
   archiveValidator,
@@ -59,6 +59,8 @@ const MAX_ESTIMATED_MERGE_IO_OPERATIONS = 750;
 const MAX_PENDING_SYNC_CONFLICTS_PER_ENTITY = 20;
 const MAX_SYNC_HIGHLIGHT_CONFLICT_BYTES = 400_000;
 const MAX_THREAD_MEMBERSHIPS_PER_HIGHLIGHT = 20;
+/** Work links join Convex replay with the coordinated schema bump; its validator refuses them until then. */
+type SyncedChange = Exclude<ProtocolSyncedChange, { entityType: "work-link" }>;
 type AnnotationChange = Extract<SyncedChange, { entityType: "highlight" | "note" }>;
 type ReplayEntityType = SyncedChange["entityType"];
 type ReplayDocument = DocumentByName<DataModel, "books"> | DocumentByName<DataModel, "highlights"> |

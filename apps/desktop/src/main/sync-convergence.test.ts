@@ -51,12 +51,12 @@ afterEach(async () => {
 function device(name: string): { readonly library: LocalLibrary; readonly sync: () => Promise<unknown> } {
   const library = new LocalLibrary(join(directory, `${name}.sqlite`));
   opened.push(library);
-  const runner = createSyncRunner({ ledger: library.syncLedgerFor({ typedQuoteLocations: true, workMetadata: true }), transport: new PostgresSyncTransport(client, libraryId) });
+  const runner = createSyncRunner({ ledger: library.syncLedgerFor({ typedQuoteLocations: true, workMetadata: true, workLinks: true }), transport: new PostgresSyncTransport(client, libraryId) });
   return {
     library,
     sync: async () => {
       const result = await runner.run();
-      expect(result).toMatchObject({ status: "complete" });
+      expect(result, JSON.stringify(result)).toMatchObject({ status: "complete" });
       return result;
     },
   };
@@ -128,6 +128,56 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(laptop.library.getWork(film.id)).toMatchObject({ medium: "film", details: { durationSeconds: 7_000, version: "Theatrical cut" } });
   });
 
+  it("links works across devices, edits and removes the link, and drops it with a deleted work", async () => {
+    const laptop = device("links-laptop");
+    const phone = device("links-phone");
+    const show = laptop.library.createWork({ medium: "show", title: "Severance" });
+    const episode = laptop.library.createWork({ medium: "episode", title: "Good News About Hell" });
+    const link = laptop.library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id, season: 1, number: 1 });
+    await laptop.sync();
+    await phone.sync();
+    const received = phone.library.listWorkLinks(show.id).items;
+    expect(received).toEqual([expect.objectContaining({ id: link.id, kind: "contains", fromWorkId: show.id, toWorkId: episode.id, season: 1, number: 1 })]);
+
+    phone.library.updateWorkLink({ ...link, expectedRevision: received[0]!.revision, number: 2 });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.listWorkLinks(show.id).items).toEqual([expect.objectContaining({ id: link.id, number: 2 })]);
+
+    const current = laptop.library.listWorkLinks(show.id).items[0]!;
+    laptop.library.deleteWorkLink({ id: link.id, expectedRevision: current.revision });
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const sequel = laptop.library.createWorkLink({ kind: "sequel", fromWorkId: show.id, toWorkId: film.id });
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.listWorkLinks(show.id).items.map(({ id }) => id)).toEqual([sequel.id]);
+
+    const archived = phone.library.setBookArchived({ id: film.id, archived: true, expectedRevision: phone.library.getWork(film.id)!.revision });
+    phone.library.deleteBook({ id: film.id, expectedRevision: archived.revision });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.listWorkLinks(show.id).items).toEqual([]);
+  });
+
+  it("settles two links made offline for the same works on the earlier one everywhere", async () => {
+    const laptop = device("pair-laptop");
+    const phone = device("pair-phone");
+    const story = laptop.library.createWork({ medium: "book", title: "Story of Your Life" });
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    await laptop.sync();
+    await phone.sync();
+    const first = laptop.library.createWorkLink({ kind: "adaptation", fromWorkId: story.id, toWorkId: film.id });
+    const second = phone.library.createWorkLink({ kind: "adaptation", fromWorkId: story.id, toWorkId: film.id });
+    const winner = first.createdAt < second.createdAt || (first.createdAt === second.createdAt && first.id < second.id) ? first : second;
+    await phone.sync();
+    await laptop.sync();
+    await phone.sync();
+    for (const library of [laptop.library, phone.library]) {
+      expect(library.listWorkLinks(story.id).items.map(({ id }) => id)).toEqual([winner.id]);
+    }
+    expect((await client.query("SELECT id::text AS id FROM leaflogue.work_links WHERE deleted_at IS NULL")).rows).toEqual([{ id: winner.id }]);
+  });
+
   it("validates synced quote locations against the PostgreSQL parent medium", async () => {
     const workId = randomUUID();
     const mutations = new PostgresLibraryMutations(client, libraryId);
@@ -167,9 +217,10 @@ describe("two-device sync convergence through PostgreSQL", () => {
     await sender.sync();
     // Recreate the shape of schema 14 with real rows before exercising the upgrade.
     await client.query("ALTER TABLE leaflogue.highlights DROP COLUMN location_json");
+    await client.query("DROP TABLE leaflogue.work_links");
     await client.query("ALTER TABLE leaflogue.books DROP COLUMN medium, DROP COLUMN release_year, DROP COLUMN details_json");
     await client.query("DELETE FROM leaflogue.schema_migrations WHERE version > 14");
-    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 16 });
+    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 17 });
 
     expect((await client.query("SELECT medium, release_year, details_json FROM leaflogue.books WHERE id = $1", [book.id])).rows)
       .toEqual([{ medium: "book", release_year: null, details_json: {} }]);

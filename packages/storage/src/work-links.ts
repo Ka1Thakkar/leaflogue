@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { writeTransaction } from "./sqlite-utils";
 
-type LinkRow = { id: string; kind: NewWorkLink["kind"]; from_work_id: string; to_work_id: string;
+export type LinkRow = { id: string; kind: NewWorkLink["kind"]; from_work_id: string; to_work_id: string;
   season: number | null; number: number | null; disc: number | null; position: number | null;
   created_at: number; updated_at: number; revision: number };
 
@@ -79,7 +79,7 @@ export class LocalWorkLinks {
   }
 }
 
-function mapLink(row: LinkRow): WorkLink {
+export function mapLink(row: LinkRow): WorkLink {
   return { id: row.id as WorkLinkId, kind: row.kind, fromWorkId: row.from_work_id as WorkId, toWorkId: row.to_work_id as WorkId,
     ...(row.season === null ? {} : { season: row.season }), ...(row.number === null ? {} : { number: row.number }),
     ...(row.disc === null ? {} : { disc: row.disc }), ...(row.position === null ? {} : { position: row.position }),
