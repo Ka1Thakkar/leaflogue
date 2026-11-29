@@ -1,4 +1,4 @@
-import { isUuid, type NewWorkLink, type Work, type WorkMedium } from "@leaflogue/contracts";
+import { earlierCreatedWins, isUuid, type NewWorkLink, type Work, type WorkLinkKind, type WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter } from "./works";
 
 /** Editors may link only live works; an existing link survives archiving either one. */
@@ -32,4 +32,41 @@ export function normalizeWorkLinkBetween(input: NewWorkLink, fromMedium: WorkMed
   const [fromWorkId, toWorkId] = symmetric && input.fromWorkId > input.toWorkId
     ? [input.toWorkId, input.fromWorkId] : [input.fromWorkId, input.toWorkId];
   return { kind: input.kind, fromWorkId, toWorkId, ...occurrence };
+}
+
+/** A live link as the slot rule sees it, from any store. */
+export interface WorkLinkSlotCandidate {
+  readonly id: string;
+  readonly kind: WorkLinkKind;
+  readonly fromWorkId: string;
+  readonly toWorkId: string;
+  readonly createdAt: number;
+}
+
+/**
+ * The live links holding a slot `link` needs: the same works joined by the
+ * same kind ("pair"), or, for an episode, a place in another show
+ * ("episode"). Every holder points at `link.toWorkId`, so stores pass only the
+ * live links into that work; `excludingId` is the link itself when it exists.
+ */
+export function workLinkSlotHolders<T extends WorkLinkSlotCandidate>(
+  link: NewWorkLink, toMedium: WorkMedium, candidates: readonly T[], excludingId?: string,
+): Array<{ readonly holder: T; readonly slot: "pair" | "episode" }> {
+  return candidates.flatMap((holder): Array<{ holder: T; slot: "pair" | "episode" }> => {
+    if (holder.id === excludingId || holder.toWorkId !== link.toWorkId) return [];
+    if (holder.kind === link.kind && holder.fromWorkId === link.fromWorkId) return [{ holder, slot: "pair" }];
+    return link.kind === "contains" && holder.kind === "contains" && toMedium === "episode" ? [{ holder, slot: "episode" }] : [];
+  });
+}
+
+/**
+ * Settle a replayed link against its slot's holders. Two devices may claim a
+ * slot offline; the earliest link keeps it on every node, whichever arrives
+ * first, and every other claimant is retired.
+ */
+export function settleWorkLinkSlot(
+  claim: Pick<WorkLinkSlotCandidate, "id" | "createdAt">, holders: readonly Pick<WorkLinkSlotCandidate, "id" | "createdAt">[],
+): { readonly keepsSlot: boolean; readonly retire: readonly string[] } {
+  const keepsSlot = holders.every((holder) => earlierCreatedWins(claim, holder));
+  return { keepsSlot, retire: keepsSlot ? holders.map(({ id }) => id) : [claim.id] };
 }

@@ -31,6 +31,13 @@ it("stores symmetric links once and enforces episode containment without merging
   library.deleteWorkLink({ id: link.id, expectedRevision: link.revision });
   expect(library.listWorkLinks(episode.id).items).toEqual([]);
   expect(library.getWork(episode.id)).toMatchObject({ title: "Pilot", medium: "episode" });
+
+  // A recording, unlike an episode, can appear on several albums.
+  const song = library.createWork({ medium: "recording", title: "Song" });
+  const album = library.createWork({ medium: "album", title: "Album" });
+  const compilation = library.createWork({ medium: "album", title: "Compilation" });
+  library.createWorkLink({ kind: "contains", fromWorkId: album.id, toWorkId: song.id });
+  expect(library.createWorkLink({ kind: "contains", fromWorkId: compilation.id, toWorkId: song.id })).toMatchObject({ fromWorkId: compilation.id });
 });
 
 it("uses the existing quote and reflection pipeline on films", () => {

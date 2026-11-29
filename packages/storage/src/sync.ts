@@ -21,7 +21,6 @@ import {
   assertSyncAcknowledgement,
   causallySuperseded,
   dailySelectionWins,
-  earlierCreatedWins,
   MAX_NOTE_BYTES,
   MAX_NOTES_PER_HIGHLIGHT,
   MAX_SYNC_CHANGE_PAGE,
@@ -38,7 +37,7 @@ import {
   syncedLinkedWorkIds,
   syncedParentBookId,
 } from "@leaflogue/contracts";
-import { includesSyncedWorkFields, normalizeBookMetadata, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, validateCompletionDate } from "@leaflogue/domain";
+import { includesSyncedWorkFields, normalizeBookMetadata, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, settleWorkLinkSlot, validateCompletionDate, workLinkSlotHolders } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -79,7 +78,7 @@ import {
   validIncomingEpoch,
 } from "./sync-state";
 import { nextTombstoneRevision, tombstoneBook, writeTombstone } from "./tombstones";
-import { type LinkRow, mapLink } from "./work-links";
+import { type LinkRow, liveLinksInto, mapLink } from "./work-links";
 
 /** Sync shares the repository connection; only the public sync operations start transactions. */
 export class LocalSync {
@@ -943,17 +942,11 @@ export class LocalSync {
     const toMedium = media.get(incoming.toWorkId);
     if (!fromMedium || !toMedium) throw new Error("Incoming synced parent no longer exists");
     const link = normalizeWorkLinkBetween(incoming, fromMedium, toMedium);
-    const occupants = this.#database.prepare(
-      `SELECT id, created_at FROM work_links WHERE deleted_at IS NULL AND id != ?
-         AND ((kind = ? AND from_work_id = ? AND to_work_id = ?)
-           OR (kind = 'contains' AND ? = 'contains' AND ? = 'episode' AND to_work_id = ?))`,
-    ).all(entityId, link.kind, link.fromWorkId, link.toWorkId, link.kind, toMedium, link.toWorkId) as unknown as
-      Array<{ id: string; created_at: number }>;
     const claim = { id: entityId, createdAt: validIncomingEpoch(incoming.createdAt) };
-    if (occupants.some((occupant) => !earlierCreatedWins(claim, { id: occupant.id, createdAt: occupant.created_at }))) {
-      return this.#tombstoneWorkLink(entityId, now);
-    }
-    for (const occupant of occupants) this.#tombstoneWorkLink(occupant.id, now);
+    const holders = workLinkSlotHolders(link, toMedium, liveLinksInto(this.#database, link.toWorkId), entityId);
+    const { keepsSlot, retire } = settleWorkLinkSlot(claim, holders.map(({ holder }) => holder));
+    const retired = retire.map((id) => this.#tombstoneWorkLink(id, now));
+    if (!keepsSlot) return retired[0]!;
     const stored = this.#database.prepare("SELECT revision FROM work_links WHERE id = ?").get(entityId) as { revision: number } | undefined;
     const revision = stored ? stored.revision + 1 : nextTombstoneRevision(this.#database, "work-link", entityId, 1);
     const fields = [link.kind, link.fromWorkId, link.toWorkId, link.season ?? null, link.number ?? null, link.disc ?? null,

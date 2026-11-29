@@ -1,5 +1,5 @@
 import { requireRevision, type DeleteWorkLink, type NewWorkLink, type UpdateWorkLink, type WorkId, type WorkLink, type WorkLinkId, type WorkLinkPage, type WorkLinkQuery, type WorkRepository } from "@leaflogue/contracts";
-import { normalizeWorkLink } from "@leaflogue/domain";
+import { normalizeWorkLink, workLinkSlotHolders, type WorkLinkSlotCandidate } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { writeTransaction } from "./sqlite-utils";
@@ -44,11 +44,9 @@ export class LocalWorkLinks {
     const to = this.works.getWork(input.toWorkId);
     if (!from || !to) throw new Error("Work no longer exists");
     const link = normalizeWorkLink(input, from, to);
-    if (this.database.prepare("SELECT 1 FROM work_links WHERE kind = ? AND from_work_id = ? AND to_work_id = ? AND deleted_at IS NULL AND id != ?")
-      .get(link.kind, link.fromWorkId, link.toWorkId, excludingId)) throw new Error("Works are already linked");
-    if (link.kind === "contains" && to.medium === "episode" && this.database.prepare(
-      "SELECT 1 FROM work_links WHERE kind = 'contains' AND to_work_id = ? AND deleted_at IS NULL AND id != ?",
-    ).get(to.id, excludingId)) throw new Error("An episode belongs to one show");
+    const holders = workLinkSlotHolders(link, to.medium, liveLinksInto(this.database, link.toWorkId), excludingId);
+    if (holders.some(({ slot }) => slot === "pair")) throw new Error("Works are already linked");
+    if (holders.length > 0) throw new Error("An episode belongs to one show");
     return link;
   }
 
@@ -77,6 +75,14 @@ export class LocalWorkLinks {
     ).run(now, now, input.id, input.expectedRevision);
     if (Number(result.changes) !== 1) throw new Error("Work link changed elsewhere or no longer exists");
   }
+}
+
+/** Every link that could share a slot with a link into `toWorkId` (see `workLinkSlotHolders`). */
+export function liveLinksInto(database: DatabaseSync, toWorkId: string): WorkLinkSlotCandidate[] {
+  return (database.prepare(
+    "SELECT id, kind, from_work_id, to_work_id, created_at FROM work_links WHERE to_work_id = ? AND deleted_at IS NULL",
+  ).all(toWorkId) as unknown as Array<Pick<LinkRow, "id" | "kind" | "from_work_id" | "to_work_id" | "created_at">>)
+    .map((row) => ({ id: row.id, kind: row.kind, fromWorkId: row.from_work_id, toWorkId: row.to_work_id, createdAt: row.created_at }));
 }
 
 export function mapLink(row: LinkRow): WorkLink {

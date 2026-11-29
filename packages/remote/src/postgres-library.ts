@@ -1,6 +1,6 @@
 import {
   causallySuperseded, isCanonicalUuid, normalizeHighlightColour, optionalText, organizationName, organizationOptionalText, requiredNote,
-  requiredText, requireRevision, syncedBody, syncedEntityId, syncedLinkedWorkIds, syncedParentBookId, earlierCreatedWins, SYNC_ENTITY_TYPES,
+  requiredText, requireRevision, syncedBody, syncedEntityId, syncedLinkedWorkIds, syncedParentBookId, SYNC_ENTITY_TYPES,
 } from "@leaflogue/contracts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
@@ -70,7 +70,7 @@ import type {
   WorkMedium,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -897,19 +897,16 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
     if (!fromMedium || !toMedium) throw new Error("Synced link's works no longer exist");
     const link = normalizeWorkLinkBetween(incoming, fromMedium, toMedium);
     const claim = { id: entityId, createdAt: validEpoch(incoming.createdAt)! };
-    const occupants = (await this.#client.query<{ id: string; created_at_ms: number | string }>(`
-      SELECT id::text AS id, floor(extract(epoch FROM created_at) * 1000)::bigint AS created_at_ms
-      FROM leaflogue.work_links
-      WHERE library_id = $1 AND deleted_at IS NULL AND id <> $2
-        AND ((kind = $3 AND from_work_id = $4 AND to_work_id = $5)
-          OR ($3 = 'contains' AND kind = 'contains' AND $6 = 'episode' AND to_work_id = $5))
-      FOR UPDATE
-    `, [this.#libraryId, entityId, link.kind, link.fromWorkId, link.toWorkId, toMedium])).rows;
-    if (occupants.some((occupant) => !earlierCreatedWins(claim, { id: occupant.id, createdAt: Number(occupant.created_at_ms) }))) {
-      await this.#retireSyncedWorkLink(entityId, true);
-      return "applied";
-    }
-    for (const occupant of occupants) await this.#retireSyncedWorkLink(occupant.id, true);
+    const candidates = (await this.#client.query<{ id: string; kind: WorkLink["kind"]; from_work_id: string; to_work_id: string; created_at_ms: number | string }>(`
+      SELECT id::text AS id, kind, from_work_id::text AS from_work_id, to_work_id::text AS to_work_id,
+        floor(extract(epoch FROM created_at) * 1000)::bigint AS created_at_ms
+      FROM leaflogue.work_links WHERE library_id = $1 AND to_work_id = $2 AND deleted_at IS NULL FOR UPDATE
+    `, [this.#libraryId, link.toWorkId])).rows.map((row) => ({ id: row.id, kind: row.kind, fromWorkId: row.from_work_id,
+      toWorkId: row.to_work_id, createdAt: Number(row.created_at_ms) }));
+    const holders = workLinkSlotHolders(link, toMedium, candidates, entityId);
+    const { keepsSlot, retire } = settleWorkLinkSlot(claim, holders.map(({ holder }) => holder));
+    for (const id of retire) await this.#retireSyncedWorkLink(id, true);
+    if (!keepsSlot) return "applied";
     const written = await this.#client.query<{ revision: number | string }>(`
       INSERT INTO leaflogue.work_links
         (library_id, id, kind, from_work_id, to_work_id, season, number, disc, position, revision, created_at, updated_at)
