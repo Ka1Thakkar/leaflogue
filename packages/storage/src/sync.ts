@@ -138,11 +138,11 @@ export class LocalSync {
    * provider at the front of the queue on every attempt.
    */
   resolvePendingSyncChanges(limit: number = MAX_SYNC_CHANGE_PAGE): ResolvedSyncBatch {
-    requireCurrentWorkSync(this.#database);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SYNC_CHANGE_PAGE) {
       throw new Error("Sync outbox limit is invalid");
     }
     return readSnapshot(this.#database, () => {
+      requireCurrentWorkSync(this.#database);
       const rows = this.#database.prepare(
         `SELECT sequence, device_id, entity_type, entity_id, revision, operation, created_at
          FROM sync_outbox
@@ -401,6 +401,7 @@ export class LocalSync {
     const now = Date.now();
     this.#database.exec("BEGIN IMMEDIATE");
     try {
+      requireCurrentWorkSync(this.#database);
       const state = this.#database.prepare(
         "SELECT device_id, snapshot_required FROM sync_state WHERE singleton = 1",
       ).get() as { device_id: string; snapshot_required: number } | undefined;
@@ -460,7 +461,6 @@ export class LocalSync {
 
   /** Apply one provider change and advance its cursor without echoing an outbox row. */
   applyIncomingSyncedChange(input: ApplyIncomingSyncChange): SyncedChangeOutcome {
-    requireCurrentWorkSync(this.#database);
     validateCursorAdvance(input.expectedCursor, input.nextCursor);
     if (!Number.isSafeInteger(input.sequence) || input.sequence < 1 ||
         input.nextCursor.afterSequence !== input.sequence) {
@@ -469,6 +469,7 @@ export class LocalSync {
     validateIncomingChange(input.change);
     this.#database.exec("BEGIN IMMEDIATE");
     try {
+      requireCurrentWorkSync(this.#database);
       const state = this.#database.prepare(
         `SELECT device_id, remote_generation, remote_sequence, remote_checkpoint, snapshot_required
          FROM sync_state WHERE singleton = 1`,

@@ -109,6 +109,9 @@ it("keeps multimedia queued instead of projecting it into the old book-only prot
   using library = new LocalLibrary(":memory:");
   library.createWork({ medium: "film", title: "Arrival" });
   const pending = library.countPendingSyncChanges();
+  const state = library.getSyncState();
+  expect(() => library.bootstrapSync({ generation: 1, afterSequence: 0 })).toThrow("Multimedia sync requires");
+  expect(library.getSyncState()).toEqual(state);
   expect(() => library.resolvePendingSyncChanges(100)).toThrow("Multimedia sync requires");
   expect(library.countPendingSyncChanges()).toBe(pending);
 });
