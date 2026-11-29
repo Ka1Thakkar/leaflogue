@@ -1,7 +1,7 @@
 import { IMPORT_PROVIDER_NAMES } from "@leaflogue/contracts";
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Check, CheckCheck, CircleAlert, Download, FolderOpen, History, Usb, X } from "../components/icons";
 import { Panel, StatTile, TitleRow } from "@leaflogue/ui";
 import type { BookId, ConnectedReader, ImportAnnotation, ImportConflict, ImportReceipt, PendingImport } from "@leaflogue/contracts";
@@ -9,6 +9,7 @@ import { useDesktop } from "../host";
 import { href } from "../router";
 import { importRequests } from "../palette/actions";
 import { countOf, Empty, ImportTrigger, InlineError, Loading, PageHeader } from "./shared";
+import { useDetailsDismiss } from "./dismiss";
 import sheet from "./import.module.css";
 
 /** Every reader Leaflogue reads, what to choose for it, and where that lives. */
@@ -324,8 +325,10 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
   readonly onDismiss: (id?: string) => void;
   readonly onOpenImport: () => void;
 }) {
+  const popover = useRef<HTMLDetailsElement>(null);
+  useDetailsDismiss(popover);
   return (
-    <details className="ll-notifications">
+    <details ref={popover} className="ll-notifications">
       <summary
         className="ll-icon-button"
         aria-label={syncConflicts || updateVersion

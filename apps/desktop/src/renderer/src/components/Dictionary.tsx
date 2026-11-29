@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type { DictionaryResult } from "@leaflogue/contracts";
 import { BookOpen, X } from "./icons";
 import { useCommands } from "../palette/commands";
+import { useBackdropDismiss } from "./dismiss";
 import styles from "./dictionary.module.css";
 
 /** Local dictionary shared by every reading surface in the desktop renderer. */
@@ -67,13 +68,14 @@ export function Dictionary() {
   const close = () => { ++request.current; setPending(false); setOpen(false); setSelection(undefined); trigger.current?.focus(); };
   const show = (word = "") => { setQuery(word); setResult(undefined); setError(""); setSelection(undefined); setOpen(true); if (word) void search(word); };
   function submit(event: FormEvent) { event.preventDefault(); void search(query); }
+  const backdrop = useBackdropDismiss(close);
   useCommands(lookup ? [{ id: "dictionary.open", title: "Open offline dictionary", subtitle: "English definitions and synonyms, on this computer", keywords: "define word meaning vocabulary wordnet lookup", icon: "library", run: () => show() }] : []);
   if (!lookup) return null;
   return <>
     <button ref={trigger} type="button" className="ll-icon-button" aria-label="Offline dictionary" title="Offline dictionary" onClick={() => show()}><BookOpen size={18} aria-hidden="true" /></button>
     {createPortal(<>
       {selection && <button type="button" data-dictionary-control className={styles.selection} style={{ left: selection.left, top: selection.top }} onMouseDown={event => event.preventDefault()} onClick={() => show(selection.word)}><BookOpen size={15} aria-hidden="true" />Define “{selection.word}”</button>}
-      <dialog ref={dialog} className={`ll-dialog ${styles.dialog}`} aria-labelledby="dictionary-heading" onCancel={event => { event.preventDefault(); close(); }} onClose={close}>
+      <dialog ref={dialog} className={`ll-dialog ${styles.dialog}`} aria-labelledby="dictionary-heading" {...backdrop} onCancel={event => { event.preventDefault(); close(); }} onClose={close}>
         <header className={styles.heading}><h2 id="dictionary-heading">Offline dictionary</h2><button type="button" className="ll-icon-button" aria-label="Close dictionary" onClick={close}><X size={18} aria-hidden="true" /></button></header>
         <form className={styles.search} onSubmit={submit}><label className="sr-only" htmlFor="dictionary-word">Word or phrase</label><input ref={input} id="dictionary-word" className="ll-field" value={query} maxLength={80} required autoComplete="off" spellCheck={false} placeholder="Look up a word…" onChange={event => setQuery(event.target.value)} /><button className="ll-button" disabled={pending || !query.trim()}>{pending ? "Looking up…" : "Define"}</button></form>
         <p className="ll-muted">English · WordNet 3.1 · Works entirely on this computer.</p>

@@ -7,6 +7,7 @@ import { usePageCommands } from "./commands";
 import { fuzzyScore } from "./fuzzy";
 import { actionItems, bookItems, EMPTY_SOURCES, GROUPS, organizationItems, pageItems, passageItems, recentItem, searchAllItem, settingItems, type GroupName, type PaletteItem, type PaletteSources, type ShellState } from "./items";
 import { readMemory, remember, usageBoost } from "./recent";
+import { useBackdropDismiss } from "../components/dismiss";
 import styles from "./palette.module.css";
 
 /** Typed first, these narrow the palette to one kind of thing. */
@@ -128,6 +129,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     }
     setOpen(false);
   }, []);
+  const backdrop = useBackdropDismiss(hide);
 
   // ⌘K (Ctrl K) opens it from anywhere, and closes it again.
   useEffect(() => {
@@ -291,7 +293,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
           onCancel={(event) => { event.preventDefault(); hide(); }}
           // The close event arrives a moment after closing; by then it may have been reopened.
           onClose={() => { if (!dialog.current?.open) setOpen(false); }}
-          onClick={(event) => { if (event.target === event.currentTarget) hide(); }}
+          {...backdrop}
         >
           <div className={styles.inner}>
             <div className={styles.field}>

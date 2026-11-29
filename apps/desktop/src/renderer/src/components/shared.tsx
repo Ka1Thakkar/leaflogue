@@ -3,6 +3,7 @@ import { Component, createContext, useCallback, useContext, useEffect, useId, us
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage } from "@leaflogue/contracts";
 import { MarkdownText, PlainText } from "./MarkdownText";
+import { useBackdropDismiss } from "./dismiss";
 import styles from "./knowledge.module.css";
 
 export const authorsLabel = (authors: readonly string[]) => authors.join(", ") || "Author unknown";
@@ -155,6 +156,7 @@ export function Dialog({
   const [open, setOpen] = useState(false);
   const id = useId();
   const close = useCallback(() => setOpen(false), []);
+  const backdrop = useBackdropDismiss(close);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -185,6 +187,7 @@ export function Dialog({
         ref={ref}
         className={presentation === "sidebar" ? "ui-companion" : `ll-dialog ${styles.dialog}`}
         aria-labelledby={id}
+        {...backdrop}
         onClose={() => {
           setOpen(false);
           trigger.current?.focus();

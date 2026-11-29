@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useBackdropDismiss } from "./dismiss";
 import styles from "./confirm.module.css";
 
 export interface ConfirmRequest {
@@ -36,6 +37,7 @@ export function useConfirm(): readonly [(request: ConfirmRequest) => Promise<boo
 function ConfirmDialog({ request }: { readonly request: Pending }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const backdrop = useBackdropDismiss(() => request.settle(false));
   useEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
@@ -47,7 +49,7 @@ function ConfirmDialog({ request }: { readonly request: Pending }) {
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-message`}
       onCancel={(event) => { event.preventDefault(); request.settle(false); }}
-      onClick={(event) => { if (event.target === event.currentTarget) request.settle(false); }}
+      {...backdrop}
     >
       <h2 id={`${id}-title`}>{request.title}</h2>
       <p id={`${id}-message`}>{request.message}</p>

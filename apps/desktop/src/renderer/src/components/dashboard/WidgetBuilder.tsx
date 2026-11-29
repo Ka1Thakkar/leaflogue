@@ -5,6 +5,7 @@ import { CUSTOM_WIDGET_VERSION, WIDGET_CHARTS, WIDGET_COUNTS, WIDGET_LIMITS, typ
 import { customWidgetIdFor, GROUPED_CHARTS, WIDGET_FIELD_INFO, widgetDefaults, widgetFieldsFor, type WidgetValue } from "@leaflogue/domain";
 import { Icon } from "@leaflogue/ui";
 import { InlineError } from "../shared";
+import { useBackdropDismiss } from "../dismiss";
 import { CustomWidgetView, useWidgetResults } from "./custom";
 import styles from "./builder.module.css";
 
@@ -131,6 +132,7 @@ export function WidgetBuilder({ initial, taken, onSave, onClose }: {
   readonly onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const backdrop = useBackdropDismiss(onClose);
   const id = useId();
   const [draft, setDraft] = useState(() => draftOf(initial));
   const [saving, setSaving] = useState(false);
@@ -177,6 +179,7 @@ export function WidgetBuilder({ initial, taken, onSave, onClose }: {
       className={`ll-dialog ${styles.dialog}`}
       aria-labelledby={field("heading")}
       onKeyDown={keepEscapeInside}
+      {...backdrop}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
     >
       <div className={styles.heading}>
