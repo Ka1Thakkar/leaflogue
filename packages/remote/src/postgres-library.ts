@@ -1457,6 +1457,13 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
     `, [this.#libraryId, id]);
     await this.#client.query("DELETE FROM leaflogue.collection_books WHERE library_id = $1 AND book_id = $2", [this.#libraryId, id]);
     await this.#client.query("DELETE FROM leaflogue.book_tags WHERE library_id = $1 AND book_id = $2", [this.#libraryId, id]);
+    // Links die with either work, as on every desktop. Retiring them here, with
+    // tombstone claims, keeps them from holding a slot nobody can see.
+    const links = await this.#client.query<{ id: string }>(`
+      SELECT id::text AS id FROM leaflogue.work_links
+      WHERE library_id = $1 AND deleted_at IS NULL AND (from_work_id = $2 OR to_work_id = $2)
+    `, [this.#libraryId, id]);
+    for (const link of links.rows) await this.#retireSyncedWorkLink(link.id, true);
     return this.#recordSyncedTombstone("book", id, id, removed.rows[0]?.revision);
   }
 

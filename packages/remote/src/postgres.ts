@@ -550,8 +550,8 @@ const SCHEMA_VERSION_16 = `
 const SYNCED_ENTITY_TYPES_17 = "('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link')";
 
 /**
- * Links between works. A deleted work keeps its link rows: each device sends
- * its own link tombstones, and a writer claim must always match its row.
+ * Links between works. Deleting either work retires its links with tombstones
+ * (see PostgresLibraryMutations), and a writer claim must always match its row.
  */
 const SCHEMA_VERSION_17 = `
   CREATE TABLE leaflogue.work_links (

@@ -183,6 +183,28 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(phone.library.listWorkLinks(episode.id).items).toEqual([]);
   });
 
+  it("retires a deleted work's links on PostgreSQL, so they never keep holding a slot", async () => {
+    const laptop = device("deleted-links-laptop");
+    const first = laptop.library.createWork({ medium: "show", title: "First" });
+    const second = laptop.library.createWork({ medium: "show", title: "Second" });
+    const episode = laptop.library.createWork({ medium: "episode", title: "Pilot" });
+    laptop.library.createWorkLink({ kind: "contains", fromWorkId: first.id, toWorkId: episode.id });
+    await laptop.sync();
+
+    // The first show is deleted on the web, where the desktop's link is not known to the deleting client.
+    const web = new PostgresLibraryMutations(client, libraryId);
+    const stored = (await client.query<{ revision: string }>("SELECT revision FROM leaflogue.books WHERE id = $1", [first.id])).rows[0]!;
+    const archived = await web.setBookArchived({ id: first.id, archived: true, expectedRevision: Number(stored.revision) });
+    await web.deleteBook({ id: first.id, expectedRevision: archived.revision });
+    await laptop.sync();
+
+    const refiled = laptop.library.createWorkLink({ kind: "contains", fromWorkId: second.id, toWorkId: episode.id });
+    await laptop.sync();
+    await laptop.sync();
+    expect(laptop.library.listWorkLinks(episode.id).items.map(({ id }) => id)).toEqual([refiled.id]);
+    expect((await client.query("SELECT id::text AS id FROM leaflogue.work_links WHERE deleted_at IS NULL")).rows).toEqual([{ id: refiled.id }]);
+  });
+
   it("carries a reflection's tags and threads between devices", async () => {
     const laptop = device("reflection-laptop");
     const phone = device("reflection-phone");
