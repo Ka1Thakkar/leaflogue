@@ -34,7 +34,7 @@ import {
   syncedEntityId,
   syncedParentBookId,
 } from "@leaflogue/contracts";
-import { normalizeBookMetadata, normalizeQuoteLocation, validateCompletionDate } from "@leaflogue/domain";
+import { includesSyncedWorkFields, normalizeBookMetadata, normalizeQuoteLocation, normalizeSyncedWork, validateCompletionDate } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -60,7 +60,9 @@ import {
   activeOrTombstonedContainerIds,
   type ApplyIncomingSyncChange,
   incomingWriterWins,
+  LEGACY_SYNC,
   type LocalSyncState,
+  type SyncCapabilities,
   mapOutboxEntry,
   type OutboxRow,
   requireIncomingParent,
@@ -80,7 +82,7 @@ export class LocalSync {
   readonly #getBookOrganization: LibraryRepository["getBookOrganization"];
 
   constructor(database: DatabaseSync, getBookOrganization: LibraryRepository["getBookOrganization"],
-    private readonly typedQuoteLocations = false) {
+    private readonly capabilities: SyncCapabilities = LEGACY_SYNC) {
     this.#database = database;
     this.#getBookOrganization = getBookOrganization;
   }
@@ -143,7 +145,7 @@ export class LocalSync {
       throw new Error("Sync outbox limit is invalid");
     }
     return readSnapshot(this.#database, () => {
-      requireCurrentWorkSync(this.#database, this.typedQuoteLocations);
+      requireCurrentWorkSync(this.#database, this.capabilities);
       const rows = this.#database.prepare(
         `SELECT sequence, device_id, entity_type, entity_id, revision, operation, created_at
          FROM sync_outbox
@@ -250,8 +252,13 @@ export class LocalSync {
     const claim = { deviceId: writer.device_id, deviceRevision: current.revision };
     let change: SyncedChange;
     if (type === "book") {
-      const row = current as BookRow & { deleted_at: number | null };
+      const row = current as BookRow & { deleted_at: number | null; medium: string; release_year: number | null; details_json: string };
       const organization = row.deleted_at === null ? this.#getBookOrganization(row.id as BookId) : undefined;
+      const book = mapBook(row);
+      const details = JSON.parse(row.details_json) as object;
+      const work = includesSyncedWorkFields(row.medium, row.release_year ?? undefined, details)
+        ? normalizeSyncedWork(book, { medium: row.medium, ...(row.release_year === null ? {} : { releaseYear: row.release_year }), details })
+        : undefined;
       const statusEvents = row.deleted_at === null ? this.#database.prepare(
         `SELECT id, book_id, status, source, changed_at, completed_on, book_revision
          FROM reading_status_events WHERE book_id = ? ORDER BY changed_at, sequence LIMIT ?`,
@@ -259,7 +266,7 @@ export class LocalSync {
       if (statusEvents.length > MAX_SYNCED_STATUS_EVENTS_PER_BOOK) throw new Error("A book's reading history is too long to synchronize");
       change = row.deleted_at !== null
         ? { entityType: "book", operation: "tombstone", ...claim, entityId: row.id as BookId }
-        : { entityType: "book", operation: "upsert", ...claim, book: mapBook(row),
+        : { entityType: "book", operation: "upsert", ...claim, book, ...(work ? { work } : {}),
             collectionIds: organization?.collectionIds ?? [], tagIds: organization?.tagIds ?? [],
             statusEvents: statusEvents.map(mapReadingStatusEvent) };
     } else if (type === "highlight") {
@@ -317,7 +324,7 @@ export class LocalSync {
     }
     // Providers validate the same shape; failing here keeps a corrupt local row
     // from leaving the process at all.
-    validateIncomingChange(change, this.typedQuoteLocations);
+    validateIncomingChange(change, this.capabilities);
     return change;
   }
 
@@ -405,7 +412,7 @@ export class LocalSync {
     const now = Date.now();
     this.#database.exec("BEGIN IMMEDIATE");
     try {
-      requireCurrentWorkSync(this.#database, this.typedQuoteLocations);
+      requireCurrentWorkSync(this.#database, this.capabilities);
       const state = this.#database.prepare(
         "SELECT device_id, snapshot_required FROM sync_state WHERE singleton = 1",
       ).get() as { device_id: string; snapshot_required: number } | undefined;
@@ -470,10 +477,10 @@ export class LocalSync {
         input.nextCursor.afterSequence !== input.sequence) {
       throw new Error("Incoming sync change sequence does not match its cursor");
     }
-    validateIncomingChange(input.change, this.typedQuoteLocations);
+    validateIncomingChange(input.change, this.capabilities);
     this.#database.exec("BEGIN IMMEDIATE");
     try {
-      requireCurrentWorkSync(this.#database, this.typedQuoteLocations);
+      requireCurrentWorkSync(this.#database, this.capabilities);
       const state = this.#database.prepare(
         `SELECT device_id, remote_generation, remote_sequence, remote_checkpoint, snapshot_required
          FROM sync_state WHERE singleton = 1`,
@@ -604,25 +611,35 @@ export class LocalSync {
     const tagIds = activeOrTombstonedContainerIds(this.#database, "tag", change.tagIds);
     const metadata = normalizeBookMetadata(change.book);
     const completedOn = change.book.status === "finished" ? validateCompletionDate(change.book.completedOn) ?? null : null;
+    // A plain root payload is a book. Moving a work to another medium, or a
+    // plain payload stripping a film's metadata, must wait until its quotes
+    // and links can move with it.
+    const work = change.work === undefined ? undefined : normalizeSyncedWork(change.book, change.work);
+    const medium = work?.medium ?? "book";
+    const stored = this.#database.prepare("SELECT medium FROM books WHERE id = ?").get(entityId) as { medium: string } | undefined;
+    if (stored && stored.medium !== medium) throw new Error("Synced medium changes require coordinated quote and link updates");
+    const releaseYear = work?.releaseYear ?? null;
+    const details = JSON.stringify(work?.details ?? {});
     const revision = current ? current.revision + 1 : 1;
     if (current) {
       this.#database.prepare(
         `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?,
            series_number = ?, language = ?, isbn13 = ?, cover_url = ?, status = ?, completed_on = ?,
-           archived = ?, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
+           archived = ?, release_year = ?, details_json = ?, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
       ).run(metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
         metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
-        metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0, now, revision, entityId);
+        metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0, releaseYear, details,
+        now, revision, entityId);
     } else {
       this.#database.prepare(
         `INSERT INTO books
           (id, title, authors_json, description, publisher, series, series_number, language, isbn13, cover_url,
-           status, completed_on, archived, created_at, updated_at, revision)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           status, completed_on, archived, medium, release_year, details_json, created_at, updated_at, revision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(entityId, metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
         metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
         metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0,
-        validIncomingEpoch(change.book.createdAt), now, revision);
+        medium, releaseYear, details, validIncomingEpoch(change.book.createdAt), now, revision);
     }
     this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'book' AND entity_id = ?").run(entityId);
     this.#database.prepare("DELETE FROM collection_books WHERE book_id = ?").run(entityId);
@@ -996,13 +1013,14 @@ export class LocalSync {
 }
 
 /** Removed when work payloads join the exact-version sync contract in step 5. Never discard unsupported local state. */
-function requireCurrentWorkSync(database: DatabaseSync, typedQuoteLocations: boolean): void {
+function requireCurrentWorkSync(database: DatabaseSync, capabilities: SyncCapabilities): void {
   const unsupported = database.prepare(`SELECT 1 WHERE
-    EXISTS (SELECT 1 FROM books WHERE medium != 'book' OR release_year IS NOT NULL OR details_json != '{}')
+    (? = 0 AND EXISTS (SELECT 1 FROM books WHERE medium != 'book' OR release_year IS NOT NULL OR details_json != '{}'))
     OR EXISTS (SELECT 1 FROM work_links)
     OR EXISTS (SELECT 1 FROM note_tags)
     OR EXISTS (SELECT 1 FROM thread_notes)
     OR (? = 0 AND EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL))
-    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type IN ('work-link', 'setting'))`).get(typedQuoteLocations ? 1 : 0);
+    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type IN ('work-link', 'setting'))`)
+    .get(capabilities.workMetadata ? 1 : 0, capabilities.typedQuoteLocations ? 1 : 0);
   if (unsupported) throw new Error("Multimedia sync requires the coordinated backend and client upgrade; local changes remain queued");
 }

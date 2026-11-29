@@ -136,7 +136,7 @@ import {
 } from "./rows";
 import { fingerprint, readSnapshot } from "./sqlite-utils";
 import { LocalSync } from "./sync";
-import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LocalSyncState } from "./sync-state";
+import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LocalSyncState, type SyncCapabilities } from "./sync-state";
 import { tombstoneBook } from "./tombstones";
 import { LocalWorkLinks } from "./work-links";
 import { getDailyMedia, setDailyMedia } from "./daily-media";
@@ -293,9 +293,12 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     return this.#sync.requireSyncSnapshot();
   }
 
-  /** Bind replay to a provider whose version has already been checked by the caller. */
-  syncLedgerForTypedQuoteLocations(): LocalSync {
-    return new LocalSync(this.#database, (id) => this.getBookOrganization(id), true);
+  /**
+   * Bind replay to a provider whose exact version the caller has already
+   * checked, enabling only the multimedia payloads that version stores.
+   */
+  syncLedgerFor(capabilities: SyncCapabilities): LocalSync {
+    return new LocalSync(this.#database, (id) => this.getBookOrganization(id), capabilities);
   }
 
   /** Apply one provider change and advance its cursor without echoing an outbox row. */
@@ -2747,4 +2750,4 @@ function importedNoteBody(value: string | undefined): string | undefined {
 export { applyMigrations, latestSchemaVersion, migrations } from "./migrations";
 
 export { recoverLibraryAfterRollback, validateLibraryBackup, type LibraryRollbackRecovery } from "./recovery";
-export type { ApplyIncomingSyncChange, LocalSyncState } from "./sync-state";
+export type { ApplyIncomingSyncChange, LocalSyncState, SyncCapabilities } from "./sync-state";

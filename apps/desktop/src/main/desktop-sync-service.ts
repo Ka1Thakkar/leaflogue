@@ -86,7 +86,9 @@ export function createDesktopSyncService(options: {
       const libraryId = await ensurePostgresSyncLibrary(client, library.getSyncState().deviceId);
       if (shuttingDown) return { ...EMPTY_COUNTS, status: "cancelled" };
       const transport = new PostgresSyncTransport(client, libraryId);
-      runner = createSyncRunner({ ledger: library.syncLedgerForTypedQuoteLocations(), transport, onProgress: report });
+      // The exact schema check above guarantees PostgreSQL stores typed quote
+      // locations (schema 15) and work metadata (schema 16).
+      runner = createSyncRunner({ ledger: library.syncLedgerFor({ typedQuoteLocations: true, workMetadata: true }), transport, onProgress: report });
       const result = await runUntilSettled(runner);
       return result;
     } catch (error) {

@@ -81,7 +81,21 @@ export function validateCursorAdvance(expected: SyncCursor, next: SyncCursor): v
   }
 }
 
-export function validateIncomingChange(value: unknown, typedQuoteLocations: boolean): asserts value is SyncedChange {
+/**
+ * Multimedia payloads this connection's provider has confirmed it stores. A
+ * capability stays off until the provider's exact schema/contract supports it,
+ * so nothing is sent that the other side would drop, and nothing is accepted
+ * that this library could not send back.
+ */
+export interface SyncCapabilities {
+  readonly typedQuoteLocations: boolean;
+  readonly workMetadata: boolean;
+}
+
+/** The book-only protocol every provider understands. */
+export const LEGACY_SYNC: SyncCapabilities = Object.freeze({ typedQuoteLocations: false, workMetadata: false });
+
+export function validateIncomingChange(value: unknown, capabilities: SyncCapabilities): asserts value is SyncedChange {
   if (!isRecord(value) || typeof value.entityType !== "string" ||
       !["book", "highlight", "note", "collection", "tag", "thread", "daily-selection"].includes(value.entityType) ||
       typeof value.operation !== "string" || !["upsert", "tombstone"].includes(value.operation) ||
@@ -123,8 +137,9 @@ export function validateIncomingChange(value: unknown, typedQuoteLocations: bool
   }
   // These fields require coordinated replay across all providers. Reject them
   // before applying a partial snapshot or advancing its cursor.
-  if ((change.entityType === "book" && ("work" in value || "medium" in entity || "details" in entity || "releaseYear" in entity)) ||
-      (change.entityType === "highlight" && !typedQuoteLocations && "location" in entity) ||
+  if ((change.entityType === "book" && ((!capabilities.workMetadata && "work" in value) ||
+        "medium" in entity || "details" in entity || "releaseYear" in entity)) ||
+      (change.entityType === "highlight" && !capabilities.typedQuoteLocations && "location" in entity) ||
       (change.entityType === "note" && ("tagIds" in value || "threadIds" in value))) {
     throw new Error("Incoming multimedia sync requires the coordinated backend and client upgrade");
   }

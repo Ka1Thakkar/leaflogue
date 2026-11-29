@@ -116,6 +116,55 @@ it("keeps multimedia queued instead of projecting it into the old book-only prot
   expect(library.countPendingSyncChanges()).toBe(pending);
 });
 
+describe("work metadata sync (provider confirmed)", () => {
+  const capable = { typedQuoteLocations: true, workMetadata: true } as const;
+  const remoteDevice = "d0000000-0000-4000-8000-0000000000aa";
+  const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });
+  const filmRoot = (id: string, deviceRevision: number, work: unknown) => ({
+    entityType: "book", operation: "upsert", deviceId: remoteDevice, deviceRevision, collectionIds: [], tagIds: [],
+    book: { id, title: "Arrival", authors: ["Denis Villeneuve"], status: "finished", completedOn: "2026-11-18", archived: false,
+      createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 },
+    ...(work === undefined ? {} : { work }),
+  }) as never;
+
+  it("sends a film's medium, release year and details instead of holding it back", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival", releaseYear: 2016, details: { durationSeconds: 6_960 } });
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const root = ledger.resolvePendingSyncChanges(100).changes.find(({ change }) => change.entityType === "book")?.change;
+    expect(root).toMatchObject({ operation: "upsert", book: { id: film.id, title: "Arrival" },
+      work: { medium: "film", releaseYear: 2016, details: { durationSeconds: 6_960 } } });
+    expect(() => library.resolvePendingSyncChanges(100)).toThrow("Multimedia sync requires");
+  });
+
+  it("applies an incoming film and refuses to change its medium or drop its metadata through sync", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const id = "f0000000-0000-4000-8000-0000000000aa";
+    const film = { medium: "film", releaseYear: 2016, details: { durationSeconds: 6_960 } };
+    expect(ledger.applyIncomingSyncedChange({ change: filmRoot(id, 1, film), sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) }))
+      .toBe("applied");
+    expect(library.getWork(id as never)).toMatchObject({ medium: "film", title: "Arrival", releaseYear: 2016,
+      details: { durationSeconds: 6_960 }, status: "finished" });
+    expect(library.getBook(id as never)).toBeUndefined();
+
+    expect(() => ledger.applyIncomingSyncedChange({ change: filmRoot(id, 2, { medium: "show", details: {} }), sequence: 2,
+      expectedCursor: cursor(1), nextCursor: cursor(2) })).toThrow(/medium changes require/);
+    expect(() => ledger.applyIncomingSyncedChange({ change: filmRoot(id, 2, undefined), sequence: 2,
+      expectedCursor: cursor(1), nextCursor: cursor(2) })).toThrow(/medium changes require/);
+    expect(library.getWork(id as never)).toMatchObject({ medium: "film", releaseYear: 2016 });
+    expect(library.getSyncState().remoteCursor).toEqual(cursor(1));
+
+    using older = new LocalLibrary(":memory:");
+    const legacy = older.syncLedgerFor({ typedQuoteLocations: true, workMetadata: false });
+    legacy.bootstrapSync(cursor(0));
+    expect(() => legacy.applyIncomingSyncedChange({ change: filmRoot(id, 1, film), sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) }))
+      .toThrow(/coordinated backend and client upgrade/);
+  });
+});
+
 it("edits a link's occurrence with a stable identity and rejects stale edits", () => {
   using library = new LocalLibrary(":memory:");
   const album = library.createWork({ medium: "album", title: "Album" });

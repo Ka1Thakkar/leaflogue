@@ -51,7 +51,7 @@ afterEach(async () => {
 function device(name: string): { readonly library: LocalLibrary; readonly sync: () => Promise<unknown> } {
   const library = new LocalLibrary(join(directory, `${name}.sqlite`));
   opened.push(library);
-  const runner = createSyncRunner({ ledger: library.syncLedgerForTypedQuoteLocations(), transport: new PostgresSyncTransport(client, libraryId) });
+  const runner = createSyncRunner({ ledger: library.syncLedgerFor({ typedQuoteLocations: true, workMetadata: true }), transport: new PostgresSyncTransport(client, libraryId) });
   return {
     library,
     sync: async () => {
@@ -108,6 +108,24 @@ describe("two-device sync convergence through PostgreSQL", () => {
     const updated = first.library.getBookContents(book.id)!.highlights[0]!;
     expect(updated).toMatchObject({ id: passage.id, sourceLocation: "Chapter 1" });
     expect(updated.location).toBeUndefined();
+  });
+
+  it("brings a film with its medium, year and details to another device and edits back", async () => {
+    const laptop = device("film-laptop");
+    const phone = device("film-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival", authors: ["Denis Villeneuve"],
+      releaseYear: 2016, details: { durationSeconds: 6_960 } });
+    await laptop.sync();
+    await phone.sync();
+    const received = phone.library.getWork(film.id)!;
+    expect(received).toMatchObject({ id: film.id, medium: "film", title: "Arrival", releaseYear: 2016, details: { durationSeconds: 6_960 } });
+    expect(phone.library.listBooks()).toEqual([]);
+
+    phone.library.updateWorkMetadata({ id: film.id, expectedRevision: received.revision, medium: "film",
+      title: "Arrival", authors: ["Denis Villeneuve"], releaseYear: 2016, details: { durationSeconds: 7_000, version: "Theatrical cut" } });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getWork(film.id)).toMatchObject({ medium: "film", details: { durationSeconds: 7_000, version: "Theatrical cut" } });
   });
 
   it("validates synced quote locations against the PostgreSQL parent medium", async () => {
