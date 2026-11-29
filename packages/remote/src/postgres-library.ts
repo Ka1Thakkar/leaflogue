@@ -67,7 +67,7 @@ import type {
   UpdateThread,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, getWorkAdapter, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -78,6 +78,7 @@ interface HighlightRow extends Record<string, unknown> {
   text: string;
   source_location: string | null;
   location_json?: unknown;
+  work_medium?: unknown;
   source_created_at_ms: number | string | null;
   created_at_ms: number | string;
   updated_at_ms: number | string;
@@ -208,6 +209,7 @@ function syncedStateQuery(entityType: "book" | "highlight" | "note" | "collectio
 
 const SYNCED_STATE_QUERIES = {
   book: syncedStateQuery("book", "books", `entity.title, entity.authors, entity.metadata, entity.status, entity.archived,
+      entity.medium, entity.release_year, entity.details_json,
       entity.completed_on::text AS completed_on,
       (SELECT coalesce(jsonb_agg(links.collection_id ORDER BY links.collection_id), '[]'::jsonb)
        FROM leaflogue.collection_books AS links
@@ -226,6 +228,7 @@ const SYNCED_STATE_QUERIES = {
        WHERE highlights.library_id = $1 AND highlights.book_id = entity.id
          AND highlights.archived = false AND highlights.deleted_at IS NULL) AS highlight_count`),
   highlight: syncedStateQuery("highlight", "highlights", `entity.book_id::text AS book_id, entity.text, entity.colour, entity.source_location, entity.location_json,
+      (SELECT medium FROM leaflogue.books WHERE library_id = entity.library_id AND id = entity.book_id) AS work_medium,
       floor(extract(epoch FROM entity.source_created_at) * 1000)::bigint AS source_created_at_ms, entity.archived,
       (SELECT coalesce(jsonb_agg(links.tag_id ORDER BY links.tag_id), '[]'::jsonb)
        FROM leaflogue.highlight_tags AS links
@@ -423,6 +426,8 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
               status = excluded.status, archived = excluded.archived,
               completed_on = excluded.completed_on, deleted_at = NULL,
               revision = leaflogue.books.revision + 1, updated_at = now()
+          WHERE leaflogue.books.medium = 'book'
+            AND leaflogue.books.release_year IS NULL AND leaflogue.books.details_json = '{}'::jsonb
         RETURNING revision
       `, [
         this.#libraryId, entityId, title, JSON.stringify(authors), JSON.stringify(details),
@@ -573,7 +578,15 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       const colour = normalizeHighlightColour(change.highlight.colour);
       const text = requiredText(change.highlight.text, "Highlight", 100_000);
       const location = optionalText(change.highlight.sourceLocation, 2_000);
-      const quoteLocation = normalizeQuoteLocation("book", change.highlight.location);
+      let quoteLocation;
+      if (change.highlight.location !== undefined) {
+        const parent = (await this.#client.query<{ medium: string }>(
+          "SELECT medium FROM leaflogue.books WHERE library_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
+          [this.#libraryId, bookId],
+        )).rows[0];
+        if (!parent) throw new Error("Synced highlight's work no longer exists");
+        quoteLocation = normalizeQuoteLocation(getWorkAdapter(parent.medium).medium, change.highlight.location);
+      }
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.highlights
           (library_id, id, book_id, text, source_location, location_json, source_created_at, colour, archived, revision, created_at, updated_at)
@@ -1046,14 +1059,14 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       if (metadata.isbn13) {
         const holder = await this.#client.query(`
           SELECT id FROM leaflogue.books
-          WHERE library_id = $1 AND id != $2 AND deleted_at IS NULL AND metadata->>'isbn13' = $3
+          WHERE library_id = $1 AND id != $2 AND medium = 'book' AND deleted_at IS NULL AND metadata->>'isbn13' = $3
         `, [this.#libraryId, input.id, metadata.isbn13]);
         if (holder.rows[0]) throw new Error("Another book already has that ISBN-13");
       }
       const result = await this.#client.query<BookRow>(`
         UPDATE leaflogue.books
         SET title = $4, authors = $5::jsonb, metadata = $6::jsonb, revision = revision + 1, updated_at = now()
-        WHERE library_id = $1 AND id = $2 AND revision = $3 AND archived = false AND deleted_at IS NULL
+        WHERE library_id = $1 AND id = $2 AND revision = $3 AND medium = 'book' AND archived = false AND deleted_at IS NULL
         RETURNING id, title, authors, metadata, status, archived, completed_on,
           extract(epoch FROM created_at) * 1000 AS created_at_ms,
           extract(epoch FROM updated_at) * 1000 AS updated_at_ms, revision,
@@ -1118,6 +1131,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         WHERE library_id = $1 AND id = $2 AND book_id = $3 AND revision = $6
           AND archived = false AND deleted_at IS NULL
         RETURNING id, book_id, text, colour, source_location, location_json,
+          (SELECT medium FROM leaflogue.books WHERE library_id = $1 AND id = $3) AS work_medium,
           extract(epoch FROM source_created_at) * 1000 AS source_created_at_ms,
           extract(epoch FROM created_at) * 1000 AS created_at_ms,
           extract(epoch FROM updated_at) * 1000 AS updated_at_ms, revision
@@ -1330,7 +1344,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         SET status = $3, completed_on = $4, revision = revision + 1,
           updated_at = to_timestamp($5::double precision / 1000.0)
         WHERE library_id = $1 AND id = $2 AND revision = $6
-          AND archived = false AND deleted_at IS NULL
+          AND medium = 'book' AND archived = false AND deleted_at IS NULL
         RETURNING id, title, authors, metadata, status, completed_on, archived,
           extract(epoch FROM created_at) * 1000 AS created_at_ms,
           extract(epoch FROM updated_at) * 1000 AS updated_at_ms, revision,
@@ -1371,7 +1385,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         UPDATE leaflogue.books
         SET completed_on = $3, revision = revision + 1, updated_at = now()
         WHERE library_id = $1 AND id = $2 AND revision = $4
-          AND status = 'finished' AND archived = false AND deleted_at IS NULL
+          AND medium = 'book' AND status = 'finished' AND archived = false AND deleted_at IS NULL
           AND completed_on IS DISTINCT FROM $3
         RETURNING id, title, authors, metadata, status, completed_on, archived,
           extract(epoch FROM created_at) * 1000 AS created_at_ms,
@@ -1733,7 +1747,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         JOIN leaflogue.books ON books.library_id = highlights.library_id AND books.id = highlights.book_id
         WHERE highlights.library_id = $1 AND highlights.archived = false AND highlights.deleted_at IS NULL
           AND length(trim(highlights.text)) > 0
-          AND books.archived = false AND books.deleted_at IS NULL
+          AND books.medium = 'book' AND books.archived = false AND books.deleted_at IS NULL
         ORDER BY highlights.book_id, highlights.id LIMIT 10001
       `, [this.#libraryId]);
       if (candidateResult.rows.length > 10_000 ||
@@ -1840,7 +1854,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       }
       const targetResult = await this.#client.query<Record<string, unknown>>(`
         UPDATE leaflogue.books SET revision = revision + 1, updated_at = now()
-        WHERE library_id = $1 AND id = $2 AND revision = $3 AND archived = false AND deleted_at IS NULL
+        WHERE library_id = $1 AND id = $2 AND revision = $3 AND medium = 'book' AND archived = false AND deleted_at IS NULL
         RETURNING status, completed_on, revision
       `, [this.#libraryId, input.targetBookId, input.expectedTargetRevision]);
       const target = targetResult.rows[0];
@@ -1848,7 +1862,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
 
       const sourceResult = await this.#client.query<Record<string, unknown>>(`
         UPDATE leaflogue.books SET archived = true, revision = revision + 1, updated_at = now()
-        WHERE library_id = $1 AND id = $2 AND revision = $3 AND archived = false AND deleted_at IS NULL
+        WHERE library_id = $1 AND id = $2 AND revision = $3 AND medium = 'book' AND archived = false AND deleted_at IS NULL
         RETURNING revision
       `, [this.#libraryId, input.sourceBookId, input.expectedSourceRevision]);
       const source = sourceResult.rows[0];
@@ -2171,7 +2185,8 @@ async function acquireClientTransaction(client: PostgresClient): Promise<() => v
 }
 
 function mapHighlight(row: HighlightRow): HighlightMutationResult {
-  const location = normalizeQuoteLocation("book", row.location_json ?? undefined);
+  const location = row.location_json === undefined || row.location_json === null ? undefined
+    : normalizeQuoteLocation(getWorkAdapter(row.work_medium).medium, row.location_json);
   return {
     id: row.id as HighlightId,
     bookId: row.book_id as BookId,
@@ -2354,12 +2369,20 @@ function syncedChangeFromState(
       ? { entityType, operation: "tombstone", ...claim, entityId: row.entity_id as HighlightId, bookId }
       : { entityType, operation: "tombstone", ...claim, entityId: row.entity_id as NoteId, bookId };
   }
-  if (entityType === "book") return {
-    entityType, operation: "upsert", ...claim, book: mapBook(row as unknown as BookRow),
-    collectionIds: requireSyncIds(row.collection_ids, "Book collection membership") as CollectionId[],
-    tagIds: requireSyncIds(row.tag_ids, "Book tag membership") as TagId[],
-    statusEvents: requireStatusEvents(parseStatusEvents(row.status_events), row.entity_id),
-  };
+  if (entityType === "book") {
+    // The current root snapshot cannot carry work metadata.
+    if ((row.medium !== undefined && row.medium !== "book") ||
+        (row.release_year !== undefined && row.release_year !== null) ||
+        (row.details_json !== undefined && Object.keys(parseObject(row.details_json, "Stored work details are invalid")).length > 0)) {
+      throw new Error("Multimedia sync requires the coordinated backend and client upgrade");
+    }
+    return {
+      entityType, operation: "upsert", ...claim, book: mapBook(row as unknown as BookRow),
+      collectionIds: requireSyncIds(row.collection_ids, "Book collection membership") as CollectionId[],
+      tagIds: requireSyncIds(row.tag_ids, "Book tag membership") as TagId[],
+      statusEvents: requireStatusEvents(parseStatusEvents(row.status_events), row.entity_id),
+    };
+  }
   if (entityType === "highlight") {
     // Replay always writes live passages; an archived one came from elsewhere.
     if (row.archived === true) return undefined;

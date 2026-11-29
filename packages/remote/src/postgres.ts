@@ -1,7 +1,7 @@
 import pg from "pg";
 
 const { Client } = pg;
-export const REMOTE_SCHEMA_VERSION = 15;
+export const REMOTE_SCHEMA_VERSION = 16;
 
 export interface RemoteSchemaStatus {
   readonly reachable: boolean;
@@ -530,6 +530,14 @@ const SCHEMA_VERSION_15 = `
     CHECK (location_json IS NULL OR jsonb_typeof(location_json) = 'object');
 `;
 
+const SCHEMA_VERSION_16 = `
+  ALTER TABLE leaflogue.books
+    ADD COLUMN medium text NOT NULL DEFAULT 'book'
+      CHECK (medium IN ('book', 'film', 'show', 'episode', 'album', 'recording', 'game')),
+    ADD COLUMN release_year integer CHECK (release_year BETWEEN 1 AND 9999),
+    ADD COLUMN details_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(details_json) = 'object');
+`;
+
 const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 1, sql: SCHEMA_VERSION_1 },
   { version: 2, sql: SCHEMA_VERSION_2 },
@@ -546,4 +554,5 @@ const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 13, sql: SCHEMA_VERSION_13 },
   { version: 14, sql: SCHEMA_VERSION_14 },
   { version: 15, sql: SCHEMA_VERSION_15 },
+  { version: 16, sql: SCHEMA_VERSION_16 },
 ] as const;

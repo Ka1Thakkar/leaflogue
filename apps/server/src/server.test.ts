@@ -280,6 +280,11 @@ describe("API", () => {
   it("writes the library the way desktops pull it, and reads it back in Convex's shapes", async () => {
     const { cookie, libraryId } = await owner();
     const { bookId, highlightId, noteId } = await bookWithPassage(cookie, libraryId);
+    const filmId = randomUUID();
+    await database.withClient((client) => client.query(
+      "INSERT INTO leaflogue.books (library_id, id, title, medium, revision, updated_at) VALUES ($1, $2, $3, 'film', 1, now())", [libraryId, filmId, "A film"],
+    ));
+    expect(await value(cookie, "browse:book", { libraryId, bookId: filmId })).toBeNull();
     const books = await value<{ page: Record<string, unknown>[]; isDone: boolean }>(cookie, "reading:listBooks", { libraryId, paginationOpts: { numItems: 10, cursor: null } });
     expect(books).toMatchObject({ isDone: true, page: [{ id: bookId, title: "The Glass Orchard", publisher: "Lantern", highlightCount: 1, noteCount: 1 }] });
     const highlights = await value<{ page: Record<string, unknown>[] }>(cookie, "reading:listHighlights", { libraryId, bookId, paginationOpts: { numItems: 10, cursor: null } });

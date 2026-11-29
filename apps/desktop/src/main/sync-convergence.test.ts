@@ -110,6 +110,36 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(updated.location).toBeUndefined();
   });
 
+  it("validates synced quote locations against the PostgreSQL parent medium", async () => {
+    const workId = randomUUID();
+    await client.query("INSERT INTO leaflogue.books (library_id, id, title, medium, revision, updated_at) VALUES ($1, $2, $3, 'film', 1, now())",
+      [libraryId, workId, "A film"]);
+    const mutations = new PostgresLibraryMutations(client, libraryId);
+    const origin = await mutations.syncOrigin();
+    const change = {
+      entityType: "highlight", operation: "upsert", deviceId: randomUUID(), deviceRevision: 1,
+      highlight: { id: randomUUID() as import("@leaflogue/contracts").HighlightId,
+        bookId: workId as import("@leaflogue/contracts").BookId,
+        text: "A line", revision: 1, createdAt: 1, updatedAt: 1 },
+      tagIds: [], threadIds: [],
+    } as const;
+    await expect(mutations.applySyncedChange({ ...change,
+      highlight: { ...change.highlight, location: { version: 1, kind: "page", page: 2 } },
+    })).rejects.toThrow(/unsupported/);
+    const book = device("legacy-root").library.createBook({ title: "Would overwrite the film" });
+    await expect(mutations.applySyncedChange({
+      entityType: "book", operation: "upsert", deviceId: change.deviceId, deviceRevision: 1,
+      book: { ...book, id: change.highlight.bookId }, collectionIds: [], tagIds: [],
+    })).rejects.toThrow(/could not be written/);
+    expect((await client.query("SELECT title, medium FROM leaflogue.books WHERE id = $1", [workId])).rows)
+      .toEqual([{ title: "A film", medium: "film" }]);
+
+    const location = { version: 1, kind: "time", at: 10 } as const;
+    await expect(mutations.applySyncedChange({ ...change, highlight: { ...change.highlight, location } })).resolves.toBe("applied");
+    expect((await mutations.readSyncedChangePage(origin)).changes)
+      .toContainEqual(expect.objectContaining({ highlight: expect.objectContaining({ location }) }));
+  });
+
   it("migrates an existing passage and replays and clears its typed location", async () => {
     const sender = device("quote-location");
     const book = sender.library.createBook({ title: "A book" });
@@ -117,8 +147,12 @@ describe("two-device sync convergence through PostgreSQL", () => {
     await sender.sync();
     // Recreate the shape of schema 14 with real rows before exercising the upgrade.
     await client.query("ALTER TABLE leaflogue.highlights DROP COLUMN location_json");
-    await client.query("DELETE FROM leaflogue.schema_migrations WHERE version = 15");
-    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 15 });
+    await client.query("ALTER TABLE leaflogue.books DROP COLUMN medium, DROP COLUMN release_year, DROP COLUMN details_json");
+    await client.query("DELETE FROM leaflogue.schema_migrations WHERE version > 14");
+    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 16 });
+
+    expect((await client.query("SELECT medium, release_year, details_json FROM leaflogue.books WHERE id = $1", [book.id])).rows)
+      .toEqual([{ medium: "book", release_year: null, details_json: {} }]);
 
     const transport = new PostgresSyncTransport(client, libraryId);
     const origin = await transport.bootstrapCursor();
