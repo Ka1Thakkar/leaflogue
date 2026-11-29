@@ -357,3 +357,38 @@ it("requires a fresh medium review after a new import binding appears", () => {
     .toThrow("review");
   expect(library.getWork(book.id)!.medium).toBe("book");
 });
+
+it.each(["source", "target"] as const)("rejects a non-book merge %s without moving writing", (side) => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createBook({ title: "Book" });
+  const film = library.createWork({ medium: "film", title: "Film" });
+  library.createHighlight({ bookId: book.id, text: "Page passage", location: { kind: "page", version: 1, page: 2 } });
+  const source = side === "source" ? film : book;
+  const target = side === "target" ? film : book;
+  const before = [library.getWorkContents(book.id), library.getWorkContents(film.id)];
+  const pending = library.countPendingSyncChanges();
+  expect(() => library.mergeBooks({ sourceBookId: source.id, targetBookId: target.id,
+    expectedSourceRevision: library.getWork(source.id)!.revision,
+    expectedTargetRevision: library.getWork(target.id)!.revision })).toThrow(/book/i);
+  expect([library.getWorkContents(book.id), library.getWorkContents(film.id)]).toEqual(before);
+  expect(library.countPendingSyncChanges()).toBe(pending);
+});
+
+it("reviews and resets a typed location edit to an imported passage", () => {
+  using library = new LocalLibrary(":memory:");
+  library.importDocument({ source: { id: "00000000-0000-4000-8000-000000000001", name: "Source" }, provider: "portable",
+    document: { formatVersion: 1, books: [{ providerRecordId: "book", title: "Book", authors: [] }],
+      annotations: [{ providerRecordId: "line", bookProviderRecordId: "book", text: "Original", location: "Chapter 1" }] },
+    fileName: "synthetic.json", warnings: [] });
+  const book = library.listBooks()[0]!;
+  const quote = library.getBookContents(book.id)!.highlights[0]!;
+  const edited = library.updateHighlight({ bookId: book.id, id: quote.id, expectedRevision: quote.revision,
+    text: quote.text, sourceLocation: quote.sourceLocation, location: { kind: "page", version: 1, page: 3 } });
+  const original = library.getHighlightSource(book.id, quote.id)!;
+  expect(original.differs).toBe(true);
+  const reset = library.resetHighlightToSource({ bookId: book.id, id: quote.id,
+    expectedRevision: edited.revision, resetToken: original.resetToken });
+  expect(reset.location).toBeUndefined();
+  expect(reset.sourceLocation).toBe("Chapter 1");
+  expect(library.getHighlightSource(book.id, quote.id)!.differs).toBe(false);
+});

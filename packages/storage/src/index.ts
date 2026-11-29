@@ -1699,7 +1699,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       ? highlight.notes.find(({ id }) => id === origin.link.attached_note_id)?.markdown
       : undefined;
     const sourceNote = importedNoteBody(origin.annotation.note);
-    const differs = highlight.text !== origin.annotation.text ||
+    const differs = highlight.location !== undefined || highlight.text !== origin.annotation.text ||
       (highlight.sourceLocation ?? undefined) !== origin.annotation.location ||
       attached !== sourceNote;
     return {
@@ -1729,7 +1729,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         throw new Error("The imported original or its attached note changed after it was reviewed");
       }
       const result = this.#database.prepare(
-        `UPDATE highlights SET text = ?, source_location = ?, source_created_at = ?, updated_at = ?, revision = revision + 1
+        `UPDATE highlights SET text = ?, source_location = ?, source_created_at = ?, location_json = NULL, updated_at = ?, revision = revision + 1
          WHERE id = ? AND book_id = ? AND revision = ? AND archived = 0 AND deleted = 0`,
       ).run(
         origin.annotation.text, origin.annotation.location ?? null, origin.annotation.createdAt ?? null, now,
@@ -1861,7 +1861,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       }
       const target = this.#database.prepare(
         `UPDATE books SET updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0
+         WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL AND medium = 'book'
          RETURNING status, completed_on, revision`,
       ).get(now, input.targetBookId, input.expectedTargetRevision) as
         | { status: ReadingStatus; completed_on: string | null; revision: number }
@@ -1870,7 +1870,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
       const source = this.#database.prepare(
         `UPDATE books SET archived = 1, updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0
+         WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL AND medium = 'book'
          RETURNING revision`,
       ).get(now, input.sourceBookId, input.expectedSourceRevision) as { revision: number } | undefined;
       if (!source) throw new Error("Source book changed or no longer exists");
