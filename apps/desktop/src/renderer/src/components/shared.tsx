@@ -3,7 +3,7 @@ import { Component, createContext, useCallback, useContext, useEffect, useId, us
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage } from "@leaflogue/contracts";
 import { MarkdownText, PlainText } from "./MarkdownText";
-import { useBackdropDismiss } from "./dismiss";
+import { useModalDialog } from "./dismiss";
 import styles from "./knowledge.module.css";
 
 export const authorsLabel = (authors: readonly string[]) => authors.join(", ") || "Author unknown";
@@ -150,19 +150,12 @@ export function Dialog({
   /** Lets a palette command open this dialog as if its button were pressed. */
   readonly triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? ownTrigger;
   const [open, setOpen] = useState(false);
   const id = useId();
   const close = useCallback(() => setOpen(false), []);
-  const backdrop = useBackdropDismiss(close);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+  const modal = useModalDialog(open, close);
   return (
     <>
       <button
@@ -176,7 +169,7 @@ export function Dialog({
           // Open before the contents mount: a browser refuses focus inside a
           // closed dialog, so a form's autoFocus field would otherwise be
           // skipped in favour of the close button.
-          if (ref.current && !ref.current.open) ref.current.showModal();
+          if (modal.ref.current && !modal.ref.current.open) modal.ref.current.showModal();
           setOpen(true);
         }}
       >
@@ -184,10 +177,9 @@ export function Dialog({
         {!iconOnly && label}
       </button>
       <dialog
-        ref={ref}
+        {...modal}
         className={presentation === "sidebar" ? "ui-companion" : `ll-dialog ${styles.dialog}`}
         aria-labelledby={id}
-        {...backdrop}
         onClose={() => {
           setOpen(false);
           trigger.current?.focus();

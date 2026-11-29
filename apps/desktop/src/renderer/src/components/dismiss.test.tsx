@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Dialog } from "./shared";
 import { ImportNotifications } from "./Imports";
+import { useModalDialog } from "./dismiss";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -48,6 +49,25 @@ describe("popups close when you click outside them", () => {
       dialog.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 4000, clientY: 4000 }));
       click(dialog);
     });
+    expect(dialog.open).toBe(true);
+  });
+
+  it("closes a dialog with Escape and gives focus back to what opened it", () => {
+    const dialog = openDialog();
+    act(() => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); });
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(container.querySelector('button[aria-label="Add quote"]'));
+  });
+
+  it("never dismisses a dialog marked as not dismissible", () => {
+    function Wizard() {
+      const modal = useModalDialog(true, () => { throw new Error("must not close"); }, { dismissible: false });
+      return <dialog {...modal}><p>Finish setting up first</p></dialog>;
+    }
+    act(() => root.render(<Wizard />));
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.open).toBe(true);
+    act(() => { dialog.dispatchEvent(new Event("cancel", { cancelable: true })); press(dialog); click(dialog); });
     expect(dialog.open).toBe(true);
   });
 

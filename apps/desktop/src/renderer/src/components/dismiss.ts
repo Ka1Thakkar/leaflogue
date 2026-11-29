@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject } from "react";
+import { useEffect, useRef, type MouseEvent, type PointerEvent, type RefObject, type SyntheticEvent } from "react";
 
 function outside(element: Element, x: number, y: number): boolean {
   const box = element.getBoundingClientRect();
@@ -22,6 +22,34 @@ export function useBackdropDismiss(onDismiss: () => void) {
       pressedBackdrop.current = false;
       if (dismiss) onDismiss();
     },
+  };
+}
+
+/**
+ * Everything a modal `<dialog>` needs: it is shown while `open` is true and
+ * hidden otherwise; Escape and a backdrop press call `onClose` (unless
+ * `dismissible` is false, as for first-run setup); `focus` takes focus once the
+ * dialog is showing, because a closed dialog refuses focus. Spread the result
+ * onto the `<dialog>`.
+ */
+export function useModalDialog(open: boolean, onClose: () => void, options: {
+  readonly focus?: RefObject<HTMLElement | null>;
+  readonly dismissible?: boolean;
+} = {}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const { focus, dismissible = true } = options;
+  const backdrop = useBackdropDismiss(onClose);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+    if (open) focus?.current?.focus();
+  }, [open, focus]);
+  return {
+    ref,
+    onCancel: (event: SyntheticEvent<HTMLDialogElement>) => { event.preventDefault(); if (dismissible) onClose(); },
+    ...(dismissible ? backdrop : {}),
   };
 }
 
