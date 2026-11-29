@@ -32,7 +32,8 @@ Every ID and foreign key stays as it is, in all three backends.
   selected by medium through the WorkAdapter registry, not by ad hoc checks.
 - Artwork works the same for every medium: the existing `cover_url` and cover
   cache hold a user-linked or catalogue image. The shared Cover component draws it
-  inside a medium frame (film perforations, album sleeve with disc, game case),
+  inside a medium frame (book with its page block at the fore-edge, film
+  perforations, album sleeve with disc, game case),
   and falls back to the typographic placeholder when there is no artwork.
 - Contracts gain `Work` with `medium`; `Book` remains `Work & { medium: "book" }`
   so current book code keeps its type.
