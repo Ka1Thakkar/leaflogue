@@ -638,7 +638,7 @@ export class LocalSync {
     if (stored && stored.medium !== medium) throw new Error("Synced medium changes require coordinated quote and link updates");
     const releaseYear = work?.releaseYear ?? null;
     const details = JSON.stringify(work?.details ?? {});
-    const revision = current ? current.revision + 1 : 1;
+    const revision = replicaRevision(current?.revision, change.deviceRevision, change.book.revision);
     if (current) {
       this.#database.prepare(
         `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?,
@@ -871,7 +871,7 @@ export class LocalSync {
     }
     const name = organizationName(change.collection.name, "Collection", 120);
     const description = organizationOptionalText(change.collection.description, "Collection description", 2_000);
-    const revision = current ? current.revision + 1 : 1;
+    const revision = replicaRevision(current?.revision, change.deviceRevision, change.collection.revision);
     if (current) this.#database.prepare(
       `UPDATE collections SET name = ?, normalized_name = ?, description = ?, deleted_at = NULL,
        updated_at = ?, revision = ? WHERE id = ?`,
@@ -904,7 +904,7 @@ export class LocalSync {
     }
     const name = organizationName(change.tag.name, "Tag", 80);
     const color = organizationOptionalText(change.tag.color, "Tag color", 32);
-    const revision = current ? current.revision + 1 : 1;
+    const revision = replicaRevision(current?.revision, change.deviceRevision, change.tag.revision);
     if (current) this.#database.prepare(
       `UPDATE tags SET name = ?, normalized_name = ?, color = ?, deleted_at = NULL,
        updated_at = ?, revision = ? WHERE id = ?`,
@@ -937,7 +937,7 @@ export class LocalSync {
     }
     const name = organizationName(change.thread.name, "Thread", 120);
     const description = organizationOptionalText(change.thread.description, "Thread description", 1_000);
-    const revision = current ? current.revision + 1 : 1;
+    const revision = replicaRevision(current?.revision, change.deviceRevision, change.thread.revision);
     if (current) this.#database.prepare(
       `UPDATE threads SET name = ?, normalized_name = ?, description = ?, deleted_at = NULL,
        updated_at = ?, revision = ? WHERE id = ?`,

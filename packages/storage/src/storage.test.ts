@@ -942,7 +942,9 @@ describe("SQLite migrations", () => {
       expect(batch.changes).toEqual([]);
       expect(batch.superseded).toMatchObject([{ entityType: "book", entityId: book.id, revision: 1 }]);
 
-      const renamed = library.updateBookMetadata({ id: book.id, expectedRevision: 2, title: "Newer local title", authors: [] });
+      const renamed = library.updateBookMetadata({ id: book.id, expectedRevision: library.getBook(book.id)!.revision, title: "Newer local title", authors: [] });
+      // The edit must outrank the remote claim it follows, or every other device would keep "Remote title".
+      expect(renamed.revision).toBeGreaterThan(9);
       const next = library.resolvePendingSyncChanges();
       expect(next.superseded).toEqual([]);
       expect(next.changes).toMatchObject([{
@@ -3157,6 +3159,37 @@ describe("thread synchronization", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("replica revisions", () => {
+  it("edits a received book or container with a revision above the sender's, so the edit cannot tie and lose", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor({});
+    const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });
+    ledger.bootstrapSync(cursor(0));
+    const sender = { deviceId: "d0000000-0000-4000-8000-0000000000aa", deviceRevision: 5, operation: "upsert" } as const;
+    const stamp = { createdAt: 1, updatedAt: 1, revision: 5 };
+    const ids = { book: "b0000000-0000-4000-8000-000000000001", collection: "c0000000-0000-4000-8000-000000000001",
+      tag: "c0000000-0000-4000-8000-000000000002", thread: "c0000000-0000-4000-8000-000000000003" };
+    const changes = [
+      { ...sender, entityType: "book", collectionIds: [], tagIds: [],
+        book: { ...stamp, id: ids.book, title: "Received", authors: [], status: "unread", archived: false, highlightCount: 0 } },
+      { ...sender, entityType: "collection", collection: { ...stamp, id: ids.collection, name: "Shelf", bookCount: 0 } },
+      { ...sender, entityType: "tag", tag: { ...stamp, id: ids.tag, name: "Tag", bookCount: 0, highlightCount: 0 } },
+      { ...sender, entityType: "thread", thread: { ...stamp, id: ids.thread, name: "Thread", passageCount: 0 } },
+    ];
+    changes.forEach((change, index) => ledger.applyIncomingSyncedChange({ change: change as never, sequence: index + 1,
+      expectedCursor: cursor(index), nextCursor: cursor(index + 1) }));
+
+    const revisionOf = (list: readonly { id: string; revision: number }[], id: string) => list.find((item) => item.id === id)!.revision;
+    library.updateBookMetadata({ id: ids.book as never, expectedRevision: library.getBook(ids.book as never)!.revision, title: "Edited", authors: [] });
+    library.updateCollection({ id: ids.collection as never, expectedRevision: revisionOf(library.listCollections(), ids.collection), name: "Edited" });
+    library.updateTag({ id: ids.tag as never, expectedRevision: revisionOf(library.listTags(), ids.tag), name: "Edited" });
+    library.updateThread({ id: ids.thread as never, expectedRevision: revisionOf(library.listThreads(), ids.thread), name: "Edited" });
+    const sent = ledger.resolvePendingSyncChanges(100).changes.map(({ change }) => change);
+    expect(sent.map(({ entityType, deviceRevision }) => [entityType, deviceRevision > 5]))
+      .toEqual(expect.arrayContaining([["book", true], ["collection", true], ["tag", true], ["thread", true]]));
   });
 });
 
