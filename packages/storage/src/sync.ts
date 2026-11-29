@@ -34,7 +34,7 @@ import {
   syncedEntityId,
   syncedParentBookId,
 } from "@leaflogue/contracts";
-import { normalizeBookMetadata, validateCompletionDate } from "@leaflogue/domain";
+import { normalizeBookMetadata, normalizeQuoteLocation, validateCompletionDate } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -79,7 +79,8 @@ export class LocalSync {
   readonly #database: DatabaseSync;
   readonly #getBookOrganization: LibraryRepository["getBookOrganization"];
 
-  constructor(database: DatabaseSync, getBookOrganization: LibraryRepository["getBookOrganization"]) {
+  constructor(database: DatabaseSync, getBookOrganization: LibraryRepository["getBookOrganization"],
+    private readonly typedQuoteLocations = false) {
     this.#database = database;
     this.#getBookOrganization = getBookOrganization;
   }
@@ -142,7 +143,7 @@ export class LocalSync {
       throw new Error("Sync outbox limit is invalid");
     }
     return readSnapshot(this.#database, () => {
-      requireCurrentWorkSync(this.#database);
+      requireCurrentWorkSync(this.#database, this.typedQuoteLocations);
       const rows = this.#database.prepare(
         `SELECT sequence, device_id, entity_type, entity_id, revision, operation, created_at
          FROM sync_outbox
@@ -211,7 +212,7 @@ export class LocalSync {
   ): SyncedChange | undefined {
     const query = type === "book" ? `${bookSelect} WHERE books.id = ?`
       : type === "highlight"
-        ? `SELECT id, book_id, text, colour, source_location, source_created_at, created_at, updated_at, revision, archived, deleted
+        ? `SELECT id, book_id, text, colour, source_location, source_created_at, location_json, created_at, updated_at, revision, archived, deleted
            FROM highlights WHERE id = ?`
         : type === "note"
           ? `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision, deleted
@@ -273,6 +274,8 @@ export class LocalSync {
       const threadIds = this.#database.prepare(
         "SELECT thread_id FROM thread_highlights WHERE highlight_id = ? ORDER BY thread_id",
       ).all(id) as unknown as Array<{ thread_id: ThreadId }>;
+      const location = row.deleted === 0 && typeof row.location_json === "string"
+        ? normalizeQuoteLocation("book", JSON.parse(row.location_json)) : undefined;
       change = row.deleted === 1
         ? { entityType: "highlight", operation: "tombstone", ...claim, entityId: row.id as HighlightId, bookId: row.book_id as BookId }
         : { entityType: "highlight", operation: "upsert", ...claim, highlight: {
@@ -280,7 +283,8 @@ export class LocalSync {
           bookId: row.book_id as BookId,
           text: row.text,
           ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
+          ...(location ? { location } : {}),
+          ...(row.colour ? { colour: row.colour } : {}),
           ...(row.source_created_at !== null ? { sourceCreatedAt: row.source_created_at } : {}),
           createdAt: row.created_at,
           updatedAt: row.updated_at,
@@ -313,7 +317,7 @@ export class LocalSync {
     }
     // Providers validate the same shape; failing here keeps a corrupt local row
     // from leaving the process at all.
-    validateIncomingChange(change);
+    validateIncomingChange(change, this.typedQuoteLocations);
     return change;
   }
 
@@ -401,7 +405,7 @@ export class LocalSync {
     const now = Date.now();
     this.#database.exec("BEGIN IMMEDIATE");
     try {
-      requireCurrentWorkSync(this.#database);
+      requireCurrentWorkSync(this.#database, this.typedQuoteLocations);
       const state = this.#database.prepare(
         "SELECT device_id, snapshot_required FROM sync_state WHERE singleton = 1",
       ).get() as { device_id: string; snapshot_required: number } | undefined;
@@ -466,10 +470,10 @@ export class LocalSync {
         input.nextCursor.afterSequence !== input.sequence) {
       throw new Error("Incoming sync change sequence does not match its cursor");
     }
-    validateIncomingChange(input.change);
+    validateIncomingChange(input.change, this.typedQuoteLocations);
     this.#database.exec("BEGIN IMMEDIATE");
     try {
-      requireCurrentWorkSync(this.#database);
+      requireCurrentWorkSync(this.#database, this.typedQuoteLocations);
       const state = this.#database.prepare(
         `SELECT device_id, remote_generation, remote_sequence, remote_checkpoint, snapshot_required
          FROM sync_state WHERE singleton = 1`,
@@ -694,24 +698,28 @@ export class LocalSync {
       ? undefined
       : activeOrTombstonedContainerIds(this.#database, "thread", change.threadIds);
     const colour = normalizeHighlightColour(change.highlight.colour);
-    const previous = this.#database.prepare("SELECT text, source_location FROM highlights WHERE id = ?").get(entityId) as { text: string; source_location: string | null } | undefined;
+    const previous = this.#database.prepare("SELECT text, source_location, location_json FROM highlights WHERE id = ?").get(entityId) as { text: string; source_location: string | null; location_json: string | null } | undefined;
     const text = requiredText(change.highlight.text, "Highlight", 100_000);
     const sourceLocation = optionalText(change.highlight.sourceLocation, 2_000);
+    const location = normalizeQuoteLocation("book", change.highlight.location);
+    const locationJson = location ? JSON.stringify(location) : null;
     validIncomingEpoch(change.highlight.sourceCreatedAt, true);
     // A new replica must inherit the observed writer clock. Otherwise its next
     // edit can tie an older device's edit and lose by device ID ordering.
     const revision = Math.max(current ? current.revision + 1 : 1, change.deviceRevision, change.highlight.revision);
     if (current) this.#database.prepare(
-      `UPDATE highlights SET book_id = ?, text = ?, source_location = ?, source_created_at = ?, archived = 0,
+      `UPDATE highlights SET book_id = ?, text = ?, source_location = ?, source_created_at = ?, location_json = ?, archived = 0,
        deleted = 0, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
-    ).run(bookId, text, sourceLocation ?? null, change.highlight.sourceCreatedAt ?? null, now, revision, entityId);
+    ).run(bookId, text, sourceLocation ?? null, change.highlight.sourceCreatedAt ?? null, locationJson, now, revision, entityId);
     else this.#database.prepare(
       `INSERT INTO highlights
-        (id, book_id, text, source_location, source_created_at, archived, deleted, created_at, updated_at, revision)
-       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
-    ).run(entityId, bookId, text, sourceLocation ?? null, change.highlight.sourceCreatedAt ?? null,
+        (id, book_id, text, source_location, source_created_at, location_json, archived, deleted, created_at, updated_at, revision)
+       VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
+    ).run(entityId, bookId, text, sourceLocation ?? null, change.highlight.sourceCreatedAt ?? null, locationJson,
       validIncomingEpoch(change.highlight.createdAt), now, revision);
-    if (!previous || previous.text !== text || (previous.source_location ?? undefined) !== sourceLocation) this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(entityId);
+    if (!previous || previous.text !== text || previous.source_location !== (sourceLocation ?? null) || previous.location_json !== locationJson) {
+      this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(entityId);
+    }
     if (colour) this.#database.prepare("UPDATE highlights SET colour = ? WHERE id = ?").run(colour, entityId);
     this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'highlight' AND entity_id = ?").run(entityId);
     this.#database.prepare("DELETE FROM highlight_tags WHERE highlight_id = ?").run(entityId);
@@ -988,13 +996,13 @@ export class LocalSync {
 }
 
 /** Removed when work payloads join the exact-version sync contract in step 5. Never discard unsupported local state. */
-function requireCurrentWorkSync(database: DatabaseSync): void {
+function requireCurrentWorkSync(database: DatabaseSync, typedQuoteLocations: boolean): void {
   const unsupported = database.prepare(`SELECT 1 WHERE
     EXISTS (SELECT 1 FROM books WHERE medium != 'book' OR release_year IS NOT NULL OR details_json != '{}')
     OR EXISTS (SELECT 1 FROM work_links)
     OR EXISTS (SELECT 1 FROM note_tags)
     OR EXISTS (SELECT 1 FROM thread_notes)
-    OR EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL)
-    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type IN ('work-link', 'setting'))`).get();
+    OR (? = 0 AND EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL))
+    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type IN ('work-link', 'setting'))`).get(typedQuoteLocations ? 1 : 0);
   if (unsupported) throw new Error("Multimedia sync requires the coordinated backend and client upgrade; local changes remain queued");
 }

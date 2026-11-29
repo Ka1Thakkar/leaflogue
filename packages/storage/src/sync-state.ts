@@ -81,7 +81,7 @@ export function validateCursorAdvance(expected: SyncCursor, next: SyncCursor): v
   }
 }
 
-export function validateIncomingChange(value: unknown): asserts value is SyncedChange {
+export function validateIncomingChange(value: unknown, typedQuoteLocations: boolean): asserts value is SyncedChange {
   if (!isRecord(value) || typeof value.entityType !== "string" ||
       !["book", "highlight", "note", "collection", "tag", "thread", "daily-selection"].includes(value.entityType) ||
       typeof value.operation !== "string" || !["upsert", "tombstone"].includes(value.operation) ||
@@ -124,7 +124,7 @@ export function validateIncomingChange(value: unknown): asserts value is SyncedC
   // These fields require coordinated replay across all providers. Reject them
   // before applying a partial snapshot or advancing its cursor.
   if ((change.entityType === "book" && ("medium" in entity || "details" in entity || "releaseYear" in entity)) ||
-      (change.entityType === "highlight" && "location" in entity) ||
+      (change.entityType === "highlight" && !typedQuoteLocations && "location" in entity) ||
       (change.entityType === "note" && ("tagIds" in value || "threadIds" in value))) {
     throw new Error("Incoming multimedia sync requires the coordinated backend and client upgrade");
   }

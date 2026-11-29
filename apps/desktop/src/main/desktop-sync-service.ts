@@ -86,7 +86,7 @@ export function createDesktopSyncService(options: {
       const libraryId = await ensurePostgresSyncLibrary(client, library.getSyncState().deviceId);
       if (shuttingDown) return { ...EMPTY_COUNTS, status: "cancelled" };
       const transport = new PostgresSyncTransport(client, libraryId);
-      runner = createSyncRunner({ ledger: library, transport, onProgress: report });
+      runner = createSyncRunner({ ledger: library.syncLedgerForTypedQuoteLocations(), transport, onProgress: report });
       const result = await runUntilSettled(runner);
       return result;
     } catch (error) {

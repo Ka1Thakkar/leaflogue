@@ -293,6 +293,11 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     return this.#sync.requireSyncSnapshot();
   }
 
+  /** Bind replay to a provider whose version has already been checked by the caller. */
+  syncLedgerForTypedQuoteLocations(): LocalSync {
+    return new LocalSync(this.#database, (id) => this.getBookOrganization(id), true);
+  }
+
   /** Apply one provider change and advance its cursor without echoing an outbox row. */
   applyIncomingSyncedChange(input: ApplyIncomingSyncChange): SyncedChangeOutcome {
     return this.#sync.applyIncomingSyncedChange(input);

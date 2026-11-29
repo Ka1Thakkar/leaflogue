@@ -38,17 +38,20 @@ describe("desktop PostgreSQL sync service", () => {
     directories.push(directory);
     const first = new LocalLibrary(join(directory, "first.sqlite"));
     const second = new LocalLibrary(join(directory, "second.sqlite"));
-    first.createBook({ title: "Piranesi" });
+    const book = first.createBook({ title: "Piranesi" });
+    const location = { kind: "page", version: 1, page: 12 } as const;
+    const passage = first.createHighlight({ bookId: book.id, text: "A passage", location });
     const config = { provider: "postgres", connectionString: "postgresql://redacted", source: "config" } as const;
     const createClient = vi.fn(() => client);
     const service = createDesktopSyncService({ getLibrary: () => first, readConfig: () => config, createPostgresClient: createClient });
     const running = service.run();
     expect(service.run()).toBe(running);
-    await expect(running).resolves.toMatchObject({ status: "complete", pushed: 1 });
+    await expect(running).resolves.toMatchObject({ status: "complete" });
 
     const receiver = createDesktopSyncService({ getLibrary: () => second, readConfig: () => config, createPostgresClient: () => client });
-    await expect(receiver.run()).resolves.toMatchObject({ status: "complete", pulled: 1 });
+    await expect(receiver.run()).resolves.toMatchObject({ status: "complete" });
     expect(second.listBooks().map(({ title }) => title)).toEqual(["Piranesi"]);
+    expect(second.getBookContents(book.id)?.highlights).toMatchObject([{ id: passage.id, location }]);
     await expect(client.query<{ count: string }>("SELECT count(*)::text AS count FROM leaflogue.libraries"))
       .resolves.toEqual({ rows: [{ count: "1" }] });
     expect(createClient).toHaveBeenCalledWith("postgresql://redacted");

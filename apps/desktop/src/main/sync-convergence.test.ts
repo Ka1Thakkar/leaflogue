@@ -51,7 +51,7 @@ afterEach(async () => {
 function device(name: string): { readonly library: LocalLibrary; readonly sync: () => Promise<unknown> } {
   const library = new LocalLibrary(join(directory, `${name}.sqlite`));
   opened.push(library);
-  const runner = createSyncRunner({ ledger: library, transport: new PostgresSyncTransport(client, libraryId) });
+  const runner = createSyncRunner({ ledger: library.syncLedgerForTypedQuoteLocations(), transport: new PostgresSyncTransport(client, libraryId) });
   return {
     library,
     sync: async () => {
@@ -89,6 +89,27 @@ function organization(library: LocalLibrary) {
 }
 
 describe("two-device sync convergence through PostgreSQL", () => {
+  it("round-trips a typed book location between devices while preserving the source anchor", async () => {
+    const first = device("quote-author");
+    const second = device("quote-editor");
+    const book = first.library.createBook({ title: "A book" });
+    const location = { kind: "page", version: 1, page: 12 } as const;
+    const passage = first.library.createHighlight({ bookId: book.id, text: "A passage", sourceLocation: "Chapter 1", location });
+    expect(() => first.library.resolvePendingSyncChanges()).toThrow(/coordinated backend and client upgrade/);
+    await first.sync();
+    await second.sync();
+    const received = second.library.getBookContents(book.id)!.highlights[0]!;
+    expect(received).toMatchObject({ id: passage.id, location, sourceLocation: "Chapter 1" });
+
+    second.library.updateHighlight({ bookId: book.id, id: passage.id, expectedRevision: received.revision,
+      text: received.text, sourceLocation: received.sourceLocation, location: null });
+    await second.sync();
+    await first.sync();
+    const updated = first.library.getBookContents(book.id)!.highlights[0]!;
+    expect(updated).toMatchObject({ id: passage.id, sourceLocation: "Chapter 1" });
+    expect(updated.location).toBeUndefined();
+  });
+
   it("migrates an existing passage and replays and clears its typed location", async () => {
     const sender = device("quote-location");
     const book = sender.library.createBook({ title: "A book" });
