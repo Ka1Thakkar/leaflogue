@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ReadingStatusEvent } from "@leaflogue/contracts";
+import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
 import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
@@ -8,14 +8,14 @@ const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
 describe("main-process IPC security", () => {
   it("rejects untrusted events before a registered handler can run", () => {
     let registered: ((event: { senderFrame?: { url: string } }, ...args: unknown[]) => unknown) | undefined;
-    const handler = vi.fn((value: unknown) => value);
-    registerTrustedHandler({ handle: (_channel, listener) => { registered = listener; } }, "test:operation", () => false, handler);
+    const handler = vi.fn((value: unknown) => value === "payload");
+    registerTrustedHandler({ handle: (_channel, listener) => { registered = listener; } }, SYSTEM_OPEN_EXTERNAL_CHANNEL, () => false, handler);
     const listener = registered;
     if (!listener) throw new Error("Handler was not registered");
 
     expect(() => listener({ senderFrame: { url: "https://attacker.test" } }, "payload")).toThrow(/Untrusted/);
     expect(handler).not.toHaveBeenCalled();
-    expect(listener({ senderFrame: { url: "http://localhost:5173" } }, "payload")).toBe("payload");
+    expect(listener({ senderFrame: { url: "http://localhost:5173" } }, "payload")).toBe(true);
     expect(handler).toHaveBeenCalledWith("payload");
   });
 

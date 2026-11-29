@@ -1,4 +1,4 @@
-import { MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH } from "@leaflogue/contracts";
+import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import type { AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
@@ -11,15 +11,20 @@ interface IpcRegistrar {
   handle(channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => unknown): void;
 }
 
-export function registerTrustedHandler(
+/**
+ * Answers one bridge channel for trusted app pages only. Arguments arrive from
+ * the renderer and stay `unknown` until the handler validates them; the reply
+ * must match the bridge method the channel serves (see BRIDGE_CHANNELS).
+ */
+export function registerTrustedHandler<C extends BridgeChannel>(
   registrar: IpcRegistrar,
-  channel: string,
+  channel: C,
   isPackaged: () => boolean,
-  handler: (...args: unknown[]) => unknown,
+  handler: (...args: never[]) => BridgeChannelResult<C> | Promise<BridgeChannelResult<C>>,
 ): void {
   registrar.handle(channel, (event, ...args) => {
     assertTrustedSenderUrl(event.senderFrame?.url, isPackaged());
-    return handler(...args);
+    return (handler as (...values: unknown[]) => unknown)(...args);
   });
 }
 
@@ -263,10 +268,6 @@ export function validateAiSettings(value: unknown): AiSettingsInput {
 export function validateNoteOrigin(value: unknown): "reader" | "ai" {
   if (value !== "reader" && value !== "ai") throw new Error("Note origin is invalid");
   return value;
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function threadRecord(value: unknown): Record<string, unknown> {

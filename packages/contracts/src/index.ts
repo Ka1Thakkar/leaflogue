@@ -2169,3 +2169,93 @@ export interface LeaflogueBridge {
     onChanged(listener: (configuration: AppearanceConfiguration) => void): () => void;
   };
 }
+
+type BridgeChannelTable = {
+  readonly [N in keyof LeaflogueBridge]?: { readonly [M in keyof NonNullable<LeaflogueBridge[N]>]?: string };
+};
+
+/**
+ * Which desktop IPC channel answers each request-and-reply bridge method. The
+ * preload builds the bridge from this table and the main process types each
+ * handler's reply from it, so a channel, its method and its result type are
+ * declared once. Event subscriptions (`on…`) are not requests and are not here.
+ */
+export const BRIDGE_CHANNELS = {
+  catalog: { search: CATALOG_SEARCH_CHANNEL },
+  calibre: { describe: CALIBRE_DESCRIBE_CHANNEL, choose: CALIBRE_CHOOSE_CHANNEL, search: CALIBRE_SEARCH_CHANNEL, link: CALIBRE_LINK_CHANNEL },
+  articles: { preview: ARTICLE_PREVIEW_CHANNEL, save: ARTICLE_SAVE_CHANNEL, cancel: ARTICLE_CANCEL_CHANNEL },
+  reader: {
+    unlink: READER_UNLINK_CHANNEL, attach: READER_ATTACH_CHANNEL, open: READER_OPEN_CHANNEL, readPdf: PDF_BYTES_CHANNEL,
+    saveAnchor: READER_ANCHOR_CHANNEL, saveBookmarks: READER_BOOKMARKS_CHANNEL, savePosition: READER_POSITION_CHANNEL,
+    relocate: READER_RELOCATE_CHANNEL,
+  },
+  system: {
+    describeMcp: MCP_DESCRIBE_CHANNEL, configureMcp: MCP_CONFIGURE_CHANNEL, lookupWord: DICTIONARY_LOOKUP_CHANNEL,
+    getCapabilities: SYSTEM_CAPABILITIES_CHANNEL, completeSetup: SYSTEM_COMPLETE_SETUP_CHANNEL, openExternal: SYSTEM_OPEN_EXTERNAL_CHANNEL,
+  },
+  library: {
+    findDuplicates: LIBRARY_DUPLICATES_CHANNEL, listBooks: LIBRARY_LIST_CHANNEL, createBook: LIBRARY_CREATE_CHANNEL,
+    updateBookMetadata: LIBRARY_UPDATE_METADATA_CHANNEL, getMetadataSource: LIBRARY_METADATA_SOURCE_CHANNEL,
+    getBookContents: LIBRARY_GET_CONTENTS_CHANNEL, listHighlights: LIBRARY_LIST_HIGHLIGHTS_CHANNEL,
+    createHighlight: LIBRARY_CREATE_HIGHLIGHT_CHANNEL, updateHighlight: LIBRARY_UPDATE_HIGHLIGHT_CHANNEL,
+    createNote: LIBRARY_CREATE_NOTE_CHANNEL, updateNote: LIBRARY_UPDATE_NOTE_CHANNEL, deleteHighlight: LIBRARY_DELETE_HIGHLIGHT_CHANNEL,
+    deleteNote: LIBRARY_DELETE_NOTE_CHANNEL, getHighlightSource: LIBRARY_HIGHLIGHT_SOURCE_CHANNEL,
+    resetHighlightToSource: LIBRARY_RESET_HIGHLIGHT_CHANNEL, deleteBook: LIBRARY_DELETE_BOOK_CHANNEL,
+    setBookArchived: LIBRARY_SET_BOOK_ARCHIVED_CHANNEL, listReadingStatusHistory: LIBRARY_LIST_READING_STATUS_CHANNEL,
+    setBookReadingStatus: LIBRARY_SET_READING_STATUS_CHANNEL, setBookCompletionDate: LIBRARY_SET_COMPLETION_DATE_CHANNEL,
+    mergeBooks: LIBRARY_MERGE_BOOKS_CHANNEL,
+  },
+  covers: { resolve: COVER_RESOLVE_CHANNEL, cancel: COVER_CANCEL_CHANNEL },
+  organization: {
+    listCollections: ORGANIZATION_LIST_COLLECTIONS_CHANNEL, listTags: ORGANIZATION_LIST_TAGS_CHANNEL,
+    getBook: ORGANIZATION_GET_BOOK_CHANNEL, createCollection: ORGANIZATION_CREATE_COLLECTION_CHANNEL,
+    updateCollection: ORGANIZATION_UPDATE_COLLECTION_CHANNEL, deleteCollection: ORGANIZATION_DELETE_COLLECTION_CHANNEL,
+    createTag: ORGANIZATION_CREATE_TAG_CHANNEL, updateTag: ORGANIZATION_UPDATE_TAG_CHANNEL, deleteTag: ORGANIZATION_DELETE_TAG_CHANNEL,
+    setBookCollection: ORGANIZATION_SET_BOOK_COLLECTION_CHANNEL, setBookTag: ORGANIZATION_SET_BOOK_TAG_CHANNEL,
+    setHighlightTag: ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL,
+  },
+  threads: {
+    list: THREAD_LIST_CHANNEL, get: THREAD_GET_CHANNEL, getHighlightMembership: THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
+    create: THREAD_CREATE_CHANNEL, update: THREAD_UPDATE_CHANNEL, delete: THREAD_DELETE_CHANNEL,
+    setHighlightMembership: THREAD_SET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
+  },
+  daily: { get: DAILY_GET_CHANNEL, ensure: DAILY_ENSURE_CHANNEL },
+  imports: {
+    chooseFile: IMPORT_CHOOSE_CHANNEL, chooseFolder: IMPORT_CHOOSE_FOLDER_CHANNEL, listReaders: IMPORT_READERS_LIST_CHANNEL,
+    chooseReader: IMPORT_READER_CHOOSE_CHANNEL, commit: IMPORT_COMMIT_CHANNEL, listConflicts: IMPORT_CONFLICTS_LIST_CHANNEL,
+    resolveConflict: IMPORT_CONFLICT_RESOLVE_CHANNEL,
+  },
+  sync: { listConflicts: SYNC_CONFLICTS_LIST_CHANNEL, resolveConflict: SYNC_CONFLICT_RESOLVE_CHANNEL, run: SYNC_RUN_CHANNEL, status: SYNC_STATUS_CHANNEL },
+  backups: { create: BACKUP_CREATE_CHANNEL, restore: BACKUP_RESTORE_CHANNEL },
+  exports: { create: LIBRARY_EXPORT_CHANNEL, createMarkdown: LIBRARY_EXPORT_MARKDOWN_CHANNEL },
+  statistics: { get: LIBRARY_STATISTICS_CHANNEL },
+  dashboards: { describe: DASHBOARDS_DESCRIBE_CHANNEL, save: DASHBOARDS_SAVE_CHANNEL },
+  widgets: { save: WIDGETS_SAVE_CHANNEL, delete: WIDGETS_DELETE_CHANNEL, evaluate: WIDGETS_EVALUATE_CHANNEL, export: WIDGETS_EXPORT_CHANNEL, import: WIDGETS_IMPORT_CHANNEL },
+  updates: { check: UPDATES_CHECK_CHANNEL, install: UPDATES_INSTALL_CHANNEL, describe: UPDATES_DESCRIBE_CHANNEL, setAutomaticCheck: UPDATES_SET_AUTOMATIC_CHANNEL },
+  remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
+  ai: {
+    describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
+    explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL,
+  },
+  appearance: {
+    describe: APPEARANCE_DESCRIBE_CHANNEL, save: APPEARANCE_SAVE_CHANNEL, exportTheme: APPEARANCE_EXPORT_THEME_CHANNEL,
+    importTheme: APPEARANCE_IMPORT_THEME_CHANNEL, openThemesFolder: APPEARANCE_OPEN_THEMES_FOLDER_CHANNEL,
+  },
+} as const satisfies BridgeChannelTable;
+
+type BridgeTable = typeof BRIDGE_CHANNELS;
+type BridgeMethod<N extends keyof BridgeTable, M extends keyof BridgeTable[N]> =
+  Extract<NonNullable<LeaflogueBridge[N]>[M & keyof NonNullable<LeaflogueBridge[N]>], (...args: never[]) => unknown>;
+
+/** Every request-and-reply desktop IPC channel. */
+export type BridgeChannel = { [N in keyof BridgeTable]: BridgeTable[N][keyof BridgeTable[N]] }[keyof BridgeTable];
+
+/** What the main process must reply on `C`: the resolved result of its bridge method. */
+export type BridgeChannelResult<C extends BridgeChannel> = {
+  [N in keyof BridgeTable]: {
+    [M in keyof BridgeTable[N]]: BridgeTable[N][M] extends C ? Awaited<ReturnType<BridgeMethod<N, M>>> : never
+  }[keyof BridgeTable[N]]
+}[keyof BridgeTable];
+
+/** The bridge methods `namespace` exposes through the table, with their exact types. */
+export type BridgeInvokers<N extends keyof BridgeTable> = Pick<NonNullable<LeaflogueBridge[N]>, keyof BridgeTable[N] & keyof NonNullable<LeaflogueBridge[N]>>;

@@ -2,7 +2,7 @@ import { aiProviderName, isAiProviderId } from "@leaflogue/ai";
 import { suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
 import { ARTICLE_PREVIEW_CHANNEL, ARTICLE_SAVE_CHANNEL, ARTICLE_CANCEL_CHANNEL } from "@leaflogue/contracts";
 import { ArticleCapture } from "./article-capture";
-import { normalizeHighlightColour } from "@leaflogue/contracts";
+import { normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
 import { searchCatalog } from "@leaflogue/catalog";
@@ -219,6 +219,14 @@ import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
 import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
 import { createUpdateTransport } from "./update-transport";
+
+/** Answers a bridge channel for this app's own pages; the reply type comes from BRIDGE_CHANNELS. */
+function handle<C extends BridgeChannel>(
+  channel: C,
+  handler: (...args: never[]) => BridgeChannelResult<C> | Promise<BridgeChannelResult<C>>,
+): void {
+  registerTrustedHandler(ipcMain, channel, () => app.isPackaged, handler);
+}
 
 // The renderer loads local resources only. Optional network integrations use
 // privileged Node transports; Chromium must not discover proxies or phone home.
@@ -530,7 +538,7 @@ void app.whenReady().then(async () => {
       } } : {}),
     } } }, null, 2),
   });
-  registerTrustedHandler(ipcMain, CATALOG_SEARCH_CHANNEL, () => app.isPackaged, (query: unknown) => {
+  handle(CATALOG_SEARCH_CHANNEL, (query: unknown) => {
     if (typeof query !== "string") throw new Error("Enter a title, author, or ISBN.");
     return searchCatalog(query);
   });
@@ -547,15 +555,15 @@ void app.whenReady().then(async () => {
     if (!library) throw new Error("Local library unavailable.");
     return library;
   }, readerStore);
-  registerTrustedHandler(ipcMain, ARTICLE_PREVIEW_CHANNEL, () => app.isPackaged, (url: unknown, token: unknown) => {
+  handle(ARTICLE_PREVIEW_CHANNEL, (url: unknown, token: unknown) => {
     if (typeof url !== "string" || typeof token !== "string") throw new Error("Invalid article request.");
     return articles().preview(url, token);
   });
-  registerTrustedHandler(ipcMain, ARTICLE_SAVE_CHANNEL, () => app.isPackaged, (token: unknown) => {
+  handle(ARTICLE_SAVE_CHANNEL, (token: unknown) => {
     if (typeof token !== "string") throw new Error("Invalid article request.");
     return articles().save(token);
   });
-  registerTrustedHandler(ipcMain, ARTICLE_CANCEL_CHANNEL, () => app.isPackaged, (token: unknown) => {
+  handle(ARTICLE_CANCEL_CHANNEL, (token: unknown) => {
     if (typeof token !== "string") throw new Error("Invalid article request.");
     articles().cancel(token);
   });
@@ -569,27 +577,27 @@ void app.whenReady().then(async () => {
     if (!libraryPath) throw new Error("Local library unavailable");
     return new CalibreLibrary(`${libraryPath}.calibre.json`);
   };
-  registerTrustedHandler(ipcMain, CALIBRE_DESCRIBE_CHANNEL, () => app.isPackaged, () => calibre().describe());
-  registerTrustedHandler(ipcMain, CALIBRE_CHOOSE_CHANNEL, () => app.isPackaged, async () => {
+  handle(CALIBRE_DESCRIBE_CHANNEL, () => calibre().describe());
+  handle(CALIBRE_CHOOSE_CHANNEL, async () => {
     const service = calibre();
     const selected = await dialog.showOpenDialog({ title: "Choose your Calibre library folder", properties: ["openDirectory"] });
     return selected.canceled || !selected.filePaths[0] ? undefined : service.connect(selected.filePaths[0]);
   });
-  registerTrustedHandler(ipcMain, CALIBRE_SEARCH_CHANNEL, () => app.isPackaged, (id: unknown, query: unknown) => {
+  handle(CALIBRE_SEARCH_CHANNEL, (id: unknown, query: unknown) => {
     const bookId = readerBook(id);
     if (typeof query !== "string") throw new Error("Invalid Calibre search.");
     return calibre().search(query, library!.getBookContents(bookId)!.book);
   });
-  registerTrustedHandler(ipcMain, CALIBRE_LINK_CHANNEL, () => app.isPackaged, async (id: unknown, uuid: unknown, format: unknown = "EPUB") => {
+  handle(CALIBRE_LINK_CHANNEL, async (id: unknown, uuid: unknown, format: unknown = "EPUB") => {
     const bookId = readerBook(id); const store = readerStore(); const service = calibre();
     if (typeof uuid !== "string") throw new Error("Choose a Calibre book.");
     if (format !== "EPUB" && format !== "KEPUB" && format !== "PDF") throw new Error("Choose EPUB, KEPUB or PDF from Calibre.");
     const linked = await service.reference(uuid, format);
     return store.attach(bookId, linked.path, linked.reference);
   });
-  registerTrustedHandler(ipcMain, READER_UNLINK_CHANNEL, () => app.isPackaged, (id: unknown) => readerStore().unlink(readerBook(id)));
-  registerTrustedHandler(ipcMain, READER_OPEN_CHANNEL, () => app.isPackaged, (id: unknown) => readerStore().open(readerBook(id)));
-  registerTrustedHandler(ipcMain, READER_ATTACH_CHANNEL, () => app.isPackaged, async (id: unknown) => {
+  handle(READER_UNLINK_CHANNEL, (id: unknown) => readerStore().unlink(readerBook(id)));
+  handle(READER_OPEN_CHANNEL, (id: unknown) => readerStore().open(readerBook(id)));
+  handle(READER_ATTACH_CHANNEL, async (id: unknown) => {
     const bookId = readerBook(id);
     const store = readerStore();
     const chosen = await dialog.showOpenDialog({ title: "Attach a local EPUB, KEPUB or PDF", properties: ["openFile"], filters: [{ name: "Books and captured articles", extensions: ["epub", "kepub", "pdf", "json"] }] });
@@ -598,7 +606,7 @@ void app.whenReady().then(async () => {
     if (statSync(path).size > 50 * 1024 * 1024) throw new Error("EPUB exceeds the 50 MB limit.");
     return store.attach(bookId, path);
   });
-  registerTrustedHandler(ipcMain, READER_RELOCATE_CHANNEL, () => app.isPackaged, async (id: unknown, accept: unknown) => {
+  handle(READER_RELOCATE_CHANNEL, async (id: unknown, accept: unknown) => {
     const bookId = readerBook(id);
     const store = readerStore();
     if (accept === true) {
@@ -617,28 +625,28 @@ void app.whenReady().then(async () => {
     if (result.status === "different-edition") pendingRelocations.set(bookId, path);
     return result;
   });
-  registerTrustedHandler(ipcMain, PDF_BYTES_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown) => readerStore().readPdf(readerBook(id), hash));
-  registerTrustedHandler(ipcMain, READER_ANCHOR_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown, highlightId: unknown, location: unknown) => readerStore().saveAnchor(readerBook(id), hash, highlightId, location));
-  registerTrustedHandler(ipcMain, READER_BOOKMARKS_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
-  registerTrustedHandler(ipcMain, READER_POSITION_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown) => readerStore().savePosition(readerBook(id), hash, chapter, paragraph, offset));
-  registerTrustedHandler(ipcMain, MCP_DESCRIBE_CHANNEL, () => app.isPackaged, describeMcp);
-  registerTrustedHandler(ipcMain, MCP_CONFIGURE_CHANNEL, () => app.isPackaged, (enabled: unknown) => {
+  handle(PDF_BYTES_CHANNEL, (id: unknown, hash: unknown) => readerStore().readPdf(readerBook(id), hash));
+  handle(READER_ANCHOR_CHANNEL, (id: unknown, hash: unknown, highlightId: unknown, location: unknown) => readerStore().saveAnchor(readerBook(id), hash, highlightId, location));
+  handle(READER_BOOKMARKS_CHANNEL, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
+  handle(READER_POSITION_CHANNEL, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown) => readerStore().savePosition(readerBook(id), hash, chapter, paragraph, offset));
+  handle(MCP_DESCRIBE_CHANNEL, describeMcp);
+  handle(MCP_CONFIGURE_CHANNEL, (enabled: unknown) => {
     if (typeof enabled !== "boolean") throw new Error("MCP access must be enabled or disabled");
     saveMcpAccess(mcpAccessFile(desktopPaths.configDirectory), enabled);
     return describeMcp();
   });
-  registerTrustedHandler(ipcMain, DICTIONARY_LOOKUP_CHANNEL, () => app.isPackaged, (word: unknown) => lookupWord(word));
-  registerTrustedHandler(ipcMain, SYSTEM_CAPABILITIES_CHANNEL, () => app.isPackaged, () => {
+  handle(DICTIONARY_LOOKUP_CHANNEL, (word: unknown) => lookupWord(word));
+  handle(SYSTEM_CAPABILITIES_CHANNEL, () => {
     return capabilities();
   });
-  registerTrustedHandler(ipcMain, SYSTEM_COMPLETE_SETUP_CHANNEL, () => app.isPackaged, () => {
+  handle(SYSTEM_COMPLETE_SETUP_CHANNEL, () => {
     writeSetupCompletion(activeConfigPath());
     return capabilities();
   });
-  registerTrustedHandler(ipcMain, SYSTEM_OPEN_EXTERNAL_CHANNEL, () => app.isPackaged, (url: unknown) => {
+  handle(SYSTEM_OPEN_EXTERNAL_CHANNEL, (url: unknown) => {
     return openExternalLink(url);
   });
-  registerTrustedHandler(ipcMain, COVER_RESOLVE_CHANNEL, () => app.isPackaged, async (sourceUrl: unknown, requestId: unknown) => {
+  handle(COVER_RESOLVE_CHANNEL, async (sourceUrl: unknown, requestId: unknown) => {
     if (typeof sourceUrl !== "string" || typeof requestId !== "string") throw new Error("Cover request is invalid");
     try {
       const cover = await coverCache.resolve(sourceUrl, requestId);
@@ -650,11 +658,11 @@ void app.whenReady().then(async () => {
       return undefined;
     }
   });
-  registerTrustedHandler(ipcMain, COVER_CANCEL_CHANNEL, () => app.isPackaged, (requestId: unknown) => {
+  handle(COVER_CANCEL_CHANNEL, (requestId: unknown) => {
     if (typeof requestId !== "string") throw new Error("Cover request is invalid");
     coverCache.cancel(requestId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_LIST_CHANNEL, () => app.isPackaged, (options: unknown) => {
+  handle(LIBRARY_LIST_CHANNEL, (options: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options) ||
       !("includeArchived" in options) || typeof (options as { includeArchived: unknown }).includeArchived !== "boolean")) {
@@ -662,176 +670,176 @@ void app.whenReady().then(async () => {
     }
     return library.listBooks(options as { includeArchived?: boolean } | undefined);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_CREATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_CREATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createBook(validateNewBook(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_UPDATE_METADATA_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_UPDATE_METADATA_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateBookMetadata(validateUpdateBookMetadata(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_METADATA_SOURCE_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(LIBRARY_METADATA_SOURCE_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Book request is invalid");
     return library.getMetadataSource(id as BookId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_GET_CONTENTS_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(LIBRARY_GET_CONTENTS_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) {
       throw new Error("Book request is invalid");
     }
     return library.getBookContents(id as BookId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_LIST_HIGHLIGHTS_CHANNEL, () => app.isPackaged, (query: unknown) => {
+  handle(LIBRARY_LIST_HIGHLIGHTS_CHANNEL, (query: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.listHighlights(validateHighlightQuery(query));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_CREATE_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_CREATE_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createHighlight(validateNewHighlight(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_UPDATE_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_UPDATE_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateHighlight(validateUpdateHighlight(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_CREATE_NOTE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_CREATE_NOTE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createNote(validateNewNote(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_UPDATE_NOTE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_UPDATE_NOTE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateNote(validateUpdateNote(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_DELETE_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_DELETE_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteHighlight(validateDeleteAnnotation(input) as DeleteHighlight);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_DELETE_NOTE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_DELETE_NOTE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteNote(validateDeleteAnnotation(input) as DeleteNote);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_HIGHLIGHT_SOURCE_CHANNEL, () => app.isPackaged, (bookId: unknown, highlightId: unknown) => {
+  handle(LIBRARY_HIGHLIGHT_SOURCE_CHANNEL, (bookId: unknown, highlightId: unknown) => {
     if (!library || typeof bookId !== "string" || !isUuid(bookId) || typeof highlightId !== "string" || !isUuid(highlightId)) {
       throw new Error("Highlight request is invalid");
     }
     return library.getHighlightSource(bookId as BookId, highlightId as HighlightId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_RESET_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_RESET_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.resetHighlightToSource(validateResetHighlight(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_DELETE_BOOK_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(LIBRARY_DELETE_BOOK_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     const input = annotationRecord(value);
     return library.deleteBook({ id: uuidField(input, "id") as BookId, expectedRevision: revisionField(input) });
   });
-  registerTrustedHandler(ipcMain, LIBRARY_SET_BOOK_ARCHIVED_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_SET_BOOK_ARCHIVED_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookArchived(validateSetBookArchived(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_LIST_READING_STATUS_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(LIBRARY_LIST_READING_STATUS_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Book request is invalid");
     return readingStatusHistoryPage(library.listReadingStatusHistory(id as BookId, { limit: 101 }));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_SET_READING_STATUS_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_SET_READING_STATUS_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookReadingStatus(validateSetBookReadingStatus(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_SET_COMPLETION_DATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_SET_COMPLETION_DATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookCompletionDate(validateSetBookCompletionDate(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_MERGE_BOOKS_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_MERGE_BOOKS_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.mergeBooks(validateMergeBooks(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_LIST_COLLECTIONS_CHANNEL, () => app.isPackaged, () => {
+  handle(ORGANIZATION_LIST_COLLECTIONS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listCollections();
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_LIST_TAGS_CHANNEL, () => app.isPackaged, () => {
+  handle(ORGANIZATION_LIST_TAGS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listTags();
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_GET_BOOK_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(ORGANIZATION_GET_BOOK_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Book request is invalid");
     return library.getBookOrganization(id as BookId);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_CREATE_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_CREATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createCollection(validateCollection(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_UPDATE_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_UPDATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateCollection(validateCollectionUpdate(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_DELETE_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_DELETE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteCollection(validateOrganizationDelete(input, "collection") as DeleteCollection);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_CREATE_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_CREATE_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createTag(validateTag(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_UPDATE_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_UPDATE_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateTag(validateTagUpdate(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_DELETE_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_DELETE_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteTag(validateOrganizationDelete(input, "tag") as DeleteTag);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_SET_BOOK_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_SET_BOOK_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookCollectionMembership(validateMembership(input, "collection") as SetBookCollectionMembership);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_SET_BOOK_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_SET_BOOK_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookTagMembership(validateMembership(input, "tag") as SetBookTagMembership);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setHighlightTagMembership(validateHighlightMembership(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_LIST_CHANNEL, () => app.isPackaged, () => {
+  handle(THREAD_LIST_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listThreads();
   });
-  registerTrustedHandler(ipcMain, THREAD_GET_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(THREAD_GET_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Thread request is invalid");
     return library.getThread(id as ThreadId);
   });
-  registerTrustedHandler(ipcMain, THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     const input = annotationRecord(value);
     return library.getHighlightThreadIds(uuidField(input, "bookId") as BookId, uuidField(input, "highlightId") as HighlightId);
   });
-  registerTrustedHandler(ipcMain, THREAD_CREATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_CREATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createThread(validateThreadCreate(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_UPDATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_UPDATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateThread(validateThreadUpdate(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_DELETE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_DELETE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteThread(validateThreadDelete(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_SET_HIGHLIGHT_MEMBERSHIP_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_SET_HIGHLIGHT_MEMBERSHIP_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setHighlightThreadMembership(validateThreadMembership(input));
   });
-  registerTrustedHandler(ipcMain, DAILY_GET_CHANNEL, () => app.isPackaged, (timezone: unknown) => {
+  handle(DAILY_GET_CHANNEL, (timezone: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.getDailyHighlight(validateDailyRequest({ timezone }).timezone);
   });
-  registerTrustedHandler(ipcMain, DAILY_ENSURE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(DAILY_ENSURE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.ensureDailyHighlight(validateDailyRequest(input));
   });
-  registerTrustedHandler(ipcMain, IMPORT_CHOOSE_CHANNEL, () => app.isPackaged, async () => {
+  handle(IMPORT_CHOOSE_CHANNEL, async () => {
     return chooseImportFile();
   });
-  registerTrustedHandler(ipcMain, IMPORT_CHOOSE_FOLDER_CHANNEL, () => app.isPackaged, async () => {
+  handle(IMPORT_CHOOSE_FOLDER_CHANNEL, async () => {
     return chooseImportFolder();
   });
   // Plugged-in Kobo and Kindle readers: only the mount folders are listed,
@@ -841,14 +849,14 @@ void app.whenReady().then(async () => {
     onChange: (readers) => { mainWindow?.webContents.send(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader)); },
   });
   stopReaderWatch = () => readerWatch.stop();
-  registerTrustedHandler(ipcMain, IMPORT_READERS_LIST_CHANNEL, () => app.isPackaged, () => readerWatch.current().map(publicReader));
-  registerTrustedHandler(ipcMain, IMPORT_READER_CHOOSE_CHANNEL, () => app.isPackaged, async (id: unknown) => {
+  handle(IMPORT_READERS_LIST_CHANNEL, () => readerWatch.current().map(publicReader));
+  handle(IMPORT_READER_CHOOSE_CHANNEL, async (id: unknown) => {
     if (typeof id !== "string" || !/^[0-9a-f]{32}$/u.test(id)) throw new Error("Reader is invalid");
     const reader = readerWatch.current().find((candidate) => candidate.id === id);
     if (!reader) throw new Error("That reader is no longer connected");
     return reader.kind === "koreader" || reader.kind === "boox" ? prepareFolderImport(reader.path) : prepareImport(reader.path);
   });
-  registerTrustedHandler(ipcMain, IMPORT_COMMIT_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(IMPORT_COMMIT_CHANNEL, (value: unknown) => {
     const input = validateCommitImport(value);
     const pending = pendingImports.get(input.token);
     if (!pending || !library) throw new Error("Import review has expired");
@@ -884,49 +892,49 @@ void app.whenReady().then(async () => {
       committingImports.delete(input.token);
     }
   });
-  registerTrustedHandler(ipcMain, IMPORT_CONFLICTS_LIST_CHANNEL, () => app.isPackaged, () => {
+  handle(IMPORT_CONFLICTS_LIST_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listImportConflicts();
   });
-  registerTrustedHandler(ipcMain, IMPORT_CONFLICT_RESOLVE_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(IMPORT_CONFLICT_RESOLVE_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (!library.resolveImportConflict(validateConflictResolution(value))) {
       throw new Error("Import conflict changed; review the refreshed values");
     }
   });
-  registerTrustedHandler(ipcMain, SYNC_CONFLICTS_LIST_CHANNEL, () => app.isPackaged, () => {
+  handle(SYNC_CONFLICTS_LIST_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listSyncConflicts();
   });
-  registerTrustedHandler(ipcMain, SYNC_CONFLICT_RESOLVE_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(SYNC_CONFLICT_RESOLVE_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (!library.resolveSyncConflict(validateSyncConflictResolution(value))) {
       throw new Error("This item changed; review the refreshed version");
     }
   });
-  registerTrustedHandler(ipcMain, SYNC_RUN_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(SYNC_RUN_CHANNEL, (input: unknown) => {
     if (fileOperationInProgress) throw new Error("Wait for the library file operation to finish before synchronizing");
     return syncTracker.run(validateSyncRunOptions(input));
   });
-  registerTrustedHandler(ipcMain, SYNC_STATUS_CHANNEL, () => app.isPackaged, () => syncTracker.current());
-  registerTrustedHandler(ipcMain, BACKUP_CREATE_CHANNEL, () => app.isPackaged, async () => {
+  handle(SYNC_STATUS_CHANNEL, () => syncTracker.current());
+  handle(BACKUP_CREATE_CHANNEL, async () => {
     return runExclusiveFileOperation(createBackup);
   });
-  registerTrustedHandler(ipcMain, BACKUP_RESTORE_CHANNEL, () => app.isPackaged, async () => {
+  handle(BACKUP_RESTORE_CHANNEL, async () => {
     return runExclusiveFileOperation(restoreBackup);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_EXPORT_CHANNEL, () => app.isPackaged, async () => {
+  handle(LIBRARY_EXPORT_CHANNEL, async () => {
     return runExclusiveFileOperation(exportLibrary);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_STATISTICS_CHANNEL, () => app.isPackaged, () => {
+  handle(LIBRARY_STATISTICS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return libraryStatistics(createLibraryExport(library));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_DUPLICATES_CHANNEL, () => app.isPackaged, () => {
+  handle(LIBRARY_DUPLICATES_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return findLibraryDuplicates(createLibraryExport(library));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_EXPORT_MARKDOWN_CHANNEL, () => app.isPackaged, async (options: unknown) => {
+  handle(LIBRARY_EXPORT_MARKDOWN_CHANNEL, async (options: unknown) => {
     if (typeof options !== "object" || options === null || Array.isArray(options) ||
         Object.keys(options).join() !== "includeArchived" || typeof (options as { includeArchived: unknown }).includeArchived !== "boolean") {
       throw new Error("Markdown export options are invalid");
@@ -974,27 +982,27 @@ void app.whenReady().then(async () => {
     check: checkForUpdates,
     onAvailable: (version) => { mainWindow?.webContents.send(UPDATES_AVAILABLE_CHANNEL, version); },
   });
-  registerTrustedHandler(ipcMain, UPDATES_CHECK_CHANNEL, () => app.isPackaged, () => checkForUpdates());
-  registerTrustedHandler(ipcMain, UPDATES_DESCRIBE_CHANNEL, () => app.isPackaged, () => describeUpdates());
-  registerTrustedHandler(ipcMain, UPDATES_SET_AUTOMATIC_CHANNEL, () => app.isPackaged, (enabled: unknown) => {
+  handle(UPDATES_CHECK_CHANNEL, () => checkForUpdates());
+  handle(UPDATES_DESCRIBE_CHANNEL, () => describeUpdates());
+  handle(UPDATES_SET_AUTOMATIC_CHANNEL, (enabled: unknown) => {
     if (typeof enabled !== "boolean") throw new Error("Update preference is invalid");
     writeUpdatePreferences(activeConfigPath(), { automaticCheck: enabled });
     return describeUpdates();
   });
-  registerTrustedHandler(ipcMain, DASHBOARDS_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(DASHBOARDS_DESCRIBE_CHANNEL, () => {
     return loadDashboardLayouts({ defaultConfigPath: remoteConfigPath() });
   });
-  registerTrustedHandler(ipcMain, DASHBOARDS_SAVE_CHANNEL, () => app.isPackaged, (dashboard: unknown, layout: unknown) => {
+  handle(DASHBOARDS_SAVE_CHANNEL, (dashboard: unknown, layout: unknown) => {
     if (dashboard !== "library" && dashboard !== "statistics") throw new Error("Dashboard is unknown");
     return writeDashboardLayout(activeConfigPath(), dashboard, layout);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_SAVE_CHANNEL, () => app.isPackaged, (widget: unknown) => {
+  handle(WIDGETS_SAVE_CHANNEL, (widget: unknown) => {
     return writeCustomWidget(activeConfigPath(), widget);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_DELETE_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(WIDGETS_DELETE_CHANNEL, (id: unknown) => {
     return deleteCustomWidget(activeConfigPath(), id);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_EVALUATE_CHANNEL, () => app.isPackaged, (widgets: unknown) => {
+  handle(WIDGETS_EVALUATE_CHANNEL, (widgets: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (!Array.isArray(widgets) || widgets.length === 0 || widgets.length > WIDGET_LIMITS.evaluate) throw new Error("Widgets to count are invalid");
     const recipes = widgets.map((widget: unknown) => parseCustomWidget(widget));
@@ -1003,62 +1011,62 @@ void app.whenReady().then(async () => {
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     return recipes.map((recipe) => evaluateWidget(dataset, recipe, { timeZone }));
   });
-  registerTrustedHandler(ipcMain, WIDGETS_EXPORT_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(WIDGETS_EXPORT_CHANNEL, (id: unknown) => {
     return exportWidget(id);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_IMPORT_CHANNEL, () => app.isPackaged, () => {
+  handle(WIDGETS_IMPORT_CHANNEL, () => {
     return importWidgets();
   });
   // Not while a backup, restore, or sync is writing: the update restarts the app.
-  registerTrustedHandler(ipcMain, UPDATES_INSTALL_CHANNEL, () => app.isPackaged, async () => {
+  handle(UPDATES_INSTALL_CHANNEL, async () => {
     return runExclusiveFileOperation(() => updater.install());
   });
-  registerTrustedHandler(ipcMain, REMOTE_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(REMOTE_DESCRIBE_CHANNEL, () => {
     return describeRemote();
   });
-  registerTrustedHandler(ipcMain, REMOTE_SAVE_CHANNEL, () => app.isPackaged, async (input: unknown) => {
+  handle(REMOTE_SAVE_CHANNEL, async (input: unknown) => {
     const summary = await saveRemote(input);
     syncTracker.configurationChanged();
     return summary;
   });
-  registerTrustedHandler(ipcMain, REMOTE_CHECK_CHANNEL, () => app.isPackaged, async () => {
+  handle(REMOTE_CHECK_CHANNEL, async () => {
     return checkRemote();
   });
-  registerTrustedHandler(ipcMain, REMOTE_INITIALIZE_CHANNEL, () => app.isPackaged, async () => {
+  handle(REMOTE_INITIALIZE_CHANNEL, async () => {
     return initializeRemote();
   });
-  registerTrustedHandler(ipcMain, AI_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(AI_DESCRIBE_CHANNEL, () => {
     return describeAi();
   });
-  registerTrustedHandler(ipcMain, AI_SAVE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(AI_SAVE_CHANNEL, (input: unknown) => {
     return saveAi(input);
   });
-  registerTrustedHandler(ipcMain, AI_ACCEPT_TERMS_CHANNEL, () => app.isPackaged, (providerId: unknown) => {
+  handle(AI_ACCEPT_TERMS_CHANNEL, (providerId: unknown) => {
     return acceptAiProviderTerms(activeConfigPath(), validateProviderId(providerId));
   });
-  registerTrustedHandler(ipcMain, AI_DESCRIBE_TASK_CHANNEL, () => app.isPackaged, (bookId: unknown, highlightId: unknown, includeNotes: unknown) => {
+  handle(AI_DESCRIBE_TASK_CHANNEL, (bookId: unknown, highlightId: unknown, includeNotes: unknown) => {
     return describeExplainTask(validateExplainTarget(bookId, highlightId, includeNotes));
   });
-  registerTrustedHandler(ipcMain, AI_EXPLAIN_CHANNEL, () => app.isPackaged, async (input: unknown) => {
+  handle(AI_EXPLAIN_CHANNEL, async (input: unknown) => {
     return explainPassage(validateExplainRequest(input));
   });
-  registerTrustedHandler(ipcMain, AI_CANCEL_CHANNEL, () => app.isPackaged, (requestId: unknown) => {
+  handle(AI_CANCEL_CHANNEL, (requestId: unknown) => {
     if (typeof requestId !== "string" || !isUuid(requestId)) throw new Error("AI request is invalid");
     aiRequests.get(requestId)?.abort();
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(APPEARANCE_DESCRIBE_CHANNEL, () => {
     return describeAppearance();
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_SAVE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(APPEARANCE_SAVE_CHANNEL, (input: unknown) => {
     return saveAppearance(input);
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_EXPORT_THEME_CHANNEL, () => app.isPackaged, (themeId: unknown) => {
+  handle(APPEARANCE_EXPORT_THEME_CHANNEL, (themeId: unknown) => {
     return exportTheme(themeId);
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_IMPORT_THEME_CHANNEL, () => app.isPackaged, () => {
+  handle(APPEARANCE_IMPORT_THEME_CHANNEL, () => {
     return importTheme();
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_OPEN_THEMES_FOLDER_CHANNEL, () => app.isPackaged, async () => {
+  handle(APPEARANCE_OPEN_THEMES_FOLDER_CHANNEL, async () => {
     // The folder sits beside the protected config, so it inherits that trust
     // root; it is created owner-only, like the config directory.
     const folder = join(dirname(canonicalConfigPath(activeConfigPath())), "themes");

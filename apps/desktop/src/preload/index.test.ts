@@ -282,7 +282,8 @@ describe("preload IPC bridge", () => {
       [IMPORT_CONFLICT_RESOLVE_CHANNEL, { id: "bf394081-addf-4f88-b235-31a23cf1ffc4", resolution: "keep-local" }],
       [SYNC_CONFLICTS_LIST_CHANNEL],
       [SYNC_CONFLICT_RESOLVE_CHANNEL, { id: "bf394081-addf-4f88-b235-31a23cf1ffc4", resolution: "restore", expectedRevision: 2 }],
-      [SYNC_RUN_CHANNEL, {}],
+      // No options means none; the main process treats a missing value as {}.
+      [SYNC_RUN_CHANNEL],
       [BACKUP_CREATE_CHANNEL],
       [BACKUP_RESTORE_CHANNEL],
       [LIBRARY_EXPORT_CHANNEL],
