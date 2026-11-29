@@ -39,5 +39,5 @@ without a demonstrated impact.
 
 ## Supported versions
 
-Security fixes follow [`docs/support-policy.md`](docs/support-policy.md). Before
+Security fixes follow [`docs/releasing.md#support-policy`](docs/releasing.md#support-policy). Before
 the first public release, only the default branch receives fixes.
