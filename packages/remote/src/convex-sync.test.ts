@@ -13,17 +13,17 @@ function transport(fetch: typeof globalThis.fetch) {
 }
 
 describe("Convex sync transport", () => {
-  it("sends colours, thread membership and reading history without downgrading them", async () => {
+  it("preserves colour, typed location and thread membership on the wire", async () => {
     const sent: unknown[] = [];
     const current = transport(async (_input, init) => {
       sent.push((JSON.parse(String(init?.body)) as { args: Array<{ change: unknown }> }).args[0]!.change);
       return Response.json({ status: "success", value: "applied", logLines: [] });
     });
     const change = { entityType: "highlight", operation: "upsert", deviceId: SESSION.deviceId, deviceRevision: 1,
-      highlight: { id: "h", bookId: "b", text: "Passage", colour: "blue", createdAt: 1, updatedAt: 2, revision: 1 },
+      highlight: { id: "h", bookId: "b", text: "Passage", colour: "blue", location: { version: 1, kind: "page", page: 12 }, createdAt: 1, updatedAt: 2, revision: 1 },
       tagIds: [], threadIds: ["thread"] } as unknown as SyncedChange;
     expect(await current.submit([{ change, entries: [] }])).toEqual({ operationIds: [] });
-    expect(sent).toEqual([expect.objectContaining({ highlight: expect.objectContaining({ colour: "blue" }), threadIds: ["thread"] })]);
+    expect(sent).toEqual([expect.objectContaining({ highlight: expect.objectContaining({ colour: "blue", location: { version: 1, kind: "page", page: 12 } }), threadIds: ["thread"] })]);
   });
 
   it("projects local changes onto the exact provider shape", () => {

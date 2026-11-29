@@ -345,6 +345,7 @@ export function convexSyncedChange(change: SyncedChange): Record<string, unknown
     if (change.threadIds === undefined) throw codedError("A passage snapshot has no thread membership", "LEAFLOGUE_PROVIDER_PROTOCOL");
     return { ...claim, tagIds: [...change.tagIds], threadIds: [...change.threadIds], highlight: defined({
       id: highlight.id, bookId: highlight.bookId, text: highlight.text, sourceLocation: highlight.sourceLocation, colour: highlight.colour,
+      location: highlight.location === undefined ? undefined : defined({ ...highlight.location }),
       sourceCreatedAt: highlight.sourceCreatedAt, createdAt: highlight.createdAt, updatedAt: highlight.updatedAt,
       revision: highlight.revision,
     }) };

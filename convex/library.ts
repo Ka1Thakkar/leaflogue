@@ -8,7 +8,7 @@ import {
   syncedEntityId, syncedParentBookId,
 } from "@leaflogue/contracts";
 import type { ReadingStatusEvent, SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
-import { validateCompletionDate } from "@leaflogue/domain";
+import { normalizeQuoteLocation, validateCompletionDate } from "@leaflogue/domain";
 import {
   archiveValidator,
   applySyncedChangeArgs,
@@ -745,7 +745,7 @@ export const updateHighlight = internalMutation({
     const bookRevision = Number(book.revision) + 1;
     await ctx.db.patch(highlight._id, { text, sourceLocation, ...(args.colour ? { colour: args.colour } : {}), revision, updatedAt: now });
     await ctx.db.patch(book._id, {
-      readingDataBytes: book.readingDataBytes - annotationBytes(String(highlight.text), optionalStoredText(highlight.sourceLocation)) + annotationBytes(text, sourceLocation),
+      readingDataBytes: book.readingDataBytes - highlightBytes(highlight) + highlightBytes({ text, sourceLocation, location: highlight.location }),
       revision: bookRevision,
       updatedAt: now,
     });
@@ -753,7 +753,14 @@ export const updateHighlight = internalMutation({
       { entityType: "book", entityId: args.bookId, revision: bookRevision },
       { entityType: "highlight", entityId: args.id, revision },
     ], now);
-    return { ...(args.colour ?? highlight.colour ? { colour: args.colour ?? highlight.colour } : {}), id: args.id, bookId: args.bookId, text, ...(sourceLocation ? { sourceLocation } : {}), ...(highlight.sourceCreatedAt !== undefined ? { sourceCreatedAt: Number(highlight.sourceCreatedAt) } : {}), createdAt: Number(highlight.createdAt), updatedAt: now, revision };
+    const colour = args.colour ?? highlight.colour;
+    return {
+      id: args.id, bookId: args.bookId, text, revision, updatedAt: now, createdAt: highlight.createdAt,
+      ...(colour ? { colour } : {}),
+      ...(sourceLocation ? { sourceLocation } : {}),
+      ...(highlight.location ? { location: highlight.location } : {}),
+      ...(highlight.sourceCreatedAt !== undefined ? { sourceCreatedAt: highlight.sourceCreatedAt } : {}),
+    };
   },
 });
 
@@ -870,7 +877,7 @@ export const deleteHighlight = internalMutation({
     const now = Date.now();
     const revision = args.expectedRevision + 1;
     const changes: Change[] = [];
-    let removedBytes = continuing ? 0 : annotationBytes(String(highlight.text), optionalStoredText(highlight.sourceLocation));
+    let removedBytes = continuing ? 0 : highlightBytes(highlight);
     let notesDeleted = 0;
     await ctx.db.patch(highlight._id, { deletedAt: now, revision, updatedAt: now });
     for (const note of batch) {
@@ -1224,7 +1231,7 @@ async function applySyncedHighlight(
   if (change.operation === "tombstone") {
     if (current && wasActive) {
       revision = Number(current.revision) + 1;
-      oldBytes = annotationBytes(String(current.text), optionalStoredText(current.sourceLocation));
+      oldBytes = highlightBytes(current);
       await ctx.db.patch(current._id, { deletedAt: now, revision, updatedAt: now });
     }
     const candidates = await ctx.db.query("dailyCandidates").withIndex("by_library_and_highlight", (q) =>
@@ -1241,14 +1248,15 @@ async function applySyncedHighlight(
     validEpoch(change.highlight.sourceCreatedAt, true);
     const createdAt = validEpoch(change.highlight.createdAt);
     revision = current ? Number(current.revision) + 1 : 1;
-    newBytes = annotationBytes(text, sourceLocation);
-    if (wasActive) oldBytes = annotationBytes(String(current?.text), optionalStoredText(current?.sourceLocation));
+    const location = normalizeQuoteLocation("book", change.highlight.location);
+    newBytes = highlightBytes({ text, sourceLocation, location });
+    if (current && wasActive) oldBytes = highlightBytes(current);
     if (current) {
-      await ctx.db.patch(current._id, { bookId: suppliedBookId, text, sourceLocation, ...(change.highlight.colour ? { colour: change.highlight.colour } : {}),
+      await ctx.db.patch(current._id, { bookId: suppliedBookId, text, sourceLocation, location, ...(change.highlight.colour ? { colour: change.highlight.colour } : {}),
         sourceCreatedAt: change.highlight.sourceCreatedAt, archived: false, deletedAt: undefined, revision, updatedAt: now });
     } else {
       await ctx.db.insert("highlights", { libraryId: String(library.externalId), id: entityId, bookId: suppliedBookId,
-        text, ...(sourceLocation ? { sourceLocation } : {}),
+        text, ...(sourceLocation ? { sourceLocation } : {}), ...(location ? { location } : {}),
         ...(change.highlight.colour ? { colour: change.highlight.colour } : {}),
         ...(change.highlight.sourceCreatedAt !== undefined ? { sourceCreatedAt: change.highlight.sourceCreatedAt } : {}),
         dailyCandidateReady: true, archived: false, revision, createdAt, updatedAt: now });
@@ -1792,8 +1800,8 @@ function sameCreateBook(
     book.authors.length === input.authors.length && book.authors.every((author, index) => author === input.authors[index]);
 }
 
-function optionalStoredText(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
+function highlightBytes(highlight: { text: string; sourceLocation?: string; location?: import("@leaflogue/contracts").QuoteLocation }): number {
+  return annotationBytes(highlight.text, highlight.sourceLocation, highlight.location && JSON.stringify(highlight.location));
 }
 
 function annotationBytes(...values: Array<string | undefined>): number {

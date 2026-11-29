@@ -1,4 +1,4 @@
-import { highlightColourValidator } from "./libraryContracts";
+import { highlightColourValidator, quoteLocationValidator } from "./libraryContracts";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -167,6 +167,7 @@ export const leaflogueTables = {
     bookId: v.string(),
     text: v.string(),
     sourceLocation: v.optional(v.string()),
+    location: v.optional(quoteLocationValidator),
     colour: v.optional(highlightColourValidator),
     sourceCreatedAt: v.optional(v.number()),
     dailyCandidateReady: v.optional(v.boolean()),

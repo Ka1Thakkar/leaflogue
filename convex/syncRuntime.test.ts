@@ -199,6 +199,39 @@ describe("sync-key-gated Convex sync", () => {
     })]);
   });
 
+  it("replays, pulls and clears a typed quote location alongside the source anchor", async () => {
+    const t = convexTest(schema, convexModules);
+    await seedLibrary(t);
+    const sessionArgs = { libraryId: LIBRARY, syncKey: KEY };
+    const writeArgs = { ...sessionArgs, deviceId: DEVICE };
+    const origin = await t.query(bootstrapCursor, sessionArgs);
+    await t.mutation(apply, { ...writeArgs, change: bookUpsert(DEVICE, 1) });
+    const highlight = { id: MISSING_HIGHLIGHT, bookId: BOOK, text: "Passage", sourceLocation: "Chapter 1",
+      createdAt: 1, updatedAt: 2, revision: 1 };
+    const replay = { entityType: "highlight", operation: "upsert", deviceId: DEVICE, tagIds: [], threadIds: [] };
+    const snapshot = async () => (await t.query(pull, { ...sessionArgs, cursor: origin, limit: 100 })).changes
+      .find((change) => change?.entityType === "highlight");
+    const bookBytes = async () => t.run(async (ctx) => (await ctx.db.query("books")
+      .withIndex("by_library_and_id", (q) => q.eq("libraryId", LIBRARY).eq("id", BOOK)).unique())?.readingDataBytes);
+
+    await t.mutation(apply, { ...writeArgs, change: { ...replay, deviceRevision: 1, highlight } });
+    const initialBytes = await bookBytes();
+    const initialSnapshot = await snapshot();
+    await expect(t.mutation(apply, { ...writeArgs, change: { ...replay, deviceRevision: 2,
+      highlight: { ...highlight, location: { kind: "time", version: 1, at: 3 } } } })).rejects.toThrow(/unsupported/);
+    expect(await snapshot()).toEqual(initialSnapshot);
+
+    const location = { kind: "page", version: 1, page: 12 };
+    await t.mutation(apply, { ...writeArgs, change: { ...replay, deviceRevision: 2, highlight: { ...highlight, location } } });
+    expect(await snapshot()).toMatchObject({ highlight: { location, sourceLocation: "Chapter 1" } });
+    expect(await bookBytes()).toBe(initialBytes! + new TextEncoder().encode(JSON.stringify(location)).byteLength);
+
+    await t.mutation(apply, { ...writeArgs, change: { ...replay, deviceRevision: 3, highlight } });
+    expect(await snapshot()).toMatchObject({ highlight: { sourceLocation: "Chapter 1" } });
+    expect(await snapshot()).not.toHaveProperty("highlight.location");
+    expect(await bookBytes()).toBe(initialBytes);
+  });
+
   it("pulls book, passage, and note tombstones even when those entities never existed here", async () => {
     const t = convexTest(schema, convexModules);
     await seedLibrary(t);

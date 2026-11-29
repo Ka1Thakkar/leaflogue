@@ -1,6 +1,11 @@
 import { HIGHLIGHT_COLOURS } from "@leaflogue/contracts";
 import { v } from "convex/values";
 export const highlightColourValidator = v.union(...HIGHLIGHT_COLOURS.map((colour) => v.literal(colour)));
+export const quoteLocationValidator = v.union(
+  v.object({ version: v.literal(1), kind: v.literal("page"), page: v.number() }),
+  v.object({ version: v.literal(1), kind: v.literal("time"), at: v.number(), speaker: v.optional(v.string()) }),
+  v.object({ version: v.literal(1), kind: v.literal("scene"), scene: v.string(), chapter: v.optional(v.string()), character: v.optional(v.string()) }),
+);
 const readingStatus = v.union(
   v.literal("unread"),
   v.literal("reading"),
@@ -144,6 +149,7 @@ export const syncedBookValidator = v.object({
 export const syncedHighlightValidator = v.object({
   id: v.string(), bookId: v.string(), text: v.string(),
   sourceLocation: v.optional(v.string()),
+  location: v.optional(quoteLocationValidator),
   colour: v.optional(highlightColourValidator), sourceCreatedAt: v.optional(v.number()),
   createdAt: v.number(), updatedAt: v.number(), revision: v.number(),
 });
@@ -266,6 +272,7 @@ export const highlightValidator = v.object({
   bookId: v.string(),
   text: v.string(),
   sourceLocation: v.optional(v.string()),
+  location: v.optional(quoteLocationValidator),
   colour: v.optional(highlightColourValidator),
   sourceCreatedAt: v.optional(v.number()),
   createdAt: v.number(),
@@ -434,6 +441,7 @@ export interface HighlightResult {
   readonly bookId: string;
   readonly text: string;
   readonly sourceLocation?: string;
+  readonly location?: import("@leaflogue/contracts").QuoteLocation;
   readonly colour?: import("@leaflogue/contracts").HighlightColour;
   readonly sourceCreatedAt?: number;
   readonly createdAt: number;
