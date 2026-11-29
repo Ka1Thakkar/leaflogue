@@ -3390,7 +3390,7 @@ describe("works for every medium (schema 22, ADR 0010)", () => {
 
       const library = new LocalLibrary(path);
       try {
-        expect(library.schemaVersion).toBe(22);
+        expect(library.schemaVersion).toBe(latestSchemaVersion);
         expect(library.listBooks()).toMatchObject([{ id: BOOK, title: "Piranesi", authors: ["Susanna Clarke"], isbn13: "9781635575637", status: "finished" }]);
         const contents = library.getBookContents(BOOK as never);
         expect(contents?.highlights).toMatchObject([{ id: HIGHLIGHT, text: "The Beauty of the House is immeasurable.", sourceLocation: "epub:/6/4" }]);

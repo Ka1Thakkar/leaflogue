@@ -172,3 +172,5 @@ export function importedHighlightDiffers(
 }
 
 export * from "./works";
+export * from "./work-links";
+export * from "./quote-locations";

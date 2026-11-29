@@ -138,6 +138,7 @@ export class LocalSync {
    * provider at the front of the queue on every attempt.
    */
   resolvePendingSyncChanges(limit: number = MAX_SYNC_CHANGE_PAGE): ResolvedSyncBatch {
+    requireCurrentWorkSync(this.#database);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SYNC_CHANGE_PAGE) {
       throw new Error("Sync outbox limit is invalid");
     }
@@ -459,6 +460,7 @@ export class LocalSync {
 
   /** Apply one provider change and advance its cursor without echoing an outbox row. */
   applyIncomingSyncedChange(input: ApplyIncomingSyncChange): SyncedChangeOutcome {
+    requireCurrentWorkSync(this.#database);
     validateCursorAdvance(input.expectedCursor, input.nextCursor);
     if (!Number.isSafeInteger(input.sequence) || input.sequence < 1 ||
         input.nextCursor.afterSequence !== input.sequence) {
@@ -982,4 +984,16 @@ export class LocalSync {
     ).run(randomUUID(), change.entityType, entityId, bookId, losingBody, winningBody ?? null,
       losingDeviceId ?? null, losingDeviceRevision ?? null, losingOperation, winningOperation, identity, Date.now());
   }
+}
+
+/** Removed when work payloads join the exact-version sync contract in step 5. Never discard unsupported local state. */
+function requireCurrentWorkSync(database: DatabaseSync): void {
+  const unsupported = database.prepare(`SELECT 1 WHERE
+    EXISTS (SELECT 1 FROM books WHERE medium != 'book' OR release_year IS NOT NULL OR details_json != '{}')
+    OR EXISTS (SELECT 1 FROM work_links)
+    OR EXISTS (SELECT 1 FROM note_tags)
+    OR EXISTS (SELECT 1 FROM thread_notes)
+    OR EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL)
+    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type IN ('work-link', 'setting'))`).get();
+  if (unsupported) throw new Error("Multimedia sync requires the coordinated backend and client upgrade; local changes remain queued");
 }

@@ -6,8 +6,7 @@ import type {
   BookId,
   BookMetadataSource,
   BookOrganization,
-  BookReadingStatusChange,
-  Collection,
+  BookReadingStatusChange, ChangeWorkMedium, Collection,
   CollectionId,
   DailyHighlight,
   DailyPassage,
@@ -17,8 +16,7 @@ import type {
   DeleteHighlight,
   DeleteNote,
   DeleteTag,
-  DeleteThread,
-  EnsureDailyHighlight,
+  DeleteThread, DeleteWorkLink, EnsureDailyHighlight,
   HighlightId,
   HighlightPage,
   HighlightQuery,
@@ -41,13 +39,9 @@ import type {
   NewHighlight,
   NewNote,
   NewTag,
-  NewThread,
-  Note,
-  NoteId,
-  ReadingStatus,
-  ReadingStatusEvent,
-  ReadingStatusEventId,
-  ResetHighlightToSource,
+  NewThread, NewWork, NewWorkLink, Note,
+  NoteId, NoteMembership, ReadingStatus,
+  ReadingStatusEvent, ResetHighlightToSource,
   ResolvedSyncBatch,
   ResolveImportConflict,
   ResolveSyncConflict,
@@ -57,8 +51,7 @@ import type {
   SetBookReadingStatus,
   SetBookTagMembership,
   SetHighlightTagMembership,
-  SetHighlightThreadMembership,
-  SyncAcknowledgement,
+  SetHighlightThreadMembership, SetNoteMembership, SyncAcknowledgement,
   SyncConflict,
   SyncConflictId,
   SyncConflictPage,
@@ -78,7 +71,7 @@ import type {
   UpdateHighlight,
   UpdateNote,
   UpdateTag,
-  UpdateThread,
+  UpdateThread, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId, WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange, WorkRepository
 } from "@leaflogue/contracts";
 import {
   isUuid,
@@ -102,17 +95,18 @@ import {
   assertUniqueImportIds,
   chooseDailyHighlightId,
   normalizeBookMetadata,
-  normalizeBookText,
-  normalizeIsbn13,
-  resolveLocalDay,
-  validateCompletionDate,
-  type NormalizedBookMetadata,
+  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, resolveLocalDay,
+  validateCompletionDate
 } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
+import { readAnnotations } from "./annotations";
+import { LocalMediumChanges } from "./medium-change";
+import { requireThreadEntryCapacity } from "./membership-capacity";
 import { applyMigrations, latestSchemaVersion } from "./migrations";
+import { detachNoteMemberships, detachNotesFromContainer, LocalNoteMembership } from "./note-membership";
 import { snapshotBeforeMigration } from "./recovery";
 import {
   type BookRow,
@@ -144,16 +138,22 @@ import { fingerprint, readSnapshot } from "./sqlite-utils";
 import { LocalSync } from "./sync";
 import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LocalSyncState } from "./sync-state";
 import { tombstoneBook } from "./tombstones";
+import { LocalWorkLinks } from "./work-links";
+import { LocalWorks } from "./works";
 
 export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
 const MAX_DAILY_PASSAGE_BYTES = 1024 * 1024;
 
-export class LocalLibrary implements Disposable, LibraryRepository {
+export class LocalLibrary implements Disposable, LibraryRepository, WorkRepository {
   readonly schemaVersion: number;
   readonly #database: DatabaseSync;
   readonly #sync: LocalSync;
+  readonly #works: LocalWorks;
+  readonly #mediumChanges: LocalMediumChanges;
+  readonly #workLinks: LocalWorkLinks;
+  readonly #noteMembership: LocalNoteMembership;
 
   constructor(path: string, options: { readonly readOnly?: boolean } = {}) {
     if (options.readOnly) {
@@ -167,6 +167,10 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         if (version !== latestSchemaVersion) throw new Error("Open this library in the matching Leaflogue desktop app before using MCP");
         database.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000");
         this.#database = database;
+        this.#works = new LocalWorks(database);
+        this.#mediumChanges = new LocalMediumChanges(database, this.#works);
+        this.#noteMembership = new LocalNoteMembership(database);
+        this.#workLinks = new LocalWorkLinks(database, this.#works);
         this.#sync = new LocalSync(database, (id) => this.getBookOrganization(id));
         this.schemaVersion = version;
       } catch (error) { database.close(); throw error; }
@@ -204,6 +208,10 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       throw error;
     }
     this.#database = database;
+    this.#works = new LocalWorks(database);
+    this.#mediumChanges = new LocalMediumChanges(database, this.#works);
+    this.#noteMembership = new LocalNoteMembership(database);
+    this.#workLinks = new LocalWorkLinks(database, this.#works);
     this.#sync = new LocalSync(database, (id) => this.getBookOrganization(id));
     this.schemaVersion = schemaVersion;
   }
@@ -289,6 +297,25 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     return this.#sync.applyIncomingSyncedChange(input);
   }
 
+  createWork(input: NewWork): Work { return this.#works.createWork(input); }
+  getWork(id: WorkId): Work | undefined { return this.#works.getWork(id); }
+  getWorkContents(id: WorkId): WorkContents | undefined {
+    const work = this.getWork(id);
+    return work ? { work, ...readAnnotations(this.#database, id) } : undefined;
+  }
+  listWorks(query?: WorkQuery): WorkPage { return this.#works.listWorks(query); }
+
+  createWorkLink(input: NewWorkLink): WorkLink { return this.#workLinks.createWorkLink(input); }
+  listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
+  updateWorkLink(input: UpdateWorkLink): WorkLink { return this.#workLinks.updateWorkLink(input); }
+  deleteWorkLink(input: DeleteWorkLink): void { return this.#workLinks.deleteWorkLink(input); }
+
+  setNoteMembership(input: SetNoteMembership): NoteMembership { return this.#noteMembership.setNoteMembership(input); }
+  getNoteMembership(workId: WorkId, noteId: NoteId): NoteMembership | undefined { return this.#noteMembership.getNoteMembership(workId, noteId); }
+
+  previewWorkMediumChange(id: WorkId, medium: WorkMedium): WorkMediumChangePreview { return this.#mediumChanges.previewWorkMediumChange(id, medium); }
+  changeWorkMedium(input: ChangeWorkMedium): WorkMediumChange { return this.#mediumChanges.changeWorkMedium(input); }
+
   createBook(input: NewBook): Book {
     const title = input.title.trim();
     if (!title) throw new Error("Book title is required");
@@ -308,34 +335,12 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   updateBookMetadata(input: UpdateBookMetadata): Book {
-    requireRevision(input.expectedRevision, "Book");
-    const metadata = normalizeBookMetadata(input);
-    const now = Date.now();
-    this.#database.exec("BEGIN IMMEDIATE");
-    try {
-      const current = this.#database.prepare("SELECT isbn13 FROM books WHERE id=? AND revision=? AND archived=0 AND deleted_at IS NULL").get(input.id, input.expectedRevision) as { isbn13: string | null } | undefined;
-      if (!current) throw new Error("Book changed elsewhere or no longer exists");
-      // Retained tombstones are sync history, not live ISBN owners.
-      if (metadata.isbn13) {
-        const holder = this.#database.prepare("SELECT id FROM books WHERE isbn13 = ? AND id != ? AND deleted_at IS NULL").get(metadata.isbn13, input.id);
-        if (holder) throw new Error("Another book already has that ISBN-13");
-      }
-      const result = this.#database.prepare(
-        `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?,
-           series_number = ?, language = ?, isbn13 = ?, cover_url = ?, updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL`,
-      ).run(
-        metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
-        metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null, metadata.coverUrl ?? null,
-        now, input.id, input.expectedRevision,
-      );
-      if (Number(result.changes) !== 1) throw new Error("Book changed elsewhere or no longer exists");
-      this.#database.exec("COMMIT");
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    this.#works.updateBookMetadata(input);
     return this.getBook(input.id)!;
+  }
+
+  updateWorkMetadata(input: UpdateWorkMetadata): Work {
+    return this.#works.updateWorkMetadata(input);
   }
 
   /** The most recently seen import source's values for this book, if any. */
@@ -399,49 +404,12 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   setBookReadingStatus(input: SetBookReadingStatus): BookReadingStatusChange {
-    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
-      throw new Error("Book revision is invalid");
-    }
-    if (!["unread", "reading", "finished", "paused"].includes(input.status)) {
-      throw new Error("Reading status is invalid");
-    }
-    const current = this.getBook(input.id);
-    if (!current || current.archived || current.revision !== input.expectedRevision) {
-      throw new Error("Book changed elsewhere or no longer exists");
-    }
-    if (current.status === input.status) return { changed: false, book: current };
-    const now = Date.now();
-    const completedOn = input.status === "finished" ? new Date(now).toISOString().slice(0, 10) : undefined;
-    const eventId = randomUUID() as ReadingStatusEventId;
-    this.#database.exec("BEGIN IMMEDIATE");
-    try {
-      requireStatusHistoryCapacity(this.#database, [input.id], 1);
-      const updated = this.#database.prepare(
-        `UPDATE books
-         SET status = ?, completed_on = ?, updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0
-         RETURNING revision`,
-      ).get(input.status, completedOn ?? null, now, input.id, input.expectedRevision) as
-        | { revision: number }
-        | undefined;
-      if (!updated) throw new Error("Book changed elsewhere or no longer exists");
-      this.#database.prepare(
-        `INSERT INTO reading_status_events
-          (id, book_id, status, source, changed_at, completed_on, book_revision)
-         VALUES (?, ?, ?, 'reader', ?, ?, ?)`,
-      ).run(eventId, input.id, input.status, now, completedOn ?? null, updated.revision);
-      const book = this.getBook(input.id);
-      if (!book) throw new Error("Book no longer exists");
-      this.#database.exec("COMMIT");
-      return {
-        changed: true,
-        book,
-        event: { id: eventId, bookId: input.id, status: input.status, source: "reader", changedAt: now, ...(completedOn ? { completedOn } : {}), bookRevision: updated.revision },
-      };
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    const result = this.#works.setWorkReadingStatus(input, true);
+    return { changed: result.changed, book: this.getBook(input.id)!, ...(result.event ? { event: result.event } : {}) };
+  }
+
+  setWorkReadingStatus(input: SetBookReadingStatus): WorkReadingStatusChange {
+    return this.#works.setWorkReadingStatus(input);
   }
 
   setBookCompletionDate(input: SetBookCompletionDate): Book {
@@ -632,6 +600,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       ).run(now, now, input.id, input.expectedRevision);
       if (Number(result.changes) !== 1) throw new Error("Thread changed elsewhere or no longer exists");
       this.#database.prepare("DELETE FROM thread_highlights WHERE thread_id = ?").run(input.id);
+      detachNotesFromContainer(this.#database, "thread", input.id, now);
       this.#database.exec("COMMIT");
     } catch (error) {
       this.#database.exec("ROLLBACK");
@@ -670,10 +639,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       const removed = [...existing].filter((id) => !wanted.has(id));
       const added = threadIds.filter((id) => !existing.has(id));
       for (const threadId of added) {
-        const count = this.#database.prepare(
-          "SELECT count(*) AS count FROM thread_highlights WHERE thread_id = ?",
-        ).get(threadId) as { count: number };
-        if (Number(count.count) >= 500) throw new Error("A thread can contain at most 500 passages");
+        requireThreadEntryCapacity(this.#database, threadId);
       }
       changed = removed.length > 0 || added.length > 0;
       if (changed) {
@@ -812,7 +778,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   getBookOrganization(id: BookId): BookOrganization | undefined {
-    if (!this.getBook(id)) return undefined;
+    if (!this.#database.prepare("SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL").get(id)) return undefined;
     const collectionIds = this.#database.prepare(
       `SELECT collection_books.collection_id AS id
        FROM collection_books JOIN collections ON collections.id = collection_books.collection_id
@@ -966,6 +932,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         ).run(now, highlightId);
       }
       for (const { book_id: bookId } of affectedBooks) this.#touchOrganizationBook(bookId as BookId, now);
+      detachNotesFromContainer(this.#database, "tag", input.id, now);
       this.#database.exec("COMMIT");
     } catch (error) {
       this.#database.exec("ROLLBACK");
@@ -1080,7 +1047,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   listImportSources(provider: ImportProvider): StoredImportSourceProfile[] {
     const rows = this.#database.prepare(
       `SELECT id, provider, display_name, path_hint_hash, updated_at
-       FROM import_sources WHERE provider = ?
+       FROM import_sources WHERE provider = ? AND retired = 0
        ORDER BY updated_at DESC, display_name COLLATE NOCASE`,
     ).all(provider) as unknown as Array<{
       id: string;
@@ -1370,45 +1337,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   getBookContents(id: BookId): BookContents | undefined {
     const book = this.getBook(id);
     if (!book) return undefined;
-    const highlightRows = this.#database.prepare(
-      `SELECT id, book_id, text, colour, source_location, source_created_at,
-              created_at, updated_at, revision
-       FROM highlights
-       WHERE book_id = ? AND archived = 0 AND deleted = 0
-       ORDER BY COALESCE(source_created_at, created_at), created_at, id`,
-    ).all(id) as unknown as HighlightRow[];
-    const notes = (this.#database.prepare(
-      `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision
-       FROM notes WHERE book_id = ? AND deleted = 0
-       ORDER BY created_at, id`,
-    ).all(id) as unknown as NoteRow[]).map(mapNote);
-    const notesByHighlight = new Map<string, Note[]>();
-    const standaloneNotes: Note[] = [];
-    for (const note of notes) {
-      if (!note.highlightId) {
-        standaloneNotes.push(note);
-        continue;
-      }
-      const attached = notesByHighlight.get(note.highlightId) ?? [];
-      attached.push(note);
-      notesByHighlight.set(note.highlightId, attached);
-    }
-    return {
-      book,
-      highlights: highlightRows.map((row) => ({
-        id: row.id as HighlightId,
-        bookId: row.book_id as BookId,
-        text: row.text,
-        ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
-        ...(row.source_created_at !== null ? { sourceCreatedAt: row.source_created_at } : {}),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-        revision: row.revision,
-        notes: notesByHighlight.get(row.id) ?? [],
-      })),
-      standaloneNotes,
-    };
+    return { book, ...readAnnotations(this.#database, id) };
   }
 
   listHighlights(query: HighlightQuery): HighlightPage {
@@ -1558,11 +1487,12 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     this.#database.exec("BEGIN IMMEDIATE");
     try {
       this.#requireActiveBook(input.bookId);
+      const location = input.location === undefined ? undefined : normalizeQuoteLocation(this.getWork(input.bookId)!.medium, input.location);
       this.#database.prepare(
         `INSERT INTO highlights
-          (id, book_id, text, source_location, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(id, input.bookId, text, sourceLocation ?? null, now, now);
+          (id, book_id, text, source_location, location_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, input.bookId, text, sourceLocation ?? null, location ? JSON.stringify(location) : null, now, now);
       if (colour) this.#database.prepare("UPDATE highlights SET colour = ? WHERE id = ?").run(colour, id);
       if (noteMarkdown) {
         this.#database.prepare(
@@ -1583,6 +1513,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     const colour = normalizeHighlightColour(input.colour);
     const previous = this.#requireHighlight(input.bookId, input.id);
     const text = requiredText(input.text, "Highlight", 100_000);
+    const location = input.location === undefined ? previous.location
+      : input.location === null ? undefined : normalizeQuoteLocation(this.getWork(input.bookId)!.medium, input.location);
     const sourceLocation = optionalText(input.sourceLocation, 2_000);
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
       throw new Error("Highlight revision is invalid");
@@ -1592,11 +1524,11 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     try {
       const result = this.#database.prepare(
         `UPDATE highlights
-         SET text = ?, source_location = ?, colour = COALESCE(?, colour), updated_at = ?, revision = revision + 1
+         SET text = ?, source_location = ?, location_json = ?, colour = COALESCE(?, colour), updated_at = ?, revision = revision + 1
          WHERE id = ? AND book_id = ? AND revision = ? AND archived = 0 AND deleted = 0`,
-      ).run(text, sourceLocation ?? null, colour ?? null, now, input.id, input.bookId, input.expectedRevision);
+      ).run(text, sourceLocation ?? null, location ? JSON.stringify(location) : null, colour ?? null, now, input.id, input.bookId, input.expectedRevision);
       if (Number(result.changes) !== 1) throw new Error("Highlight changed elsewhere or no longer exists");
-      if (text !== previous.text || sourceLocation !== previous.sourceLocation) this.#database.prepare(
+      if (text !== previous.text || sourceLocation !== previous.sourceLocation || JSON.stringify(location) !== JSON.stringify(previous.location)) this.#database.prepare(
         "UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?",
       ).run(input.id);
       this.#touchBook(input.bookId, now);
@@ -1719,7 +1651,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     }
     return {
       bookId: input.bookId,
-      bookRevision: this.getBook(input.bookId)!.revision,
+      bookRevision: this.getWork(input.bookId)!.revision,
       revision: input.expectedRevision + 1,
       notesDeleted,
       complete: true,
@@ -1749,13 +1681,14 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       if (note.origin === "import" && note.highlight_id) {
         this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(note.highlight_id);
       }
+      detachNoteMemberships(this.#database, input.id, now);
       this.#touchBook(input.bookId, now);
       this.#database.exec("COMMIT");
     } catch (error) {
       this.#database.exec("ROLLBACK");
       throw error;
     }
-    return { bookId: input.bookId, bookRevision: this.getBook(input.bookId)!.revision, revision: input.expectedRevision + 1, notesDeleted: 1, complete: true };
+    return { bookId: input.bookId, bookRevision: this.getWork(input.bookId)!.revision, revision: input.expectedRevision + 1, notesDeleted: 1, complete: true };
   }
 
   getHighlightSource(bookId: BookId, highlightId: HighlightId): HighlightSource | undefined {
@@ -2024,7 +1957,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     }
     const incomingIds = new Set(document.books.map((book) => book.providerRecordId));
     const sourceLinks = new Map<string, { sourceId: string; bookId: BookId }[]>();
-    for (const row of this.#database.prepare("SELECT provider_record_id, source_id, book_id FROM source_books JOIN import_sources ON import_sources.id=source_books.source_id WHERE import_sources.provider=?").iterate(provider) as Iterable<{ provider_record_id: string; source_id: string; book_id: BookId }>) {
+    for (const row of this.#database.prepare("SELECT provider_record_id, source_id, book_id FROM source_books JOIN import_sources ON import_sources.id=source_books.source_id WHERE import_sources.provider=? AND import_sources.retired=0").iterate(provider) as Iterable<{ provider_record_id: string; source_id: string; book_id: BookId }>) {
       if (!incomingIds.has(row.provider_record_id) || !all.has(row.book_id)) continue;
       sourceLinks.set(row.provider_record_id, [...(sourceLinks.get(row.provider_record_id) ?? []), { sourceId: row.source_id, bookId: row.book_id }]);
     }
@@ -2405,7 +2338,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   #requireActiveBook(id: BookId): void {
-    const row = this.#database.prepare("SELECT id FROM books WHERE id = ? AND archived = 0").get(id);
+    const row = this.#database.prepare("SELECT id FROM books WHERE id = ? AND archived = 0 AND deleted_at IS NULL").get(id);
     if (!row) throw new Error("Book no longer exists");
   }
 
@@ -2430,7 +2363,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
 
   #touchBook(id: BookId, now: number): void {
     const result = this.#database.prepare(
-      "UPDATE books SET updated_at = ?, revision = revision + 1 WHERE id = ? AND archived = 0",
+      "UPDATE books SET updated_at = ?, revision = revision + 1 WHERE id = ? AND archived = 0 AND deleted_at IS NULL",
     ).run(now, id);
     if (Number(result.changes) !== 1) throw new Error("Book no longer exists");
   }
@@ -2491,14 +2424,19 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     return thread;
   }
 
+  #annotationsForWork(bookId: BookId): Omit<BookContents, "book"> | undefined {
+    const root = this.#database.prepare("SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL").get(bookId);
+    return root ? readAnnotations(this.#database, bookId) : undefined;
+  }
+
   #requireHighlight(bookId: BookId, highlightId: HighlightId): BookContents["highlights"][number] {
-    const highlight = this.getBookContents(bookId)?.highlights.find((candidate) => candidate.id === highlightId);
+    const highlight = this.#annotationsForWork(bookId)?.highlights.find((candidate) => candidate.id === highlightId);
     if (!highlight) throw new Error("Highlight no longer exists");
     return highlight;
   }
 
   #requireNote(bookId: BookId, noteId: NoteId): Note {
-    const contents = this.getBookContents(bookId);
+    const contents = this.#annotationsForWork(bookId);
     const note = contents && [
       ...contents.standaloneNotes,
       ...contents.highlights.flatMap((highlight) => highlight.notes),
@@ -2517,9 +2455,10 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       throw new Error("Import source path hint is invalid");
     }
     const existing = this.#database.prepare(
-      "SELECT id, provider FROM import_sources WHERE id = ?",
-    ).get(source.id) as { id: string; provider: string } | undefined;
+      "SELECT id, provider, retired FROM import_sources WHERE id = ?",
+    ).get(source.id) as { id: string; provider: string; retired: number } | undefined;
     if (existing) {
+      if (existing.retired) throw new Error("This import source is retained history; choose an active source");
       if (existing.provider !== provider) throw new Error("Import source belongs to another provider");
       this.#database.prepare(
         "UPDATE import_sources SET path_hint_hash = COALESCE(?, path_hint_hash), updated_at = ? WHERE id = ?",
@@ -2781,15 +2720,6 @@ function parseStoredAnnotation(json: string): ImportAnnotation {
     ...(typeof input.location === "string" ? { location: input.location } : {}),
     ...(typeof input.createdAt === "number" ? { createdAt: input.createdAt } : {}),
   };
-}
-
-function requireStatusHistoryCapacity(database: DatabaseSync, bookIds: readonly string[], adding: number): void {
-  const count = Number((database.prepare(
-    `SELECT count(*) AS count FROM reading_status_events WHERE book_id IN (${bookIds.map(() => "?").join(", ")})`,
-  ).get(...bookIds) as { count: number }).count);
-  if (count + adding > MAX_STATUS_EVENTS_PER_BOOK) {
-    throw new Error(`A book can keep at most ${MAX_STATUS_EVENTS_PER_BOOK} reading-status changes`);
-  }
 }
 
 /**

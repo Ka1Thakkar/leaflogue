@@ -25,6 +25,9 @@ export function tombstoneBook(database: DatabaseSync, id: string, currentRevisio
   ).run(now, now, revision, id);
   database.prepare("DELETE FROM collection_books WHERE book_id = ?").run(id);
   database.prepare("DELETE FROM book_tags WHERE book_id = ?").run(id);
+  database.prepare(
+    "UPDATE work_links SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE deleted_at IS NULL AND (from_work_id = ? OR to_work_id = ?)",
+  ).run(now, now, id, id);
   writeTombstone(database, "book", id, id, revision, now);
   return revision;
 }

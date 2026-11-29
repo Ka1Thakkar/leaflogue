@@ -1,9 +1,9 @@
 # ADR 0010: works, entries and links for multimedia
 
 Status: accepted by the maintainer on 29 November 2026. Applies to
-`feat/multimedia-library`. SQLite migration 22, book-only read scoping, the Work
-contracts and the typed medium adapter registry are implemented. Work persistence,
-new sync entities and the multimedia UI remain later steps.
+`feat/multimedia-library`. SQLite migrations 22–23, book-only read scoping, the Work
+contracts, typed medium adapter registry and local work persistence are implemented.
+The coordinated sync upgrade and multimedia UI remain later steps.
 
 ## Context
 
@@ -127,6 +127,13 @@ available. Opened files are read in place and never copied into the library.
   `reading_status_events`, then the outbox, incoming-writer and tombstone tables
   with the new entity type, following migration 17's pattern. The existing
   pre-upgrade backup and older-build refusal apply.
+- SQLite migration 23 adds retired import profiles. Converting a book to another
+  medium freezes only that work's source-book, annotation and conflict provenance
+  under a retired copy of each active profile. Provider record IDs and writing
+  identities remain unchanged. The active profile can later import a fresh book
+  through the ordinary reconciliation pipeline, while the converted work's
+  writing and source history remain intact. Retired profiles are excluded from
+  source selection and cannot receive another import. Migration 22 is unchanged.
 - PostgreSQL gets migration 15 and Convex gets schema 18 with mutation contract
   25. Both gates are exact (ADR 0009): an older desktop stops before any
   exchange, keeps its queued changes and is told to update. Hosted web deploys
@@ -183,3 +190,39 @@ Convex test deployment the maintainer provides (never production), and a
 two-replica test of an old client against a new backend. The synced settings
 entity also needs its outbox entity type, which migration 22 should add alongside
 `work-link`, so the outbox is rebuilt only once.
+
+
+## Local persistence implementation — 29 November 2026
+
+The public LocalLibrary work operations compose focused persistence modules on
+one connection. Metadata and status edits reuse the book writers; quotes and
+reflections reuse existing annotation mutation and reading pipelines. Work and
+link lists are paged; both types of writing share the thread's 500-entry budget.
+Reflection organization is carried by note revisions, and deletion cleans up
+memberships and link tombstones in the same transaction.
+
+Typed locations have a version and strict per-medium validation. Omitted location
+on a quote edit retains it; null explicitly clears it. Existing book anchors are
+preserved. Manual location edits detach import ownership like manual anchor edits.
+
+A medium change has a preview and a confirmation fingerprint over the work
+revision and removal set, including active import-profile bindings. Commit
+recomputes it under the write lock. Changed links or writing require a fresh
+review. Compatible details and relationships are retained; incompatible details,
+locations and containment links are cleared/tombstoned, and writing IDs and
+status history survive. Parent status initialization is recorded after returning
+from a child medium.
+
+The storage receipt reports when reader/Calibre bindings need detaching. It does
+not touch files. The desktop integration must perform that detachment before
+exposing the operation in the UI; original files remain on disk.
+
+Until step 5 upgrades all sync payloads, sync rejects multimedia state rather
+than dropping fields into the old protocol. Pending changes remain queued. This
+intermediate guard is removed with the coordinated contract upgrade; it is not a
+fallback protocol. No new work operations are exposed through the bridge yet.
+
+Tests use public repository operations and deterministic location cases. No new
+testing dependency was added, per owner direction. Migration and actual-library
+checks run only on fresh copies of the isolated baseline; the installed library
+and Convex are untouched.

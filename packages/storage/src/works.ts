@@ -1,0 +1,146 @@
+import type { NewWork, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
+import { requireRevision, type ReadingStatusEventId, type SetBookReadingStatus, type UpdateBookMetadata, type UpdateWorkMetadata, type WorkMetadata, type WorkReadingStatusChange } from "@leaflogue/contracts";
+import { getWorkAdapter, normalizeBookMetadata, normalizeWorkDetails, normalizeWorkMetadata, type NormalizedBookMetadata } from "@leaflogue/domain";
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { bookSelect, mapBook, type BookRow } from "./rows";
+import { writeTransaction } from "./sqlite-utils";
+import { requireStatusHistoryCapacity } from "./status-history";
+
+interface WorkRow extends BookRow {
+  medium: string;
+  release_year: number | null;
+  details_json: string;
+}
+
+/** Work persistence on the owning library connection. No reader, provider or transport state. */
+export class LocalWorks  {
+  constructor(private readonly database: DatabaseSync) {}
+
+  createWork(input: NewWork): Work {
+    const metadata = normalizeWorkMetadata(input);
+    const id = randomUUID() as WorkId;
+    const now = Date.now();
+    this.database.prepare(
+      `INSERT INTO books (id, medium, title, authors_json, description, publisher, series, series_number,
+         language, isbn13, cover_url, release_year, details_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, metadata.medium, metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null,
+      metadata.publisher ?? null, metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null,
+      metadata.isbn13 ?? null, metadata.coverUrl ?? null, metadata.releaseYear ?? null, JSON.stringify(metadata.details), now, now);
+    return this.getWork(id)!;
+  }
+
+  updateBookMetadata(input: UpdateBookMetadata): void {
+    this.writeMetadata(input, normalizeBookMetadata(input));
+  }
+
+  updateWorkMetadata(input: UpdateWorkMetadata): Work {
+    const { id, expectedRevision, ...fields } = input;
+    const metadata = normalizeWorkMetadata(fields);
+    this.writeMetadata({ id, expectedRevision }, metadata, metadata);
+    return this.getWork(id)!;
+  }
+
+  private writeMetadata(input: { id: WorkId; expectedRevision: number }, metadata: NormalizedBookMetadata, workMetadata?: WorkMetadata): void {
+    const label = workMetadata ? "Work" : "Book";
+    requireRevision(input.expectedRevision, label);
+    writeTransaction(this.database, () => {
+      const current = this.database.prepare(
+        "SELECT medium FROM books WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL",
+      ).get(input.id, input.expectedRevision) as { medium: string } | undefined;
+      if (!current || current.medium !== (workMetadata?.medium ?? "book")) throw new Error(`${label} changed elsewhere or no longer exists`);
+      if (metadata.isbn13 && this.database.prepare("SELECT id FROM books WHERE isbn13 = ? AND id != ? AND deleted_at IS NULL").get(metadata.isbn13, input.id)) {
+        throw new Error("Another book already has that ISBN-13");
+      }
+      this.database.prepare(
+        `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?, series_number = ?,
+          language = ?, isbn13 = ?, cover_url = ?, updated_at = ?, revision = revision + 1
+          ${workMetadata ? ", release_year = ?, details_json = ?" : ""} WHERE id = ?`,
+      ).run(metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
+        metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
+        metadata.coverUrl ?? null, Date.now(), ...(workMetadata ? [workMetadata.releaseYear ?? null, JSON.stringify(workMetadata.details)] : []), input.id);
+    });
+  }
+
+  setWorkReadingStatus(input: SetBookReadingStatus, bookOnly = false): WorkReadingStatusChange {
+    const label = bookOnly ? "Book" : "Work";
+    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
+      throw new Error(`${label} revision is invalid`);
+    }
+    if (!["unread", "reading", "finished", "paused"].includes(input.status)) {
+      throw new Error("Reading status is invalid");
+    }
+    const current = this.getWork(input.id);
+    if (current && (bookOnly ? current.medium !== "book" : !getWorkAdapter(current.medium).statuses.some(({ value }) => value === input.status))) {
+      throw new Error("Work status is unsupported for this medium");
+    }
+    if (!current || current.archived || current.revision !== input.expectedRevision) {
+      throw new Error(`${label} changed elsewhere or no longer exists`);
+    }
+    if (current.status === input.status) return { changed: false, work: current };
+    const now = Date.now();
+    const completedOn = input.status === "finished" ? new Date(now).toISOString().slice(0, 10) : undefined;
+    const eventId = randomUUID() as ReadingStatusEventId;
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      requireStatusHistoryCapacity(this.database, [input.id], 1);
+      const updated = this.database.prepare(
+        `UPDATE books
+         SET status = ?, completed_on = ?, updated_at = ?, revision = revision + 1
+         WHERE id = ? AND revision = ? AND archived = 0
+         RETURNING revision`,
+      ).get(input.status, completedOn ?? null, now, input.id, input.expectedRevision) as
+        | { revision: number }
+        | undefined;
+      if (!updated) throw new Error(`${label} changed elsewhere or no longer exists`);
+      this.database.prepare(
+        `INSERT INTO reading_status_events
+          (id, book_id, status, source, changed_at, completed_on, book_revision)
+         VALUES (?, ?, ?, 'reader', ?, ?, ?)`,
+      ).run(eventId, input.id, input.status, now, completedOn ?? null, updated.revision);
+      const book = this.getWork(input.id);
+      if (!book) throw new Error(`${label} no longer exists`);
+      this.database.exec("COMMIT");
+      return {
+        changed: true,
+        work: book,
+        event: { id: eventId, bookId: input.id, status: input.status, source: "reader", changedAt: now, ...(completedOn ? { completedOn } : {}), bookRevision: updated.revision },
+      };
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  getWork(id: WorkId): Work | undefined {
+    const row = this.database.prepare(`${bookSelect} WHERE books.id = ? AND books.deleted_at IS NULL`).get(id) as WorkRow | undefined;
+    return row ? this.mapWork(row) : undefined;
+  }
+
+  listWorks(query: WorkQuery = {}): WorkPage {
+    const limit = query.limit ?? 60;
+    const offset = query.offset ?? 0;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000) {
+      throw new Error("Work page is invalid");
+    }
+    const medium = query.medium === undefined ? undefined : getWorkAdapter(query.medium).medium;
+    const rows = this.database.prepare(
+      `${bookSelect} WHERE books.deleted_at IS NULL ${query.includeArchived ? "" : "AND books.archived = 0"}
+       ${medium ? "AND books.medium = ?" : ""} ORDER BY books.updated_at DESC, books.id LIMIT ? OFFSET ?`,
+    ).all(...(medium ? [medium] : []), limit + 1, offset) as unknown as WorkRow[];
+    return { items: rows.slice(0, limit).map((row) => this.mapWork(row)), hasMore: rows.length > limit };
+  }
+
+  private mapWork(row: WorkRow): Work {
+    const policy = getWorkAdapter(row.medium);
+    const { publisher, series, seriesNumber, isbn13, status, completedOn, ...base } = mapBook(row);
+    return { ...base, medium: policy.medium,
+      ...(row.release_year === null ? {} : { releaseYear: row.release_year }),
+      details: normalizeWorkDetails(policy.medium, JSON.parse(row.details_json)),
+      ...(policy.medium === "book" ? { ...(publisher ? { publisher } : {}), ...(series ? { series } : {}),
+        ...(seriesNumber ? { seriesNumber } : {}), ...(isbn13 ? { isbn13 } : {}) } : {}),
+      ...(policy.statuses.length > 0 ? { status, ...(completedOn ? { completedOn } : {}) } : {}),
+    } as Work;
+  }
+}

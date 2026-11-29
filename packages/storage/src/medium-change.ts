@@ -1,0 +1,100 @@
+import {
+  requireRevision, type ChangeWorkMedium, type HighlightId, type ReadingStatus, type WorkId,
+  type WorkLinkId,
+  type WorkMedium,
+  type WorkMediumChange, type WorkMediumChangePreview, type WorkRepository
+} from "@leaflogue/contracts";
+import { getWorkAdapter, normalizeQuoteLocation, normalizeWorkDetails } from "@leaflogue/domain";
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { activeWorkImportSourceIds, freezeWorkImportSources } from "./import-provenance";
+import { fingerprint, writeTransaction } from "./sqlite-utils";
+import { requireStatusHistoryCapacity } from "./status-history";
+
+type LocationRemoval = { id: HighlightId; revision: number; clearTyped: boolean; clearLegacy: boolean };
+
+/** A reviewed graph change, kept separate from ordinary metadata editing. The caller owns reader-file detachment. */
+export class LocalMediumChanges {
+  constructor(private readonly database: DatabaseSync, private readonly works: Pick<WorkRepository, "getWork">) {}
+
+  previewWorkMediumChange(id: WorkId, medium: WorkMedium): WorkMediumChangePreview {
+    return this.plan(id, medium).preview;
+  }
+
+  changeWorkMedium(input: ChangeWorkMedium): WorkMediumChange {
+    requireRevision(input.expectedRevision, "Work");
+    return writeTransaction(this.database, () => {
+      const { preview, locations, status, details } = this.plan(input.id, input.medium);
+      if (preview.work.revision !== input.expectedRevision || preview.confirmationToken !== input.confirmationToken) {
+        throw new Error("Work or its relationships changed; review the medium change again");
+      }
+      if (preview.work.medium === input.medium) return { work: preview.work, requiresReaderDetach: false };
+      const now = Date.now();
+      freezeWorkImportSources(this.database, input.id, preview.detachedImportSourceIds, now);
+      const nextRevision = preview.work.revision + 1;
+      const recordStatus = getWorkAdapter(input.medium).statuses.length > 0 &&
+        (preview.resetsStatus || preview.work.status === undefined);
+      if (recordStatus) requireStatusHistoryCapacity(this.database, [input.id], 1);
+      for (const location of locations) {
+        this.database.prepare(`UPDATE highlights SET location_json = CASE WHEN ? THEN NULL ELSE location_json END,
+          source_location = CASE WHEN ? THEN NULL ELSE source_location END, revision = revision + 1, updated_at = ? WHERE id = ?`)
+          .run(location.clearTyped ? 1 : 0, location.clearLegacy ? 1 : 0, now, location.id);
+        this.database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(location.id);
+      }
+      for (const id of preview.removedLinkIds) this.database.prepare(
+        "UPDATE work_links SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?",
+      ).run(now, now, id);
+      this.database.prepare(`UPDATE books SET medium = ?, details_json = ?,
+        publisher = CASE WHEN ? = 'book' THEN publisher ELSE NULL END,
+        series = CASE WHEN ? = 'book' THEN series ELSE NULL END,
+        series_number = CASE WHEN ? = 'book' THEN series_number ELSE NULL END,
+        isbn13 = CASE WHEN ? = 'book' THEN isbn13 ELSE NULL END,
+        status = ?, completed_on = CASE WHEN ? = 'finished' THEN completed_on ELSE NULL END,
+        updated_at = ?, revision = revision + 1 WHERE id = ?`)
+        .run(input.medium, JSON.stringify(details), input.medium, input.medium, input.medium, input.medium, status, status, now, input.id);
+      if (recordStatus) this.database.prepare(
+        `INSERT INTO reading_status_events (id, book_id, status, source, changed_at, completed_on, book_revision)
+         VALUES (?, ?, ?, 'reader', ?, NULL, ?)`,
+      ).run(randomUUID(), input.id, status, now, nextRevision);
+      return { work: this.works.getWork(input.id)!, requiresReaderDetach: preview.requiresReaderDetach };
+    });
+  }
+
+  private plan(id: WorkId, medium: WorkMedium) {
+    const target = getWorkAdapter(medium);
+    const work = this.works.getWork(id);
+    if (!work || work.archived) throw new Error("Restore the work before changing its medium");
+    const rawStatus = this.database.prepare("SELECT status FROM books WHERE id = ?").get(id) as { status: ReadingStatus };
+    const status = target.statuses.some(({ value }) => value === rawStatus.status) ? rawStatus.status : "unread";
+    const clearedFields: string[] = (["publisher", "series", "seriesNumber", "isbn13"] as const).filter((field) =>
+      medium !== "book" && work[field] !== undefined);
+    const detailKeys = target.detailFields.map(({ key }) => key as string);
+    const retainedDetails = Object.fromEntries(Object.entries(work.details).filter(([key]) => detailKeys.includes(key)));
+    clearedFields.push(...Object.keys(work.details).filter((key) => !detailKeys.includes(key)).map((key) => `details.${key}`));
+    const links = this.database.prepare(`SELECT links.id, links.revision, links.from_work_id, source.medium AS from_medium, target.medium AS to_medium
+      FROM work_links AS links JOIN books AS source ON source.id = links.from_work_id JOIN books AS target ON target.id = links.to_work_id
+      WHERE links.kind = 'contains' AND links.deleted_at IS NULL AND (links.from_work_id = ? OR links.to_work_id = ?)
+      ORDER BY links.id LIMIT 10001`).all(id, id) as unknown as {
+        id: WorkLinkId; revision: number; from_work_id: string; from_medium: WorkMedium; to_medium: WorkMedium;
+      }[];
+    const removedLinks = links.filter((link) => link.from_work_id === id
+      ? target.childMedium !== link.to_medium : getWorkAdapter(link.from_medium).childMedium !== medium);
+    const quoteRows = this.database.prepare(`SELECT id, revision, location_json, source_location FROM highlights
+      WHERE book_id = ? AND deleted = 0 AND archived = 0 AND (location_json IS NOT NULL OR source_location IS NOT NULL)
+      ORDER BY id LIMIT 10001`).all(id) as unknown as { id: HighlightId; revision: number; location_json: string | null; source_location: string | null }[];
+    if (links.length > 10000 || quoteRows.length > 10000) throw new Error("Too many relationships or locations to review in one medium change");
+    const locations: LocationRemoval[] = quoteRows.flatMap((row) => {
+      const location = row.location_json ? normalizeQuoteLocation(work.medium, JSON.parse(row.location_json)) : undefined;
+      const clearTyped = location !== undefined && !target.locationKinds.includes(location.kind);
+      const clearLegacy = work.medium === "book" && medium !== "book" && row.source_location !== null;
+      return clearTyped || clearLegacy ? [{ id: row.id, revision: row.revision, clearTyped, clearLegacy }] : [];
+    });
+    const requiresReaderDetach = work.medium === "book" && medium !== "book";
+    const detachedImportSourceIds = requiresReaderDetach ? activeWorkImportSourceIds(this.database, id) : [];
+    const preview: WorkMediumChangePreview = { work, medium, clearedFields, clearedQuoteLocations: locations.map(({ id }) => id),
+      removedLinkIds: removedLinks.map(({ id }) => id), resetsStatus: status !== rawStatus.status, requiresReaderDetach, detachedImportSourceIds,
+      confirmationToken: fingerprint([id, work.revision, medium, clearedFields, detachedImportSourceIds, removedLinks.map(({ id, revision }) => [id, revision]), locations]),
+    };
+    return { preview, locations, status, details: normalizeWorkDetails(medium, retainedDetails) };
+  }
+}

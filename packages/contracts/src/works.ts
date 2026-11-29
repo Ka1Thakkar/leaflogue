@@ -65,6 +65,7 @@ interface WorkAdapterDefinition<M extends WorkMedium> {
   readonly label: string;
   readonly plural: string;
   readonly creatorLabel: string;
+  readonly locationKinds: readonly QuoteLocation["kind"][];
   readonly statuses: readonly WorkStatusOption[];
   readonly detailFields: readonly WorkDetailField<M>[];
   readonly childMedium?: M extends "show" ? "episode" : M extends "album" ? "recording" : never;
@@ -77,3 +78,118 @@ interface WorkAdapterDefinition<M extends WorkMedium> {
 }
 
 export type WorkAdapter<M extends WorkMedium = WorkMedium> = { [K in M]: WorkAdapterDefinition<K> }[M];
+
+export interface WorkQuery {
+  readonly medium?: WorkMedium;
+  readonly includeArchived?: boolean;
+  readonly limit?: number;
+  readonly offset?: number;
+}
+
+export interface WorkPage {
+  readonly items: readonly Work[];
+  readonly hasMore: boolean;
+}
+
+/** Local work operations; hosted adapters join this interface in the sync upgrade. */
+export interface WorkRepository {
+  createWork(input: NewWork): Work;
+  previewWorkMediumChange(id: WorkId, medium: WorkMedium): WorkMediumChangePreview;
+  changeWorkMedium(input: ChangeWorkMedium): WorkMediumChange;
+  updateWorkMetadata(input: UpdateWorkMetadata): Work;
+  setWorkReadingStatus(input: import("./index").SetBookReadingStatus): WorkReadingStatusChange;
+  getWork(id: WorkId): Work | undefined;
+  getWorkContents(id: WorkId): WorkContents | undefined;
+  listWorks(query?: WorkQuery): WorkPage;
+  createWorkLink(input: NewWorkLink): WorkLink;
+  listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage;
+  deleteWorkLink(input: DeleteWorkLink): void;
+  updateWorkLink(input: UpdateWorkLink): WorkLink;
+  setNoteMembership(input: SetNoteMembership): NoteMembership;
+  getNoteMembership(workId: WorkId, noteId: import("./index").NoteId): NoteMembership | undefined;
+}
+
+export type WorkLinkId = import("./index").EntityId<"work-link">;
+export type WorkLinkKind = "contains" | "adaptation" | "same-story" | "sequel" | "series";
+export interface NewWorkLink {
+  readonly kind: WorkLinkKind;
+  readonly fromWorkId: WorkId;
+  readonly toWorkId: WorkId;
+  readonly season?: number;
+  readonly number?: number;
+  readonly disc?: number;
+  readonly position?: number;
+}
+export interface WorkLink extends NewWorkLink {
+  readonly id: WorkLinkId;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+}
+export interface DeleteWorkLink {
+  readonly id: WorkLinkId;
+  readonly expectedRevision: number;
+}
+
+export type WorkContents = Omit<import("./index").BookContents, "book"> & { readonly work: Work };
+
+export interface SetNoteMembership {
+  readonly workId: WorkId;
+  readonly noteId: import("./index").NoteId;
+  readonly expectedRevision: number;
+  readonly tagIds: readonly import("./index").TagId[];
+  readonly threadIds: readonly import("./index").ThreadId[];
+}
+export interface NoteMembership extends Omit<SetNoteMembership, "expectedRevision"> {
+  readonly revision: number;
+}
+
+/** Version describes the location shape. Time positions are seconds from the start. */
+export type QuoteLocation =
+  | { readonly version: 1; readonly kind: "time"; readonly at: number; readonly speaker?: string }
+  | { readonly version: 1; readonly kind: "page"; readonly page: number }
+  | { readonly version: 1; readonly kind: "scene"; readonly scene: string; readonly chapter?: string; readonly character?: string };
+
+export type UpdateWorkMetadata = NewWork & { readonly id: WorkId; readonly expectedRevision: number };
+export interface WorkReadingStatusChange {
+  readonly changed: boolean;
+  readonly work: Work;
+  readonly event?: import("./index").ReadingStatusEvent;
+}
+
+export interface UpdateWorkLink extends NewWorkLink {
+  readonly id: WorkLinkId;
+  readonly expectedRevision: number;
+}
+
+export interface WorkLinkQuery {
+  readonly limit?: number;
+  readonly offset?: number;
+}
+export interface WorkLinkPage {
+  readonly items: readonly WorkLink[];
+  readonly hasMore: boolean;
+}
+
+export interface WorkMediumChangePreview {
+  readonly work: Work;
+  readonly medium: WorkMedium;
+  readonly clearedFields: readonly string[];
+  readonly clearedQuoteLocations: readonly import("./index").HighlightId[];
+  readonly removedLinkIds: readonly WorkLinkId[];
+  readonly resetsStatus: boolean;
+  readonly requiresReaderDetach: boolean;
+  readonly detachedImportSourceIds: readonly string[];
+  readonly confirmationToken: string;
+}
+export interface ChangeWorkMedium {
+  readonly id: WorkId;
+  readonly medium: WorkMedium;
+  readonly expectedRevision: number;
+  readonly confirmationToken: string;
+}
+export interface WorkMediumChange {
+  readonly work: Work;
+  /** Desktop must detach local reader/Calibre bindings when it exposes this operation. Source files are retained. */
+  readonly requiresReaderDetach: boolean;
+}

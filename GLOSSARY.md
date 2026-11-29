@@ -15,3 +15,10 @@ several albums; each album occurrence can have its own disc and track position.
 
 **Related work** — A separate work connected by adaptation, shared story, sequel
 or series. Connecting works keeps their writing separate.
+
+**Containment** — A show’s relationship to an episode, or an album’s relationship
+to a recording. An episode belongs to one show; a recording may appear on
+several albums.
+
+**Retired import source** — Retained import history, kept for reviewing where
+writing came from and excluded from future imports.

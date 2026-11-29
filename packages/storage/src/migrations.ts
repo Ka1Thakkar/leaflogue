@@ -1342,6 +1342,12 @@ export const migrations: readonly Migration[] = [
       DROP TABLE sync_tombstones_v21;
     `,
   },
+  {
+    version: 23,
+    // A converted book retains provenance without remaining an active e-reader import destination.
+    sql: `ALTER TABLE import_sources ADD COLUMN retired INTEGER NOT NULL DEFAULT 0 CHECK (retired IN (0, 1));
+      CREATE INDEX import_sources_active ON import_sources(provider, retired, updated_at DESC);`,
+  },
 ];
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0;

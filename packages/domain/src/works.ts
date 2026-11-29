@@ -8,6 +8,7 @@ function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly Work
 function adapter<const T extends WorkAdapter>(value: T): T {
   for (const field of value.detailFields) Object.freeze(field);
   Object.freeze(value.detailFields);
+  Object.freeze(value.locationKinds);
   Object.freeze(value.capabilities);
   return Object.freeze(value);
 }
@@ -18,23 +19,23 @@ const PLATFORMS = { key: "platforms", label: "Platforms", kind: "platforms" } as
 
 /** Every supported medium has exactly one stateless policy, checked when the registry changes. */
 const WORK_ADAPTERS = Object.freeze({
-  book: adapter({ medium: "book", detailFields: [], label: "Book", plural: "Books", creatorLabel: "Author",
+  book: adapter({ medium: "book", locationKinds: ["page", "scene"], detailFields: [], label: "Book", plural: "Books", creatorLabel: "Author",
     statuses: statuses({ unread: "Want to read", reading: "Reading", finished: "Read", paused: "Paused" }),
     capabilities: { reader: true, calibre: true, dialogue: false, lyrics: false } }),
-  film: adapter({ medium: "film", detailFields: [VERSION, DURATION], label: "Film", plural: "Films", creatorLabel: "Director",
+  film: adapter({ medium: "film", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION], label: "Film", plural: "Films", creatorLabel: "Director",
     statuses: statuses({ unread: "Want to watch", finished: "Watched" }),
     capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  show: adapter({ medium: "show", detailFields: [VERSION], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
+  show: adapter({ medium: "show", locationKinds: ["scene"], detailFields: [VERSION], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
     statuses: statuses({ unread: "Want to watch", reading: "Watching", finished: "Watched", paused: "On hold" }),
     capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  episode: adapter({ medium: "episode", detailFields: [VERSION, DURATION], label: "Episode", plural: "Episodes", creatorLabel: "Director",
+  episode: adapter({ medium: "episode", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION], label: "Episode", plural: "Episodes", creatorLabel: "Director",
     statuses: statuses({}), capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  album: adapter({ medium: "album", detailFields: [VERSION], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
+  album: adapter({ medium: "album", locationKinds: ["scene"], detailFields: [VERSION], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
     statuses: statuses({ unread: "Want to listen", reading: "Listening", finished: "Listened", paused: "On hold" }),
     capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  recording: adapter({ medium: "recording", detailFields: [VERSION, DURATION], label: "Song", plural: "Songs", creatorLabel: "Artist",
+  recording: adapter({ medium: "recording", locationKinds: ["time"], detailFields: [VERSION, DURATION], label: "Song", plural: "Songs", creatorLabel: "Artist",
     statuses: statuses({}), capabilities: { reader: false, calibre: false, dialogue: false, lyrics: true } }),
-  game: adapter({ medium: "game", detailFields: [VERSION, PLATFORMS], label: "Game", plural: "Games", creatorLabel: "Studio",
+  game: adapter({ medium: "game", locationKinds: ["scene"], detailFields: [VERSION, PLATFORMS], label: "Game", plural: "Games", creatorLabel: "Studio",
     statuses: statuses({ unread: "Want to play", reading: "Playing", finished: "Finished", paused: "On hold" }),
     capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
 } satisfies { readonly [M in WorkMedium]: WorkAdapter<M> });
@@ -89,7 +90,15 @@ export function normalizeWorkMetadata(input: unknown): WorkMetadata {
   if (value.releaseYear !== undefined && (typeof value.releaseYear !== "number" || !Number.isInteger(value.releaseYear) || value.releaseYear < 1 || value.releaseYear > 9999)) {
     throw new Error("Release year must be between 1 and 9999");
   }
-  const incomingDetails = value.details === undefined ? {} : record(value.details, "Work details");
+  const details = normalizeWorkDetails(policy.medium, value.details);
+  return { ...metadata, medium: policy.medium, ...(value.releaseYear !== undefined ? { releaseYear: value.releaseYear } : {}), details } as WorkMetadata;
+}
+
+
+/** Validate stored/editor details without re-normalizing the rest of a retained work. */
+export function normalizeWorkDetails(medium: WorkMedium, input: unknown): import("@leaflogue/contracts").WorkDetailsByMedium[WorkMedium] {
+  const policy = getWorkAdapter(medium);
+  const incomingDetails = input === undefined ? {} : record(input, "Work details");
   const fields = policy.detailFields;
   if (Object.keys(incomingDetails).some((key) => !fields.some((field) => field.key === key))) throw new Error("Work details contain fields unsupported by its medium");
   const details: Record<string, string | number | readonly string[]> = {};
@@ -111,5 +120,5 @@ export function normalizeWorkMetadata(input: unknown): WorkMetadata {
       if (platforms.length > 0) details[field.key] = platforms;
     }
   }
-  return { ...metadata, medium: policy.medium, ...(value.releaseYear !== undefined ? { releaseYear: value.releaseYear } : {}), details } as WorkMetadata;
+  return details;
 }

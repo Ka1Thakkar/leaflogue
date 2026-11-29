@@ -17,3 +17,16 @@ export function readSnapshot<T>(database: DatabaseSync, read: () => T): T {
     throw error;
   }
 }
+
+/** The caller owns the connection; composing a write must not open a second transaction. */
+export function writeTransaction<T>(database: DatabaseSync, write: () => T): T {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const result = write();
+    database.exec("COMMIT");
+    return result;
+  } catch (error) {
+    database.exec("ROLLBACK");
+    throw error;
+  }
+}

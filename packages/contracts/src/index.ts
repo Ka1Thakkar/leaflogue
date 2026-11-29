@@ -141,6 +141,7 @@ export interface NewHighlight {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  readonly location?: import("./works").QuoteLocation;
   /** Optional reader note created atomically with the passage. */
   readonly noteMarkdown?: string;
 }
@@ -151,6 +152,8 @@ export interface UpdateHighlight {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  /** Omitted keeps the saved location; null explicitly clears it. */
+  readonly location?: import("./works").QuoteLocation | null;
   readonly expectedRevision: number;
 }
 
@@ -461,6 +464,7 @@ export interface Highlight {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  readonly location?: import("./works").QuoteLocation;
   readonly sourceCreatedAt?: number;
   readonly createdAt: number;
   readonly updatedAt: number;

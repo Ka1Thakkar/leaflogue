@@ -1,0 +1,359 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+import { LocalLibrary, applyMigrations, latestSchemaVersion, migrations } from "./index";
+
+describe("local works", () => {
+  it("creates and reads a film without exposing it through book-only reads", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: " Arrival ", authors: ["Denis Villeneuve"], releaseYear: 2016 });
+    expect(library.getWork(film.id)).toEqual(film);
+    expect(film).toMatchObject({ medium: "film", title: "Arrival", status: "unread", revision: 1 });
+    expect(library.getBook(film.id)).toBeUndefined();
+    expect(library.listBooks()).toEqual([]);
+    expect(library.listWorks({ medium: "film" }).items).toEqual([film]);
+  });
+});
+
+it("stores symmetric links once and enforces episode containment without merging writing", () => {
+  using library = new LocalLibrary(":memory:");
+  const show = library.createWork({ medium: "show", title: "Show" });
+  const another = library.createWork({ medium: "show", title: "Another show" });
+  const episode = library.createWork({ medium: "episode", title: "Pilot" });
+  const link = library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id, season: 1, number: 1 });
+  expect(library.listWorkLinks(episode.id).items).toEqual([link]);
+  expect(() => library.createWorkLink({ kind: "contains", fromWorkId: another.id, toWorkId: episode.id })).toThrow("one show");
+  const related = library.createWorkLink({ kind: "same-story", fromWorkId: show.id, toWorkId: another.id });
+  expect(related.fromWorkId < related.toWorkId).toBe(true);
+  expect(() => library.createWorkLink({ kind: "same-story", fromWorkId: another.id, toWorkId: show.id })).toThrow("already linked");
+  library.deleteWorkLink({ id: link.id, expectedRevision: link.revision });
+  expect(library.listWorkLinks(episode.id).items).toEqual([]);
+  expect(library.getWork(episode.id)).toMatchObject({ title: "Pilot", medium: "episode" });
+});
+
+it("uses the existing quote and reflection pipeline on films", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const quote = library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilization." });
+  const reflection = library.createNote({ bookId: film.id, markdown: "A reflection about time." });
+  const contents = library.getWorkContents(film.id)!;
+  expect(contents.work.medium).toBe("film");
+  expect(contents.highlights).toEqual([quote]);
+  expect(contents.standaloneNotes).toEqual([reflection]);
+  expect(library.getBookContents(film.id)).toBeUndefined();
+});
+
+it("adds a standalone reflection to tags and threads with optimistic revisions", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const note = library.createNote({ bookId: film.id, markdown: "Time and language." });
+  const tag = library.createTag({ name: "Language" });
+  const thread = library.createThread({ name: "Time" });
+  const saved = library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision,
+    tagIds: [tag.id], threadIds: [thread.id] });
+  expect(saved).toMatchObject({ noteId: note.id, revision: note.revision + 1, tagIds: [tag.id], threadIds: [thread.id] });
+  expect(library.getNoteMembership(film.id, note.id)).toEqual(saved);
+  expect(() => library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [], threadIds: [] }))
+    .toThrow("changed elsewhere");
+  expect(library.getWorkContents(film.id)!.standaloneNotes[0]!.markdown).toBe("Time and language.");
+});
+
+it("round-trips typed quote locations without replacing legacy book anchors", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const quote = library.createHighlight({ bookId: film.id, text: "A line", location: { kind: "time", version: 1, at: 12.5, speaker: " Louise " } });
+  expect(quote.location).toEqual({ kind: "time", version: 1, at: 12.5, speaker: "Louise" });
+  const edited = library.updateHighlight({ bookId: film.id, id: quote.id, expectedRevision: quote.revision, text: "Edited line" });
+  expect(edited.location).toEqual(quote.location);
+  expect(() => library.createHighlight({ bookId: film.id, text: "Bad location", location: { kind: "page", version: 1, page: 2 } }))
+    .toThrow("location");
+  expect(library.getWorkContents(film.id)!.highlights).toHaveLength(1);
+  const book = library.createBook({ title: "Book" });
+  expect(library.createHighlight({ bookId: book.id, text: "Book line", sourceLocation: "Chapter 2 · 42%" }).sourceLocation).toBe("Chapter 2 · 42%");
+});
+
+it("edits work metadata and status through the shared revision rules", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const edited = library.updateWorkMetadata({ id: film.id, medium: "film", title: "Arrival (2016)", expectedRevision: film.revision });
+  expect(edited).toMatchObject({ title: "Arrival (2016)", revision: 2 });
+  const changed = library.setWorkReadingStatus({ id: film.id, expectedRevision: edited.revision, status: "finished" });
+  expect(changed.work).toMatchObject({ status: "finished", revision: 3 });
+  expect(library.listReadingStatusHistory(film.id)[0]!.status).toBe("finished");
+  expect(() => library.setWorkReadingStatus({ id: film.id, expectedRevision: changed.work.revision, status: "reading" })).toThrow("status");
+  expect(() => library.updateWorkMetadata({ medium: "film", title: "Stale", id: film.id, expectedRevision: film.revision })).toThrow("changed elsewhere");
+});
+
+it("does not re-normalize existing book metadata to edit its writing", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createBook({ title: "A".repeat(1001) });
+  expect(library.getWork(book.id)!.title).toBe(book.title);
+  expect(library.createHighlight({ bookId: book.id, text: "A retained passage" }).text).toBe("A retained passage");
+});
+
+it("tombstones links when an archived work is permanently deleted", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createBook({ title: "Book" });
+  const film = library.createWork({ medium: "film", title: "Film" });
+  const link = library.createWorkLink({ kind: "adaptation", fromWorkId: film.id, toWorkId: book.id });
+  const archived = library.setBookArchived({ id: film.id, archived: true, expectedRevision: film.revision });
+  library.deleteBook({ id: film.id, expectedRevision: archived.revision });
+  expect(library.getWork(film.id)).toBeUndefined();
+  expect(library.listWorkLinks(book.id).items).toEqual([]);
+  expect(library.listPendingSyncChanges().filter(({ entityId }) => entityId === link.id).at(-1)!.operation).toBe("tombstone");
+});
+
+it("keeps multimedia queued instead of projecting it into the old book-only protocol", () => {
+  using library = new LocalLibrary(":memory:");
+  library.createWork({ medium: "film", title: "Arrival" });
+  const pending = library.countPendingSyncChanges();
+  expect(() => library.resolvePendingSyncChanges(100)).toThrow("Multimedia sync requires");
+  expect(library.countPendingSyncChanges()).toBe(pending);
+});
+
+it("edits a link's occurrence with a stable identity and rejects stale edits", () => {
+  using library = new LocalLibrary(":memory:");
+  const album = library.createWork({ medium: "album", title: "Album" });
+  const song = library.createWork({ medium: "recording", title: "Song" });
+  const link = library.createWorkLink({ kind: "contains", fromWorkId: album.id, toWorkId: song.id, position: 1 });
+  const edited = library.updateWorkLink({ ...link, expectedRevision: link.revision, position: 2 });
+  expect(edited).toMatchObject({ id: link.id, position: 2, revision: 2 });
+  expect(() => library.updateWorkLink({ ...link, expectedRevision: link.revision, position: 3 })).toThrow("changed elsewhere");
+  expect(library.listWorkLinks(album.id).items).toEqual([edited]);
+});
+
+it("rolls back invalid membership changes and cleans up deleted containers", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const note = library.createNote({ bookId: film.id, markdown: "A reflection" });
+  const tag = library.createTag({ name: "Tag" });
+  const thread = library.createThread({ name: "Thread" });
+  const otherNote = library.createNote({ bookId: film.id, markdown: "Other" });
+  const saved = library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [tag.id], threadIds: [thread.id] });
+  expect(library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: saved.revision, tagIds: [tag.id], threadIds: [thread.id] })).toEqual(saved);
+  expect(() => library.setNoteMembership({ workId: film.id, noteId: otherNote.id, expectedRevision: otherNote.revision,
+    tagIds: [tag.id], threadIds: ["00000000-0000-4000-8000-000000000001" as typeof thread.id] })).toThrow("no longer exists");
+  expect(library.getNoteMembership(film.id, otherNote.id)).toMatchObject({ revision: otherNote.revision, tagIds: [], threadIds: [] });
+  library.deleteTag({ id: tag.id, expectedRevision: library.listTags().find(({ id }) => id === tag.id)!.revision });
+  library.deleteThread({ id: thread.id, expectedRevision: library.listThreads().find(({ id }) => id === thread.id)!.revision });
+  expect(library.getNoteMembership(film.id, note.id)).toMatchObject({ revision: saved.revision + 2, tagIds: [], threadIds: [] });
+});
+
+it("rejects attaching a quote's own note as a standalone reflection", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const quote = library.createHighlight({ bookId: film.id, text: "A line", noteMarkdown: "An attached note" });
+  const note = quote.notes[0]!;
+  expect(() => library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [], threadIds: [] }))
+    .toThrow("no longer exists");
+});
+
+it("keeps work metadata and writing across a durable reopen", () => {
+  const directory = mkdtempSync(join(tmpdir(), "leaflogue-works-"));
+  const path = join(directory, "library.sqlite");
+  try {
+    let id: import("@leaflogue/contracts").WorkId;
+    {
+      using library = new LocalLibrary(path);
+      const work = library.createWork({ medium: "game", title: "Hades", details: { platforms: ["PC"] } });
+      id = work.id;
+      library.createHighlight({ bookId: id, text: "A line", location: { version: 1, kind: "scene", scene: "The House" } });
+      library.createNote({ bookId: id, markdown: "A reflection" });
+    }
+    using reopened = new LocalLibrary(path);
+    expect(reopened.getWork(id)!).toMatchObject({ medium: "game", details: { platforms: ["PC"] } });
+    const contents = reopened.getWorkContents(id)!;
+    expect(contents.highlights[0]!.location).toEqual({ version: 1, kind: "scene", scene: "The House" });
+    expect(contents.standaloneNotes[0]!.markdown).toBe("A reflection");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+it("bounds work pages and allows a recording on several albums", () => {
+  using library = new LocalLibrary(":memory:");
+  const first = library.createWork({ medium: "album", title: "First album" });
+  const second = library.createWork({ medium: "album", title: "Second album" });
+  const song = library.createWork({ medium: "recording", title: "Song" });
+  library.createWorkLink({ kind: "contains", fromWorkId: first.id, toWorkId: song.id, disc: 1, position: 1 });
+  library.createWorkLink({ kind: "contains", fromWorkId: second.id, toWorkId: song.id, position: 3 });
+  expect(library.listWorkLinks(song.id).items).toHaveLength(2);
+  expect(library.listWorks({ medium: "album", limit: 1 })).toMatchObject({ hasMore: true });
+  expect(library.listWorks({ medium: "album", limit: 1, offset: 1 })).toMatchObject({ hasMore: false });
+  expect(() => library.listWorks({ limit: 201 })).toThrow("page");
+  expect(() => library.createWorkLink({ kind: "contains", fromWorkId: first.id, toWorkId: second.id })).toThrow("Containment");
+});
+
+it("deletes film writing and removes reflection membership without touching another work", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const other = library.createWork({ medium: "film", title: "Other film" });
+  const quote = library.createHighlight({ bookId: film.id, text: "A quote" });
+  const note = library.createNote({ bookId: film.id, markdown: "A reflection" });
+  const thread = library.createThread({ name: "Thread" });
+  const saved = library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [], threadIds: [thread.id] });
+  const revision = library.listThreads()[0]!.revision;
+  expect(() => library.deleteNote({ bookId: other.id, id: note.id, expectedRevision: saved.revision })).toThrow("no longer exists");
+  expect(library.deleteNote({ bookId: film.id, id: note.id, expectedRevision: saved.revision }).complete).toBe(true);
+  expect(library.listThreads()[0]!.revision).toBe(revision + 1);
+  expect(library.getNoteMembership(film.id, note.id)).toBeUndefined();
+  expect(library.deleteHighlight({ bookId: film.id, id: quote.id, expectedRevision: quote.revision }).complete).toBe(true);
+  expect(library.getWorkContents(film.id)!.highlights).toEqual([]);
+});
+
+it("reuses collection and tag organization on every work", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const tag = library.createTag({ name: "Language" });
+  const result = library.setBookTagMembership({ bookId: film.id, tagId: tag.id, included: true });
+  expect(result.tagIds).toEqual([tag.id]);
+  expect(library.getBookOrganization(film.id)).toEqual(result);
+});
+
+it("rejects writes under a remotely deleted parent before committing writing", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createBook({ title: "Book" });
+  library.bootstrapSync({ generation: 1, afterSequence: 0 });
+  library.applyIncomingSyncedChange({ change: { entityType: "book", operation: "tombstone", entityId: book.id,
+    deviceId: "70000000-0000-4000-8000-000000000000", deviceRevision: 1 }, sequence: 1,
+    expectedCursor: { generation: 1, afterSequence: 0 }, nextCursor: { generation: 1, afterSequence: 1 } });
+  const pending = library.countPendingSyncChanges();
+  expect(() => library.createHighlight({ bookId: book.id, text: "Must not be saved" })).toThrow("no longer exists");
+  expect(() => library.createNote({ bookId: book.id, markdown: "Must not be saved" })).toThrow("no longer exists");
+  expect(library.countPendingSyncChanges()).toBe(pending);
+});
+
+it("changes medium only after reviewing the current field and location removals", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createWork({ medium: "book", title: "Book", isbn13: "9781635575637" });
+  const quote = library.createHighlight({ bookId: book.id, text: "Keep this writing", location: { version: 1, kind: "page", page: 4 } });
+  const note = library.createNote({ bookId: book.id, markdown: "Keep this reflection" });
+  const current = library.getWork(book.id)!;
+  const preview = library.previewWorkMediumChange(book.id, "film");
+  expect(preview.clearedFields).toContain("isbn13");
+  expect(preview.clearedQuoteLocations).toEqual([quote.id]);
+  expect(preview.requiresReaderDetach).toBe(true);
+  const result = library.changeWorkMedium({ id: book.id, medium: "film", expectedRevision: current.revision, confirmationToken: preview.confirmationToken });
+  expect(result.work).toMatchObject({ id: book.id, medium: "film", title: "Book" });
+  expect(result.work.isbn13).toBeUndefined();
+  expect(result.requiresReaderDetach).toBe(true);
+  const contents = library.getWorkContents(book.id)!;
+  expect(contents.highlights[0]!).toMatchObject({ id: quote.id, text: "Keep this writing" });
+  expect(contents.highlights[0]!.location).toBeUndefined();
+  expect(contents.standaloneNotes[0]!).toEqual(note);
+});
+
+it("rejects a stale medium-change review when another containment link was added", () => {
+  using library = new LocalLibrary(":memory:");
+  const show = library.createWork({ medium: "show", title: "Show" });
+  const episode = library.createWork({ medium: "episode", title: "Pilot" });
+  const preview = library.previewWorkMediumChange(show.id, "film");
+  const link = library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id });
+  expect(() => library.changeWorkMedium({ id: show.id, medium: "film", expectedRevision: show.revision, confirmationToken: preview.confirmationToken }))
+    .toThrow("review");
+  const fresh = library.previewWorkMediumChange(show.id, "film");
+  expect(fresh.removedLinkIds).toEqual([link.id]);
+  library.changeWorkMedium({ id: show.id, medium: "film", expectedRevision: show.revision, confirmationToken: fresh.confirmationToken });
+  expect(library.listWorkLinks(episode.id).items).toEqual([]);
+  expect(library.getWork(episode.id)).toMatchObject({ medium: "episode", title: "Pilot" });
+});
+
+it("applies the thread limit across quotes and reflections together", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Film" });
+  const thread = library.createThread({ name: "Thread" });
+  for (let index = 0; index < 500; index += 1) {
+    const note = library.createNote({ bookId: film.id, markdown: `Reflection ${index}` });
+    library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [], threadIds: [thread.id] });
+  }
+  const quote = library.createHighlight({ bookId: film.id, text: "One more entry" });
+  expect(() => library.setHighlightThreadMembership({ bookId: film.id, highlightId: quote.id,
+    expectedHighlightRevision: quote.revision, threadIds: [thread.id] })).toThrow("500 entries");
+  expect(library.getHighlightThreadIds(film.id, quote.id)).toEqual([]);
+});
+
+it("retains status history through child media and records the new parent status", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createWork({ medium: "book", title: "Work" });
+  const finished = library.setWorkReadingStatus({ id: book.id, expectedRevision: book.revision, status: "finished" }).work;
+  const songPreview = library.previewWorkMediumChange(book.id, "recording");
+  const song = library.changeWorkMedium({ id: book.id, medium: "recording", expectedRevision: finished.revision,
+    confirmationToken: songPreview.confirmationToken }).work;
+  expect(song.status).toBeUndefined();
+  const bookPreview = library.previewWorkMediumChange(book.id, "book");
+  const returned = library.changeWorkMedium({ id: book.id, medium: "book", expectedRevision: song.revision,
+    confirmationToken: bookPreview.confirmationToken }).work;
+  expect(returned.status).toBe("unread");
+  const events = library.listReadingStatusHistory(book.id);
+  expect(events.map(({ status }) => status)).toEqual(["unread", "finished"]);
+});
+
+it("keeps e-reader imports on books after a linked book changes medium", () => {
+  using library = new LocalLibrary(":memory:");
+  const source = { id: "00000000-0000-4000-8000-000000000001", name: "Synthetic source" };
+  const document = { formatVersion: 1 as const, books: [{ providerRecordId: "source-book", title: "Book", authors: [] }],
+    annotations: [{ providerRecordId: "source-line", bookProviderRecordId: "source-book", text: "Original source line" }] };
+  library.importDocument({ source, provider: "portable", document, fileName: "synthetic.json", warnings: [] });
+  const book = library.listBooks()[0]!;
+  const quote = library.getBookContents(book.id)!.highlights[0]!;
+  const preview = library.previewWorkMediumChange(book.id, "film");
+  library.changeWorkMedium({ id: book.id, medium: "film", expectedRevision: preview.work.revision, confirmationToken: preview.confirmationToken });
+  const next = { ...document, annotations: [{ ...document.annotations[0]!, text: "Updated source line" }] };
+  const receipt = library.importDocument({ source, provider: "portable", document: next, fileName: "synthetic.json", warnings: [] });
+  expect(receipt.booksCreated).toBe(1);
+  expect(library.getWorkContents(book.id)!.highlights[0]!).toMatchObject({ id: quote.id, text: "Original source line" });
+  const newBook = library.listBooks()[0]!;
+  expect(newBook.id).not.toBe(book.id);
+  expect(library.getBookContents(newBook.id)!.highlights[0]!.text).toBe("Updated source line");
+  expect(library.getHighlightSource(book.id, quote.id)).toBeDefined();
+  expect(library.listImportSources("portable")).toHaveLength(1);
+});
+
+it("migrates schema 22 import profiles without changing their active identity", () => {
+  const directory = mkdtempSync(join(tmpdir(), "leaflogue-profile-migration-"));
+  const path = join(directory, "library.sqlite");
+  try {
+    const older = new DatabaseSync(path);
+    applyMigrations(older, migrations.slice(0, 22));
+    older.prepare(`INSERT INTO import_sources (id, provider, external_identity, display_name, created_at, updated_at)
+      VALUES (?, 'portable', ?, 'Retained source', 1, 1)`).run("00000000-0000-4000-8000-000000000001", "profile:old");
+    older.close();
+    using library = new LocalLibrary(path);
+    expect(library.schemaVersion).toBe(latestSchemaVersion);
+    expect(library.listImportSources("portable")).toMatchObject([{ id: "00000000-0000-4000-8000-000000000001", name: "Retained source" }]);
+    const refused = new DatabaseSync(path, { readOnly: true });
+    try { expect(() => applyMigrations(refused, migrations.slice(0, 22))).toThrow("newer than this Leaflogue build"); }
+    finally { refused.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+it("freezes only the converted book's provenance in a shared import source", () => {
+  using library = new LocalLibrary(":memory:");
+  const source = { id: "00000000-0000-4000-8000-000000000001", name: "Shared source" };
+  const document = { formatVersion: 1 as const,
+    books: [{ providerRecordId: "a", title: "First", authors: [] }, { providerRecordId: "b", title: "Second", authors: [] }],
+    annotations: [{ providerRecordId: "line-a", bookProviderRecordId: "a", text: "First line" }, { providerRecordId: "line-b", bookProviderRecordId: "b", text: "Second line" }] };
+  library.importDocument({ source, provider: "portable", document, fileName: "synthetic.json", warnings: [] });
+  const first = library.listBooks().find(({ title }) => title === "First")!;
+  const second = library.listBooks().find(({ title }) => title === "Second")!;
+  const preview = library.previewWorkMediumChange(first.id, "film");
+  expect(preview.detachedImportSourceIds).toEqual([source.id]);
+  library.changeWorkMedium({ id: first.id, medium: "film", expectedRevision: preview.work.revision, confirmationToken: preview.confirmationToken });
+  const receipt = library.importDocument({ source, provider: "portable", document: { ...document, annotations: document.annotations.map((line) => ({ ...line, text: `${line.text} updated` })) }, fileName: "synthetic.json", warnings: [] });
+  expect(receipt).toMatchObject({ booksCreated: 1, booksReused: 1 });
+  expect(library.getWorkContents(first.id)!.highlights[0]!.text).toBe("First line");
+  expect(library.getBookContents(second.id)!.highlights[0]!.text).toBe("Second line updated");
+});
+
+it("requires a fresh medium review after a new import binding appears", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createWork({ medium: "book", title: "Book" });
+  const preview = library.previewWorkMediumChange(book.id, "film");
+  library.importDocument({ source: { id: "00000000-0000-4000-8000-000000000001", name: "New source" }, provider: "portable",
+    document: { formatVersion: 1, books: [{ providerRecordId: "book", title: "Book", authors: [] }], annotations: [] },
+    fileName: "synthetic.json", warnings: [], bookSelections: [{ providerRecordId: "book", bookId: book.id }] });
+  expect(library.getWork(book.id)!.revision).toBe(book.revision);
+  expect(() => library.changeWorkMedium({ id: book.id, medium: "film", expectedRevision: book.revision, confirmationToken: preview.confirmationToken }))
+    .toThrow("review");
+  expect(library.getWork(book.id)!.medium).toBe("book");
+});

@@ -43,6 +43,7 @@ export interface BookRow {
 }
 
 export interface HighlightRow {
+  location_json?: string | null;
   colour: import("@leaflogue/contracts").HighlightColour | null;
   id: string;
   book_id: string;
