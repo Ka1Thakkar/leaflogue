@@ -1,4 +1,6 @@
 import {
+  CONVEX_MUTATION_CONTRACT_VERSION,
+  CONVEX_SCHEMA_VERSION,
   MAX_SYNC_CHANGE_PAGE,
   type SyncProblem,
   type SyncProblemKind,
@@ -212,12 +214,12 @@ export function describeSyncProblem(phase: SyncProblem["phase"], error: unknown)
   }
   else if (code === "LEAFLOGUE_CONVEX_VERSION_UNSUPPORTED") {
     const detail = error && typeof error === "object" && "backendUpdate" in error ? error.backendUpdate : undefined;
-    const backendUpdate = detail && typeof detail === "object" && "requiredContract" in detail && detail.requiredContract === 24 &&
-      "requiredSchema" in detail && detail.requiredSchema === 17 &&
+    const backendUpdate = detail && typeof detail === "object" && "requiredContract" in detail && detail.requiredContract === CONVEX_MUTATION_CONTRACT_VERSION &&
+      "requiredSchema" in detail && detail.requiredSchema === CONVEX_SCHEMA_VERSION &&
       "installedContract" in detail && Number.isSafeInteger(detail.installedContract) &&
       "installedSchema" in detail && Number.isSafeInteger(detail.installedSchema)
-      ? { requiredContract: 24, requiredSchema: 17, installedContract: Number(detail.installedContract), installedSchema: Number(detail.installedSchema),
-          updateDesktop: Number(detail.installedContract) > 24 || Number(detail.installedSchema) > 17 } : undefined;
+      ? { requiredContract: CONVEX_MUTATION_CONTRACT_VERSION, requiredSchema: CONVEX_SCHEMA_VERSION, installedContract: Number(detail.installedContract), installedSchema: Number(detail.installedSchema),
+          updateDesktop: Number(detail.installedContract) > CONVEX_MUTATION_CONTRACT_VERSION || Number(detail.installedSchema) > CONVEX_SCHEMA_VERSION } : undefined;
     return { phase, kind: "schema", ...(backendUpdate ? { backendUpdate } : {}), message: backendUpdate?.updateDesktop
       ? "Your desktop app needs an update. The backend is newer than this app supports. Queued edits remain on this device."
       : "Your backend needs an update. Open Settings for the installed versions and upgrade instructions. Queued edits remain on this device." };

@@ -711,6 +711,8 @@ export interface OnlineDailySelectionMutations {
   ensureDailySelection(input: EnsureDailySelection): Promise<DailySelection>;
 }
 
+export { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "./convex-version";
+
 /** Books and passages carry their complete organization membership sets.
  * Membership changes advance both the owning container and member revision, so
  * links never need unstable composite change identifiers and a fresh replica

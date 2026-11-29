@@ -121,6 +121,13 @@ export function validateIncomingChange(value: unknown): asserts value is SyncedC
       !isPositiveSafeInteger(entity.revision) || !isEpoch(entity.createdAt) || !isEpoch(entity.updatedAt)) {
     throw new Error("Incoming synced change is invalid");
   }
+  // These fields require coordinated replay across all providers. Reject them
+  // before applying a partial snapshot or advancing its cursor.
+  if ((change.entityType === "book" && ("medium" in entity || "details" in entity || "releaseYear" in entity)) ||
+      (change.entityType === "highlight" && "location" in entity) ||
+      (change.entityType === "note" && ("tagIds" in value || "threadIds" in value))) {
+    throw new Error("Incoming multimedia sync requires the coordinated backend and client upgrade");
+  }
   if (change.entityType === "book") {
     if (typeof change.book.title !== "string" ||
         !Array.isArray(change.book.authors) || !change.book.authors.every((author) => typeof author === "string") ||

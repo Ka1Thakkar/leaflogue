@@ -996,6 +996,23 @@ describe("SQLite migrations", () => {
         }],
       });
 
+      const unsupportedSnapshots = [
+        { ...book, deviceRevision: 2, book: { ...(book as Extract<SyncedChange, { entityType: "book"; operation: "upsert" }>).book,
+          medium: "film", title: "Must not replace the book" } },
+        { ...highlight, deviceRevision: 2,
+          highlight: { ...(highlight as Extract<SyncedChange, { entityType: "highlight"; operation: "upsert" }>).highlight,
+            location: { version: 1, kind: "page", page: 12 }, text: "Must not replace the passage" } },
+        { ...note, deviceRevision: 2, tagIds: [], threadIds: [] },
+      ] as unknown as SyncedChange[];
+      const beforeUnsupported = library.getBookContents(bookId as never);
+      for (const change of unsupportedSnapshots) {
+        expect(() => library.applyIncomingSyncedChange({ change, sequence: 4,
+          expectedCursor: { generation: 1, afterSequence: 3 }, nextCursor: { generation: 1, afterSequence: 4 } }))
+          .toThrow(/multimedia sync requires/);
+      }
+      expect(library.getSyncState().remoteCursor).toEqual({ generation: 1, afterSequence: 3 });
+      expect(library.getBookContents(bookId as never)).toEqual(beforeUnsupported);
+
       const malformed = { ...(book as Extract<SyncedChange, { entityType: "book"; operation: "upsert" }>),
         deviceRevision: 2, book: { ...(book as Extract<SyncedChange, { entityType: "book"; operation: "upsert" }>).book,
           archived: "false" } } as unknown as SyncedChange;

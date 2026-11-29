@@ -15,6 +15,7 @@ import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "../packages/contracts/src/convex-version.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CONVEX_VERSION = "1.45.0";
@@ -38,12 +39,11 @@ export function packageConvexBackend({ version, outputDirectory }) {
   try {
     mkdirSync(staging, { recursive: true });
     copyBackendSources(staging);
-    const contract = readContractVersions(join(root, "convex/setup.ts"));
     const manifest = {
       format: "leaflogue-convex-backend",
       version,
-      schemaVersion: contract.schemaVersion,
-      mutationContractVersion: contract.mutationContractVersion,
+      schemaVersion: CONVEX_SCHEMA_VERSION,
+      mutationContractVersion: CONVEX_MUTATION_CONTRACT_VERSION,
       node: ">=22.22.2",
       convex: CONVEX_VERSION,
     };
@@ -275,16 +275,6 @@ function writeChecksums(output, names) {
     return `${digest}  ${name}`;
   });
   writeFileSync(join(output, "SHA256SUMS-convex.txt"), `${lines.join("\n")}\n`, "utf8");
-}
-
-function readContractVersions(path) {
-  const source = readFileSync(path, "utf8");
-  const number = (name) => {
-    const match = source.match(new RegExp(`${name}: (\\d+)`));
-    if (!match) throw new Error(`Could not read ${name} from convex/setup.ts`);
-    return Number(match[1]);
-  };
-  return { schemaVersion: number("schemaVersion"), mutationContractVersion: number("mutationContractVersion") };
 }
 
 function requireVersion(value) {

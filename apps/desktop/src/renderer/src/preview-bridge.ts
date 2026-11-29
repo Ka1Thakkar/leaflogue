@@ -1,3 +1,4 @@
+import { CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
 import type { AiConfigurationSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
@@ -549,7 +550,7 @@ export function installPreviewBridge(): void {
           ...previewRemoteConfig,
           reachable: true,
           initialized: previewRemoteConfig.provider === "convex",
-          ...(previewRemoteConfig.provider === "convex" ? { schemaVersion: 17 } : {}),
+          ...(previewRemoteConfig.provider === "convex" ? { schemaVersion: CONVEX_SCHEMA_VERSION } : {}),
         }) : ({ configured: false, reachable: false, initialized: false, problem: "Save a connection before checking it." }),
         initialize: async () => ({
           ...previewRemoteConfig,
