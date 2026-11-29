@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, normalizeOrganizationName } from "@leaflogue/contracts";
-import type { SyncedChange } from "@leaflogue/contracts";
+import type { BookId, SyncedChange } from "@leaflogue/contracts";
 import { LocalLibrary, applyMigrations, latestSchemaVersion, migrations, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "./index";
 
 describe("SQLite migrations", () => {
@@ -3245,22 +3245,32 @@ describe("shared highlight colours", () => {
   it("migrates deferred colours into the durable outbox exactly once", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-deferred-colour-"));
     const file = join(directory, "library.sqlite");
+    // A real schema 20 library (the release that still kept the colour journal),
+    // with this library's device identity and everything already synced.
+    const device = "d0000000-0000-4000-8000-000000000001";
+    writeFileSync(`${file}.device-id`, device, { mode: 0o600 });
+    const bookId = "b0000000-0000-4000-8000-000000000001";
+    const book = { id: bookId as BookId };
+    const highlight = { id: "a0000000-0000-4000-8000-000000000001", revision: 1 };
+    const cleared = { id: "a0000000-0000-4000-8000-000000000002", revision: 1 };
+    const deleted = { id: "a0000000-0000-4000-8000-000000000003", revision: 2 };
+    const old = new DatabaseSync(file, { enableForeignKeyConstraints: true });
+    applyMigrations(old, migrations.slice(0, 20));
+    old.exec(`
+      INSERT INTO sync_devices (id, created_at, updated_at) VALUES ('${device}', 1, 1);
+      INSERT INTO sync_state (singleton, device_id, updated_at) VALUES (1, '${device}', 1);
+      INSERT INTO books (id, title, authors_json, created_at, updated_at) VALUES ('${bookId}', 'Transition', '[]', 1, 1);
+      INSERT INTO highlights (id, book_id, text, colour, created_at, updated_at) VALUES
+        ('${highlight.id}', '${bookId}', 'A line', 'purple', 2, 2),
+        ('${cleared.id}', '${bookId}', 'Current default', NULL, 3, 3),
+        ('${deleted.id}', '${bookId}', 'Deleted', 'blue', 4, 4);
+      UPDATE highlights SET deleted = 1, revision = 2, updated_at = 5 WHERE id = '${deleted.id}';
+      UPDATE sync_outbox SET acknowledged_at = 6;
+      INSERT INTO sync_deferred_colours VALUES ('${highlight.id}', 'green'), ('${cleared.id}', 'pink'), ('${deleted.id}', 'blue');
+    `);
+    old.close();
     let library = new LocalLibrary(file);
     try {
-      const book = library.createBook({ title: "Transition" });
-      const highlight = library.createHighlight({ bookId: book.id, text: "A line", colour: "purple" });
-      const cleared = library.createHighlight({ bookId: book.id, text: "Current default" });
-      const deleted = library.createHighlight({ bookId: book.id, text: "Deleted", colour: "blue" });
-      library.deleteHighlight({ id: deleted.id, bookId: book.id, expectedRevision: deleted.revision });
-      const pending = library.listPendingSyncChanges(100);
-      library.acknowledgeSyncChanges(pending, { operationIds: pending.map((entry) => `${entry.deviceId}:${entry.sequence}`) });
-      library.close();
-      const old = new DatabaseSync(file);
-      old.exec(migrations.find((migration) => migration.version === 19)!.sql);
-      const journal = old.prepare("INSERT INTO sync_deferred_colours VALUES (?, ?)");
-      journal.run(highlight.id, "green"); journal.run(cleared.id, "pink"); journal.run(deleted.id, "blue");
-      old.exec("PRAGMA user_version = 20"); old.close();
-      library = new LocalLibrary(file);
       const highlights = library.getBookContents(book.id)!.highlights;
       const replay = highlights.find(({ id }) => id === highlight.id)!;
       expect(replay).toMatchObject({ id: highlight.id, colour: "purple", revision: highlight.revision + 1 });
@@ -3354,5 +3364,221 @@ describe("deleting archived library items", () => {
       expect(() => library.setBookArchived({ id: book.id, archived: false, expectedRevision: archived.revision + 1 })).toThrow();
       expect(() => library.deleteBook({ id: book.id, expectedRevision: archived.revision })).toThrow();
     } finally { library.close(); }
+  });
+});
+
+describe("works for every medium (schema 22, ADR 0010)", () => {
+  const BOOK = "10000000-0000-4000-8000-000000000000";
+  const HIGHLIGHT = "20000000-0000-4000-8000-000000000000";
+  const NOTE = "30000000-0000-4000-8000-000000000000";
+
+  it("upgrades a schema 21 library without changing any of its books or writing", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-works-upgrade-"));
+    const path = join(directory, "library.sqlite");
+    try {
+      const older = new DatabaseSync(path, { enableForeignKeyConstraints: true });
+      applyMigrations(older, migrations.slice(0, 21));
+      older.exec(`
+        INSERT INTO books (id, title, authors_json, isbn13, status, created_at, updated_at)
+          VALUES ('${BOOK}', 'Piranesi', '["Susanna Clarke"]', '9781635575637', 'finished', 1, 1);
+        INSERT INTO highlights (id, book_id, text, source_location, created_at, updated_at)
+          VALUES ('${HIGHLIGHT}', '${BOOK}', 'The Beauty of the House is immeasurable.', 'epub:/6/4', 2, 2);
+        INSERT INTO notes (id, book_id, markdown, created_at, updated_at)
+          VALUES ('${NOTE}', '${BOOK}', 'A book about a house.', 3, 3);
+      `);
+      older.close();
+
+      const library = new LocalLibrary(path);
+      try {
+        expect(library.schemaVersion).toBe(22);
+        expect(library.listBooks()).toMatchObject([{ id: BOOK, title: "Piranesi", authors: ["Susanna Clarke"], isbn13: "9781635575637", status: "finished" }]);
+        const contents = library.getBookContents(BOOK as never);
+        expect(contents?.highlights).toMatchObject([{ id: HIGHLIGHT, text: "The Beauty of the House is immeasurable.", sourceLocation: "epub:/6/4" }]);
+        expect(contents?.standaloneNotes).toMatchObject([{ id: NOTE, markdown: "A book about a house." }]);
+      } finally { library.close(); }
+
+      const migrated = new DatabaseSync(path, { readOnly: true });
+      try {
+        expect(migrated.prepare("SELECT medium, release_year, details_json FROM books").all())
+          .toEqual([{ medium: "book", release_year: null, details_json: "{}" }]);
+        expect(migrated.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      } finally { migrated.close(); }
+
+      const refused = new DatabaseSync(path);
+      try {
+        expect(() => applyMigrations(refused, migrations.slice(0, 21))).toThrow(/newer than this Leaflogue build/);
+      } finally { refused.close(); }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  function migratedDatabase(): DatabaseSync {
+    const database = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
+    applyMigrations(database);
+    return database;
+  }
+  const addWork = (database: DatabaseSync, id: string, title: string, medium: string, extra = "") =>
+    database.prepare(`INSERT INTO books (id, title, medium, created_at, updated_at${extra ? `, ${extra.split("=")[0]}` : ""})
+      VALUES (?, ?, ?, 1, 1${extra ? `, '${extra.split("=")[1]}'` : ""})`).run(id, title, medium);
+
+  it("keeps book-only fields off other media, including when a book becomes a film", () => {
+    const database = migratedDatabase();
+    try {
+      addWork(database, BOOK, "Arrival", "film");
+      expect(() => addWork(database, "11000000-0000-4000-8000-000000000000", "Dune", "film", "isbn13=9780441013593"))
+        .toThrow(/book-only fields/);
+      addWork(database, "12000000-0000-4000-8000-000000000000", "Dune", "book", "isbn13=9780441013593");
+      expect(() => database.prepare("UPDATE books SET medium = 'film' WHERE id = '12000000-0000-4000-8000-000000000000'").run())
+        .toThrow(/book-only fields/);
+      database.prepare("UPDATE books SET medium = 'film', isbn13 = NULL WHERE id = '12000000-0000-4000-8000-000000000000'").run();
+      expect(database.prepare("SELECT medium FROM books WHERE title = 'Dune'").get()).toEqual({ medium: "film" });
+    } finally { database.close(); }
+  });
+
+  it("links works by kind: shows contain episodes, albums contain recordings, and relations stay unique", () => {
+    const database = migratedDatabase();
+    const show = "a0000000-0000-4000-8000-000000000000";
+    const episode = "b0000000-0000-4000-8000-000000000000";
+    const film = "c0000000-0000-4000-8000-000000000000";
+    const book = "d0000000-0000-4000-8000-000000000000";
+    const other = "e0000000-0000-4000-8000-000000000000";
+    const link = database.prepare(`INSERT INTO work_links
+      (id, kind, from_work_id, to_work_id, season, number, deleted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1)`);
+    let n = 0;
+    const id = () => `f${String(++n).padStart(7, "0")}-0000-4000-8000-000000000000`;
+    try {
+      addWork(database, show, "Frieren", "show");
+      addWork(database, episode, "Episode 10", "episode");
+      addWork(database, film, "Arrival", "film");
+      addWork(database, book, "Stories of Your Life and Others", "book");
+      addWork(database, other, "Solaris", "film");
+
+      link.run(id(), "contains", show, episode, 1, 10, null);
+      expect(() => link.run(id(), "contains", film, episode, null, null, null)).toThrow(/show to an episode or an album to a recording/);
+      expect(() => link.run(id(), "adaptation", film, book, 1, null, null)).toThrow(/CHECK constraint/);
+
+      link.run(id(), "adaptation", film, book, null, null, null);
+      expect(() => link.run(id(), "adaptation", film, book, null, null, null)).toThrow(/UNIQUE constraint/);
+      link.run(id(), "adaptation", other, book, null, null, 5);
+      link.run(id(), "adaptation", other, book, null, null, null);
+
+      const low = film < other ? film : other;
+      const high = film < other ? other : film;
+      expect(() => link.run(id(), "same-story", high, low, null, null, null)).toThrow(/CHECK constraint/);
+      link.run(id(), "same-story", low, high, null, null, null);
+      expect(() => link.run(id(), "sequel", film, film, null, null, null)).toThrow(/CHECK constraint/);
+      expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    } finally { database.close(); }
+  });
+
+  it("lets a reflection join threads and tags, and leaves them when it is removed", () => {
+    const database = migratedDatabase();
+    const thread = "40000000-0000-4000-8000-000000000000";
+    const tag = "50000000-0000-4000-8000-000000000000";
+    try {
+      addWork(database, BOOK, "Arrival", "film");
+      database.exec(`
+        INSERT INTO notes (id, book_id, markdown, created_at, updated_at)
+          VALUES ('${NOTE}', '${BOOK}', 'A reflection with no quote.', 1, 1);
+        INSERT INTO threads (id, name, normalized_name, created_at, updated_at)
+          VALUES ('${thread}', 'Things that stayed', 'things that stayed', 1, 1);
+        INSERT INTO tags (id, name, normalized_name, created_at, updated_at)
+          VALUES ('${tag}', 'Revisit', 'revisit', 1, 1);
+        INSERT INTO thread_notes (thread_id, note_id, added_at) VALUES ('${thread}', '${NOTE}', 2);
+        INSERT INTO note_tags (tag_id, note_id, created_at) VALUES ('${tag}', '${NOTE}', 2);
+      `);
+      expect(database.prepare("SELECT note_id FROM thread_notes").all()).toEqual([{ note_id: NOTE }]);
+      expect(() => database.prepare("INSERT INTO thread_notes (thread_id, note_id, added_at) VALUES (?, ?, 3)").run(thread, NOTE))
+        .toThrow(/UNIQUE constraint|PRIMARY KEY/);
+      database.prepare("DELETE FROM notes WHERE id = ?").run(NOTE);
+      expect(database.prepare("SELECT count(*) AS n FROM thread_notes").get()).toEqual({ n: 0 });
+      expect(database.prepare("SELECT count(*) AS n FROM note_tags").get()).toEqual({ n: 0 });
+    } finally { database.close(); }
+  });
+
+  it("stores a quote's location only as typed JSON beside the legacy book anchor", () => {
+    const database = migratedDatabase();
+    const quote = database.prepare("INSERT INTO highlights (id, book_id, text, location_json, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)");
+    try {
+      addWork(database, BOOK, "Arrival", "film");
+      quote.run(HIGHLIGHT, BOOK, "Despite knowing the journey…", '{"kind":"time","version":1,"at":"1:48:02","speaker":"Louise Banks"}');
+      quote.run("21000000-0000-4000-8000-000000000000", BOOK, "A line typed with no location.", null);
+      expect(() => quote.run("22000000-0000-4000-8000-000000000000", BOOK, "x", '{"at":"1:48:02"}')).toThrow(/CHECK constraint/);
+      expect(() => quote.run("23000000-0000-4000-8000-000000000000", BOOK, "x", '{"kind":7}')).toThrow(/CHECK constraint/);
+      expect(() => quote.run("24000000-0000-4000-8000-000000000000", BOOK, "x", "not json")).toThrow(/CHECK constraint|malformed JSON/);
+    } finally { database.close(); }
+  });
+
+  it("keeps reading-status history through the upgrade and accepts review-app import events", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-works-status-"));
+    const path = join(directory, "library.sqlite");
+    try {
+      const older = new DatabaseSync(path, { enableForeignKeyConstraints: true });
+      applyMigrations(older, migrations.slice(0, 21));
+      older.exec(`
+        INSERT INTO books (id, title, authors_json, status, created_at, updated_at, revision)
+          VALUES ('${BOOK}', 'Piranesi', '[]', 'finished', 1, 1, 2);
+        INSERT INTO reading_status_events (id, book_id, status, source, changed_at, completed_on, book_revision)
+          VALUES ('60000000-0000-4000-8000-000000000000', '${BOOK}', 'finished', 'kindle', 1700000000000, '2023-11-14', 2);
+      `);
+      older.close();
+
+      const library = new LocalLibrary(path);
+      try {
+        expect(library.listReadingStatusHistory(BOOK as never)).toMatchObject([
+          { id: "60000000-0000-4000-8000-000000000000", status: "finished", source: "kindle", completedOn: "2023-11-14" },
+        ]);
+      } finally { library.close(); }
+
+      const database = new DatabaseSync(path, { enableForeignKeyConstraints: true });
+      try {
+        const event = database.prepare(`INSERT INTO reading_status_events (id, book_id, status, source, changed_at, book_revision)
+          VALUES (?, '${BOOK}', 'finished', ?, 1700000000001, 2)`);
+        event.run("61000000-0000-4000-8000-000000000000", "letterboxd");
+        event.run("62000000-0000-4000-8000-000000000000", "goodreads");
+        expect(() => event.run("63000000-0000-4000-8000-000000000000", "somewhere")).toThrow(/CHECK constraint/);
+        const next = database.prepare(`INSERT INTO reading_status_events (id, book_id, status, source, changed_at, book_revision)
+          VALUES ('64000000-0000-4000-8000-000000000000', '${BOOK}', 'reading', 'reader', 1700000000002, 2) RETURNING sequence`).get() as { sequence: number };
+        expect(next.sequence).toBe(4);
+      } finally { database.close(); }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps unsynced changes through the outbox rebuild and queues links and library settings", () => {
+    const database = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
+    try {
+      applyMigrations(database, migrations.slice(0, 21));
+      database.exec(`
+        INSERT INTO sync_devices (id, created_at, updated_at) VALUES ('device', 1, 1);
+        INSERT INTO sync_state (singleton, device_id, snapshot_required, updated_at) VALUES (1, 'device', 0, 1);
+        INSERT INTO books (id, title, authors_json, created_at, updated_at) VALUES ('${BOOK}', 'Piranesi', '[]', 1, 1);
+        UPDATE books SET revision = 2, updated_at = 2 WHERE id = '${BOOK}';
+        UPDATE sync_outbox SET acknowledged_at = 3 WHERE sequence = 1;
+      `);
+      const pending = database.prepare("SELECT sequence, entity_type, entity_id, revision, operation FROM sync_outbox WHERE acknowledged_at IS NULL").all();
+      expect(pending).toEqual([{ sequence: 2, entity_type: "book", entity_id: BOOK, revision: 2, operation: "upsert" }]);
+
+      expect(applyMigrations(database)).toBe(latestSchemaVersion);
+      expect(database.prepare("SELECT sequence, entity_type, entity_id, revision, operation FROM sync_outbox WHERE acknowledged_at IS NULL").all())
+        .toEqual(pending);
+
+      addWork(database, "c0000000-0000-4000-8000-000000000000", "Arrival", "film");
+      database.prepare(`INSERT INTO work_links (id, kind, from_work_id, to_work_id, created_at, updated_at)
+        VALUES ('f0000000-0000-4000-8000-000000000000', 'adaptation', 'c0000000-0000-4000-8000-000000000000', ?, 4, 4)`).run(BOOK);
+      database.prepare(`INSERT INTO settings (id, key, value_json, created_at, updated_at)
+        VALUES ('70000000-0000-4000-8000-000000000000', 'daily.media', '["book","film"]', 5, 5)`).run();
+      database.prepare("UPDATE settings SET value_json = '[\"book\"]', revision = 2, updated_at = 6 WHERE key = 'daily.media'").run();
+      expect(database.prepare("SELECT sequence, entity_type, revision FROM sync_outbox WHERE sequence > 2 ORDER BY sequence").all()).toEqual([
+        { sequence: 3, entity_type: "book", revision: 1 },
+        { sequence: 4, entity_type: "work-link", revision: 1 },
+        { sequence: 5, entity_type: "setting", revision: 1 },
+        { sequence: 6, entity_type: "setting", revision: 2 },
+      ]);
+      expect(() => database.prepare(`INSERT INTO settings (id, key, value_json, created_at, updated_at)
+        VALUES ('71000000-0000-4000-8000-000000000000', 'daily.media', '[]', 7, 7)`).run()).toThrow(/UNIQUE constraint/);
+    } finally { database.close(); }
   });
 });

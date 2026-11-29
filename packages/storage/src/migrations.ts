@@ -1012,6 +1012,336 @@ export const migrations: readonly Migration[] = [
       WHERE deleted = 0 AND id IN (SELECT highlight_id FROM sync_deferred_colours);
       DROP TABLE sync_deferred_colours;`,
   },
+  {
+    version: 22,
+    // ADR 0010: the existing root row becomes the work root for every medium.
+    // IDs and every foreign key stay as they are; existing rows are books.
+    sql: `
+      ALTER TABLE books ADD COLUMN medium TEXT NOT NULL DEFAULT 'book'
+        CHECK (medium IN ('book', 'film', 'show', 'episode', 'album', 'recording', 'game'));
+      ALTER TABLE books ADD COLUMN release_year INTEGER
+        CHECK (release_year IS NULL OR release_year BETWEEN 1 AND 9999);
+      ALTER TABLE books ADD COLUMN details_json TEXT NOT NULL DEFAULT '{}'
+        CHECK (json_valid(details_json) AND json_type(details_json) = 'object');
+      CREATE INDEX books_medium_active ON books(medium, archived, updated_at DESC);
+      -- A film is never a fake book: book-only fields stay on books, including
+      -- when a work's medium changes.
+      CREATE TRIGGER works_book_fields_insert BEFORE INSERT ON books
+      WHEN NEW.medium != 'book' AND (NEW.isbn13 IS NOT NULL OR NEW.series IS NOT NULL
+        OR NEW.series_number IS NOT NULL OR NEW.publisher IS NOT NULL)
+      BEGIN SELECT RAISE(ABORT, 'book-only fields on a non-book work'); END;
+      CREATE TRIGGER works_book_fields_update BEFORE UPDATE ON books
+      WHEN NEW.medium != 'book' AND (NEW.isbn13 IS NOT NULL OR NEW.series IS NOT NULL
+        OR NEW.series_number IS NOT NULL OR NEW.publisher IS NOT NULL)
+      BEGIN SELECT RAISE(ABORT, 'book-only fields on a non-book work'); END;
+
+      -- One typed edge table: containment (with its own occurrence identity and
+      -- position) and related-work links. Symmetric kinds are stored from < to.
+      CREATE TABLE work_links (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('contains', 'adaptation', 'same-story', 'sequel', 'series')),
+        from_work_id TEXT NOT NULL REFERENCES books(id),
+        to_work_id TEXT NOT NULL REFERENCES books(id),
+        season INTEGER CHECK (season IS NULL OR season >= 0),
+        number INTEGER CHECK (number IS NULL OR number >= 0),
+        disc INTEGER CHECK (disc IS NULL OR disc >= 1),
+        position INTEGER CHECK (position IS NULL OR position >= 1),
+        deleted_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+        CHECK (from_work_id != to_work_id),
+        CHECK (kind = 'contains' OR (season IS NULL AND number IS NULL AND disc IS NULL AND position IS NULL)),
+        CHECK (kind NOT IN ('same-story', 'series') OR from_work_id < to_work_id)
+      ) STRICT;
+      CREATE UNIQUE INDEX work_links_live ON work_links(kind, from_work_id, to_work_id) WHERE deleted_at IS NULL;
+      CREATE INDEX work_links_to ON work_links(to_work_id, kind) WHERE deleted_at IS NULL;
+      CREATE TRIGGER work_links_contains_media BEFORE INSERT ON work_links
+      WHEN NEW.kind = 'contains' AND NOT EXISTS (
+        SELECT 1 FROM books AS parent, books AS child
+        WHERE parent.id = NEW.from_work_id AND child.id = NEW.to_work_id
+          AND ((parent.medium = 'show' AND child.medium = 'episode')
+            OR (parent.medium = 'album' AND child.medium = 'recording')))
+      BEGIN SELECT RAISE(ABORT, 'contains links a show to an episode or an album to a recording'); END;
+
+      -- Reflections (standalone notes) join threads and tags exactly like passages.
+      CREATE TABLE thread_notes (
+        thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (thread_id, note_id)
+      ) STRICT;
+      CREATE INDEX thread_notes_by_note ON thread_notes(note_id, thread_id);
+      CREATE TABLE note_tags (
+        tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (tag_id, note_id)
+      ) STRICT;
+      CREATE INDEX note_tags_by_note ON note_tags(note_id, tag_id);
+
+      -- Quotes gain a typed, versioned location beside the legacy book anchor.
+      -- IS, not =: a missing kind makes json_type NULL, which a CHECK accepts.
+      ALTER TABLE highlights ADD COLUMN location_json TEXT
+        CHECK (location_json IS NULL OR (json_valid(location_json) AND json_type(location_json, '$.kind') IS 'text'));
+
+      -- Status history accepts the review-app imports. The sequence high-water
+      -- mark is kept so ordering never reuses a number.
+      CREATE TEMP TABLE reading_status_events_v21_sequence (value INTEGER NOT NULL);
+      INSERT INTO reading_status_events_v21_sequence
+      SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'reading_status_events'), 0);
+      DROP INDEX reading_status_events_book_changed;
+      ALTER TABLE reading_status_events RENAME TO reading_status_events_v21;
+      CREATE TABLE reading_status_events (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('unread', 'reading', 'finished', 'paused')),
+        source TEXT NOT NULL CHECK (source IN ('reader', 'merge', 'kindle', 'kobo', 'portable', 'goodreads', 'letterboxd')),
+        changed_at INTEGER NOT NULL,
+        completed_on TEXT,
+        book_revision INTEGER NOT NULL CHECK (book_revision > 0)
+      ) STRICT;
+      INSERT INTO reading_status_events SELECT * FROM reading_status_events_v21;
+      DROP TABLE reading_status_events_v21;
+      DELETE FROM sqlite_sequence WHERE name = 'reading_status_events';
+      INSERT INTO sqlite_sequence (name, seq)
+      SELECT 'reading_status_events', max(value, coalesce((SELECT max(sequence) FROM reading_status_events), 0))
+      FROM reading_status_events_v21_sequence;
+      DROP TABLE reading_status_events_v21_sequence;
+      CREATE INDEX reading_status_events_book_changed
+        ON reading_status_events(book_id, changed_at DESC, sequence DESC);
+
+      -- Library settings sync (ADR 0010: the daily-highlight media set). The old
+      -- settings table was never written by the app; any rows are kept.
+      ALTER TABLE settings RENAME TO settings_v21;
+      CREATE TABLE settings (
+        id TEXT PRIMARY KEY,
+        key TEXT NOT NULL UNIQUE CHECK (length(key) BETWEEN 1 AND 100),
+        value_json TEXT NOT NULL CHECK (json_valid(value_json)),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0)
+      ) STRICT;
+      INSERT INTO settings (id, key, value_json, created_at, updated_at)
+      SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-8'
+          || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))),
+        key, value_json, updated_at, updated_at
+      FROM settings_v21 WHERE json_valid(value_json);
+      DROP TABLE settings_v21;
+      CREATE TRIGGER settings_require_id_insert BEFORE INSERT ON settings
+      WHEN NEW.id NOT GLOB
+        '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[1-8][0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'
+      BEGIN SELECT RAISE(ABORT, 'setting id is invalid'); END;
+
+      -- The outbox and sync bookkeeping accept work links and settings, rebuilt
+      -- the way migration 17 did it: pending rows and the sequence survive.
+      DROP TRIGGER sync_outbox_books_insert;
+      DROP TRIGGER sync_outbox_books_update;
+      DROP TRIGGER sync_outbox_collections_insert;
+      DROP TRIGGER sync_outbox_collections_update;
+      DROP TRIGGER sync_outbox_daily_selections_insert;
+      DROP TRIGGER sync_outbox_daily_selections_update;
+      DROP TRIGGER sync_outbox_highlights_insert;
+      DROP TRIGGER sync_outbox_highlights_update;
+      DROP TRIGGER sync_outbox_notes_insert;
+      DROP TRIGGER sync_outbox_notes_update;
+      DROP TRIGGER sync_outbox_tags_insert;
+      DROP TRIGGER sync_outbox_tags_update;
+      DROP TRIGGER sync_outbox_threads_insert;
+      DROP TRIGGER sync_outbox_threads_update;
+      CREATE TEMP TABLE sync_outbox_v21_sequence (value INTEGER NOT NULL);
+      INSERT INTO sync_outbox_v21_sequence
+      SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'sync_outbox'), 0);
+      DROP INDEX sync_outbox_pending;
+      DROP INDEX sync_outbox_entity;
+      ALTER TABLE sync_outbox RENAME TO sync_outbox_v21;
+      CREATE TABLE sync_outbox (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id TEXT NOT NULL REFERENCES sync_devices(id),
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link', 'setting')),
+        entity_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        operation TEXT NOT NULL CHECK (operation IN ('upsert', 'tombstone')),
+        created_at INTEGER NOT NULL,
+        acknowledged_at INTEGER
+      ) STRICT;
+      INSERT INTO sync_outbox SELECT * FROM sync_outbox_v21;
+      DROP TABLE sync_outbox_v21;
+      DELETE FROM sqlite_sequence WHERE name = 'sync_outbox';
+      INSERT INTO sqlite_sequence (name, seq)
+      SELECT 'sync_outbox', max(value, coalesce((SELECT max(sequence) FROM sync_outbox), 0)) FROM sync_outbox_v21_sequence;
+      DROP TABLE sync_outbox_v21_sequence;
+      CREATE INDEX sync_outbox_pending ON sync_outbox(acknowledged_at, sequence);
+      CREATE INDEX sync_outbox_entity ON sync_outbox(entity_type, entity_id, sequence);
+
+      CREATE TRIGGER sync_outbox_books_insert AFTER INSERT ON books
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'book', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_books_update AFTER UPDATE ON books
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'book', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_collections_insert AFTER INSERT ON collections
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'collection', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_collections_update AFTER UPDATE ON collections
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'collection', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_daily_selections_insert AFTER INSERT ON daily_selections
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'daily-selection', NEW.id, NEW.revision, 'upsert', NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_daily_selections_update AFTER UPDATE ON daily_selections
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'daily-selection', NEW.id, NEW.revision, 'upsert', NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_highlights_insert AFTER INSERT ON highlights
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'highlight', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted = 1 OR NEW.deleted_at IS NOT NULL THEN 'tombstone' ELSE 'upsert' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_highlights_update AFTER UPDATE ON highlights
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'highlight', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted = 1 THEN 'tombstone' ELSE 'upsert' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_notes_insert AFTER INSERT ON notes
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'note', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted = 1 OR NEW.deleted_at IS NOT NULL THEN 'tombstone' ELSE 'upsert' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_notes_update AFTER UPDATE ON notes
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'note', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted = 1 THEN 'tombstone' ELSE 'upsert' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_tags_insert AFTER INSERT ON tags
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'tag', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_tags_update AFTER UPDATE ON tags
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'tag', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_threads_insert AFTER INSERT ON threads
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'thread', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_threads_update AFTER UPDATE ON threads
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'thread', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_work_links_insert AFTER INSERT ON work_links
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'work-link', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_work_links_update AFTER UPDATE ON work_links
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'work-link', NEW.id, NEW.revision,
+          CASE WHEN NEW.deleted_at IS NULL THEN 'upsert' ELSE 'tombstone' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_settings_insert AFTER INSERT ON settings
+      WHEN EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'setting', NEW.id, NEW.revision, 'upsert', NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+      CREATE TRIGGER sync_outbox_settings_update AFTER UPDATE ON settings
+      WHEN NEW.revision != OLD.revision AND EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, 'setting', NEW.id, NEW.revision, 'upsert', NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;
+
+      ALTER TABLE sync_incoming_writers RENAME TO sync_incoming_writers_v21;
+      CREATE TABLE sync_incoming_writers (
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link', 'setting')),
+        entity_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        device_revision INTEGER NOT NULL CHECK (device_revision > 0),
+        operation TEXT NOT NULL CHECK (operation IN ('upsert', 'tombstone')),
+        entity_revision INTEGER NOT NULL CHECK (entity_revision >= 0),
+        applied_at INTEGER NOT NULL,
+        PRIMARY KEY (entity_type, entity_id)
+      ) STRICT;
+      INSERT INTO sync_incoming_writers SELECT * FROM sync_incoming_writers_v21;
+      DROP TABLE sync_incoming_writers_v21;
+      ALTER TABLE sync_tombstones RENAME TO sync_tombstones_v21;
+      CREATE TABLE sync_tombstones (
+        entity_type TEXT NOT NULL CHECK (entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link', 'setting')),
+        entity_id TEXT NOT NULL,
+        book_id TEXT NOT NULL,
+        revision INTEGER NOT NULL CHECK (revision > 0),
+        deleted_at INTEGER NOT NULL,
+        PRIMARY KEY (entity_type, entity_id)
+      ) STRICT;
+      INSERT INTO sync_tombstones SELECT * FROM sync_tombstones_v21;
+      DROP TABLE sync_tombstones_v21;
+    `,
+  },
 ];
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0;
