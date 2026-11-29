@@ -89,6 +89,41 @@ function organization(library: LocalLibrary) {
 }
 
 describe("two-device sync convergence through PostgreSQL", () => {
+  it("migrates an existing passage and replays and clears its typed location", async () => {
+    const sender = device("quote-location");
+    const book = sender.library.createBook({ title: "A book" });
+    const passage = sender.library.createHighlight({ bookId: book.id, text: "A passage", sourceLocation: "Chapter 1" });
+    await sender.sync();
+    // Recreate the shape of schema 14 with real rows before exercising the upgrade.
+    await client.query("ALTER TABLE leaflogue.highlights DROP COLUMN location_json");
+    await client.query("DELETE FROM leaflogue.schema_migrations WHERE version = 15");
+    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 15 });
+
+    const transport = new PostgresSyncTransport(client, libraryId);
+    const origin = await transport.bootstrapCursor();
+    const readPassage = async () => (await transport.pull(origin, 100)).changes
+      .find((change) => change?.entityType === "highlight" && change.operation === "upsert");
+    const saved = await readPassage();
+    if (!saved || saved.entityType !== "highlight" || saved.operation !== "upsert") throw new Error("Expected a passage snapshot");
+    expect(saved.highlight).toMatchObject({ id: passage.id, text: "A passage", sourceLocation: "Chapter 1" });
+    expect(saved.highlight.location).toBeUndefined();
+
+    const mutations = new PostgresLibraryMutations(client, libraryId);
+    const replay = { ...saved, deviceRevision: saved.deviceRevision + 1 };
+    await expect(mutations.applySyncedChange({
+      ...replay, highlight: { ...saved.highlight, location: { kind: "time", version: 1, at: 3 } },
+    })).rejects.toThrow(/unsupported/);
+    expect(await readPassage()).toEqual(saved);
+
+    const location = { kind: "page", version: 1, page: 12 } as const;
+    await expect(mutations.applySyncedChange({ ...replay, highlight: { ...saved.highlight, location } })).resolves.toBe("applied");
+    expect(await readPassage()).toMatchObject({ highlight: { id: passage.id, location, sourceLocation: "Chapter 1" } });
+
+    await expect(mutations.applySyncedChange({ ...replay, deviceRevision: replay.deviceRevision + 1 })).resolves.toBe("applied");
+    expect(await readPassage()).toMatchObject({ highlight: { id: passage.id, sourceLocation: "Chapter 1" } });
+    expect(await readPassage()).not.toMatchObject({ highlight: { location } });
+  });
+
   it("syncs desktop colour changes to the web and web colour changes back", async () => {
     const first = device("colour-first"), second = device("colour-second");
     const book = first.library.createBook({ title: "Shared colours" });

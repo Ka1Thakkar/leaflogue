@@ -1,7 +1,7 @@
 import pg from "pg";
 
 const { Client } = pg;
-export const REMOTE_SCHEMA_VERSION = 14;
+export const REMOTE_SCHEMA_VERSION = 15;
 
 export interface RemoteSchemaStatus {
   readonly reachable: boolean;
@@ -525,6 +525,11 @@ const SCHEMA_VERSION_14 = `
     CHECK (colour IS NULL OR colour IN ('yellow','green','blue','pink','purple'));
 `;
 
+const SCHEMA_VERSION_15 = `
+  ALTER TABLE leaflogue.highlights ADD COLUMN IF NOT EXISTS location_json jsonb
+    CHECK (location_json IS NULL OR jsonb_typeof(location_json) = 'object');
+`;
+
 const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 1, sql: SCHEMA_VERSION_1 },
   { version: 2, sql: SCHEMA_VERSION_2 },
@@ -540,4 +545,5 @@ const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 12, sql: SCHEMA_VERSION_12 },
   { version: 13, sql: SCHEMA_VERSION_13 },
   { version: 14, sql: SCHEMA_VERSION_14 },
+  { version: 15, sql: SCHEMA_VERSION_15 },
 ] as const;

@@ -67,7 +67,7 @@ import type {
   UpdateThread,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, normalizeBookMetadata, normalizeIsbn13, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -77,6 +77,7 @@ interface HighlightRow extends Record<string, unknown> {
   book_id: string;
   text: string;
   source_location: string | null;
+  location_json?: unknown;
   source_created_at_ms: number | string | null;
   created_at_ms: number | string;
   updated_at_ms: number | string;
@@ -224,7 +225,7 @@ const SYNCED_STATE_QUERIES = {
       (SELECT count(*) FROM leaflogue.highlights AS highlights
        WHERE highlights.library_id = $1 AND highlights.book_id = entity.id
          AND highlights.archived = false AND highlights.deleted_at IS NULL) AS highlight_count`),
-  highlight: syncedStateQuery("highlight", "highlights", `entity.book_id::text AS book_id, entity.text, entity.colour, entity.source_location,
+  highlight: syncedStateQuery("highlight", "highlights", `entity.book_id::text AS book_id, entity.text, entity.colour, entity.source_location, entity.location_json,
       floor(extract(epoch FROM entity.source_created_at) * 1000)::bigint AS source_created_at_ms, entity.archived,
       (SELECT coalesce(jsonb_agg(links.tag_id ORDER BY links.tag_id), '[]'::jsonb)
        FROM leaflogue.highlight_tags AS links
@@ -572,20 +573,22 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       const colour = normalizeHighlightColour(change.highlight.colour);
       const text = requiredText(change.highlight.text, "Highlight", 100_000);
       const location = optionalText(change.highlight.sourceLocation, 2_000);
+      const quoteLocation = normalizeQuoteLocation("book", change.highlight.location);
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.highlights
-          (library_id, id, book_id, text, source_location, source_created_at, colour, archived, revision, created_at, updated_at)
-        SELECT $1, $2, books.id, $4, $5, to_timestamp($6::double precision / 1000.0), $8, false, 1,
+          (library_id, id, book_id, text, source_location, location_json, source_created_at, colour, archived, revision, created_at, updated_at)
+        SELECT $1, $2, books.id, $4, $5, $9::jsonb, to_timestamp($6::double precision / 1000.0), $8, false, 1,
           to_timestamp($7::double precision / 1000.0), now()
         FROM leaflogue.books WHERE library_id = $1 AND id = $3 AND deleted_at IS NULL
         ON CONFLICT (library_id, id) DO UPDATE SET
-          book_id = excluded.book_id, text = excluded.text, source_location = excluded.source_location,
+          book_id = excluded.book_id, text = excluded.text, source_location = excluded.source_location, location_json = excluded.location_json,
           colour = COALESCE(excluded.colour, leaflogue.highlights.colour),
           source_created_at = excluded.source_created_at, archived = false, deleted_at = NULL,
           revision = leaflogue.highlights.revision + 1, updated_at = now()
         RETURNING revision
       `, [this.#libraryId, entityId, bookId, text, location ?? null,
-        validEpoch(change.highlight.sourceCreatedAt, true), validEpoch(change.highlight.createdAt), colour ?? null]);
+        validEpoch(change.highlight.sourceCreatedAt, true), validEpoch(change.highlight.createdAt), colour ?? null,
+        quoteLocation === undefined ? null : JSON.stringify(quoteLocation)]);
       revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced highlight's book no longer exists");
       await this.#client.query(
@@ -1114,7 +1117,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         SET text = $4, source_location = $5, colour = COALESCE($7, colour), revision = revision + 1, updated_at = now()
         WHERE library_id = $1 AND id = $2 AND book_id = $3 AND revision = $6
           AND archived = false AND deleted_at IS NULL
-        RETURNING id, book_id, text, colour, source_location,
+        RETURNING id, book_id, text, colour, source_location, location_json,
           extract(epoch FROM source_created_at) * 1000 AS source_created_at_ms,
           extract(epoch FROM created_at) * 1000 AS created_at_ms,
           extract(epoch FROM updated_at) * 1000 AS updated_at_ms, revision
@@ -2168,11 +2171,13 @@ async function acquireClientTransaction(client: PostgresClient): Promise<() => v
 }
 
 function mapHighlight(row: HighlightRow): HighlightMutationResult {
+  const location = normalizeQuoteLocation("book", row.location_json ?? undefined);
   return {
     id: row.id as HighlightId,
     bookId: row.book_id as BookId,
     text: row.text,
     ...(row.source_location ? { sourceLocation: row.source_location } : {}),
+    ...(location ? { location } : {}),
     ...(row.colour ? { colour: row.colour } : {}),
     ...(row.source_created_at_ms !== null ? { sourceCreatedAt: Number(row.source_created_at_ms) } : {}),
     createdAt: Number(row.created_at_ms),
