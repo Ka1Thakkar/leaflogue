@@ -16,6 +16,15 @@ export interface WorkDetailsByMedium {
   readonly game: { readonly version?: string; readonly platforms?: readonly string[] };
 }
 
+/** Fields carried alongside the existing book-root identity and common metadata. */
+export type SyncedWorkFields = {
+  [M in WorkMedium]: {
+    readonly medium: M;
+    readonly releaseYear?: number;
+    readonly details: WorkDetailsByMedium[M];
+  }
+}[WorkMedium];
+
 type BookFields = Pick<Book, "publisher" | "series" | "seriesNumber" | "isbn13">;
 type MediumBookFields<M extends WorkMedium> = M extends "book" ? BookFields : { readonly [K in keyof BookFields]?: never };
 type SharedMetadata = Pick<Book, "title" | "authors" | "description" | "language" | "coverUrl">;

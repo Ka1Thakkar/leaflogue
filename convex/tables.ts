@@ -1,5 +1,4 @@
-import { WORK_MEDIA } from "@leaflogue/contracts";
-import { highlightColourValidator, quoteLocationValidator } from "./libraryContracts";
+import { highlightColourValidator, quoteLocationValidator, workDetailsValidator, workMediumValidator } from "./libraryContracts";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -61,13 +60,9 @@ export const leaflogueTables = {
     isbn13: v.optional(v.string()),
     coverUrl: v.optional(v.string()),
     // Rows created before multimedia have no medium and are books.
-    medium: v.optional(v.union(...WORK_MEDIA.map((medium) => v.literal(medium)))),
+    medium: v.optional(workMediumValidator),
     releaseYear: v.optional(v.number()),
-    details: v.optional(v.object({
-      version: v.optional(v.string()),
-      durationSeconds: v.optional(v.number()),
-      platforms: v.optional(v.array(v.string())),
-    })),
+    details: v.optional(workDetailsValidator),
     status: readingStatus,
     completedOn: v.optional(v.string()),
     archived: v.boolean(),

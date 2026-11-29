@@ -997,6 +997,7 @@ describe("SQLite migrations", () => {
       });
 
       const unsupportedSnapshots = [
+        { ...book, deviceRevision: 2, work: { medium: "film", details: {} } },
         { ...book, deviceRevision: 2, book: { ...(book as Extract<SyncedChange, { entityType: "book"; operation: "upsert" }>).book,
           medium: "film", title: "Must not replace the book" } },
         { ...highlight, deviceRevision: 2,

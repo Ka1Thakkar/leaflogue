@@ -9,7 +9,7 @@ import {
   syncedEntityId, syncedParentBookId,
 } from "@leaflogue/contracts";
 import type { ReadingStatusEvent, SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
-import { normalizeQuoteLocation, validateCompletionDate } from "@leaflogue/domain";
+import { normalizeQuoteLocation, normalizeSyncedWork, validateCompletionDate } from "@leaflogue/domain";
 import {
   archiveValidator,
   applySyncedChangeArgs,
@@ -202,15 +202,26 @@ async function applySyncedBook(
   const metadata = normalizeBookMetadata(change.book);
   const completedOn = change.book.status === "finished" ? validateCompletionDate(change.book.completedOn) : undefined;
   const existing = await findBook(ctx, libraryId, entityId);
-  if (existing) requireBookSnapshot(existing);
-  await setBookCandidatesActive(ctx, libraryId, entityId, !change.book.archived);
+  const work = change.work === undefined ? undefined : normalizeSyncedWork(change.book, change.work);
+  if (existing) {
+    if (!work) requireBookSnapshot(existing);
+    else if ((existing.medium ?? "book") !== work.medium) throw new Error("Synced medium changes require coordinated quote and link updates");
+  }
+  const workFields = work ? {
+    medium: work.medium, releaseYear: work.releaseYear,
+    details: work.medium === "game" ? {
+      ...(work.details.version ? { version: work.details.version } : {}),
+      ...(work.details.platforms ? { platforms: [...work.details.platforms] } : {}),
+    } : { ...work.details },
+  } : {};
+  await setBookCandidatesActive(ctx, libraryId, entityId, isBookMedium(work?.medium) && !change.book.archived);
   let revision = 1;
   if (existing) {
     revision = Number(existing.revision) + 1;
-    await ctx.db.patch(existing._id, { ...metadata, status: change.book.status, archived: change.book.archived,
+    await ctx.db.patch(existing._id, { ...metadata, ...workFields, status: change.book.status, archived: change.book.archived,
       completedOn, deletedAt: undefined, revision, updatedAt: now });
   } else {
-    await ctx.db.insert("books", { libraryId, id: entityId, ...metadata,
+    await ctx.db.insert("books", { libraryId, id: entityId, ...metadata, ...workFields,
       status: change.book.status, archived: change.book.archived, ...(completedOn ? { completedOn } : {}),
       highlightCount: 0, noteCount: 0, readingDataBytes: 0, revision,
       createdAt: validEpoch(change.book.createdAt), updatedAt: now });

@@ -1,4 +1,4 @@
-import { HIGHLIGHT_COLOURS } from "@leaflogue/contracts";
+import { HIGHLIGHT_COLOURS, WORK_MEDIA } from "@leaflogue/contracts";
 import { v } from "convex/values";
 export const highlightColourValidator = v.union(...HIGHLIGHT_COLOURS.map((colour) => v.literal(colour)));
 export const quoteLocationValidator = v.union(
@@ -6,6 +6,15 @@ export const quoteLocationValidator = v.union(
   v.object({ version: v.literal(1), kind: v.literal("time"), at: v.number(), speaker: v.optional(v.string()) }),
   v.object({ version: v.literal(1), kind: v.literal("scene"), scene: v.string(), chapter: v.optional(v.string()), character: v.optional(v.string()) }),
 );
+export const workMediumValidator = v.union(...WORK_MEDIA.map((medium) => v.literal(medium)));
+export const workDetailsValidator = v.object({
+  version: v.optional(v.string()),
+  durationSeconds: v.optional(v.number()),
+  platforms: v.optional(v.array(v.string())),
+});
+const syncedWorkValidator = v.object({
+  medium: workMediumValidator, releaseYear: v.optional(v.number()), details: workDetailsValidator,
+});
 const readingStatus = v.union(
   v.literal("unread"),
   v.literal("reading"),
@@ -191,7 +200,7 @@ export const syncedThreadValidator = v.object({
 /** The canonical `SyncedChange`: books and passages carry their complete
  * organization membership sets, and containers replay as their own entities. */
 export const syncedChangeValidator = v.union(
-  v.object({ entityType: v.literal("book"), operation: v.literal("upsert"), deviceId: v.string(), deviceRevision: v.number(), book: syncedBookValidator, collectionIds: v.array(v.string()), tagIds: v.array(v.string()), statusEvents: v.optional(v.array(syncedStatusEventValidator)) }),
+  v.object({ entityType: v.literal("book"), operation: v.literal("upsert"), deviceId: v.string(), deviceRevision: v.number(), book: syncedBookValidator, work: v.optional(syncedWorkValidator), collectionIds: v.array(v.string()), tagIds: v.array(v.string()), statusEvents: v.optional(v.array(syncedStatusEventValidator)) }),
   v.object({ entityType: v.literal("book"), operation: v.literal("tombstone"), deviceId: v.string(), deviceRevision: v.number(), entityId: v.string() }),
   v.object({ entityType: v.literal("highlight"), operation: v.literal("upsert"), deviceId: v.string(), deviceRevision: v.number(), highlight: syncedHighlightValidator, tagIds: v.array(v.string()), threadIds: v.array(v.string()) }),
   v.object({ entityType: v.literal("highlight"), operation: v.literal("tombstone"), deviceId: v.string(), deviceRevision: v.number(), entityId: v.string(), bookId: v.string() }),

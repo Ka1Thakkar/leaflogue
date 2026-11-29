@@ -783,6 +783,7 @@ export interface SyncedBookUpsert {
   readonly deviceId: string;
   readonly deviceRevision: number;
   readonly book: Book;
+  readonly work?: import("./works").SyncedWorkFields;
   readonly collectionIds: readonly CollectionId[];
   readonly tagIds: readonly TagId[];
   /**

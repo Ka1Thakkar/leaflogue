@@ -1,4 +1,4 @@
-import { requireBookSnapshot } from "./workMetadata";
+import { includesSyncedWorkFields } from "@leaflogue/domain";
 import type {
   DataModelFromSchemaDefinition,
   DocumentByName,
@@ -420,7 +420,6 @@ async function resolveSyncedState(
       return { entityType, operation: "tombstone", ...claim, entityId };
     }
     if (!claimedLiveRow(current, writer.entityRevision)) return null;
-    requireBookSnapshot(current);
     const [collectionLinks, tagLinks] = await Promise.all([
       ctx.db.query("collectionBooks").withIndex("by_library_and_book", (builder) => builder.eq("libraryId", libraryId).eq("bookId", entityId)).take(MAX_SYNC_ORGANIZATION_MEMBERSHIPS + 1),
       ctx.db.query("bookTags").withIndex("by_library_and_book", (builder) => builder.eq("libraryId", libraryId).eq("bookId", entityId)).take(MAX_SYNC_ORGANIZATION_MEMBERSHIPS + 1),
@@ -433,6 +432,10 @@ async function resolveSyncedState(
     }
     return {
       entityType, operation: "upsert", ...claim,
+      ...(includesSyncedWorkFields(current.medium, current.releaseYear, current.details ?? {}) ? {
+        work: { medium: current.medium ?? "book", details: current.details ?? {},
+          ...(current.releaseYear === undefined ? {} : { releaseYear: current.releaseYear }) },
+      } : {}),
       book: {
         id: current.id,
         title: current.title,

@@ -1,4 +1,4 @@
-import { WORK_MEDIA, type NewWork, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
+import { WORK_MEDIA, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
 import { normalizeLibraryMetadata } from "./book-metadata";
 
 function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly WorkStatusOption[] {
@@ -87,13 +87,19 @@ export function normalizeWorkMetadata(input: unknown): WorkMetadata {
     authors: (value.authors ?? []) as readonly string[],
     ...Object.fromEntries(["description", "language", "coverUrl", ...bookFields].filter((field) => value[field] !== undefined).map((field) => [field, value[field]])),
   }, "Work");
-  if (value.releaseYear !== undefined && (typeof value.releaseYear !== "number" || !Number.isInteger(value.releaseYear) || value.releaseYear < 1 || value.releaseYear > 9999)) {
-    throw new Error("Release year must be between 1 and 9999");
-  }
+  const releaseYear = normalizeReleaseYear(value.releaseYear);
   const details = normalizeWorkDetails(policy.medium, value.details);
-  return { ...metadata, medium: policy.medium, ...(value.releaseYear !== undefined ? { releaseYear: value.releaseYear } : {}), details } as WorkMetadata;
+  return { ...metadata, medium: policy.medium, ...(releaseYear !== undefined ? { releaseYear } : {}), details } as WorkMetadata;
 }
 
+
+function normalizeReleaseYear(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 9999) {
+    throw new Error("Release year must be between 1 and 9999");
+  }
+  return value;
+}
 
 /** Validate stored/editor details without re-normalizing the rest of a retained work. */
 export function normalizeWorkDetails(medium: WorkMedium, input: unknown): import("@leaflogue/contracts").WorkDetailsByMedium[WorkMedium] {
@@ -121,4 +127,27 @@ export function normalizeWorkDetails(medium: WorkMedium, input: unknown): import
     }
   }
   return details;
+}
+
+/** Normalize the extra root fields shared by provider replay and snapshot reads. */
+export function normalizeSyncedWork(book: Book, value: unknown): SyncedWorkFields {
+  const input = record(value, "Synced work");
+  const { medium, statuses } = getWorkAdapter(input.medium);
+  if (Object.keys(input).some((key) => key !== "medium" && key !== "releaseYear" && key !== "details")) {
+    throw new Error("Synced work contains unsupported fields");
+  }
+  if (medium !== "book" && (book.publisher !== undefined || book.series !== undefined ||
+      book.seriesNumber !== undefined || book.isbn13 !== undefined)) {
+    throw new Error("Synced work contains book-only metadata");
+  }
+  const statusAllowed = statuses.length === 0 ? book.status === "unread" : statuses.some(({ value }) => value === book.status);
+  if (!statusAllowed || (book.status !== "finished" && book.completedOn !== undefined)) throw new Error("Synced work status is invalid");
+  const releaseYear = normalizeReleaseYear(input.releaseYear);
+  const details = normalizeWorkDetails(medium, input.details);
+  return { medium, ...(releaseYear !== undefined ? { releaseYear } : {}), details } as SyncedWorkFields;
+}
+
+/** Plain books still fit the existing root payload while transport rollout is staged. */
+export function includesSyncedWorkFields(medium: unknown, releaseYear: unknown, details: object): boolean {
+  return (medium !== undefined && medium !== "book") || releaseYear !== undefined || Object.keys(details).length > 0;
 }

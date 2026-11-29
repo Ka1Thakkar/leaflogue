@@ -204,13 +204,17 @@ describe("sync-key-gated Convex sync", () => {
     await seedLibrary(t);
     const sessionArgs = { libraryId: LIBRARY, syncKey: KEY };
     const writeArgs = { ...sessionArgs, deviceId: DEVICE };
-    await t.run((ctx) => ctx.db.insert("books", {
-      libraryId: LIBRARY, id: BOOK, title: "A film", authors: [], medium: "film", releaseYear: 2016,
-      details: { durationSeconds: 6_960 }, status: "unread", archived: false, highlightCount: 0,
-      noteCount: 0, readingDataBytes: 0, revision: 1, createdAt: 1, updatedAt: 1,
-    }));
-    await expect(t.mutation(apply, { ...writeArgs, change: bookUpsert(DEVICE, 1) }))
+    const origin = await t.query(bootstrapCursor, sessionArgs);
+    const root = bookUpsert(DEVICE, 1);
+    const work = { medium: "film", releaseYear: 2016, details: { durationSeconds: 6_960 } };
+    await expect(t.mutation(apply, { ...writeArgs, change: { ...root, work: { ...work, details: { platforms: ["PC"] } } } }))
+      .rejects.toThrow(/unsupported by its medium/);
+    await expect(t.mutation(apply, { ...writeArgs, change: { ...root, book: { ...root.book, title: "A film" }, work } }))
+      .resolves.toBe("applied");
+    await expect(t.mutation(apply, { ...writeArgs, change: bookUpsert(DEVICE, 2) }))
       .rejects.toThrow(/coordinated backend and client upgrade/);
+    expect((await t.query(pull, { ...sessionArgs, cursor: origin, limit: 10 })).changes)
+      .toContainEqual(expect.objectContaining({ entityType: "book", work }));
     const highlight = { id: MISSING_HIGHLIGHT, bookId: BOOK, text: "A line", revision: 1, createdAt: 1, updatedAt: 1 };
     const replay = { entityType: "highlight", operation: "upsert", deviceId: DEVICE, deviceRevision: 1, tagIds: [], threadIds: [] };
     await expect(t.mutation(apply, { ...writeArgs, change: { ...replay,

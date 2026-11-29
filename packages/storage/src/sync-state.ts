@@ -123,7 +123,7 @@ export function validateIncomingChange(value: unknown, typedQuoteLocations: bool
   }
   // These fields require coordinated replay across all providers. Reject them
   // before applying a partial snapshot or advancing its cursor.
-  if ((change.entityType === "book" && ("medium" in entity || "details" in entity || "releaseYear" in entity)) ||
+  if ((change.entityType === "book" && ("work" in value || "medium" in entity || "details" in entity || "releaseYear" in entity)) ||
       (change.entityType === "highlight" && !typedQuoteLocations && "location" in entity) ||
       (change.entityType === "note" && ("tagIds" in value || "threadIds" in value))) {
     throw new Error("Incoming multimedia sync requires the coordinated backend and client upgrade");

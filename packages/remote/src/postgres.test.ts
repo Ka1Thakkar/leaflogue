@@ -626,14 +626,14 @@ describe("PostgreSQL annotation mutation parity", () => {
     const finished = new PostgresLibraryMutations(finishedClient, libraryId);
     await finished.applySyncedChange(syncedUpsert({ deviceRevision: 3, status: "finished", completedOn: "2026-09-24" }));
     const insert = finishedClient.queries.find(({ text }) => text.includes("INSERT INTO leaflogue.books"));
-    expect(insert?.values?.slice(-3)).toEqual(["finished", false, "2026-09-24"]);
+    expect(insert?.values?.slice(5, 8)).toEqual(["finished", false, "2026-09-24"]);
     expect(insert?.text).toContain("completed_on = excluded.completed_on");
 
     const readingClient = new FakeClient();
     readingClient.returningRows.push([{ device_id: "9f3c7a10-0000-4000-8000-000000000000" }], [{ revision: 5 }]);
     const reading = new PostgresLibraryMutations(readingClient, libraryId);
     await reading.applySyncedChange(syncedUpsert({ deviceRevision: 4, status: "reading", completedOn: "2026-09-24" }));
-    expect(readingClient.queries.find(({ text }) => text.includes("INSERT INTO leaflogue.books"))?.values?.slice(-3))
+    expect(readingClient.queries.find(({ text }) => text.includes("INSERT INTO leaflogue.books"))?.values?.slice(5, 8))
       .toEqual(["reading", false, null]);
   });
 

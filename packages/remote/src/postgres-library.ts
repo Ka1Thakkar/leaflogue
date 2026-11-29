@@ -67,7 +67,7 @@ import type {
   UpdateThread,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, getWorkAdapter, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeSyncedWork, resolveLocalDay, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -414,24 +414,27 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       const collectionIds = await this.#activeSyncedContainers("collection", requireSyncIds(change.collectionIds, "Book collection membership"));
       const tagIds = await this.#activeSyncedContainers("tag", requireSyncIds(change.tagIds, "Book tag membership"));
       const { title, authors, ...details } = normalizeBookMetadata(change.book);
+      const work = change.work === undefined ? undefined : normalizeSyncedWork(change.book, change.work);
       const completedOn = change.book.status === "finished"
         ? validateCompletionDate(change.book.completedOn)
         : undefined;
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.books
-          (library_id, id, title, authors, metadata, status, archived, completed_on, revision, created_at, updated_at)
-        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, 1, now(), now())
+          (library_id, id, title, authors, metadata, status, archived, completed_on, medium, release_year, details_json, revision, created_at, updated_at)
+        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10, $11::jsonb, 1, now(), now())
         ON CONFLICT (library_id, id) DO UPDATE
           SET title = excluded.title, authors = excluded.authors, metadata = excluded.metadata,
               status = excluded.status, archived = excluded.archived,
+              release_year = excluded.release_year, details_json = excluded.details_json,
               completed_on = excluded.completed_on, deleted_at = NULL,
               revision = leaflogue.books.revision + 1, updated_at = now()
-          WHERE leaflogue.books.medium = 'book'
-            AND leaflogue.books.release_year IS NULL AND leaflogue.books.details_json = '{}'::jsonb
+          WHERE leaflogue.books.medium = excluded.medium
+            AND ($12 OR (leaflogue.books.release_year IS NULL AND leaflogue.books.details_json = '{}'::jsonb))
         RETURNING revision
       `, [
         this.#libraryId, entityId, title, JSON.stringify(authors), JSON.stringify(details),
         change.book.status, change.book.archived, completedOn ?? null,
+        work?.medium ?? "book", work?.releaseYear ?? null, JSON.stringify(work?.details ?? {}), work !== undefined,
       ]);
       const revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced book could not be written");
@@ -2370,14 +2373,13 @@ function syncedChangeFromState(
       : { entityType, operation: "tombstone", ...claim, entityId: row.entity_id as NoteId, bookId };
   }
   if (entityType === "book") {
-    // The current root snapshot cannot carry work metadata.
-    if ((row.medium !== undefined && row.medium !== "book") ||
-        (row.release_year !== undefined && row.release_year !== null) ||
-        (row.details_json !== undefined && Object.keys(parseObject(row.details_json, "Stored work details are invalid")).length > 0)) {
-      throw new Error("Multimedia sync requires the coordinated backend and client upgrade");
-    }
+    const book = mapBook(row as unknown as BookRow);
+    const details = row.details_json === undefined ? {} : parseObject(row.details_json, "Stored work details are invalid");
+    const releaseYear = row.release_year ?? undefined;
+    const work = includesSyncedWorkFields(row.medium, releaseYear, details)
+      ? normalizeSyncedWork(book, { medium: row.medium, releaseYear, details }) : undefined;
     return {
-      entityType, operation: "upsert", ...claim, book: mapBook(row as unknown as BookRow),
+      entityType, operation: "upsert", ...claim, book, ...(work ? { work } : {}),
       collectionIds: requireSyncIds(row.collection_ids, "Book collection membership") as CollectionId[],
       tagIds: requireSyncIds(row.tag_ids, "Book tag membership") as TagId[],
       statusEvents: requireStatusEvents(parseStatusEvents(row.status_events), row.entity_id),

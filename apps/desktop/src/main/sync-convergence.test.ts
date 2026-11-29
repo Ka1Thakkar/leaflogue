@@ -112,8 +112,6 @@ describe("two-device sync convergence through PostgreSQL", () => {
 
   it("validates synced quote locations against the PostgreSQL parent medium", async () => {
     const workId = randomUUID();
-    await client.query("INSERT INTO leaflogue.books (library_id, id, title, medium, revision, updated_at) VALUES ($1, $2, $3, 'film', 1, now())",
-      [libraryId, workId, "A film"]);
     const mutations = new PostgresLibraryMutations(client, libraryId);
     const origin = await mutations.syncOrigin();
     const change = {
@@ -123,19 +121,23 @@ describe("two-device sync convergence through PostgreSQL", () => {
         text: "A line", revision: 1, createdAt: 1, updatedAt: 1 },
       tagIds: [], threadIds: [],
     } as const;
+    const book = device("work-root").library.createBook({ title: "A film" });
+    const work = { medium: "film", releaseYear: 2016, details: { durationSeconds: 6_960 } } as const;
+    const root = { entityType: "book", operation: "upsert", deviceId: change.deviceId, deviceRevision: 1,
+      book: { ...book, id: change.highlight.bookId }, collectionIds: [], tagIds: [] } as const;
+    await expect(mutations.applySyncedChange({ ...root, work })).resolves.toBe("applied");
     await expect(mutations.applySyncedChange({ ...change,
       highlight: { ...change.highlight, location: { version: 1, kind: "page", page: 2 } },
     })).rejects.toThrow(/unsupported/);
-    const book = device("legacy-root").library.createBook({ title: "Would overwrite the film" });
-    await expect(mutations.applySyncedChange({
-      entityType: "book", operation: "upsert", deviceId: change.deviceId, deviceRevision: 1,
-      book: { ...book, id: change.highlight.bookId }, collectionIds: [], tagIds: [],
-    })).rejects.toThrow(/could not be written/);
+    await expect(mutations.applySyncedChange({ ...root, deviceRevision: 2, book: { ...root.book, title: "Would overwrite the film" } }))
+      .rejects.toThrow(/could not be written/);
     expect((await client.query("SELECT title, medium FROM leaflogue.books WHERE id = $1", [workId])).rows)
       .toEqual([{ title: "A film", medium: "film" }]);
 
     const location = { version: 1, kind: "time", at: 10 } as const;
     await expect(mutations.applySyncedChange({ ...change, highlight: { ...change.highlight, location } })).resolves.toBe("applied");
+    expect((await mutations.readSyncedChangePage(origin)).changes)
+      .toContainEqual(expect.objectContaining({ entityType: "book", work }));
     expect((await mutations.readSyncedChangePage(origin)).changes)
       .toContainEqual(expect.objectContaining({ highlight: expect.objectContaining({ location }) }));
   });

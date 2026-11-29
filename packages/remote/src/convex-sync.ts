@@ -328,6 +328,7 @@ export function convexSyncedChange(change: SyncedChange): Record<string, unknown
   if (change.entityType === "book") {
     const book = change.book;
     return { ...claim, collectionIds: [...change.collectionIds], tagIds: [...change.tagIds],
+      ...(change.work ? { work: defined({ ...change.work, details: defined({ ...change.work.details }) }) } : {}),
       statusEvents: (change.statusEvents ?? []).map((event) => defined({
         id: event.id, bookId: event.bookId, status: event.status, source: event.source, changedAt: event.changedAt,
         completedOn: event.completedOn, bookRevision: event.bookRevision,
