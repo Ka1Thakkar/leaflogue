@@ -3507,6 +3507,47 @@ describe("works for every medium (schema 22, ADR 0010)", () => {
     } finally { database.close(); }
   });
 
+  it("keeps book screens, daily picks and import matching to books when a film exists", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-works-books-only-"));
+    const path = join(directory, "library.sqlite");
+    const film = "c0000000-0000-4000-8000-000000000000";
+    try {
+      new LocalLibrary(path).close();
+      const raw = new DatabaseSync(path, { enableForeignKeyConstraints: true });
+      raw.exec(`
+        INSERT INTO books (id, title, medium, release_year, created_at, updated_at) VALUES ('${film}', 'Arrival', 'film', 2016, 1, 1);
+        INSERT INTO highlights (id, book_id, text, created_at, updated_at)
+          VALUES ('${HIGHLIGHT}', '${film}', 'Despite knowing the journey and where it leads, I embrace it.', 2, 2);
+      `);
+      raw.close();
+
+      const library = new LocalLibrary(path);
+      try {
+        const book = library.createBook({ title: "Piranesi", authors: ["Susanna Clarke"] });
+        expect(library.listBooks({ includeArchived: true }).map(({ title }) => title)).toEqual(["Piranesi"]);
+        expect(library.getBook(film as BookId)).toBeUndefined();
+        expect(library.getBookContents(film as BookId)).toBeUndefined();
+        expect(library.ensureDailyHighlight({ timezone: "UTC" })?.passage).toBeUndefined();
+
+        const review = library.reviewImportBooks({
+          formatVersion: 1,
+          books: [{ providerRecordId: "kindle-arrival", title: "Arrival", authors: [] }, { providerRecordId: "kindle-piranesi", title: "Piranesi", authors: ["Susanna Clarke"] }],
+          annotations: [],
+        }, "kindle");
+        expect(review.find((match) => match.providerRecordId === "kindle-arrival")?.candidates ?? []).toEqual([]);
+        expect(review.find((match) => match.providerRecordId === "kindle-piranesi")?.candidates.map(({ bookId }) => bookId)).toEqual([book.id]);
+        expect(() => library.importDocument({
+          document: { formatVersion: 1, books: [{ providerRecordId: "kindle-arrival", title: "Arrival", authors: [] }], annotations: [] },
+          source: sourceProfile("kindle:arrival"), provider: "kindle", fileName: "My Clippings.txt", warnings: [],
+          bookSelections: [{ providerRecordId: "kindle-arrival", bookId: film as BookId }],
+        })).toThrow(/no longer available/);
+        expect(library.getBookContents(book.id)?.highlights).toEqual([]);
+      } finally { library.close(); }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("lets a reflection join threads and tags, and leaves them when it is removed", () => {
     const database = migratedDatabase();
     const thread = "40000000-0000-4000-8000-000000000000";

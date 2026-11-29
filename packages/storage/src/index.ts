@@ -1319,7 +1319,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   getBook(id: BookId): Book | undefined {
-    const row = this.#database.prepare(`${bookSelect} WHERE books.id = ? AND books.deleted_at IS NULL`).get(id) as
+    const row = this.#database.prepare(`${bookSelect} WHERE books.id = ? AND ${BOOKS_ONLY} AND books.deleted_at IS NULL`).get(id) as
       | BookRow
       | undefined;
     return row ? mapBook(row) : undefined;
@@ -1329,7 +1329,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     const rows = this.#database
       .prepare(
         `${bookSelect}
-         WHERE books.deleted_at IS NULL AND (? = 1 OR books.archived = 0)
+         WHERE ${BOOKS_ONLY} AND books.deleted_at IS NULL AND (? = 1 OR books.archived = 0)
          ORDER BY updated_at DESC, title COLLATE NOCASE`,
       )
       .all(options.includeArchived ? 1 : 0) as unknown as BookRow[];
@@ -3092,7 +3092,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         } else {
           const selected = selections.get(incoming.providerRecordId);
           if (selected) {
-            if (!isUuid(selected) || !this.#database.prepare("SELECT id FROM books WHERE id=? AND deleted_at IS NULL").get(selected)) throw new Error("The reviewed book is no longer available.");
+            if (!isUuid(selected) || !this.#database.prepare(`SELECT id FROM books WHERE id=? AND ${BOOKS_ONLY} AND deleted_at IS NULL`).get(selected)) throw new Error("The reviewed book is no longer available.");
             bookId = selected;
             recoveredBooks.add(bookId);
             receipt.booksReused += 1;
@@ -3294,6 +3294,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
        WHERE highlights.archived = 0 AND highlights.deleted = 0
          AND length(trim(highlights.text)) > 0
          AND books.archived = 0 AND books.deleted_at IS NULL
+         -- Books only until the synced daily-media setting chooses the media.
+         AND ${BOOKS_ONLY}
        ORDER BY highlights.book_id, highlights.id
        LIMIT 10001`,
     ).all() as unknown as Array<{ id: string; bookId: string }>;
@@ -4044,6 +4046,12 @@ function mapNote(row: NoteRow): Note {
     revision: row.revision,
   };
 }
+
+/**
+ * Book-facing reads see books only (ADR 0010). The root table holds every
+ * medium, so sync and the work APIs read it without this predicate.
+ */
+const BOOKS_ONLY = "books.medium = 'book'";
 
 const bookSelect = `SELECT books.*,
   (SELECT count(*) FROM highlights
