@@ -1,7 +1,7 @@
 # ADR 0010: works, entries and links for multimedia
 
-Status: proposed on 29 November 2026. Needs maintainer approval before any
-migration is registered. Applies to `feat/multimedia-library`.
+Status: accepted by the maintainer on 29 November 2026. Applies to
+`feat/multimedia-library`; nothing is implemented yet.
 
 ## Context
 
@@ -35,6 +35,13 @@ Every ID and foreign key stays as it is, in all three backends.
   inside a medium frame (book with its page block at the fore-edge, film
   perforations, album sleeve with disc, game case),
   and falls back to the typographic placeholder when there is no artwork.
+- A work's medium can change at any time (maintainer decision). The change is
+  one reviewed operation: after a confirmation that lists what will go, it clears
+  fields the new medium cannot hold (for example ISBN when a book becomes a
+  film) and tombstones links that no longer fit (for example episodes under a
+  work that is no longer a show). Quotes, reflections, status history,
+  organisation and IDs stay with the work. Book-only state that lives outside
+  the database (reader sidecars, Calibre links) is detached, not deleted.
 - Contracts gain `Work` with `medium`; `Book` remains `Work & { medium: "book" }`
   so current book code keeps its type.
 - Physical names (`books`, `book_id`) stay. Renaming them touches every query in
@@ -91,9 +98,10 @@ available. Opened files are read in place and never copied into the library.
   `goodreads` and `letterboxd`.
 - No ratings or likes. Imports drop them and say so in the preview.
 - Daily highlight candidates are quotes whose work medium is in the chosen set.
-  Open choice: library settings do not sync today. Recommendation: store the
-  set as a synced library setting, because daily picks already sync and a
-  device-only filter would let another device's pick override it.
+  The set is a synced library setting (maintainer decision): daily picks
+  already sync, and a device-only filter would let another device's pick
+  override it. Library settings do not sync today, so this adds one small
+  synced entity for library-scoped settings, with last writer wins.
 - Statistics: book metrics and saved widgets are unchanged. Add "finished this
   year" per medium from status events, plus quote and reflection counts by
   medium. No streaks, watch time or play time.
@@ -154,9 +162,10 @@ The spike found two problems:
 2. **A `CHECK` on `json_type(...) = 'text'` passes when the key is missing**,
    because NULL counts as success. Use `IS 'text'`. The candidate is fixed.
 
-## Still required before implementation approval
+## Still required during stage 1
 
-PostgreSQL and Convex migration drafts with their tests; a two-replica test of
-an old client against a new backend; maintainer approval of this ADR; whether a
-work's medium may change after creation (recommended: only while it has no
-medium-specific links); and where the daily-highlight setting lives.
+PostgreSQL and Convex migrations with their tests, exercised against a separate
+Convex test deployment the maintainer provides (never production), and a
+two-replica test of an old client against a new backend. The synced settings
+entity also needs its outbox entity type, which migration 22 should add alongside
+`work-link`, so the outbox is rebuilt only once.
