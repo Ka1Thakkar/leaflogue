@@ -1,4 +1,6 @@
-import { normalizeHighlightColour, syncedParentBookId } from "@leaflogue/contracts";
+import {
+  causallySuperseded, isUuid, normalizeHighlightColour, optionalText, requiredNote, requiredText, requireRevision, syncedParentBookId,
+} from "@leaflogue/contracts";
 import { chmodSync, constants as fsConstants, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
@@ -4097,9 +4099,6 @@ function parseStoredAnnotation(json: string): ImportAnnotation {
   };
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
 
 function isCanonicalUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
@@ -4289,16 +4288,6 @@ function incomingWriterWins(
     (change.deviceRevision === writer.device_revision && change.deviceId > writer.device_id);
 }
 
-function causallySuperseded(
-  losingDeviceId: string | undefined,
-  losingDeviceRevision: number | undefined,
-  winningDeviceId: string | undefined,
-  winningDeviceRevision: number | undefined,
-): boolean {
-  return losingDeviceId !== undefined && winningDeviceId === losingDeviceId &&
-    losingDeviceRevision !== undefined && winningDeviceRevision !== undefined &&
-    losingDeviceRevision <= winningDeviceRevision;
-}
 
 function validIncomingEpoch(value: number | undefined, optional = false): number {
   if (value === undefined) {
@@ -4415,13 +4404,6 @@ function deviceIdentityForLibrary(path: string): string {
   return deviceId;
 }
 
-function requiredText(value: string, label: string, maximum: number): string {
-  const normalized = value.trim();
-  if (!normalized) throw new Error(`${label} text is required`);
-  if (normalized.length > maximum) throw new Error(`${label} text is too long`);
-  return normalized;
-}
-
 /**
  * What an import stores for a source note. Whitespace-only notes carry nothing,
  * so they read as absent rather than failing the whole import, and comparing a
@@ -4431,19 +4413,6 @@ function requiredText(value: string, label: string, maximum: number): string {
 function importedNoteBody(value: string | undefined): string | undefined {
   const body = value?.trim();
   return body ? body : undefined;
-}
-
-function requiredNote(value: string): string {
-  const markdown = requiredText(value, "Note", 100_000);
-  if (new TextEncoder().encode(markdown).byteLength > MAX_NOTE_BYTES) throw new Error("Note text is too long");
-  return markdown;
-}
-
-function optionalText(value: string | undefined, maximum: number): string | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.trim();
-  if (normalized.length > maximum) throw new Error("Location is too long");
-  return normalized || undefined;
 }
 
 function organizationName(value: string, label: string, maximum: number): string {
@@ -4460,10 +4429,6 @@ function organizationOptionalText(value: string | undefined, label: string, maxi
   const text = value.trim();
   if (text.length > maximum) throw new Error(`${label} is too long`);
   return text || undefined;
-}
-
-function requireRevision(revision: number, label: string): void {
-  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error(`${label} revision is invalid`);
 }
 
 export { applyMigrations, latestSchemaVersion, migrations } from "./migrations";

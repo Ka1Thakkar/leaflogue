@@ -1,4 +1,6 @@
-import { normalizeHighlightColour, syncedParentBookId } from "@leaflogue/contracts";
+import {
+  causallySuperseded, isCanonicalUuid, normalizeHighlightColour, optionalText, requiredNote, requiredText, requireRevision, syncedParentBookId,
+} from "@leaflogue/contracts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import type {
@@ -320,11 +322,11 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
    * same way and therefore converges on without a shared clock. See ADR 0005.
    */
   async applySyncedChange(change: SyncedChange): Promise<SyncedChangeOutcome> {
-    if (!isUuid(change.deviceId) || !Number.isSafeInteger(change.deviceRevision) || change.deviceRevision < 1) {
+    if (!isCanonicalUuid(change.deviceId) || !Number.isSafeInteger(change.deviceRevision) || change.deviceRevision < 1) {
       throw new Error("Synced change revision is invalid");
     }
     const entityId = syncedEntityId(change);
-    if (!isUuid(entityId)) throw new Error("Synced change entity is invalid");
+    if (!isCanonicalUuid(entityId)) throw new Error("Synced change entity is invalid");
     const incomingBody = syncedBody(change);
     return this.#transaction(async () => {
       const current = change.entityType === "highlight" || change.entityType === "note" ? (await this.#client.query<SyncedAnnotationState>(`
@@ -373,7 +375,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       if (!claim.rows[0]) {
         if (change.entityType === "book" && change.operation === "upsert") await this.#mergeSupersededStatusEvents(change);
         if ((change.entityType === "highlight" || change.entityType === "note") && incomingBody && incomingBody !== current?.body &&
-            !causallySuperseded(change.deviceId, change.deviceRevision, current?.device_id, current?.device_revision)) {
+            !storedSuperseded(change.deviceId, change.deviceRevision, current?.device_id, current?.device_revision)) {
           await this.#preserveSyncConflict(change, incomingBody, current?.body ?? undefined, {
             deviceId: change.deviceId, deviceRevision: change.deviceRevision, operation: change.operation,
           }, current?.operation ?? "tombstone");
@@ -383,7 +385,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
 
       if ((change.entityType === "highlight" || change.entityType === "note") && current?.body &&
           (current.deleted_at === null || current.deleted_at === undefined) && current.body !== incomingBody &&
-          !causallySuperseded(current.device_id, current.device_revision, change.deviceId, change.deviceRevision)) {
+          !storedSuperseded(current.device_id, current.device_revision, change.deviceId, change.deviceRevision)) {
         await this.#preserveSyncConflict(change, current.body, incomingBody, {
           ...(current.device_id ? { deviceId: current.device_id } : {}),
           ...(current.device_revision !== null ? { deviceRevision: Number(current.device_revision) } : {}),
@@ -2217,7 +2219,7 @@ function mapThread(row: ThreadRow): Thread {
 
 function mapDailySelection(row: DailySelectionRow): DailySelection {
   const recentHighlightIds = parseStringArray(row.recent_highlight_ids, "Stored daily selection history is invalid");
-  if (recentHighlightIds.length > 7 || recentHighlightIds.some((id) => !isUuid(id)) || !isUuid(row.id)) {
+  if (recentHighlightIds.length > 7 || recentHighlightIds.some((id) => !isCanonicalUuid(id)) || !isCanonicalUuid(row.id)) {
     throw new Error("Stored daily selection is invalid");
   }
   return {
@@ -2271,26 +2273,6 @@ function mapNote(row: NoteRow): Note {
   };
 }
 
-function requiredText(value: string, label: string, maximum: number): string {
-  const normalized = value.trim();
-  if (!normalized) throw new Error(`${label} text is required`);
-  if (normalized.length > maximum) throw new Error(`${label} text is too long`);
-  return normalized;
-}
-
-function requiredNote(value: string): string {
-  const markdown = requiredText(value, "Note", 100_000);
-  if (new TextEncoder().encode(markdown).byteLength > MAX_NOTE_BYTES) throw new Error("Note text is too long");
-  return markdown;
-}
-
-function optionalText(value: string | undefined, maximum: number): string | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.trim();
-  if (normalized.length > maximum) throw new Error("Location is too long");
-  return normalized || undefined;
-}
-
 function organizationName(value: string, label: string, maximum: number): string {
   const name = value.trim().replace(/\s+/gu, " ");
   if (!name) throw new Error(`${label} name is required`);
@@ -2308,24 +2290,20 @@ function organizationOptionalText(value: string | undefined, label: string, maxi
 }
 
 function requiredId(value: string): string {
-  if (!isUuid(value)) {
+  if (!isCanonicalUuid(value)) {
     throw new Error("Book ID is invalid");
   }
   return value;
 }
 
 function requiredEntityId(value: string, label: string): string {
-  if (typeof value !== "string" || !isUuid(value)) throw new Error(`${label} ID is invalid`);
+  if (typeof value !== "string" || !isCanonicalUuid(value)) throw new Error(`${label} ID is invalid`);
   return value;
 }
 
 function requiredTimestamp(value: number): number {
   if (!Number.isSafeInteger(value) || value < 0 || value > 8_640_000_000_000_000) throw new Error("Source timestamp is invalid");
   return value;
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
 }
 
 function parseStringArray(value: unknown, message: string): readonly string[] {
@@ -2348,10 +2326,6 @@ function sameCreateBook(
   return book.id === input.id && book.title === input.title &&
     book.isbn13 === input.isbn13 && book.authors.length === authors.length &&
     book.authors.every((author, index) => author === authors[index]);
-}
-
-function requireRevision(revision: number, label: string): void {
-  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error(`${label} revision is invalid`);
 }
 
 function isReadingStatus(value: unknown): value is ReadingStatus {
@@ -2440,10 +2414,10 @@ function syncedChangeFromState(
 }
 
 function requireSyncedDailySelection(pick: SyncedDailySelection): SyncedDailySelection {
-  if (!isUuid(pick.id) || !/^\d{4}-\d{2}-\d{2}$/u.test(pick.localDay) || typeof pick.timezone !== "string" ||
+  if (!isCanonicalUuid(pick.id) || !/^\d{4}-\d{2}-\d{2}$/u.test(pick.localDay) || typeof pick.timezone !== "string" ||
       pick.timezone.trim().length < 1 || pick.timezone.length > 100 ||
-      (pick.highlightId !== undefined && !isUuid(pick.highlightId)) || !/^[0-9a-f]{64}$/u.test(pick.candidateDigest) ||
-      !Array.isArray(pick.recentHighlightIds) || pick.recentHighlightIds.length > 7 || !pick.recentHighlightIds.every(isUuid) ||
+      (pick.highlightId !== undefined && !isCanonicalUuid(pick.highlightId)) || !/^[0-9a-f]{64}$/u.test(pick.candidateDigest) ||
+      !Array.isArray(pick.recentHighlightIds) || pick.recentHighlightIds.length > 7 || !pick.recentHighlightIds.every(isCanonicalUuid) ||
       !Number.isSafeInteger(pick.selectedAt) || pick.selectedAt < 0 || !Number.isSafeInteger(pick.createdAt) || pick.createdAt < 0) {
     throw new Error("Synced daily selection is invalid");
   }
@@ -2469,7 +2443,7 @@ function requireStatusEvents(events: readonly ReadingStatusEvent[], bookId: stri
   // `Array.isArray` would widen this readonly array to any[]; callers pass arrays.
   if (events.length > MAX_SYNCED_STATUS_EVENTS_PER_BOOK ||
       new Set(events.map(({ id }) => id)).size !== events.length ||
-      !events.every((event) => isUuid(event.id) && event.bookId === bookId &&
+      !events.every((event) => isCanonicalUuid(event.id) && event.bookId === bookId &&
         ["unread", "reading", "finished", "paused"].includes(event.status) &&
         ["reader", "merge", "kindle", "kobo", "portable"].includes(event.source) &&
         Number.isSafeInteger(event.changedAt) && event.changedAt >= 0 &&
@@ -2484,7 +2458,7 @@ function requireSyncIds(value: unknown, label: string, maximum = MAX_SYNC_ORGANI
   const parsed = typeof value === "string" ? JSON.parse(value) as unknown : value;
   if (!Array.isArray(parsed) || parsed.length > maximum ||
       new Set(parsed).size !== parsed.length ||
-      !parsed.every((id) => typeof id === "string" && isUuid(id))) {
+      !parsed.every((id) => typeof id === "string" && isCanonicalUuid(id))) {
     throw new Error(`${label} is invalid`);
   }
   return parsed as string[];
@@ -2499,13 +2473,13 @@ function validEpoch(value: number | undefined, optional = false): number | null 
   return value;
 }
 
-function causallySuperseded(
+/** The shared causal rule, for writer values as PostgreSQL returns them (nullable, bigint as text). */
+function storedSuperseded(
   loserDeviceId: string | null | undefined,
   loserRevision: number | string | null | undefined,
   winnerDeviceId: string | null | undefined,
   winnerRevision: number | string | null | undefined,
 ): boolean {
-  if (!loserDeviceId || loserDeviceId !== winnerDeviceId || loserRevision === null || loserRevision === undefined ||
-      winnerRevision === null || winnerRevision === undefined) return false;
-  return Number(loserRevision) <= Number(winnerRevision);
+  const revision = (value: number | string | null | undefined) => value === null || value === undefined ? undefined : Number(value);
+  return causallySuperseded(loserDeviceId ?? undefined, revision(loserRevision), winnerDeviceId ?? undefined, revision(winnerRevision));
 }

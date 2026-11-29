@@ -461,7 +461,7 @@ export const MAX_HIGHLIGHT_SEARCH_LENGTH = 200;
 /** Shared active-note bound that keeps provider mutations predictably atomic. */
 export const MAX_NOTES_PER_HIGHLIGHT = 200;
 /** UTF-8 body ceiling that keeps the worst valid Convex note cascade bounded. */
-export const MAX_NOTE_BYTES = 24 * 1024;
+export { MAX_NOTE_BYTES } from "./validation";
 
 /**
  * The device ID recorded for edits made in a web client, on every backend.
@@ -1038,14 +1038,6 @@ function assertSyncCursor(cursor: SyncCursor): void {
   }
 }
 
-function isCanonicalUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value);
-}
-
 export interface ImportBook {
   readonly providerRecordId: string;
   readonly title: string;
@@ -1086,6 +1078,8 @@ export interface ImportPreview {
 }
 
 export { IMPORT_PROVIDERS, IMPORT_PROVIDER_NAMES, isImportProvider, suggestedImportSourceName } from "./import-providers";
+export { causallySuperseded, isCanonicalUuid, isUuid, optionalText, requiredNote, requiredText, requireRevision } from "./validation";
+import { isCanonicalUuid, isUuid } from "./validation";
 export type { ImportProvider } from "./import-providers";
 import type { ImportProvider } from "./import-providers";
 

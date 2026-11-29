@@ -3,7 +3,9 @@ import { internalMutationGeneric, makeFunctionReference } from "convex/server";
 import type { GenericId } from "convex/values";
 import { v } from "convex/values";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { dailySelectionWins, syncedParentBookId } from "@leaflogue/contracts";
+import {
+  causallySuperseded, dailySelectionWins, isUuid, optionalText, requiredNote, requiredText, requireRevision, syncedParentBookId,
+} from "@leaflogue/contracts";
 import type { ReadingStatusEvent, SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
 import { validateCompletionDate } from "@leaflogue/domain";
 import {
@@ -1524,16 +1526,6 @@ function incomingWins(
     (incoming.deviceRevision === Number(current.deviceRevision) && incoming.deviceId > String(current.deviceId));
 }
 
-function causallySuperseded(
-  loserDeviceId: string | undefined,
-  loserRevision: number | undefined,
-  winnerDeviceId: string | undefined,
-  winnerRevision: number | undefined,
-): boolean {
-  return Boolean(loserDeviceId && loserDeviceId === winnerDeviceId && loserRevision !== undefined &&
-    winnerRevision !== undefined && loserRevision <= winnerRevision);
-}
-
 async function requireAttachmentMigration(ctx: MutationContext, libraryId: string): Promise<void> {
   const legacy = await ctx.db.query("notes").withIndex("by_library_attachment_ready_and_id", (q) =>
     q.eq("libraryId", libraryId).eq("attachmentBoundsReady", undefined)).first();
@@ -1639,10 +1631,6 @@ function validEpoch(value: number | undefined, optional = false): number {
 
 function isCanonicalUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value);
 }
 
 async function requireLibrary(ctx: MutationContext, libraryId: string): Promise<DocumentByName<DataModel, "libraries">> {
@@ -1833,13 +1821,6 @@ function annotationBytes(...values: Array<string | undefined>): number {
   return 512 + values.reduce((total, value) => total + (value ? new TextEncoder().encode(value).byteLength : 0), 0);
 }
 
-function requiredText(value: string, label: string, maximum: number): string {
-  const normalized = value.trim();
-  if (!normalized) throw new Error(`${label} text is required`);
-  if (normalized.length > maximum) throw new Error(`${label} text is too long`);
-  return normalized;
-}
-
 /** Matches the interactive organization-name grammar in `organization.ts`. */
 function organizationName(value: string, label: string, maximum: number): string {
   const name = value.trim().replace(/\s+/gu, " ");
@@ -1848,19 +1829,3 @@ function organizationName(value: string, label: string, maximum: number): string
   return name;
 }
 
-function requiredNote(value: string): string {
-  const markdown = requiredText(value, "Note", 100_000);
-  if (new TextEncoder().encode(markdown).byteLength > MAX_NOTE_BYTES) throw new Error("Note text is too long");
-  return markdown;
-}
-
-function optionalText(value: string | undefined, maximum: number): string | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.trim();
-  if (normalized.length > maximum) throw new Error("Location is too long");
-  return normalized || undefined;
-}
-
-function requireRevision(revision: number, label: string): void {
-  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error(`${label} revision is invalid`);
-}
