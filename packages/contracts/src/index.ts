@@ -744,7 +744,7 @@ export interface SyncCursor {
 export interface SyncOutboxEntry {
   readonly sequence: number;
   readonly deviceId: string;
-  readonly entityType: SyncEntityType;
+  readonly entityType: SyncEntityType | "work-link" | "setting";
   readonly entityId: string;
   readonly revision: number;
   readonly operation: SyncOperation;

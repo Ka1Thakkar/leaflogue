@@ -92,7 +92,14 @@ export interface WorkPage {
 }
 
 /** Local work operations; hosted adapters join this interface in the sync upgrade. */
+export interface DailyMediaSetting {
+  readonly media: readonly WorkMedium[];
+  readonly revision: number;
+}
+
 export interface WorkRepository {
+  getDailyMedia(): DailyMediaSetting;
+  setDailyMedia(media: readonly WorkMedium[], expectedRevision: number): DailyMediaSetting;
   createWork(input: NewWork): Work;
   previewWorkMediumChange(id: WorkId, medium: WorkMedium): WorkMediumChangePreview;
   changeWorkMedium(input: ChangeWorkMedium): WorkMediumChange;

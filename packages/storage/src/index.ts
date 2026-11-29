@@ -139,6 +139,7 @@ import { LocalSync } from "./sync";
 import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LocalSyncState } from "./sync-state";
 import { tombstoneBook } from "./tombstones";
 import { LocalWorkLinks } from "./work-links";
+import { getDailyMedia, setDailyMedia } from "./daily-media";
 import { LocalWorks } from "./works";
 
 export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
@@ -296,6 +297,9 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   applyIncomingSyncedChange(input: ApplyIncomingSyncChange): SyncedChangeOutcome {
     return this.#sync.applyIncomingSyncedChange(input);
   }
+
+  getDailyMedia() { return getDailyMedia(this.#database); }
+  setDailyMedia(media: readonly WorkMedium[], expectedRevision: number) { return setDailyMedia(this.#database, media, expectedRevision); }
 
   createWork(input: NewWork): Work { return this.#works.createWork(input); }
   getWork(id: WorkId): Work | undefined { return this.#works.getWork(id); }
@@ -2249,6 +2253,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   }
 
   #dailyCandidateRows(): DailyCandidateRow[] {
+    const { media } = this.getDailyMedia();
+    if (media.length === 0) return [];
     const rows = this.#database.prepare(
       `SELECT highlights.id, highlights.book_id AS bookId
        FROM highlights
@@ -2256,11 +2262,10 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
        WHERE highlights.archived = 0 AND highlights.deleted = 0
          AND length(trim(highlights.text)) > 0
          AND books.archived = 0 AND books.deleted_at IS NULL
-         -- Books only until the synced daily-media setting chooses the media.
-         AND ${BOOKS_ONLY}
+         AND books.medium IN (${media.map(() => "?").join(",")})
        ORDER BY highlights.book_id, highlights.id
        LIMIT 10001`,
-    ).all() as unknown as Array<{ id: string; bookId: string }>;
+    ).all(...media) as unknown as Array<{ id: string; bookId: string }>;
     if (rows.length > 10_000 || new Set(rows.map((row) => row.bookId)).size > 500) {
       throw new Error("Library is too large for daily selection");
     }
@@ -2274,9 +2279,10 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
        FROM daily_selections WHERE local_day = ? AND timezone = ?`,
     ).get(localDay, timezone) as DailySelectionRow | undefined;
     if (!row?.highlight_id) return undefined;
+    const candidates = this.#dailyCandidateRows();
+    if (!candidates.some(({ id }) => id === row.highlight_id)) return undefined;
     const passage = this.#dailyPassage(row.highlight_id as HighlightId);
     if (!passage) return undefined;
-    const candidates = this.#dailyCandidateRows();
     return {
       selection: mapDailySelection(row),
       passage,

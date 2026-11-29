@@ -3507,7 +3507,7 @@ describe("works for every medium (schema 22, ADR 0010)", () => {
     } finally { database.close(); }
   });
 
-  it("keeps book screens, daily picks and import matching to books when a film exists", () => {
+  it("keeps book screens and imports scoped to books while daily picks follow the library setting", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-works-books-only-"));
     const path = join(directory, "library.sqlite");
     const film = "c0000000-0000-4000-8000-000000000000";
@@ -3527,6 +3527,11 @@ describe("works for every medium (schema 22, ADR 0010)", () => {
         expect(library.listBooks({ includeArchived: true }).map(({ title }) => title)).toEqual(["Piranesi"]);
         expect(library.getBook(film as BookId)).toBeUndefined();
         expect(library.getBookContents(film as BookId)).toBeUndefined();
+        expect(library.ensureDailyHighlight({ timezone: "UTC" })?.passage.bookId).toBe(film);
+        const saved = library.setDailyMedia(["book"], 0);
+        expect(library.setDailyMedia(["book"], saved.revision)).toEqual(saved);
+        expect(() => library.setDailyMedia(["film"], 0)).toThrow("changed elsewhere");
+        expect(library.listPendingSyncChanges().filter((entry) => entry.entityType === "setting")).toHaveLength(1);
         expect(library.ensureDailyHighlight({ timezone: "UTC" })?.passage).toBeUndefined();
 
         const review = library.reviewImportBooks({

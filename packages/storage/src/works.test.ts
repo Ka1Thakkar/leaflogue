@@ -395,3 +395,24 @@ it("reviews and resets a typed location edit to an imported passage", () => {
   expect(reset.sourceLocation).toBe("Chapter 1");
   expect(library.getHighlightSource(book.id, quote.id)!.differs).toBe(false);
 });
+
+it("restores the daily media preference after reopening and queues only changed sets", () => {
+  const directory = mkdtempSync(join(tmpdir(), "leaflogue-daily-media-"));
+  const path = join(directory, "library.sqlite");
+  try {
+    {
+      using library = new LocalLibrary(path);
+      const initial = library.getDailyMedia();
+      expect(initial.revision).toBe(0);
+      expect(library.setDailyMedia([...initial.media].reverse(), 0)).toEqual(initial);
+      expect(library.setDailyMedia(["game", "film"], 0)).toEqual({ media: ["film", "game"], revision: 1 });
+    }
+    using reopened = new LocalLibrary(path);
+    expect(reopened.getDailyMedia()).toEqual({ media: ["film", "game"], revision: 1 });
+    expect(() => reopened.setDailyMedia(["film", "film"], 1)).toThrow("invalid");
+    expect(reopened.listPendingSyncChanges().filter(({ entityType }) => entityType === "setting")).toHaveLength(1);
+    expect(reopened.setDailyMedia([], 1).media).toEqual([]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
