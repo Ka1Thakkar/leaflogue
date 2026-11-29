@@ -1,15 +1,15 @@
 import pg from "pg";
 
 const { Client } = pg;
-export const REMOTE_SCHEMA_VERSION = 18;
+export const REMOTE_SCHEMA_VERSION = 19;
 
 /**
  * The multimedia payloads schema REMOTE_SCHEMA_VERSION stores: typed quote
- * locations (15), work metadata (16), work links (17) and reflection
- * membership (18). Valid only after an exact schema check.
+ * locations (15), work metadata (16), work links (17), reflection
+ * membership (18) and library settings (19). Valid only after an exact schema check.
  */
 export const POSTGRES_SYNC_CAPABILITIES = Object.freeze({
-  typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true,
+  typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true, librarySettings: true,
 } as const);
 
 export interface RemoteSchemaStatus {
@@ -609,6 +609,27 @@ const SCHEMA_VERSION_18 = `
   CREATE INDEX thread_notes_library_note ON leaflogue.thread_notes(library_id, note_id, thread_id);
 `;
 
+const SYNCED_ENTITY_TYPES_19 = "('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link', 'setting')";
+
+/** Library-wide settings that sync with last writer wins; each key has one identity everywhere. */
+const SCHEMA_VERSION_19 = `
+  CREATE TABLE leaflogue.library_settings (
+    library_id uuid NOT NULL REFERENCES leaflogue.libraries(id) ON DELETE CASCADE,
+    id uuid NOT NULL,
+    key text NOT NULL CHECK (key IN ('daily.media')),
+    value_json jsonb NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    PRIMARY KEY (library_id, id),
+    UNIQUE (library_id, key)
+  );
+  ALTER TABLE leaflogue.sync_changes DROP CONSTRAINT IF EXISTS sync_changes_entity_type_check;
+  ALTER TABLE leaflogue.sync_changes ADD CONSTRAINT sync_changes_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_19});
+  ALTER TABLE leaflogue.synced_writers DROP CONSTRAINT IF EXISTS synced_writers_entity_type_check;
+  ALTER TABLE leaflogue.synced_writers ADD CONSTRAINT synced_writers_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_19});
+`;
+
 const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 1, sql: SCHEMA_VERSION_1 },
   { version: 2, sql: SCHEMA_VERSION_2 },
@@ -628,4 +649,5 @@ const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 16, sql: SCHEMA_VERSION_16 },
   { version: 17, sql: SCHEMA_VERSION_17 },
   { version: 18, sql: SCHEMA_VERSION_18 },
+  { version: 19, sql: SCHEMA_VERSION_19 },
 ] as const;

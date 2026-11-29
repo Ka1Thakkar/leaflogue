@@ -172,6 +172,41 @@ describe("work metadata sync (provider confirmed)", () => {
   });
 });
 
+describe("library setting sync (provider confirmed)", () => {
+  const capable = { librarySettings: true } as const;
+  const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });
+
+  it("sends the daily-media choice as one library setting every device shares", () => {
+    using library = new LocalLibrary(":memory:");
+    const chosen = library.setDailyMedia(["film", "book"], 0);
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const sent = ledger.resolvePendingSyncChanges(100).changes.map(({ change }) => change);
+    expect(sent).toEqual([expect.objectContaining({ entityType: "setting", operation: "upsert", deviceRevision: chosen.revision,
+      setting: expect.objectContaining({ key: "daily.media", value: ["book", "film"], revision: chosen.revision }) })]);
+    expect(() => library.syncLedgerFor({}).resolvePendingSyncChanges(100)).toThrow("Multimedia sync requires");
+  });
+
+  it("adopts another device's daily-media choice and refuses settings it does not know", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const setting = (key: string, id: string, value: unknown) => ({ entityType: "setting", operation: "upsert",
+      deviceId: "d0000000-0000-4000-8000-0000000000aa", deviceRevision: 3,
+      setting: { id, key, value, createdAt: 1, updatedAt: 1, revision: 3 } }) as never;
+    const id = "785ca8aa-f932-4861-8c2f-5c600575e904";
+    expect(ledger.applyIncomingSyncedChange({ change: setting("daily.media", id, ["film"]), sequence: 1,
+      expectedCursor: cursor(0), nextCursor: cursor(1) })).toBe("applied");
+    expect(library.getDailyMedia()).toEqual({ media: ["film"], revision: 3 });
+
+    expect(() => ledger.applyIncomingSyncedChange({ change: setting("ai.key", id, "secret"), sequence: 2,
+      expectedCursor: cursor(1), nextCursor: cursor(2) })).toThrow("invalid");
+    expect(() => ledger.applyIncomingSyncedChange({ change: setting("daily.media", "a0000000-0000-4000-8000-000000000001", ["book"]),
+      sequence: 2, expectedCursor: cursor(1), nextCursor: cursor(2) })).toThrow("invalid");
+    expect(library.getDailyMedia().media).toEqual(["film"]);
+  });
+});
+
 describe("reflection membership sync (provider confirmed)", () => {
   const capable = { typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true } as const;
   const cursor = (afterSequence: number) => ({ generation: 1, afterSequence });

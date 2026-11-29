@@ -3,6 +3,8 @@ import type {
   CollectionId,
   HighlightId,
   LibraryRepository,
+  LibrarySetting,
+  LibrarySettingKey,
   NoteId,
   ReadingStatusEvent,
   ResolvedSyncBatch,
@@ -11,6 +13,7 @@ import type {
   SyncCursor,
   SyncedChange,
   SyncedChangeOutcome,
+  SyncedSettingUpsert,
   SyncOutboxEntry,
   TagId,
   ThreadId,
@@ -21,6 +24,7 @@ import {
   assertSyncAcknowledgement,
   causallySuperseded,
   dailySelectionWins,
+  LIBRARY_SETTING_IDS,
   MAX_NOTE_BYTES,
   MAX_NOTES_PER_HIGHLIGHT,
   MAX_SYNC_CHANGE_PAGE,
@@ -37,7 +41,7 @@ import {
   syncedLinkedWorkIds,
   syncedParentBookId,
 } from "@leaflogue/contracts";
-import { includesSyncedWorkFields, normalizeBookMetadata, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, settleWorkLinkSlot, validateCompletionDate, workLinkSlotHolders } from "@leaflogue/domain";
+import { includesSyncedWorkFields, normalizeBookMetadata, normalizeQuoteLocation, normalizeLibrarySetting, normalizeSyncedWork, normalizeWorkLinkBetween, settleWorkLinkSlot, validateCompletionDate, workLinkSlotHolders } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -154,7 +158,7 @@ export class LocalSync {
       const rows = this.#database.prepare(
         `SELECT sequence, device_id, entity_type, entity_id, revision, operation, created_at
          FROM sync_outbox
-         WHERE acknowledged_at IS NULL AND entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link')
+         WHERE acknowledged_at IS NULL AND entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link', 'setting')
          ORDER BY sequence LIMIT ?`,
       ).all(limit + 1) as unknown as OutboxRow[];
       const groups = new Map<string, { type: SyncedEntityType; id: string; first: number; entries: SyncOutboxEntry[] }>();
@@ -241,7 +245,9 @@ export class LocalSync {
                 : type === "work-link"
                   ? `SELECT id, kind, from_work_id, to_work_id, season, number, disc, position,
                        created_at, updated_at, revision, deleted_at FROM work_links WHERE id = ?`
-                  : `SELECT id, local_day, timezone, highlight_id, candidate_digest, recent_highlight_ids_json,
+                  : type === "setting"
+                    ? "SELECT id, key, value_json, created_at, updated_at, revision FROM settings WHERE id = ?"
+                    : `SELECT id, local_day, timezone, highlight_id, candidate_digest, recent_highlight_ids_json,
                      selected_at, updated_at, revision, created_at
                    FROM daily_selections WHERE id = ?`;
     const current = this.#database.prepare(query).get(id) as { revision: number } | undefined;
@@ -332,6 +338,10 @@ export class LocalSync {
       change = row.deleted_at !== null
         ? { entityType: "work-link", operation: "tombstone", ...claim, entityId: row.id as WorkLinkId }
         : { entityType: "work-link", operation: "upsert", ...claim, link: mapLink(row) };
+    } else if (type === "setting") {
+      const row = current as { id: string; key: LibrarySettingKey; value_json: string; created_at: number; updated_at: number; revision: number };
+      change = { entityType: "setting", operation: "upsert", ...claim, setting: { id: row.id, key: row.key,
+        value: JSON.parse(row.value_json) as LibrarySetting["value"], createdAt: row.created_at, updatedAt: row.updated_at, revision: row.revision } };
     } else {
       const row = current as DailySelectionRow;
       change = { entityType: "daily-selection", operation: "upsert", ...claim,
@@ -445,13 +455,17 @@ export class LocalSync {
         ["thread", "threads", "deleted_at IS NOT NULL"],
         ["daily-selection", "daily_selections", "0"],
         ["work-link", "work_links", "deleted_at IS NOT NULL"],
+        ["setting", "settings", "0"],
       ] as const) {
+        // Only library settings sync; older device-only keys may share the table.
+        const scope = type === "highlight" ? "entity.archived = 0 AND "
+          : type === "setting" ? `entity.key IN (${Object.keys(LIBRARY_SETTING_IDS).map((key) => `'${key}'`).join(", ")}) AND ` : "";
         const result = this.#database.prepare(
           `INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
            SELECT ?, ?, entity.id, entity.revision,
                   CASE WHEN ${deleted} THEN 'tombstone' ELSE 'upsert' END, ?
            FROM ${table} AS entity
-           WHERE ${type === "highlight" ? "entity.archived = 0 AND " : ""}NOT EXISTS (
+           WHERE ${scope}NOT EXISTS (
                SELECT 1 FROM sync_outbox AS pending
                WHERE pending.entity_type = ? AND pending.entity_id = entity.id
                  AND pending.revision = entity.revision AND pending.acknowledged_at IS NULL
@@ -586,6 +600,7 @@ export class LocalSync {
     else if (change.entityType === "tag") revision = this.#applyIncomingTag(change, current, now);
     else if (change.entityType === "thread") revision = this.#applyIncomingThread(change, current, now);
     else if (change.entityType === "work-link") revision = this.#applyIncomingWorkLink(change, current, now);
+    else if (change.entityType === "setting") revision = this.#applyIncomingSetting(change, current, now);
     else revision = this.#applyIncomingDailySelection(change, current, now);
     this.#writeIncomingWriter(change, entityId, change.operation, revision);
     return "applied";
@@ -600,8 +615,8 @@ export class LocalSync {
         FROM ${entityType === "highlight" ? "highlights" : "notes"} WHERE id = ?`).get(entityId) as
         { revision: number; deleted: number; book_id: string; body: string } | undefined;
       if (row) return { revision: row.revision, deleted: row.deleted === 1, body: row.body, bookId: row.book_id };
-    } else if (entityType === "daily-selection") {
-      const row = this.#database.prepare("SELECT revision FROM daily_selections WHERE id = ?").get(entityId) as
+    } else if (entityType === "daily-selection" || entityType === "setting") {
+      const row = this.#database.prepare(`SELECT revision FROM ${SYNCED_ENTITY_TABLE[entityType]} WHERE id = ?`).get(entityId) as
         { revision: number } | undefined;
       if (row) return { revision: row.revision, deleted: false };
     } else {
@@ -991,6 +1006,18 @@ export class LocalSync {
     return revision;
   }
 
+  /** Last writer wins: the generic claim check has already decided this change outranks the local value. */
+  #applyIncomingSetting(change: SyncedSettingUpsert, current: { revision: number } | undefined, now: number): number {
+    const { id, key } = change.setting;
+    const value = normalizeLibrarySetting(key, id, change.setting.value);
+    const revision = replicaRevision(current?.revision, change.deviceRevision, change.setting.revision);
+    this.#database.prepare(
+      `INSERT INTO settings (id, key, value_json, created_at, updated_at, revision) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at, revision = excluded.revision`,
+    ).run(id, key, JSON.stringify(value), validIncomingEpoch(change.setting.createdAt), now, revision);
+    return revision;
+  }
+
   #tombstoneWorkLink(id: string, now: number): number {
     const row = this.#database.prepare("SELECT revision FROM work_links WHERE id = ?").get(id) as { revision: number } | undefined;
     const revision = row ? row.revision + 1 : nextTombstoneRevision(this.#database, "work-link", id, 1);
@@ -1115,8 +1142,8 @@ function requireCurrentWorkSync(database: DatabaseSync, capabilities: SyncCapabi
     OR (? = 0 AND (EXISTS (SELECT 1 FROM work_links) OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'work-link')))
     OR (? = 0 AND (EXISTS (SELECT 1 FROM note_tags) OR EXISTS (SELECT 1 FROM thread_notes)))
     OR (? = 0 AND EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL))
-    OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'setting')`)
+    OR (? = 0 AND EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'setting'))`)
     .get(capabilities.workMetadata ? 1 : 0, capabilities.workLinks ? 1 : 0, capabilities.reflectionMembership ? 1 : 0,
-      capabilities.typedQuoteLocations ? 1 : 0);
+      capabilities.typedQuoteLocations ? 1 : 0, capabilities.librarySettings ? 1 : 0);
   if (unsupported) throw new Error("Multimedia sync requires the coordinated backend and client upgrade; local changes remain queued");
 }

@@ -718,7 +718,7 @@ export { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "./conve
  * links never need unstable composite change identifiers and a fresh replica
  * can reconstruct them without a separate change stream.
  */
-export const SYNC_ENTITY_TYPES = Object.freeze(["book", "highlight", "note", "collection", "tag", "thread", "daily-selection", "work-link"] as const);
+export const SYNC_ENTITY_TYPES = Object.freeze(["book", "highlight", "note", "collection", "tag", "thread", "daily-selection", "work-link", "setting"] as const);
 export type SyncEntityType = typeof SYNC_ENTITY_TYPES[number];
 export function isSyncEntityType(value: unknown): value is SyncEntityType {
   return (SYNC_ENTITY_TYPES as readonly unknown[]).includes(value);
@@ -750,7 +750,7 @@ export interface SyncCursor {
 export interface SyncOutboxEntry {
   readonly sequence: number;
   readonly deviceId: string;
-  readonly entityType: SyncEntityType | "setting";
+  readonly entityType: SyncEntityType;
   readonly entityId: string;
   readonly revision: number;
   readonly operation: SyncOperation;
@@ -966,11 +966,41 @@ export interface SyncedWorkLinkTombstone {
   readonly entityId: import("./works").WorkLinkId;
 }
 
+/**
+ * Library-wide preferences that sync, with last writer wins. Every other
+ * setting lives only in that device's config.json. Each key has one identity
+ * on every replica, so independent devices claim the same entity.
+ */
+export interface LibrarySettingValues {
+  readonly "daily.media": readonly import("./works").WorkMedium[];
+}
+export type LibrarySettingKey = keyof LibrarySettingValues;
+export const LIBRARY_SETTING_IDS: Readonly<Record<LibrarySettingKey, string>> = Object.freeze({
+  "daily.media": "785ca8aa-f932-4861-8c2f-5c600575e904",
+});
+export type LibrarySetting = { [K in LibrarySettingKey]: {
+  readonly id: string;
+  readonly key: K;
+  readonly value: LibrarySettingValues[K];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+} }[LibrarySettingKey];
+
+/** Settings are never deleted, so they have no tombstone. */
+export interface SyncedSettingUpsert {
+  readonly entityType: "setting";
+  readonly operation: "upsert";
+  readonly deviceId: string;
+  readonly deviceRevision: number;
+  readonly setting: LibrarySetting;
+}
+
 export type SyncedChange = SyncedBookUpsert | SyncedBookTombstone |
   SyncedHighlightUpsert | SyncedHighlightTombstone | SyncedNoteUpsert | SyncedNoteTombstone |
   SyncedCollectionUpsert | SyncedCollectionTombstone | SyncedTagUpsert | SyncedTagTombstone |
   SyncedThreadUpsert | SyncedThreadTombstone | SyncedDailySelectionUpsert | SyncedDailySelectionTombstone |
-  SyncedWorkLinkUpsert | SyncedWorkLinkTombstone;
+  SyncedWorkLinkUpsert | SyncedWorkLinkTombstone | SyncedSettingUpsert;
 
 /** Both works a link joins; a link waits for both and dies with either. */
 export function syncedLinkedWorkIds(change: SyncedChange): readonly BookId[] {
@@ -995,6 +1025,7 @@ export function syncedEntityId(change: SyncedChange): string {
   if (change.entityType === "tag") return change.tag.id;
   if (change.entityType === "thread") return change.thread.id;
   if (change.entityType === "work-link") return change.link.id;
+  if (change.entityType === "setting") return change.setting.id;
   return change.dailySelection.id;
 }
 

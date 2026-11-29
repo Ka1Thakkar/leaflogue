@@ -85,7 +85,7 @@ describe("PostgreSQL schema setup", () => {
   it("initializes inside an advisory-locked transaction", async () => {
     const client = new FakeClient();
     await expect(initializePostgres("postgres://user:secret@db/leaflogue", factoryFor(client)))
-      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 18 });
+      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 19 });
     expect(client.queries.map(({ text }) => text.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual([
       "BEGIN",
       "SELECT pg_advisory_xact_lock(1279671367)",
@@ -126,6 +126,8 @@ describe("PostgreSQL schema setup", () => {
       "CREATE TABLE leaflogue.work_links",
       "INSERT INTO leaflogue.schema_migrations",
       "CREATE TABLE leaflogue.note_tags",
+      "INSERT INTO leaflogue.schema_migrations",
+      "CREATE TABLE leaflogue.library_settings",
       "INSERT INTO leaflogue.schema_migrations",
       "COMMIT",
     ]);

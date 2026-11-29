@@ -11,7 +11,7 @@ import {
   MAX_SYNCED_STATUS_EVENTS_PER_BOOK,
   MAX_THREADS_PER_HIGHLIGHT,
 } from "@leaflogue/contracts";
-import { validateCompletionDate } from "@leaflogue/domain";
+import { normalizeLibrarySetting, validateCompletionDate } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -46,12 +46,12 @@ export interface OutboxRow {
 export type SyncedEntityType = SyncedChange["entityType"];
 
 export const SYNCED_ENTITY_RANK: Readonly<Record<SyncedEntityType, number>> = {
-  collection: 0, tag: 1, thread: 2, book: 3, highlight: 4, note: 5, "daily-selection": 6, "work-link": 7,
+  collection: 0, tag: 1, thread: 2, book: 3, highlight: 4, note: 5, "daily-selection": 6, "work-link": 7, setting: 8,
 };
 
 export const SYNCED_ENTITY_TABLE: Readonly<Record<SyncedEntityType, string>> = {
   book: "books", highlight: "highlights", note: "notes", collection: "collections", tag: "tags", thread: "threads",
-  "daily-selection": "daily_selections", "work-link": "work_links",
+  "daily-selection": "daily_selections", "work-link": "work_links", setting: "settings",
 };
 
 export function mapOutboxEntry(row: OutboxRow): SyncOutboxEntry {
@@ -93,11 +93,12 @@ export interface SyncCapabilities {
   readonly workMetadata: boolean;
   readonly workLinks: boolean;
   readonly reflectionMembership: boolean;
+  readonly librarySettings: boolean;
 }
 
 /** The book-only protocol every provider understands. */
 export const LEGACY_SYNC: SyncCapabilities = Object.freeze({
-  typedQuoteLocations: false, workMetadata: false, workLinks: false, reflectionMembership: false,
+  typedQuoteLocations: false, workMetadata: false, workLinks: false, reflectionMembership: false, librarySettings: false,
 });
 
 export function validateIncomingChange(value: unknown, capabilities: SyncCapabilities): asserts value is SyncedChange {
@@ -107,11 +108,12 @@ export function validateIncomingChange(value: unknown, capabilities: SyncCapabil
       !isPositiveSafeInteger(value.deviceRevision)) {
     throw new Error("Incoming synced change is invalid");
   }
-  if (value.entityType === "work-link" && !capabilities.workLinks) {
+  if ((value.entityType === "work-link" && !capabilities.workLinks) || (value.entityType === "setting" && !capabilities.librarySettings)) {
     throw new Error("Incoming multimedia sync requires the coordinated backend and client upgrade");
   }
   const change = value as unknown as SyncedChange;
   if (change.operation === "tombstone") {
+    if ((change.entityType as SyncedEntityType) === "setting") throw new Error("Incoming synced change is invalid");
     if (typeof change.entityId !== "string" || !isUuid(change.entityId) ||
         ((change.entityType === "highlight" || change.entityType === "note") &&
           (typeof change.bookId !== "string" || !isUuid(change.bookId)))) {
@@ -138,10 +140,19 @@ export function validateIncomingChange(value: unknown, capabilities: SyncCapabil
       change.entityType === "note" ? change.note :
         change.entityType === "collection" ? change.collection :
           change.entityType === "tag" ? change.tag :
-            change.entityType === "work-link" ? change.link : change.thread;
+            change.entityType === "work-link" ? change.link :
+              change.entityType === "setting" ? change.setting : change.thread;
   if (!isRecord(entity) || typeof entity.id !== "string" || !isUuid(entity.id) ||
       !isPositiveSafeInteger(entity.revision) || !isEpoch(entity.createdAt) || !isEpoch(entity.updatedAt)) {
     throw new Error("Incoming synced change is invalid");
+  }
+  if (change.entityType === "setting") {
+    try {
+      normalizeLibrarySetting(change.setting.key, change.setting.id, change.setting.value);
+    } catch {
+      throw new Error("Incoming synced change is invalid");
+    }
+    return;
   }
   if (change.entityType === "work-link") {
     // Kind, direction and occurrence are checked against both works' media when applied.

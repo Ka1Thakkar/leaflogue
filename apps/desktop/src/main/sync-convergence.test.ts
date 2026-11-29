@@ -178,6 +178,23 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(laptop.library.getNoteMembership(film.id, note.id)).toMatchObject({ tagIds: [tag.id], threadIds: [] });
   });
 
+  it("shares the daily-media choice, and two offline edits settle on one value everywhere", async () => {
+    const laptop = device("settings-laptop");
+    const phone = device("settings-phone");
+    laptop.library.setDailyMedia(["book", "film"], 0);
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.getDailyMedia().media).toEqual(["book", "film"]);
+
+    laptop.library.setDailyMedia(["album"], laptop.library.getDailyMedia().revision);
+    phone.library.setDailyMedia(["game"], phone.library.getDailyMedia().revision);
+    await laptop.sync();
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getDailyMedia().media).toEqual(phone.library.getDailyMedia().media);
+    expect([["album"], ["game"]]).toContainEqual(laptop.library.getDailyMedia().media);
+  });
+
   it("settles two links made offline for the same works on the earlier one everywhere", async () => {
     const laptop = device("pair-laptop");
     const phone = device("pair-phone");
@@ -236,10 +253,10 @@ describe("two-device sync convergence through PostgreSQL", () => {
     await sender.sync();
     // Recreate the shape of schema 14 with real rows before exercising the upgrade.
     await client.query("ALTER TABLE leaflogue.highlights DROP COLUMN location_json");
-    await client.query("DROP TABLE leaflogue.work_links, leaflogue.note_tags, leaflogue.thread_notes");
+    await client.query("DROP TABLE leaflogue.work_links, leaflogue.note_tags, leaflogue.thread_notes, leaflogue.library_settings");
     await client.query("ALTER TABLE leaflogue.books DROP COLUMN medium, DROP COLUMN release_year, DROP COLUMN details_json");
     await client.query("DELETE FROM leaflogue.schema_migrations WHERE version > 14");
-    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 18 });
+    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 19 });
 
     expect((await client.query("SELECT medium, release_year, details_json FROM leaflogue.books WHERE id = $1", [book.id])).rows)
       .toEqual([{ medium: "book", release_year: null, details_json: {} }]);

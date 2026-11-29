@@ -65,12 +65,13 @@ import type {
   UpdateNote,
   UpdateTag,
   UpdateThread,
+  LibrarySettingKey,
   WorkLink,
   WorkLinkId,
   WorkMedium,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeLibrarySetting, normalizeSyncedWork, normalizeWorkLinkBetween, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -194,9 +195,10 @@ interface SyncedStateRow extends Record<string, unknown> {
 /** PostgreSQL keeps its whole change history, so its cursor generation never advances. */
 export const POSTGRES_SYNC_GENERATION = 1;
 
-function syncedStateQuery(entityType: Exclude<SyncEntityType, "daily-selection">, table: string, columns: string): string {
+function syncedStateQuery(entityType: Exclude<SyncEntityType, "daily-selection">, table: string, columns: string,
+  deleted = "entity.deleted_at IS NOT NULL"): string {
   return `
-    SELECT ids.id::text AS entity_id, entity.id::text AS id, entity.deleted_at IS NOT NULL AS deleted, ${columns},
+    SELECT ids.id::text AS entity_id, entity.id::text AS id, ${deleted} AS deleted, ${columns},
       floor(extract(epoch FROM entity.created_at) * 1000)::bigint AS created_at_ms,
       floor(extract(epoch FROM entity.updated_at) * 1000)::bigint AS updated_at_ms, entity.revision,
       writers.device_id::text AS device_id, writers.device_revision, writers.operation,
@@ -260,6 +262,8 @@ const SYNCED_STATE_QUERIES = {
        WHERE links.library_id = $1 AND links.thread_id = entity.id) AS passage_count`),
   "work-link": syncedStateQuery("work-link", "work_links", `entity.kind, entity.from_work_id::text AS from_work_id,
       entity.to_work_id::text AS to_work_id, entity.season, entity.number, entity.disc, entity.position`),
+  // Settings are never deleted.
+  setting: syncedStateQuery("setting", "library_settings", "entity.key, entity.value_json", "false"),
   "daily-selection": `
     SELECT ids.id::text AS entity_id, entity.id::text AS id, false AS deleted,
       entity.local_day::text AS local_day, entity.timezone, entity.highlight_id::text AS highlight_id,
@@ -288,6 +292,7 @@ const WEB_CLAIM_TABLES: Readonly<Record<SyncEntityType, string>> = {
   thread: "threads",
   "daily-selection": "daily_selections",
   "work-link": "work_links",
+  setting: "library_settings",
 };
 
 const clientTransactionTails = new WeakMap<PostgresClient, Promise<void>>();
@@ -422,6 +427,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       if (change.entityType === "thread") return this.#applySyncedThread(change);
       if (change.entityType === "daily-selection") return this.#applySyncedDailySelection(change);
       if (change.entityType === "work-link") return this.#applySyncedWorkLink(change);
+      if (change.entityType === "setting") return this.#applySyncedSetting(change);
 
       if (change.operation === "tombstone") {
         const revision = await this.#tombstoneBook(entityId);
@@ -957,6 +963,23 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
     if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("Synced link could not be written");
     await this.#clearSyncedTombstone("work-link", entityId);
     await this.#recordChange("work-link", entityId, revision);
+    return "applied";
+  }
+
+  /** Last writer wins: the claim above has already decided this change outranks the stored value. */
+  async #applySyncedSetting(change: Extract<SyncedChange, { entityType: "setting" }>): Promise<SyncedChangeOutcome> {
+    const { id, key } = change.setting;
+    const value = normalizeLibrarySetting(key, id, change.setting.value);
+    const written = await this.#client.query<{ revision: number | string }>(`
+      INSERT INTO leaflogue.library_settings (library_id, id, key, value_json, revision, created_at, updated_at)
+      VALUES ($1, $2, $3, $4::jsonb, 1, to_timestamp($5::double precision / 1000.0), now())
+      ON CONFLICT (library_id, id) DO UPDATE SET
+        value_json = excluded.value_json, revision = leaflogue.library_settings.revision + 1, updated_at = now()
+      RETURNING revision
+    `, [this.#libraryId, id, key, JSON.stringify(value), validEpoch(change.setting.createdAt)]);
+    const revision = Number(written.rows[0]?.revision);
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("Synced setting could not be written");
+    await this.#recordChange("setting", id, revision);
     return "applied";
   }
 
@@ -2482,6 +2505,7 @@ function syncedChangeFromState(
       return { entityType, operation: "tombstone", ...claim, entityId: row.entity_id as DailySelectionId };
     }
     if (entityType === "work-link") return { entityType, operation: "tombstone", ...claim, entityId: row.entity_id as WorkLinkId };
+    if (entityType === "setting") return undefined;
     const bookId = (row.book_id ?? row.tombstone_book_id) as BookId | null;
     if (!bookId) return undefined;
     return entityType === "highlight"
@@ -2524,6 +2548,12 @@ function syncedChangeFromState(
     dailySelection: { ...mapDailySelection(row as unknown as DailySelectionRow), createdAt: Number(row.created_at_ms) },
   };
   if (entityType === "work-link") return { entityType, operation: "upsert", ...claim, link: mapWorkLink(row) };
+  if (entityType === "setting") {
+    const key = row.key as LibrarySettingKey;
+    return { entityType, operation: "upsert", ...claim, setting: { id: row.entity_id, key,
+      value: normalizeLibrarySetting(key, row.entity_id, row.value_json), createdAt: Number(row.created_at_ms),
+      updatedAt: Number(row.updated_at_ms), revision: Number(row.revision) } };
+  }
   return {
     entityType, operation: "upsert", ...claim,
     tag: mapTag(row as unknown as TagRow),
