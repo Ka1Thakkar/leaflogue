@@ -4,7 +4,7 @@ import {
   type WorkMedium,
   type WorkMediumChange, type WorkMediumChangePreview, type WorkRepository
 } from "@leaflogue/contracts";
-import { getWorkAdapter, normalizeQuoteLocation, normalizeWorkDetails } from "@leaflogue/domain";
+import { containsLinkSurvives, getWorkAdapter, normalizeQuoteLocation, normalizeWorkDetails, quoteLocationClearance } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { activeWorkImportSourceIds, freezeWorkImportSources } from "./import-provenance";
@@ -12,6 +12,39 @@ import { fingerprint, writeTransaction } from "./sqlite-utils";
 import { requireStatusHistoryCapacity } from "./status-history";
 
 type LocationRemoval = { id: HighlightId; revision: number; clearTyped: boolean; clearLegacy: boolean };
+
+/**
+ * Within an incoming-change transaction (outbox suppressed): make a work's
+ * quotes, links and import provenance fit the medium another device chose.
+ * Rows change in place without a revision bump, so a pending local edit keeps
+ * its claim and still goes out; the sender's own quote and link updates
+ * arrive afterwards and win as usual. Until then nothing here holds a
+ * location or containment its work's medium does not allow.
+ */
+export function conformWorkToMedium(database: DatabaseSync, workId: WorkId, from: WorkMedium, to: WorkMedium, now: number): void {
+  const quotes = database.prepare(`SELECT id, location_json, source_location FROM highlights
+    WHERE book_id = ? AND (location_json IS NOT NULL OR source_location IS NOT NULL)`)
+    .all(workId) as unknown as { id: string; location_json: string | null; source_location: string | null }[];
+  for (const quote of quotes) {
+    const location = quote.location_json ? normalizeQuoteLocation(from, JSON.parse(quote.location_json)) : undefined;
+    const { clearTyped, clearLegacy } = quoteLocationClearance(from, to, location, quote.source_location !== null);
+    if (!clearTyped && !clearLegacy) continue;
+    database.prepare(`UPDATE highlights SET location_json = CASE WHEN ? THEN NULL ELSE location_json END,
+      source_location = CASE WHEN ? THEN NULL ELSE source_location END WHERE id = ?`).run(clearTyped ? 1 : 0, clearLegacy ? 1 : 0, quote.id);
+    database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(quote.id);
+  }
+  const links = database.prepare(`SELECT links.id, links.from_work_id, source.medium AS from_medium, target.medium AS to_medium
+    FROM work_links AS links JOIN books AS source ON source.id = links.from_work_id JOIN books AS target ON target.id = links.to_work_id
+    WHERE links.kind = 'contains' AND links.deleted_at IS NULL AND (links.from_work_id = ? OR links.to_work_id = ?)`)
+    .all(workId, workId) as unknown as { id: string; from_work_id: string; from_medium: WorkMedium; to_medium: WorkMedium }[];
+  for (const link of links) {
+    // The rule reads only the other work's medium from the link, so the stored media are right as read.
+    if (!containsLinkSurvives({ fromWorkId: link.from_work_id, fromMedium: link.from_medium, toMedium: link.to_medium }, workId, to)) {
+      database.prepare("UPDATE work_links SET deleted_at = ?, updated_at = ? WHERE id = ?").run(now, now, link.id);
+    }
+  }
+  if (from === "book" && to !== "book") freezeWorkImportSources(database, workId, activeWorkImportSourceIds(database, workId), now);
+}
 
 /** A reviewed graph change, kept separate from ordinary metadata editing. The caller owns reader-file detachment. */
 export class LocalMediumChanges {
@@ -77,16 +110,15 @@ export class LocalMediumChanges {
       ORDER BY links.id LIMIT 10001`).all(id, id) as unknown as {
         id: WorkLinkId; revision: number; from_work_id: string; from_medium: WorkMedium; to_medium: WorkMedium;
       }[];
-    const removedLinks = links.filter((link) => link.from_work_id === id
-      ? target.childMedium !== link.to_medium : getWorkAdapter(link.from_medium).childMedium !== medium);
+    const removedLinks = links.filter((link) => !containsLinkSurvives(
+      { fromWorkId: link.from_work_id, fromMedium: link.from_medium, toMedium: link.to_medium }, id, medium));
     const quoteRows = this.database.prepare(`SELECT id, revision, location_json, source_location FROM highlights
       WHERE book_id = ? AND deleted = 0 AND archived = 0 AND (location_json IS NOT NULL OR source_location IS NOT NULL)
       ORDER BY id LIMIT 10001`).all(id) as unknown as { id: HighlightId; revision: number; location_json: string | null; source_location: string | null }[];
     if (links.length > 10000 || quoteRows.length > 10000) throw new Error("Too many relationships or locations to review in one medium change");
     const locations: LocationRemoval[] = quoteRows.flatMap((row) => {
       const location = row.location_json ? normalizeQuoteLocation(work.medium, JSON.parse(row.location_json)) : undefined;
-      const clearTyped = location !== undefined && !target.locationKinds.includes(location.kind);
-      const clearLegacy = work.medium === "book" && medium !== "book" && row.source_location !== null;
+      const { clearTyped, clearLegacy } = quoteLocationClearance(work.medium, medium, location, row.source_location !== null);
       return clearTyped || clearLegacy ? [{ id: row.id, revision: row.revision, clearTyped, clearLegacy }] : [];
     });
     const requiresReaderDetach = work.medium === "book" && medium !== "book";

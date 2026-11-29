@@ -71,7 +71,7 @@ import type {
   WorkMedium,
 } from "@leaflogue/contracts";
 import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, normalizeLibrarySetting, normalizeSyncedWork, normalizeWorkLinkBetween, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
+import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, containsLinkSurvives, normalizeLibrarySetting, normalizeSyncedWork, normalizeWorkLinkBetween, quoteLocationClearance, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
 import type { SyncPullPage } from "./sync";
 
@@ -442,23 +442,28 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       const completedOn = change.book.status === "finished"
         ? validateCompletionDate(change.book.completedOn)
         : undefined;
+      // A plain root payload is a book. A winning change to another medium
+      // first makes the work's quotes and links fit, as every desktop does.
+      const medium = work?.medium ?? "book";
+      const stored = (await this.#client.query<{ medium: WorkMedium }>(
+        "SELECT medium FROM leaflogue.books WHERE library_id = $1 AND id = $2 FOR UPDATE", [this.#libraryId, entityId],
+      )).rows[0];
+      if (stored && stored.medium !== medium) await this.#conformSyncedWork(entityId, stored.medium, medium);
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.books
           (library_id, id, title, authors, metadata, status, archived, completed_on, medium, release_year, details_json, revision, created_at, updated_at)
         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10, $11::jsonb, 1, now(), now())
         ON CONFLICT (library_id, id) DO UPDATE
           SET title = excluded.title, authors = excluded.authors, metadata = excluded.metadata,
-              status = excluded.status, archived = excluded.archived,
+              status = excluded.status, archived = excluded.archived, medium = excluded.medium,
               release_year = excluded.release_year, details_json = excluded.details_json,
               completed_on = excluded.completed_on, deleted_at = NULL,
               revision = leaflogue.books.revision + 1, updated_at = now()
-          WHERE leaflogue.books.medium = excluded.medium
-            AND ($12 OR (leaflogue.books.release_year IS NULL AND leaflogue.books.details_json = '{}'::jsonb))
         RETURNING revision
       `, [
         this.#libraryId, entityId, title, JSON.stringify(authors), JSON.stringify(details),
         change.book.status, change.book.archived, completedOn ?? null,
-        work?.medium ?? "book", work?.releaseYear ?? null, JSON.stringify(work?.details ?? {}), work !== undefined,
+        medium, work?.releaseYear ?? null, JSON.stringify(work?.details ?? {}),
       ]);
       const revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced book could not be written");
@@ -981,6 +986,42 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
     if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("Synced setting could not be written");
     await this.#recordChange("setting", id, revision);
     return "applied";
+  }
+
+  /**
+   * Make a work's quotes and containment links fit the medium a winning change
+   * chose, with the rules every desktop uses. Quotes change in place under
+   * their existing claims; the sender's own quote updates follow. A link that
+   * no longer holds is retired with a tombstone claim, so the history never
+   * holds a deleted link under an upsert claim.
+   */
+  async #conformSyncedWork(workId: string, from: WorkMedium, to: WorkMedium): Promise<void> {
+    const quotes = (await this.#client.query<{ id: string; location_json: unknown; source_location: string | null }>(`
+      SELECT id::text AS id, location_json, source_location FROM leaflogue.highlights
+      WHERE library_id = $1 AND book_id = $2 AND (location_json IS NOT NULL OR source_location IS NOT NULL)
+    `, [this.#libraryId, workId])).rows;
+    for (const quote of quotes) {
+      const location = quote.location_json === null ? undefined : normalizeQuoteLocation(from, quote.location_json);
+      const { clearTyped, clearLegacy } = quoteLocationClearance(from, to, location, quote.source_location !== null);
+      if (clearTyped || clearLegacy) await this.#client.query(`
+        UPDATE leaflogue.highlights SET location_json = CASE WHEN $3 THEN NULL ELSE location_json END,
+          source_location = CASE WHEN $4 THEN NULL ELSE source_location END
+        WHERE library_id = $1 AND id = $2
+      `, [this.#libraryId, quote.id, clearTyped, clearLegacy]);
+    }
+    const links = (await this.#client.query<{ id: string; from_work_id: string; from_medium: WorkMedium; to_medium: WorkMedium }>(`
+      SELECT links.id::text AS id, links.from_work_id::text AS from_work_id, source.medium AS from_medium, target.medium AS to_medium
+      FROM leaflogue.work_links AS links
+      JOIN leaflogue.books AS source ON source.library_id = links.library_id AND source.id = links.from_work_id
+      JOIN leaflogue.books AS target ON target.library_id = links.library_id AND target.id = links.to_work_id
+      WHERE links.library_id = $1 AND links.kind = 'contains' AND links.deleted_at IS NULL
+        AND (links.from_work_id = $2 OR links.to_work_id = $2)
+    `, [this.#libraryId, workId])).rows;
+    for (const link of links) {
+      if (!containsLinkSurvives({ fromWorkId: link.from_work_id, fromMedium: link.from_medium, toMedium: link.to_medium }, workId, to)) {
+        await this.#retireSyncedWorkLink(link.id, true);
+      }
+    }
   }
 
   /** A link that lost its slot keeps a tombstone claim, so pulls express the retirement and it never comes back. */

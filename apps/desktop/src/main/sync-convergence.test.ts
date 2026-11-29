@@ -159,6 +159,30 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(laptop.library.listWorkLinks(show.id).items).toEqual([]);
   });
 
+  it("carries a medium change, with the quote locations and links it clears, to another device", async () => {
+    const laptop = device("medium-laptop");
+    const phone = device("medium-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const quote = laptop.library.createHighlight({ bookId: film.id, text: "A line", location: { version: 1, kind: "time", at: 754 } });
+    const show = laptop.library.createWork({ medium: "show", title: "Severance" });
+    const episode = laptop.library.createWork({ medium: "episode", title: "Pilot" });
+    laptop.library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id });
+    await laptop.sync();
+    await phone.sync();
+
+    for (const [work, medium] of [[film, "book"], [show, "film"]] as const) {
+      const preview = laptop.library.previewWorkMediumChange(work.id, medium);
+      laptop.library.changeWorkMedium({ id: work.id, medium, expectedRevision: preview.work.revision, confirmationToken: preview.confirmationToken });
+    }
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.getWork(film.id)).toMatchObject({ medium: "book" });
+    expect(phone.library.getWorkContents(film.id)!.highlights).toEqual([expect.not.objectContaining({ location: expect.anything() })]);
+    expect(phone.library.getWorkContents(film.id)!.highlights[0]).toMatchObject({ id: quote.id, text: "A line" });
+    expect(phone.library.getWork(show.id)).toMatchObject({ medium: "film" });
+    expect(phone.library.listWorkLinks(episode.id).items).toEqual([]);
+  });
+
   it("carries a reflection's tags and threads between devices", async () => {
     const laptop = device("reflection-laptop");
     const phone = device("reflection-phone");
@@ -233,17 +257,21 @@ describe("two-device sync convergence through PostgreSQL", () => {
     await expect(mutations.applySyncedChange({ ...change,
       highlight: { ...change.highlight, location: { version: 1, kind: "page", page: 2 } },
     })).rejects.toThrow(/unsupported/);
-    await expect(mutations.applySyncedChange({ ...root, deviceRevision: 2, book: { ...root.book, title: "Would overwrite the film" } }))
-      .rejects.toThrow(/could not be written/);
-    expect((await client.query("SELECT title, medium FROM leaflogue.books WHERE id = $1", [workId])).rows)
-      .toEqual([{ title: "A film", medium: "film" }]);
-
     const location = { version: 1, kind: "time", at: 10 } as const;
     await expect(mutations.applySyncedChange({ ...change, highlight: { ...change.highlight, location } })).resolves.toBe("applied");
     expect((await mutations.readSyncedChangePage(origin)).changes)
       .toContainEqual(expect.objectContaining({ entityType: "book", work }));
     expect((await mutations.readSyncedChangePage(origin)).changes)
       .toContainEqual(expect.objectContaining({ highlight: expect.objectContaining({ location }) }));
+
+    // A winning plain payload is a book: the work changes medium, its time
+    // location is cleared, and the history stays readable.
+    await expect(mutations.applySyncedChange({ ...root, deviceRevision: 2, book: { ...root.book, title: "Now a book" } }))
+      .resolves.toBe("applied");
+    expect((await client.query("SELECT title, medium FROM leaflogue.books WHERE id = $1", [workId])).rows)
+      .toEqual([{ title: "Now a book", medium: "book" }]);
+    expect((await mutations.readSyncedChangePage(origin)).changes)
+      .toContainEqual(expect.objectContaining({ highlight: expect.not.objectContaining({ location: expect.anything() }) }));
   });
 
   it("migrates an existing passage and replays and clears its typed location", async () => {

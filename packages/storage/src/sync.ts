@@ -82,6 +82,7 @@ import {
   validIncomingEpoch,
 } from "./sync-state";
 import { nextTombstoneRevision, tombstoneBook, writeTombstone } from "./tombstones";
+import { conformWorkToMedium } from "./medium-change";
 import { noteMembershipIds } from "./note-membership";
 import { type LinkRow, liveLinksInto, mapLink } from "./work-links";
 
@@ -645,13 +646,12 @@ export class LocalSync {
     const tagIds = activeOrTombstonedContainerIds(this.#database, "tag", change.tagIds);
     const metadata = normalizeBookMetadata(change.book);
     const completedOn = change.book.status === "finished" ? validateCompletionDate(change.book.completedOn) ?? null : null;
-    // A plain root payload is a book. Moving a work to another medium, or a
-    // plain payload stripping a film's metadata, must wait until its quotes
-    // and links can move with it.
+    // A plain root payload is a book. When the winning payload moves the work
+    // to another medium, its quotes and links are made to fit first.
     const work = change.work === undefined ? undefined : normalizeSyncedWork(change.book, change.work);
     const medium = work?.medium ?? "book";
-    const stored = this.#database.prepare("SELECT medium FROM books WHERE id = ?").get(entityId) as { medium: string } | undefined;
-    if (stored && stored.medium !== medium) throw new Error("Synced medium changes require coordinated quote and link updates");
+    const stored = this.#database.prepare("SELECT medium FROM books WHERE id = ?").get(entityId) as { medium: WorkMedium } | undefined;
+    if (stored && stored.medium !== medium) conformWorkToMedium(this.#database, entityId as BookId, stored.medium, medium, now);
     const releaseYear = work?.releaseYear ?? null;
     const details = JSON.stringify(work?.details ?? {});
     const revision = replicaRevision(current?.revision, change.deviceRevision, change.book.revision);
@@ -659,10 +659,10 @@ export class LocalSync {
       this.#database.prepare(
         `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?,
            series_number = ?, language = ?, isbn13 = ?, cover_url = ?, status = ?, completed_on = ?,
-           archived = ?, release_year = ?, details_json = ?, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
+           archived = ?, medium = ?, release_year = ?, details_json = ?, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
       ).run(metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
         metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
-        metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0, releaseYear, details,
+        metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0, medium, releaseYear, details,
         now, revision, entityId);
     } else {
       this.#database.prepare(

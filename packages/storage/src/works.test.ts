@@ -161,7 +161,7 @@ describe("work metadata sync (provider confirmed)", () => {
     expect(library.getWorkContents(film.id)?.highlights).toEqual([expect.objectContaining({ id: quote.id, location: { version: 1, kind: "time", at: 800 } })]);
   });
 
-  it("applies an incoming film and refuses to change its medium or drop its metadata through sync", () => {
+  it("applies an incoming film, and refuses it on a ledger whose provider cannot store work metadata", () => {
     using library = new LocalLibrary(":memory:");
     const ledger = library.syncLedgerFor(capable);
     ledger.bootstrapSync(cursor(0));
@@ -173,18 +173,38 @@ describe("work metadata sync (provider confirmed)", () => {
       details: { durationSeconds: 6_960 }, status: "finished" });
     expect(library.getBook(id as never)).toBeUndefined();
 
-    expect(() => ledger.applyIncomingSyncedChange({ change: filmRoot(id, 2, { medium: "show", details: {} }), sequence: 2,
-      expectedCursor: cursor(1), nextCursor: cursor(2) })).toThrow(/medium changes require/);
-    expect(() => ledger.applyIncomingSyncedChange({ change: filmRoot(id, 2, undefined), sequence: 2,
-      expectedCursor: cursor(1), nextCursor: cursor(2) })).toThrow(/medium changes require/);
-    expect(library.getWork(id as never)).toMatchObject({ medium: "film", releaseYear: 2016 });
-    expect(library.getSyncState().remoteCursor).toEqual(cursor(1));
-
     using older = new LocalLibrary(":memory:");
     const legacy = older.syncLedgerFor({ typedQuoteLocations: true });
     legacy.bootstrapSync(cursor(0));
     expect(() => legacy.applyIncomingSyncedChange({ change: filmRoot(id, 1, film), sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) }))
       .toThrow(/coordinated backend and client upgrade/);
+  });
+
+  it("applies another device's medium change, clearing what the new medium cannot hold without losing local edits", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor({ ...capable, workLinks: true });
+    ledger.bootstrapSync(cursor(0));
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const quote = library.createHighlight({ bookId: film.id, text: "A line", location: { version: 1, kind: "time", at: 754 } });
+    const edited = library.updateHighlight({ id: quote.id, bookId: film.id, expectedRevision: quote.revision, text: "A line, edited offline" });
+    const show = library.createWork({ medium: "show", title: "Severance" });
+    const episode = library.createWork({ medium: "episode", title: "Pilot" });
+    library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id });
+
+    // The film becomes a book: a time location means nothing in a book.
+    expect(ledger.applyIncomingSyncedChange({ change: filmRoot(film.id, 9, undefined), sequence: 1,
+      expectedCursor: cursor(0), nextCursor: cursor(1) })).toBe("applied");
+    expect(library.getWork(film.id)).toMatchObject({ medium: "book" });
+    const [kept] = library.getWorkContents(film.id)!.highlights;
+    expect(kept).toMatchObject({ id: quote.id, text: "A line, edited offline", revision: edited.revision });
+    expect(kept).not.toHaveProperty("location");
+    const outgoing = ledger.resolvePendingSyncChanges(100).changes.find(({ change }) => change.entityType === "highlight")?.change;
+    expect(outgoing).toMatchObject({ highlight: { id: quote.id, text: "A line, edited offline" } });
+
+    // The show becomes a film, which cannot contain an episode.
+    expect(ledger.applyIncomingSyncedChange({ change: filmRoot(show.id, 9, { medium: "film", details: {} }), sequence: 2,
+      expectedCursor: cursor(1), nextCursor: cursor(2) })).toBe("applied");
+    expect(library.listWorkLinks(episode.id).items).toEqual([]);
   });
 });
 
