@@ -1370,7 +1370,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         (query.dateBefore !== undefined && !Number.isSafeInteger(query.dateBefore))) {
       throw new Error("Highlight date filter is invalid");
     }
-    const conditions = ["highlights.archived = 0", "highlights.deleted = 0", "books.archived = 0"];
+    // Book passages only, matching the web server, until this page shows every medium.
+    const conditions = ["highlights.archived = 0", "highlights.deleted = 0", "books.archived = 0", BOOKS_ONLY];
     const parameters: (string | number)[] = [];
     const imported = "EXISTS (SELECT 1 FROM source_annotations WHERE source_annotations.highlight_id = highlights.id)";
     if (query.bookId) {

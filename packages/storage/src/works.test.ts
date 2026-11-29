@@ -40,6 +40,16 @@ it("stores symmetric links once and enforces episode containment without merging
   expect(library.createWorkLink({ kind: "contains", fromWorkId: compilation.id, toWorkId: song.id })).toMatchObject({ fromWorkId: compilation.id });
 });
 
+it("keeps other media's quotes out of the book passages list, as the web server does", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createBook({ title: "Piranesi" });
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const passage = library.createHighlight({ bookId: book.id, text: "The Beauty of the House is immeasurable." });
+  library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilization." });
+  expect(library.listHighlights({}).entries.map(({ id }) => id)).toEqual([passage.id]);
+  expect(library.listHighlights({ search: "civilization" }).entries).toEqual([]);
+});
+
 it("uses the existing quote and reflection pipeline on films", () => {
   using library = new LocalLibrary(":memory:");
   const film = library.createWork({ medium: "film", title: "Arrival" });
