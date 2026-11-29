@@ -40,6 +40,14 @@ it("stores symmetric links once and enforces episode containment without merging
   expect(library.createWorkLink({ kind: "contains", fromWorkId: compilation.id, toWorkId: song.id })).toMatchObject({ fromWorkId: compilation.id });
 });
 
+it("refuses a second live book with the same ISBN-13, however it is created", () => {
+  using library = new LocalLibrary(":memory:");
+  library.createBook({ title: "Piranesi", isbn13: "9781635575637" });
+  expect(() => library.createBook({ title: "Piranesi again", isbn13: "9781635575637" })).toThrow("already has that ISBN-13");
+  expect(() => library.createWork({ medium: "book", title: "Piranesi again", isbn13: "9781635575637" })).toThrow("already has that ISBN-13");
+  expect(library.listBooks().map(({ title }) => title)).toEqual(["Piranesi"]);
+});
+
 it("keeps other media's quotes out of the book passages list, as the web server does", () => {
   using library = new LocalLibrary(":memory:");
   const book = library.createBook({ title: "Piranesi" });

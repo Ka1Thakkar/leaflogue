@@ -13,6 +13,13 @@ interface WorkRow extends BookRow {
   details_json: string;
 }
 
+/** One live book per ISBN-13, whether it is being created or edited. Call inside the write transaction. */
+export function requireUniqueIsbn(database: DatabaseSync, isbn13: string | undefined, excludingId = ""): void {
+  if (isbn13 && database.prepare("SELECT id FROM books WHERE isbn13 = ? AND id != ? AND deleted_at IS NULL").get(isbn13, excludingId)) {
+    throw new Error("Another book already has that ISBN-13");
+  }
+}
+
 /** Work persistence on the owning library connection. No reader, provider or transport state. */
 export class LocalWorks  {
   constructor(private readonly database: DatabaseSync) {}
@@ -21,13 +28,16 @@ export class LocalWorks  {
     const metadata = normalizeWorkMetadata(input);
     const id = randomUUID() as WorkId;
     const now = Date.now();
-    this.database.prepare(
-      `INSERT INTO books (id, medium, title, authors_json, description, publisher, series, series_number,
-         language, isbn13, cover_url, release_year, details_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, metadata.medium, metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null,
-      metadata.publisher ?? null, metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null,
-      metadata.isbn13 ?? null, metadata.coverUrl ?? null, metadata.releaseYear ?? null, JSON.stringify(metadata.details), now, now);
+    writeTransaction(this.database, () => {
+      requireUniqueIsbn(this.database, metadata.isbn13);
+      this.database.prepare(
+        `INSERT INTO books (id, medium, title, authors_json, description, publisher, series, series_number,
+           language, isbn13, cover_url, release_year, details_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, metadata.medium, metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null,
+        metadata.publisher ?? null, metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null,
+        metadata.isbn13 ?? null, metadata.coverUrl ?? null, metadata.releaseYear ?? null, JSON.stringify(metadata.details), now, now);
+    });
     return this.getWork(id)!;
   }
 
@@ -50,9 +60,7 @@ export class LocalWorks  {
         "SELECT medium FROM books WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL",
       ).get(input.id, input.expectedRevision) as { medium: string } | undefined;
       if (!current || current.medium !== (workMetadata?.medium ?? "book")) throw new Error(`${label} changed elsewhere or no longer exists`);
-      if (metadata.isbn13 && this.database.prepare("SELECT id FROM books WHERE isbn13 = ? AND id != ? AND deleted_at IS NULL").get(metadata.isbn13, input.id)) {
-        throw new Error("Another book already has that ISBN-13");
-      }
+      requireUniqueIsbn(this.database, metadata.isbn13, input.id);
       this.database.prepare(
         `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?, series_number = ?,
           language = ?, isbn13 = ?, cover_url = ?, updated_at = ?, revision = revision + 1

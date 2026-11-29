@@ -134,13 +134,13 @@ import {
   type ThreadPassageRow,
   type ThreadRow,
 } from "./rows";
-import { fingerprint, readSnapshot } from "./sqlite-utils";
+import { fingerprint, readSnapshot, writeTransaction } from "./sqlite-utils";
 import { LocalSync } from "./sync";
 import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LEGACY_SYNC, LocalSyncState, type SyncCapabilities } from "./sync-state";
 import { tombstoneBook } from "./tombstones";
 import { LocalWorkLinks } from "./work-links";
 import { getDailyMedia, setDailyMedia } from "./daily-media";
-import { LocalWorks } from "./works";
+import { LocalWorks, requireUniqueIsbn } from "./works";
 
 export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 
@@ -338,12 +338,13 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
     const id = randomUUID() as BookId;
     const now = Date.now();
-    this.#database
-      .prepare(
+    writeTransaction(this.#database, () => {
+      requireUniqueIsbn(this.#database, isbn13);
+      this.#database.prepare(
         `INSERT INTO books (id, title, authors_json, isbn13, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(id, title, JSON.stringify(authors), isbn13 ?? null, now, now);
+      ).run(id, title, JSON.stringify(authors), isbn13 ?? null, now, now);
+    });
     return this.getBook(id)!;
   }
 
