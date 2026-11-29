@@ -13,7 +13,7 @@ Implemented in source:
 - Linux x64/ARM64, Mac Apple Silicon/Intel, and Windows x64 packaging.
 
 Release gates, including clean-machine and screen-reader acceptance, are in
-[release readiness](release-readiness.md). A passing build is not a completed
+the [release process](release-process.md#stable-releases). A passing build is not a completed
 native acceptance claim. Beta packages use ad-hoc Mac signatures and unsigned
 Windows installers, as documented in [beta validation](beta-desktop-validation.md).
 

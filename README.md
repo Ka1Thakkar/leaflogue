@@ -255,7 +255,7 @@ npm run test:visual             # platform-specific visual regression checks
 Desktop tests require a graphical session. Run Playwright suites one at a time;
 use the baseline for the OS on which you are testing. Tests use isolated sample
 libraries. Native manual and accessibility acceptance are tracked separately
-in the [release checklist](docs/release-readiness.md).
+in the [release process](docs/release-process.md#stable-releases).
 
 ### Find your way around
 
@@ -273,8 +273,8 @@ in the [release checklist](docs/release-readiness.md).
 
 Start with the [architecture](docs/architecture.md),
 [design system](docs/design-system.md), and [decisions](docs/decisions/).
-The [release-readiness page](docs/release-readiness.md) tracks the current beta;
-the versioned roadmap describes upcoming work.
+The [release process](docs/release-process.md) lists the gates every release
+must pass; the [roadmap](docs/roadmap.md) describes upcoming work.
 
 ## Licence
 

@@ -15,7 +15,7 @@ Linux CI uses Ubuntu 24.04; native container checks additionally exercise
 Linux ARM64. No blanket acceptance claim is made for other distributions,
 desktop sessions, or all supported OS versions. Actual clean-desktop and
 Orca/VoiceOver/Narrator records remain pending in
-[release readiness](release-readiness.md).
+the [release process](release-process.md#stable-releases).
 
 Mac packages are ad-hoc signed without Apple notarization; Windows packages are
 unsigned. The maintainer approved experimental distribution with those limits.

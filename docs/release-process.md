@@ -33,6 +33,21 @@ Verify environment protection, the offline key backup and final signing evidence
 before enabling that path. Never put signing credentials in source or release
 assets. Store source provenance and third-party notices with each release.
 
+A stable release needs every gate below for its exact tagged source. The betas
+were published with the human checks deferred; that exception never applies to
+a stable release. CI never ticks a human check.
+
+- [ ] Pass full CI and native packaging/MCP checks for the exact public source.
+- [ ] Retain every target's checksums, SBOM, audit and build-input records.
+- [ ] Rescan the final public source and extracted release artifacts for secrets.
+- [ ] Record clean-machine install, import, backup/restore, restart, update and
+      uninstall acceptance on Linux x64/ARM64, Mac ARM64/Intel and Windows x64
+      (procedures: [beta validation](beta-desktop-validation.md),
+      [clean Linux validation](clean-linux-validation.md)).
+- [ ] Record keyboard-only and actual Orca, VoiceOver and Narrator acceptance.
+- [ ] Record the Gatekeeper and SmartScreen prompts users will see.
+- [ ] Review final tagged CI, release notes and checksums, then publish.
+
 ## Beta update feed
 
 The tagged cross-platform workflow signs five beta manifests with the separate
