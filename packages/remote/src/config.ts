@@ -531,13 +531,15 @@ export function resolveAppearanceFiles(options: {
 
 export function writeAppearanceConfig(path: string, input: AppearanceSettingsInput): AppearanceConfiguration {
   const document = readConfigDocument(path, process.platform) ?? {};
-  const appearance: { readonly themeFile?: string; readonly overrides?: unknown } = document.appearance === undefined
+  const appearance: { readonly settings?: AppearanceSettingsInput; readonly themeFile?: string; readonly overrides?: unknown } = document.appearance === undefined
     ? {}
     : parseAppearanceDocument(document.appearance);
   const custom = loadCustomThemes(path, appearance.themeFile, process.platform);
   // A reference that no longer reads is dropped so the saved choice stands on its own.
   const themeFile = custom.referenceProblem ? undefined : appearance.themeFile;
-  const settings = validateAppearanceSettings(input, availableThemeIds(custom.themes));
+  // A save that leaves out the artwork choice (the theme picker, the palette) keeps the saved one.
+  const artwork = input.artwork ?? appearance.settings?.artwork;
+  const settings = validateAppearanceSettings({ ...input, ...(artwork !== undefined ? { artwork } : {}) }, availableThemeIds(custom.themes));
   // Overrides are config-only: the settings screen never edits them, so a
   // save preserves them verbatim and reports whether they still apply.
   const { overrides, problem } = resolveThemeOverrides(appearance.overrides, [...BUILT_IN_THEMES, ...custom.themes]);
@@ -637,7 +639,7 @@ function parseAppearanceDocument(value: unknown): {
 } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Appearance settings are invalid");
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some((key) => key !== "themeId" && key !== "mode" && key !== "themeFile" && key !== "overrides")) {
+  if (Object.keys(input).some((key) => !["themeId", "mode", "artwork", "themeFile", "overrides"].includes(key))) {
     throw new Error("Appearance settings contain unknown fields");
   }
   let themeFile: string | undefined;
@@ -648,7 +650,11 @@ function parseAppearanceDocument(value: unknown): {
     themeFile = input.themeFile.trim();
   }
   return {
-    settings: { themeId: input.themeId as string, mode: input.mode as AppearanceSettingsInput["mode"] },
+    settings: {
+      themeId: input.themeId as string,
+      mode: input.mode as AppearanceSettingsInput["mode"],
+      ...(input.artwork !== undefined ? { artwork: input.artwork as AppearanceSettingsInput["artwork"] } : {}),
+    },
     ...(themeFile ? { themeFile } : {}),
     ...(input.overrides !== undefined ? { overrides: input.overrides } : {}),
   };

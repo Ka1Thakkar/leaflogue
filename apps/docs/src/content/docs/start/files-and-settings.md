@@ -33,6 +33,12 @@ and cannot move it.
 
 **Settings → Appearance** chooses a theme and light, dark, or system mode.
 
+**Artwork** sets how much a book cover or film poster colours the page around
+it. **Subtle**, the default, adds a soft wash behind the top of the page.
+**Immersive** lets the artwork fill the top of the window. Your theme still
+sets every other colour, and highlight colours never change. If your system
+asks for reduced transparency, the artwork shows as a plain tinted band.
+
 To add your own theme, put its JSON file in the `themes` folder next to your
 settings file (`~/.config/leaflogue/themes/`). **Settings → Appearance → Open
 folder** opens it for you. Make the file private to you:

@@ -47,6 +47,8 @@ export function applyAppearance(configuration: AppearanceConfiguration, systemDa
   root.style.colorScheme = mode;
   root.dataset.theme = definition.id;
   root.dataset.appearance = mode;
+  // How strongly a work's artwork colours the page (styles key off this).
+  root.dataset.artwork = configuration.artwork;
   return mode;
 }
 

@@ -1936,9 +1936,13 @@ export interface ThemeDefinition {
   readonly dark: ThemeTokens;
 }
 
+/** How much a work's cover or poster colours the page around it. */
+export type ArtworkStrength = "subtle" | "immersive";
+
 export interface AppearanceConfiguration {
   readonly themeId: string;
   readonly mode: AppearanceMode;
+  readonly artwork: ArtworkStrength;
   readonly themes: readonly ThemeDefinition[];
   readonly problem?: string;
 }
@@ -1951,6 +1955,8 @@ export interface ThemeExportReceipt {
 export interface AppearanceSettingsInput {
   readonly themeId: string;
   readonly mode: AppearanceMode;
+  /** Left out, the saved choice stays as it is (Subtle when there is none). */
+  readonly artwork?: ArtworkStrength;
 }
 
 export const SYSTEM_CAPABILITIES_CHANNEL = "system:get-capabilities";

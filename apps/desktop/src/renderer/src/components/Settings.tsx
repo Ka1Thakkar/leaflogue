@@ -16,6 +16,7 @@ import type {
   McpConfiguration,
   AppearanceConfiguration,
   AppearanceMode,
+  ArtworkStrength,
   RemoteConfigurationSummary,
   ThemeDefinition,
   RemoteDatabaseStatus,
@@ -155,6 +156,10 @@ function AccountPanel() {
 }
 
 const BUILT_IN_IDS: ReadonlySet<string> = new Set(BUILT_IN_THEMES.map(({ id }) => id));
+const ARTWORK_OPTIONS: readonly { readonly value: ArtworkStrength; readonly title: string; readonly body: string }[] = [
+  { value: "subtle", title: "Subtle", body: "A soft wash of the artwork behind the top of the page. Quiet enough for long sessions." },
+  { value: "immersive", title: "Immersive", body: "The artwork fills the top of the window, and the bar and sidebar turn see-through." },
+];
 
 /** A theme as two small swatches, dark beside light, drawn in its own colours. */
 function ThemeSwatch({ theme }: { readonly theme: ThemeDefinition }) {
@@ -207,11 +212,11 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
     return () => { active = false; stop(); window.removeEventListener(APPEARANCE_SAVED_EVENT, saved); };
   }, []);
 
-  async function save(themeId: string, mode: AppearanceMode) {
+  async function save(themeId: string, mode: AppearanceMode, artwork?: ArtworkStrength) {
     setPending(true);
     setMessage("");
     try {
-      const result = await window.leaflogue.appearance.save({ themeId, mode });
+      const result = await window.leaflogue.appearance.save({ themeId, mode, ...(artwork ? { artwork } : {}) });
       setAppearance(result);
       activateAppearance(result);
       setMessage(desktop ? "Appearance saved to the protected configuration file." : "Appearance saved.");
@@ -277,6 +282,19 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
               <SelectItem value="dark">Dark</SelectItem>
             </Select>
           </div>
+          <fieldset className={styles.artwork} disabled={pending} {...settingAnchor("artwork")}>
+            <legend className="ui-label">Artwork <span className={styles.legendNote}>how much a cover or poster colours the page around it</span></legend>
+            <div className={styles.artworkOptions}>
+              {ARTWORK_OPTIONS.map(({ value, title, body }) => (
+                <label key={value} className={styles.artworkOption} data-option={value} data-current={appearance.artwork === value ? "" : undefined}>
+                  <input type="radio" name="Artwork" value={value} checked={appearance.artwork === value} onChange={() => void save(appearance.themeId, appearance.mode, value)} />
+                  <span className={styles.artworkPreview} aria-hidden="true"><span /><span /><span /></span>
+                  <span><strong>{title}</strong>{value === "subtle" && <span className={styles.default}>Default</span>}<small>{body}</small></span>
+                </label>
+              ))}
+            </div>
+            <p className="ui-sub">If your system asks for reduced transparency, the artwork becomes a plain tinted band. Highlight colours never change.</p>
+          </fieldset>
           {desktop && (
           <div className={styles.row}>
             <div>

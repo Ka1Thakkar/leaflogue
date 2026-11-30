@@ -519,6 +519,16 @@ describe("settings", () => {
     expect(openThemesFolder).toHaveBeenCalledOnce();
   });
 
+  it("lets the reader choose how strongly artwork colours the page, Subtle by default", async () => {
+    await render("#/settings");
+    expect(document.documentElement.dataset.artwork).toBe("subtle");
+    const subtle = document.querySelector<HTMLInputElement>("input[name='Artwork'][value='subtle']");
+    expect(subtle?.checked).toBe(true);
+    await click(document.querySelector("input[name='Artwork'][value='immersive']"));
+    expect(saveAppearance).toHaveBeenLastCalledWith({ themeId: "leaflogue", mode: "system", artwork: "immersive" });
+    expect(document.documentElement.dataset.artwork).toBe("immersive");
+  });
+
   it("keeps the current theme when an import is refused", async () => {
     override({ appearance: { importTheme: vi.fn().mockRejectedValue(new Error("contrast")), exportTheme: vi.fn() } });
     await render("#/settings");

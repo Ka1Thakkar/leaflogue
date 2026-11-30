@@ -1,4 +1,4 @@
-import type { AppearanceConfiguration, AppearanceMode, AppearanceSettingsInput, ThemeDefinition, ThemeTokens } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, AppearanceMode, AppearanceSettingsInput, ArtworkStrength, ThemeDefinition, ThemeTokens } from "@leaflogue/contracts";
 
 /** Platform-neutral built-in theme catalog and appearance validation. */
 
@@ -126,6 +126,9 @@ export const BUILT_IN_THEMES: readonly ThemeDefinition[] = Object.freeze([
 
 const THEME_IDS = new Set(BUILT_IN_THEMES.map(({ id }) => id));
 const APPEARANCE_MODES = new Set<AppearanceMode>(["light", "dark", "system"]);
+const ARTWORK_STRENGTHS = new Set<ArtworkStrength>(["subtle", "immersive"]);
+/** Quiet enough for long sessions; Immersive is the reader's choice. */
+export const DEFAULT_ARTWORK: ArtworkStrength = "subtle";
 const THEME_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const OPAQUE_COLOR = /^#[0-9a-f]{6}$/;
 const ALPHA_COLOR = /^#[0-9a-f]{8}$/;
@@ -143,8 +146,9 @@ export function validateAppearanceSettings(value: unknown, availableThemeIds: Re
   const input = value as Record<string, unknown>;
   if (typeof input.themeId !== "string" || !availableThemeIds.has(input.themeId)) throw new Error("Theme is unavailable");
   if (typeof input.mode !== "string" || !APPEARANCE_MODES.has(input.mode as AppearanceMode)) throw new Error("Appearance mode is invalid");
-  if (Object.keys(input).some((key) => key !== "themeId" && key !== "mode")) throw new Error("Appearance settings contain unknown fields");
-  return { themeId: input.themeId, mode: input.mode as AppearanceMode };
+  if (input.artwork !== undefined && !ARTWORK_STRENGTHS.has(input.artwork as ArtworkStrength)) throw new Error("Artwork setting is invalid");
+  if (Object.keys(input).some((key) => key !== "themeId" && key !== "mode" && key !== "artwork")) throw new Error("Appearance settings contain unknown fields");
+  return { themeId: input.themeId, mode: input.mode as AppearanceMode, ...(input.artwork !== undefined ? { artwork: input.artwork as ArtworkStrength } : {}) };
 }
 
 export function appearanceConfiguration(
@@ -157,7 +161,8 @@ export function appearanceConfiguration(
   const availableThemeIds = new Set(themes.map(({ id }) => id));
   const themeId = typeof settings?.themeId === "string" && availableThemeIds.has(settings.themeId) ? settings.themeId : DEFAULT_THEME_ID;
   const mode = typeof settings?.mode === "string" && APPEARANCE_MODES.has(settings.mode) ? settings.mode : DEFAULT_APPEARANCE_MODE;
-  return { themeId, mode, themes, ...(problem ? { problem } : {}) };
+  const artwork = settings?.artwork !== undefined && ARTWORK_STRENGTHS.has(settings.artwork) ? settings.artwork : DEFAULT_ARTWORK;
+  return { themeId, mode, artwork, themes, ...(problem ? { problem } : {}) };
 }
 
 export function parseThemeManifest(value: unknown): ThemeDefinition {

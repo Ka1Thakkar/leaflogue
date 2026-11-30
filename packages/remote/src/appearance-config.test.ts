@@ -36,6 +36,21 @@ describe("desktop appearance configuration", () => {
     }
   });
 
+  it("keeps the artwork choice when only the theme or mode changes", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-appearance-artwork-"));
+    const path = join(directory, "config.json");
+    try {
+      writeFileSync(path, JSON.stringify({ version: 1 }), { mode: 0o600 });
+      expect(loadAppearanceConfig({ defaultConfigPath: path, environment: {}, platform: "linux" }).artwork).toBe("subtle");
+      expect(writeAppearanceConfig(path, { themeId: "leaflogue", mode: "dark", artwork: "immersive" }).artwork).toBe("immersive");
+      expect(writeAppearanceConfig(path, { themeId: "rose-pine", mode: "light" }).artwork).toBe("immersive");
+      expect((JSON.parse(readFileSync(path, "utf8")) as { appearance: unknown }).appearance).toEqual({ themeId: "rose-pine", mode: "light", artwork: "immersive" });
+      expect(loadAppearanceConfig({ defaultConfigPath: path, environment: {}, platform: "linux" })).toMatchObject({ themeId: "rose-pine", artwork: "immersive" });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("loads and preserves an explicitly referenced custom theme", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-appearance-custom-"));
     const path = join(directory, "config.json");
