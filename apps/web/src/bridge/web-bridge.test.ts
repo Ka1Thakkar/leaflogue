@@ -347,6 +347,17 @@ describe("ai", () => {
   });
 });
 
+describe("works on the web", () => {
+  it("lists the library's books as works and leaves other media to the desktop", async () => {
+    transport.on("browse:books", () => [shelfBook]);
+    const works = bridge().works;
+    const page = await works.list();
+    expect(page.items.map(({ id, medium, title }) => ({ id, medium, title }))).toEqual([{ id: shelfBook.id, medium: "book", title: shelfBook.title }]);
+    expect(await works.list({ medium: "film" })).toEqual({ items: [], hasMore: false });
+    await expect(works.create({ medium: "film", title: "Arrival" })).rejects.toThrow("desktop");
+  });
+});
+
 describe("desktop-only features", () => {
   it("reports sync as off and refuses backups, exports, and folder imports", async () => {
     const web = bridge();

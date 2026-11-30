@@ -11,6 +11,7 @@ import type {
 import type { Transport } from "../transport/transport";
 import { createAi } from "./ai";
 import { createAppearance } from "./appearance";
+import { createWorks } from "./works";
 import { desktopOnly, LibraryClient } from "./client";
 import { createDashboards, createWidgets } from "./dashboards";
 import { createLibrary } from "./library";
@@ -175,6 +176,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       check: () => desktopOnly("Connecting a sync database"),
       initialize: () => desktopOnly("Connecting a sync database"),
     },
+    works: createWorks(library),
     ai: createAi(client),
     appearance: createAppearance(),
   };

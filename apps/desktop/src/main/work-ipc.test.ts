@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewWork, validateNewWorkLink, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+
+describe("work requests from the renderer", () => {
+  it("accepts a new work in its medium's shape, normalized, and refuses fields its medium lacks", () => {
+    expect(validateNewWork({ medium: "film", title: "  Arrival ", authors: ["Denis Villeneuve"], releaseYear: 2016, details: { durationSeconds: 6960 } }))
+      .toEqual({ medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], releaseYear: 2016, details: { durationSeconds: 6960 } });
+    for (const invalid of [
+      null,
+      { medium: "podcast", title: "x" },
+      { medium: "film", title: "x", isbn13: "9780306406157" },
+      { medium: "film", title: "x", details: { platforms: ["PC"] } },
+      { medium: "film", title: "x", releaseYear: 0 },
+      { medium: "film", title: "x".repeat(2_000) },
+    ]) {
+      expect(() => validateNewWork(invalid)).toThrow();
+    }
+  });
+
+  it("edits a work only by id and the revision the reader saw", () => {
+    expect(validateUpdateWorkMetadata({ id: ID, expectedRevision: 3, medium: "game", title: "Red Dead Redemption 2", details: { platforms: ["PS4", "PS4"] } }))
+      .toEqual({ id: ID, expectedRevision: 3, medium: "game", title: "Red Dead Redemption 2", authors: [], details: { platforms: ["PS4"] } });
+    for (const invalid of [
+      { id: "nope", expectedRevision: 3, medium: "game", title: "x" },
+      { id: ID, expectedRevision: -1, medium: "game", title: "x" },
+      { id: ID, medium: "game", title: "x" },
+    ]) expect(() => validateUpdateWorkMetadata(invalid)).toThrow(/Work update is invalid/);
+  });
+
+  it("lists works by medium and page, within limits", () => {
+    expect(validateWorkQuery(undefined)).toBeUndefined();
+    expect(validateWorkQuery({ medium: "album", limit: 50, offset: 100, includeArchived: false })).toEqual({ medium: "album", limit: 50, offset: 100, includeArchived: false });
+    for (const invalid of [{ medium: "podcast" }, { limit: 0 }, { limit: 501 }, { offset: -1 }, { includeArchived: "yes" }, { sort: "title" }]) {
+      expect(() => validateWorkQuery(invalid)).toThrow(/Work query is invalid/);
+    }
+  });
+
+  it("links two works with a known kind and optional positive positions", () => {
+    expect(validateNewWorkLink({ kind: "contains", fromWorkId: ID, toWorkId: OTHER, season: 1, number: 10 }))
+      .toEqual({ kind: "contains", fromWorkId: ID, toWorkId: OTHER, season: 1, number: 10 });
+    expect(validateUpdateWorkLink({ id: LINK, expectedRevision: 1, kind: "adaptation", fromWorkId: ID, toWorkId: OTHER }))
+      .toEqual({ id: LINK, expectedRevision: 1, kind: "adaptation", fromWorkId: ID, toWorkId: OTHER });
+    expect(validateDeleteWorkLink({ id: LINK, expectedRevision: 2 })).toEqual({ id: LINK, expectedRevision: 2 });
+    for (const invalid of [
+      { kind: "remake", fromWorkId: ID, toWorkId: OTHER },
+      { kind: "contains", fromWorkId: ID, toWorkId: "x" },
+      { kind: "contains", fromWorkId: ID, toWorkId: OTHER, number: 0 },
+      { kind: "contains", fromWorkId: ID, toWorkId: OTHER, disc: 1.5 },
+      { kind: "contains", fromWorkId: ID, toWorkId: OTHER, extra: 1 },
+    ]) expect(() => validateNewWorkLink(invalid)).toThrow(/Work link is invalid/);
+    expect(() => validateDeleteWorkLink({ id: LINK })).toThrow(/Work link is invalid/);
+  });
+
+  it("changes a work's medium only with the preview's confirmation", () => {
+    expect(validateWorkMediumPreview(ID, "film")).toEqual({ id: ID, medium: "film" });
+    expect(validateChangeWorkMedium({ id: ID, medium: "film", expectedRevision: 4, confirmationToken: "token-1" }))
+      .toEqual({ id: ID, medium: "film", expectedRevision: 4, confirmationToken: "token-1" });
+    expect(() => validateWorkMediumPreview(ID, "podcast")).toThrow(/Medium change is invalid/);
+    expect(() => validateChangeWorkMedium({ id: ID, medium: "film", expectedRevision: 4 })).toThrow(/Medium change is invalid/);
+  });
+
+  it("sets the daily highlight's media as distinct known media", () => {
+    expect(validateDailyMedia(["book", "film"], 2)).toEqual({ media: ["book", "film"], expectedRevision: 2 });
+    for (const [media, revision] of [[["book", "book"], 1], [["podcast"], 1], ["book", 1], [["book"], -1]] as const) {
+      expect(() => validateDailyMedia(media, revision)).toThrow(/Daily media is invalid/);
+    }
+  });
+});
+
+const ID = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
+const OTHER = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
+const LINK = "7c762143-9b83-46f9-8bc7-b3d6865e048e";

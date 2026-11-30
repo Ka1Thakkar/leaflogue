@@ -1,5 +1,11 @@
 import { aiProviderName, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
+import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewWork, validateNewWorkLink, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import {
+  WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
+  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
+  WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
+} from "@leaflogue/contracts";
 import { suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
 import { ARTICLE_PREVIEW_CHANNEL, ARTICLE_SAVE_CHANNEL, ARTICLE_CANCEL_CHANNEL } from "@leaflogue/contracts";
 import { ArticleCapture } from "./article-capture";
@@ -674,6 +680,43 @@ void app.whenReady().then(async () => {
       throw new Error("Library filter is invalid");
     }
     return library.listBooks(options as { includeArchived?: boolean } | undefined);
+  });
+  // Works of every medium. Each request is checked by the shared domain rules before the library sees it.
+  const works = () => {
+    if (!library) throw new Error("Local library unavailable");
+    return library;
+  };
+  const workId = (id: unknown): WorkId => {
+    if (typeof id !== "string" || !isUuid(id)) throw new Error("Work request is invalid");
+    return id as WorkId;
+  };
+  handle(WORKS_LIST_CHANNEL, (query: unknown) => works().listWorks(validateWorkQuery(query)));
+  handle(WORKS_GET_CHANNEL, (id: unknown) => works().getWork(workId(id)));
+  handle(WORKS_CONTENTS_CHANNEL, (id: unknown) => works().getWorkContents(workId(id)));
+  handle(WORKS_CREATE_CHANNEL, (input: unknown) => works().createWork(validateNewWork(input)));
+  handle(WORKS_UPDATE_METADATA_CHANNEL, (input: unknown) => works().updateWorkMetadata(validateUpdateWorkMetadata(input)));
+  handle(WORKS_SET_STATUS_CHANNEL, (input: unknown) => works().setWorkReadingStatus(validateSetBookReadingStatus(input)));
+  handle(WORKS_PREVIEW_MEDIUM_CHANNEL, (id: unknown, medium: unknown) => {
+    const request = validateWorkMediumPreview(id, medium);
+    return works().previewWorkMediumChange(request.id, request.medium);
+  });
+  handle(WORKS_CHANGE_MEDIUM_CHANNEL, async (input: unknown) => {
+    const change = works().changeWorkMedium(validateChangeWorkMedium(input));
+    // A book that stops being a book loses its reader file link; the file itself stays where it is.
+    if (change.requiresReaderDetach) await readerStore().unlink(change.work.id);
+    return change;
+  });
+  handle(WORKS_LIST_LINKS_CHANNEL, (id: unknown, query: unknown) => {
+    if (query !== undefined && (typeof query !== "object" || query === null || Array.isArray(query))) throw new Error("Work link query is invalid");
+    return works().listWorkLinks(workId(id), query as WorkLinkQuery | undefined);
+  });
+  handle(WORKS_CREATE_LINK_CHANNEL, (input: unknown) => works().createWorkLink(validateNewWorkLink(input)));
+  handle(WORKS_UPDATE_LINK_CHANNEL, (input: unknown) => works().updateWorkLink(validateUpdateWorkLink(input)));
+  handle(WORKS_DELETE_LINK_CHANNEL, (input: unknown) => works().deleteWorkLink(validateDeleteWorkLink(input)));
+  handle(WORKS_DAILY_MEDIA_CHANNEL, () => works().getDailyMedia());
+  handle(WORKS_SET_DAILY_MEDIA_CHANNEL, (media: unknown, expectedRevision: unknown) => {
+    const request = validateDailyMedia(media, expectedRevision);
+    return works().setDailyMedia(request.media, request.expectedRevision);
   });
   handle(LIBRARY_CREATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");

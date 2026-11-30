@@ -1204,6 +1204,10 @@ export { causallySuperseded, isCanonicalUuid, isUuid, optionalText, requiredNote
 import { isCanonicalUuid, isUuid, requiredNote, requiredText } from "./validation";
 export type { ImportProvider } from "./import-providers";
 import type { ImportProvider } from "./import-providers";
+import type {
+  ChangeWorkMedium, DailyMediaSetting, DeleteWorkLink, NewWork, NewWorkLink, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
+  WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange,
+} from "./works";
 
 export interface ImportSourceProfile {
   readonly id: string;
@@ -2039,6 +2043,20 @@ export const REMOTE_CHECK_CHANNEL = "remote:check";
 export const REMOTE_INITIALIZE_CHANNEL = "remote:initialize";
 export const REMOTE_SAVE_CHANNEL = "remote:save";
 export const AI_DESCRIBE_CHANNEL = "ai:describe";
+export const WORKS_LIST_CHANNEL = "works:list";
+export const WORKS_GET_CHANNEL = "works:get";
+export const WORKS_CONTENTS_CHANNEL = "works:contents";
+export const WORKS_CREATE_CHANNEL = "works:create";
+export const WORKS_UPDATE_METADATA_CHANNEL = "works:update-metadata";
+export const WORKS_SET_STATUS_CHANNEL = "works:set-status";
+export const WORKS_PREVIEW_MEDIUM_CHANNEL = "works:preview-medium";
+export const WORKS_CHANGE_MEDIUM_CHANNEL = "works:change-medium";
+export const WORKS_LIST_LINKS_CHANNEL = "works:list-links";
+export const WORKS_CREATE_LINK_CHANNEL = "works:create-link";
+export const WORKS_UPDATE_LINK_CHANNEL = "works:update-link";
+export const WORKS_DELETE_LINK_CHANNEL = "works:delete-link";
+export const WORKS_DAILY_MEDIA_CHANNEL = "works:daily-media";
+export const WORKS_SET_DAILY_MEDIA_CHANNEL = "works:set-daily-media";
 export const AI_SAVE_CHANNEL = "ai:save";
 export const AI_SAVE_CONNECTION_CHANNEL = "ai:save-connection";
 export const AI_REMOVE_CONNECTION_CHANNEL = "ai:remove-connection";
@@ -2300,6 +2318,27 @@ export interface LeaflogueBridge {
     check(): Promise<RemoteDatabaseStatus>;
     initialize(): Promise<RemoteDatabaseStatus>;
   };
+  /**
+   * Every medium's works: books, films, shows and episodes, albums and songs,
+   * games. Desktop only for now; the web lists books until the hosted upgrade.
+   */
+  readonly works: {
+    list(query?: WorkQuery): Promise<WorkPage>;
+    get(id: WorkId): Promise<Work | undefined>;
+    getContents(id: WorkId): Promise<WorkContents | undefined>;
+    create(input: NewWork): Promise<Work>;
+    updateMetadata(input: UpdateWorkMetadata): Promise<Work>;
+    setStatus(input: SetBookReadingStatus): Promise<WorkReadingStatusChange>;
+    /** What changing the medium would drop, with the token that confirms it. */
+    previewMediumChange(id: WorkId, medium: WorkMedium): Promise<WorkMediumChangePreview>;
+    changeMedium(input: ChangeWorkMedium): Promise<WorkMediumChange>;
+    listLinks(id: WorkId, query?: WorkLinkQuery): Promise<WorkLinkPage>;
+    createLink(input: NewWorkLink): Promise<WorkLink>;
+    updateLink(input: UpdateWorkLink): Promise<WorkLink>;
+    deleteLink(input: DeleteWorkLink): Promise<void>;
+    getDailyMedia(): Promise<DailyMediaSetting>;
+    setDailyMedia(media: readonly WorkMedium[], expectedRevision: number): Promise<DailyMediaSetting>;
+  };
   readonly ai: {
     describe(): Promise<AiConfigurationSummary>;
     save(input: AiSettingsInput): Promise<AiConfigurationSummary>;
@@ -2388,6 +2427,13 @@ export const BRIDGE_CHANNELS = {
   widgets: { save: WIDGETS_SAVE_CHANNEL, delete: WIDGETS_DELETE_CHANNEL, evaluate: WIDGETS_EVALUATE_CHANNEL, export: WIDGETS_EXPORT_CHANNEL, import: WIDGETS_IMPORT_CHANNEL },
   updates: { check: UPDATES_CHECK_CHANNEL, install: UPDATES_INSTALL_CHANNEL, describe: UPDATES_DESCRIBE_CHANNEL, setAutomaticCheck: UPDATES_SET_AUTOMATIC_CHANNEL },
   remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
+  works: {
+    list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
+    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL,
+    previewMediumChange: WORKS_PREVIEW_MEDIUM_CHANNEL, changeMedium: WORKS_CHANGE_MEDIUM_CHANNEL,
+    listLinks: WORKS_LIST_LINKS_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
+    getDailyMedia: WORKS_DAILY_MEDIA_CHANNEL, setDailyMedia: WORKS_SET_DAILY_MEDIA_CHANNEL,
+  },
   ai: {
     describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
     explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,

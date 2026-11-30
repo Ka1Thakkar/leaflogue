@@ -70,6 +70,7 @@ const bridge: LeaflogueBridge = Object.freeze({
       subscribe(UPDATES_AVAILABLE_CHANNEL, (value): value is string => typeof value === "string", listener),
   }),
   remote: Object.freeze(invokers("remote")),
+  works: Object.freeze(invokers("works")),
   ai: Object.freeze(invokers("ai")),
   appearance: Object.freeze({
     ...invokers("appearance"),

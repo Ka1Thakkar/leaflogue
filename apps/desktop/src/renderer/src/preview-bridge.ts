@@ -546,6 +546,23 @@ export function installPreviewBridge(): void {
           databaseSchemaVersion: 3,
         }),
       }),
+      // The preview has one book; other media appear once the art-led screens add sample works.
+      works: Object.freeze({
+        list: async (query?: { medium?: string }) => ({ items: query?.medium && query.medium !== "book" ? [] : [{ ...previewBook, medium: "book", details: {} }], hasMore: false }),
+        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {} } : undefined,
+        getContents: async (id: string) => id === previewBook.id ? { ...previewContents, work: { ...previewBook, medium: "book", details: {} } } : undefined,
+        create: async () => { throw new Error("The preview cannot add works"); },
+        updateMetadata: async () => { throw new Error("The preview cannot edit works"); },
+        setStatus: async () => { throw new Error("The preview cannot change a status"); },
+        previewMediumChange: async () => { throw new Error("The preview cannot change a medium"); },
+        changeMedium: async () => { throw new Error("The preview cannot change a medium"); },
+        listLinks: async () => ({ items: [], hasMore: false }),
+        createLink: async () => { throw new Error("The preview cannot link works"); },
+        updateLink: async () => { throw new Error("The preview cannot link works"); },
+        deleteLink: async () => { throw new Error("The preview cannot link works"); },
+        getDailyMedia: async () => ({ media: ["book"], revision: 0 }),
+        setDailyMedia: async () => { throw new Error("The preview cannot change daily media"); },
+      }),
       remote: Object.freeze({
         describe: async () => previewRemoteConfig,
         save: async (input: { provider: "postgres"; databaseUrl: string; location: "default" | "choose" } | { provider: "convex"; deploymentUrl: string; syncKey?: string; location: "default" | "choose" }) => {

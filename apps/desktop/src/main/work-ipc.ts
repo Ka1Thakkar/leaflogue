@@ -1,0 +1,97 @@
+import { isUuid, WORK_MEDIA, type ChangeWorkMedium, type DeleteWorkLink, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
+import { normalizeWorkMetadata } from "@leaflogue/domain";
+
+/**
+ * Checks for work requests arriving from the renderer. The shared domain rules
+ * that storage also applies do the real work, so a bad request is refused here
+ * before it reaches the library, with the same messages the editor shows.
+ */
+
+const LINK_KINDS: readonly WorkLinkKind[] = ["contains", "adaptation", "same-story", "sequel", "series"];
+const MAX_PAGE = 500;
+
+const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const uuid = (value: unknown): value is string => typeof value === "string" && isUuid(value);
+const revision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+const medium = (value: unknown): value is WorkMedium => typeof value === "string" && (WORK_MEDIA as readonly string[]).includes(value);
+
+/** Split an object into the fields named here and the rest, refusing anything not allowed. */
+function only(value: unknown, allowed: readonly string[], message: string): Record<string, unknown> {
+  if (!plainObject(value) || Object.keys(value).some((key) => !allowed.includes(key))) throw new Error(message);
+  return value;
+}
+
+export function validateNewWork(value: unknown): NewWork {
+  return normalizeWorkMetadata(value);
+}
+
+export function validateUpdateWorkMetadata(value: unknown): UpdateWorkMetadata {
+  if (!plainObject(value) || !uuid(value.id) || !revision(value.expectedRevision)) throw new Error("Work update is invalid");
+  const { id, expectedRevision, ...metadata } = value;
+  return { ...normalizeWorkMetadata(metadata), id: id as WorkId, expectedRevision };
+}
+
+export function validateWorkQuery(value: unknown): WorkQuery | undefined {
+  if (value === undefined) return undefined;
+  const query = only(value, ["medium", "includeArchived", "limit", "offset"], "Work query is invalid");
+  if ((query.medium !== undefined && !medium(query.medium)) ||
+      (query.includeArchived !== undefined && typeof query.includeArchived !== "boolean") ||
+      (query.limit !== undefined && (!positive(query.limit) || query.limit > MAX_PAGE)) ||
+      (query.offset !== undefined && !revision(query.offset))) {
+    throw new Error("Work query is invalid");
+  }
+  return query as WorkQuery;
+}
+
+const LINK_FIELDS = ["kind", "fromWorkId", "toWorkId", "season", "number", "disc", "position"];
+
+function linkFields(value: Record<string, unknown>): NewWorkLink {
+  if (!LINK_KINDS.includes(value.kind as WorkLinkKind) || !uuid(value.fromWorkId) || !uuid(value.toWorkId) ||
+      ["season", "number", "disc", "position"].some((key) => value[key] !== undefined && !positive(value[key]))) {
+    throw new Error("Work link is invalid");
+  }
+  return {
+    kind: value.kind as WorkLinkKind,
+    fromWorkId: value.fromWorkId as WorkId,
+    toWorkId: value.toWorkId as WorkId,
+    ...Object.fromEntries(["season", "number", "disc", "position"].filter((key) => value[key] !== undefined).map((key) => [key, value[key]])),
+  };
+}
+
+export function validateNewWorkLink(value: unknown): NewWorkLink {
+  return linkFields(only(value, LINK_FIELDS, "Work link is invalid"));
+}
+
+export function validateUpdateWorkLink(value: unknown): UpdateWorkLink {
+  const input = only(value, ["id", "expectedRevision", ...LINK_FIELDS], "Work link is invalid");
+  if (!uuid(input.id) || !revision(input.expectedRevision)) throw new Error("Work link is invalid");
+  return { id: input.id as WorkLinkId, expectedRevision: input.expectedRevision, ...linkFields(input) };
+}
+
+export function validateDeleteWorkLink(value: unknown): DeleteWorkLink {
+  const input = only(value, ["id", "expectedRevision"], "Work link is invalid");
+  if (!uuid(input.id) || !revision(input.expectedRevision)) throw new Error("Work link is invalid");
+  return { id: input.id as WorkLinkId, expectedRevision: input.expectedRevision };
+}
+
+export function validateWorkMediumPreview(id: unknown, target: unknown): { readonly id: WorkId; readonly medium: WorkMedium } {
+  if (!uuid(id) || !medium(target)) throw new Error("Medium change is invalid");
+  return { id: id as WorkId, medium: target };
+}
+
+export function validateChangeWorkMedium(value: unknown): ChangeWorkMedium {
+  const input = only(value, ["id", "medium", "expectedRevision", "confirmationToken"], "Medium change is invalid");
+  if (!uuid(input.id) || !medium(input.medium) || !revision(input.expectedRevision) ||
+      typeof input.confirmationToken !== "string" || !input.confirmationToken || input.confirmationToken.length > 200) {
+    throw new Error("Medium change is invalid");
+  }
+  return { id: input.id as WorkId, medium: input.medium, expectedRevision: input.expectedRevision, confirmationToken: input.confirmationToken };
+}
+
+export function validateDailyMedia(media: unknown, expectedRevision: unknown): { readonly media: readonly WorkMedium[]; readonly expectedRevision: number } {
+  if (!Array.isArray(media) || !media.every(medium) || new Set(media).size !== media.length || !revision(expectedRevision)) {
+    throw new Error("Daily media is invalid");
+  }
+  return { media, expectedRevision };
+}
