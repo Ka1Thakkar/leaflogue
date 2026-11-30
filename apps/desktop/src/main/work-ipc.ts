@@ -1,4 +1,4 @@
-import { isUuid, WORK_MEDIA, type ChangeWorkMedium, type DeleteWorkLink, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
 
 /**
@@ -8,7 +8,8 @@ import { normalizeWorkMetadata } from "@leaflogue/domain";
  */
 
 const LINK_KINDS: readonly WorkLinkKind[] = ["contains", "adaptation", "same-story", "sequel", "series"];
-const MAX_PAGE = 500;
+/** The library's own page ceiling. */
+const MAX_PAGE = 200;
 
 const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const uuid = (value: unknown): value is string => typeof value === "string" && isUuid(value);
@@ -87,6 +88,14 @@ export function validateChangeWorkMedium(value: unknown): ChangeWorkMedium {
     throw new Error("Medium change is invalid");
   }
   return { id: input.id as WorkId, medium: input.medium, expectedRevision: input.expectedRevision, confirmationToken: input.confirmationToken };
+}
+
+export function validatePinQuote(value: unknown): PinQuote {
+  const input = only(value, ["workId", "highlightId", "expectedRevision"], "Pin is invalid");
+  if (!uuid(input.workId) || (input.highlightId !== null && !uuid(input.highlightId)) || !revision(input.expectedRevision)) {
+    throw new Error("Pin is invalid");
+  }
+  return { workId: input.workId as WorkId, highlightId: input.highlightId as HighlightId | null, expectedRevision: input.expectedRevision };
 }
 
 export function validateDailyMedia(media: unknown, expectedRevision: unknown): { readonly media: readonly WorkMedium[]; readonly expectedRevision: number } {

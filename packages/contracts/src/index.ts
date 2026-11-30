@@ -1205,7 +1205,7 @@ import { isCanonicalUuid, isUuid, requiredNote, requiredText } from "./validatio
 export type { ImportProvider } from "./import-providers";
 import type { ImportProvider } from "./import-providers";
 import type {
-  ChangeWorkMedium, DailyMediaSetting, DeleteWorkLink, NewWork, NewWorkLink, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
+  ChangeWorkMedium, DailyMediaSetting, DeleteWorkLink, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
   WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange,
 } from "./works";
 
@@ -2049,6 +2049,7 @@ export const WORKS_CONTENTS_CHANNEL = "works:contents";
 export const WORKS_CREATE_CHANNEL = "works:create";
 export const WORKS_UPDATE_METADATA_CHANNEL = "works:update-metadata";
 export const WORKS_SET_STATUS_CHANNEL = "works:set-status";
+export const WORKS_PIN_QUOTE_CHANNEL = "works:pin-quote";
 export const WORKS_PREVIEW_MEDIUM_CHANNEL = "works:preview-medium";
 export const WORKS_CHANGE_MEDIUM_CHANNEL = "works:change-medium";
 export const WORKS_LIST_LINKS_CHANNEL = "works:list-links";
@@ -2329,6 +2330,8 @@ export interface LeaflogueBridge {
     create(input: NewWork): Promise<Work>;
     updateMetadata(input: UpdateWorkMetadata): Promise<Work>;
     setStatus(input: SetBookReadingStatus): Promise<WorkReadingStatusChange>;
+    /** Keep one of the work's quotes at the top of its page, or clear it with null. */
+    pinQuote(input: PinQuote): Promise<Work>;
     /** What changing the medium would drop, with the token that confirms it. */
     previewMediumChange(id: WorkId, medium: WorkMedium): Promise<WorkMediumChangePreview>;
     changeMedium(input: ChangeWorkMedium): Promise<WorkMediumChange>;
@@ -2429,7 +2432,7 @@ export const BRIDGE_CHANNELS = {
   remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
   works: {
     list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
-    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL,
+    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, pinQuote: WORKS_PIN_QUOTE_CHANNEL,
     previewMediumChange: WORKS_PREVIEW_MEDIUM_CHANNEL, changeMedium: WORKS_CHANGE_MEDIUM_CHANNEL,
     listLinks: WORKS_LIST_LINKS_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
     getDailyMedia: WORKS_DAILY_MEDIA_CHANNEL, setDailyMedia: WORKS_SET_DAILY_MEDIA_CHANNEL,

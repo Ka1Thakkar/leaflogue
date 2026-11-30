@@ -1,7 +1,7 @@
 import pg from "pg";
 
 const { Client } = pg;
-export const REMOTE_SCHEMA_VERSION = 19;
+export const REMOTE_SCHEMA_VERSION = 20;
 
 /**
  * The multimedia payloads schema REMOTE_SCHEMA_VERSION stores: typed quote
@@ -612,6 +612,15 @@ const SCHEMA_VERSION_18 = `
 const SYNCED_ENTITY_TYPES_19 = "('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link', 'setting')";
 
 /** Library-wide settings that sync with last writer wins; each key has one identity everywhere. */
+/**
+ * The quote a reader keeps at the top of a work. Like every desktop, the server
+ * keeps the id even before its quote arrives and readers show it only while it
+ * names a live quote of that work.
+ */
+const SCHEMA_VERSION_20 = `
+  ALTER TABLE leaflogue.books ADD COLUMN pinned_highlight_id uuid;
+`;
+
 const SCHEMA_VERSION_19 = `
   CREATE TABLE leaflogue.library_settings (
     library_id uuid NOT NULL REFERENCES leaflogue.libraries(id) ON DELETE CASCADE,
@@ -650,4 +659,5 @@ const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 17, sql: SCHEMA_VERSION_17 },
   { version: 18, sql: SCHEMA_VERSION_18 },
   { version: 19, sql: SCHEMA_VERSION_19 },
+  { version: 20, sql: SCHEMA_VERSION_20 },
 ] as const;

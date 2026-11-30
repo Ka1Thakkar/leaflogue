@@ -128,6 +128,22 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(laptop.library.getWork(film.id)).toMatchObject({ medium: "film", details: { durationSeconds: 7_000, version: "Theatrical cut" } });
   });
 
+  it("carries a pinned quote to another device and clears it from there", async () => {
+    const laptop = device("pin-laptop");
+    const phone = device("pin-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const quote = laptop.library.createHighlight({ bookId: film.id, text: "Despite knowing the journey, I embrace it." });
+    laptop.library.pinQuote({ workId: film.id, highlightId: quote.id, expectedRevision: laptop.library.getWork(film.id)!.revision });
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.getWork(film.id)?.pinnedHighlightId).toBe(quote.id);
+
+    phone.library.pinQuote({ workId: film.id, highlightId: null, expectedRevision: phone.library.getWork(film.id)!.revision });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getWork(film.id)?.pinnedHighlightId).toBeUndefined();
+  });
+
   it("links works across devices, edits and removes the link, and drops it with a deleted work", async () => {
     const laptop = device("links-laptop");
     const phone = device("links-phone");
@@ -304,9 +320,9 @@ describe("two-device sync convergence through PostgreSQL", () => {
     // Recreate the shape of schema 14 with real rows before exercising the upgrade.
     await client.query("ALTER TABLE leaflogue.highlights DROP COLUMN location_json");
     await client.query("DROP TABLE leaflogue.work_links, leaflogue.note_tags, leaflogue.thread_notes, leaflogue.library_settings");
-    await client.query("ALTER TABLE leaflogue.books DROP COLUMN medium, DROP COLUMN release_year, DROP COLUMN details_json");
+    await client.query("ALTER TABLE leaflogue.books DROP COLUMN medium, DROP COLUMN release_year, DROP COLUMN details_json, DROP COLUMN pinned_highlight_id");
     await client.query("DELETE FROM leaflogue.schema_migrations WHERE version > 14");
-    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 19 });
+    await expect(initializePostgres("pglite://memory", () => client)).resolves.toMatchObject({ initialized: true, schemaVersion: 20 });
 
     expect((await client.query("SELECT medium, release_year, details_json FROM leaflogue.books WHERE id = $1", [book.id])).rows)
       .toEqual([{ medium: "book", release_year: null, details_json: {} }]);

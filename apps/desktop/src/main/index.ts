@@ -1,9 +1,9 @@
 import { aiProviderName, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
-import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewWork, validateNewWorkLink, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
   WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
-  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
+  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
   WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
 } from "@leaflogue/contracts";
 import { suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
@@ -696,6 +696,7 @@ void app.whenReady().then(async () => {
   handle(WORKS_CREATE_CHANNEL, (input: unknown) => works().createWork(validateNewWork(input)));
   handle(WORKS_UPDATE_METADATA_CHANNEL, (input: unknown) => works().updateWorkMetadata(validateUpdateWorkMetadata(input)));
   handle(WORKS_SET_STATUS_CHANNEL, (input: unknown) => works().setWorkReadingStatus(validateSetBookReadingStatus(input)));
+  handle(WORKS_PIN_QUOTE_CHANNEL, (input: unknown) => works().pinQuote(validatePinQuote(input)));
   handle(WORKS_PREVIEW_MEDIUM_CHANNEL, (id: unknown, medium: unknown) => {
     const request = validateWorkMediumPreview(id, medium);
     return works().previewWorkMediumChange(request.id, request.medium);

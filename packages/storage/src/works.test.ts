@@ -70,6 +70,27 @@ it("uses the existing quote and reflection pipeline on films", () => {
   expect(library.getBookContents(film.id)).toBeUndefined();
 });
 
+it("pins one of a work's own live quotes to the top of the work, and shows nothing once it is gone", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  const other = library.createWork({ medium: "film", title: "Past Lives" });
+  const quote = library.createHighlight({ bookId: film.id, text: "Despite knowing the journey, I embrace it." });
+  const elsewhere = library.createHighlight({ bookId: other.id, text: "In-yun." });
+
+  const before = library.getWork(film.id)!.revision;
+  const pinned = library.pinQuote({ workId: film.id, highlightId: quote.id, expectedRevision: before });
+  expect(pinned).toMatchObject({ pinnedHighlightId: quote.id, revision: before + 1 });
+  expect(library.getWork(film.id)?.pinnedHighlightId).toBe(quote.id);
+  expect(() => library.pinQuote({ workId: film.id, highlightId: elsewhere.id, expectedRevision: pinned.revision })).toThrow("That quote is not in this work");
+  expect(() => library.pinQuote({ workId: film.id, highlightId: quote.id, expectedRevision: before })).toThrow("changed elsewhere");
+
+  library.deleteHighlight({ id: quote.id, bookId: film.id, expectedRevision: quote.revision });
+  expect(library.getWork(film.id)?.pinnedHighlightId).toBeUndefined();
+
+  const unpinned = library.pinQuote({ workId: film.id, highlightId: null, expectedRevision: library.getWork(film.id)!.revision });
+  expect(unpinned.pinnedHighlightId).toBeUndefined();
+});
+
 it("adds a standalone reflection to tags and threads with optimistic revisions", () => {
   using library = new LocalLibrary(":memory:");
   const film = library.createWork({ medium: "film", title: "Arrival" });
@@ -177,6 +198,30 @@ describe("work metadata sync (provider confirmed)", () => {
       highlight: { ...(sent as { highlight: object }).highlight, location: { version: 1, kind: "time", at: 800 } } } as never;
     expect(ledger.applyIncomingSyncedChange({ change: incoming, sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) })).toBe("applied");
     expect(library.getWorkContents(film.id)?.highlights).toEqual([expect.objectContaining({ id: quote.id, location: { version: 1, kind: "time", at: 800 } })]);
+  });
+
+  it("sends a pinned quote with its work, and shows another device's pin once that quote arrives", () => {
+    using library = new LocalLibrary(":memory:");
+    const ledger = library.syncLedgerFor(capable);
+    ledger.bootstrapSync(cursor(0));
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const quote = library.createHighlight({ bookId: film.id, text: "Despite knowing the journey, I embrace it." });
+    library.pinQuote({ workId: film.id, highlightId: quote.id, expectedRevision: library.getWork(film.id)!.revision });
+    const root = ledger.resolvePendingSyncChanges(100).changes.find(({ change }) => change.entityType === "book")?.change;
+    expect(root).toMatchObject({ work: { medium: "film", pinnedHighlightId: quote.id } });
+
+    using replica = new LocalLibrary(":memory:");
+    const replicaLedger = replica.syncLedgerFor(capable);
+    replicaLedger.bootstrapSync(cursor(0));
+    const id = "f0000000-0000-4000-8000-0000000000bb";
+    const pin = "a0000000-0000-4000-8000-0000000000bb";
+    expect(replicaLedger.applyIncomingSyncedChange({ change: filmRoot(id, 1, { medium: "film", details: {}, pinnedHighlightId: pin }), sequence: 1, expectedCursor: cursor(0), nextCursor: cursor(1) }))
+      .toBe("applied");
+    expect(replica.getWork(id as never)?.pinnedHighlightId).toBeUndefined();
+    const highlight = { entityType: "highlight", operation: "upsert", deviceId: remoteDevice, deviceRevision: 2, tagIds: [],
+      highlight: { id: pin, bookId: id, text: "Despite knowing the journey, I embrace it.", archived: false, createdAt: 2, updatedAt: 2, revision: 1 } } as never;
+    expect(replicaLedger.applyIncomingSyncedChange({ change: highlight, sequence: 2, expectedCursor: cursor(1), nextCursor: cursor(2) })).toBe("applied");
+    expect(replica.getWork(id as never)?.pinnedHighlightId).toBe(pin);
   });
 
   it("applies an incoming film, and refuses it on a ledger whose provider cannot store work metadata", () => {

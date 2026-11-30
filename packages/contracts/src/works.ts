@@ -22,6 +22,8 @@ export type SyncedWorkFields = {
     readonly medium: M;
     readonly releaseYear?: number;
     readonly details: WorkDetailsByMedium[M];
+    /** The pinned quote's id. It may arrive before the quote does; readers show it once it is live. */
+    readonly pinnedHighlightId?: import("./index").HighlightId;
   }
 }[WorkMedium];
 
@@ -46,7 +48,17 @@ export type NewWork<M extends WorkMedium = WorkMedium> = {
   }
 }[M];
 
-type WorkIdentity = Pick<Book, "id" | "archived" | "createdAt" | "updatedAt" | "revision" | "highlightCount">;
+type WorkIdentity = Pick<Book, "id" | "archived" | "createdAt" | "updatedAt" | "revision" | "highlightCount"> & {
+  /** The quote the reader keeps at the top of the work; present only while it is a live quote of this work. */
+  readonly pinnedHighlightId?: import("./index").HighlightId;
+};
+
+/** Pin one of the work's quotes, or clear the pin with null. */
+export interface PinQuote {
+  readonly workId: WorkId;
+  readonly highlightId: import("./index").HighlightId | null;
+  readonly expectedRevision: number;
+}
 export type Work<M extends WorkMedium = WorkMedium> = {
   [K in M]: WorkIdentity & WorkMetadata<K> & (K extends ChildWorkMedium
     ? { readonly status?: never; readonly completedOn?: never }
@@ -114,6 +126,7 @@ export interface WorkRepository {
   changeWorkMedium(input: ChangeWorkMedium): WorkMediumChange;
   updateWorkMetadata(input: UpdateWorkMetadata): Work;
   setWorkReadingStatus(input: import("./index").SetBookReadingStatus): WorkReadingStatusChange;
+  pinQuote(input: PinQuote): Work;
   getWork(id: WorkId): Work | undefined;
   getWorkContents(id: WorkId): WorkContents | undefined;
   listWorks(query?: WorkQuery): WorkPage;

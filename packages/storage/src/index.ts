@@ -71,7 +71,7 @@ import type {
   UpdateHighlight,
   UpdateNote,
   UpdateTag,
-  UpdateThread, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId, WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange, WorkRepository
+  UpdateThread, UpdateWorkLink, UpdateWorkMetadata, PinQuote, Work, WorkContents, WorkId, WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange, WorkRepository
 } from "@leaflogue/contracts";
 import {
   isUuid,
@@ -312,6 +312,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   createWork(input: NewWork): Work { return this.#works.createWork(input); }
   getWork(id: WorkId): Work | undefined { return this.#works.getWork(id); }
+  pinQuote(input: PinQuote): Work { return this.#works.pinQuote(input); }
   getWorkContents(id: WorkId): WorkContents | undefined {
     const work = this.getWork(id);
     return work ? { work, ...readAnnotations(this.#database, id) } : undefined;

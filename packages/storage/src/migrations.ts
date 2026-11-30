@@ -1348,6 +1348,12 @@ export const migrations: readonly Migration[] = [
     sql: `ALTER TABLE import_sources ADD COLUMN retired INTEGER NOT NULL DEFAULT 0 CHECK (retired IN (0, 1));
       CREATE INDEX import_sources_active ON import_sources(provider, retired, updated_at DESC);`,
   },
+  {
+    version: 24,
+    // The quote a reader keeps at the top of a work. It is shown only while that quote is a live
+    // quote of the work, so deleting the quote never has to reach back and edit the work.
+    sql: "ALTER TABLE books ADD COLUMN pinned_highlight_id TEXT CHECK (pinned_highlight_id IS NULL OR length(pinned_highlight_id) = 36);",
+  },
 ];
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0;

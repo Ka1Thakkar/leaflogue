@@ -1,4 +1,4 @@
-import type { NewWork, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
+import type { HighlightId, NewWork, PinQuote, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
 import { requireRevision, type ReadingStatusEventId, type SetBookReadingStatus, type UpdateBookMetadata, type UpdateWorkMetadata, type WorkMetadata, type WorkReadingStatusChange } from "@leaflogue/contracts";
 import { getWorkAdapter, normalizeBookMetadata, normalizeWorkDetails, normalizeWorkMetadata, type NormalizedBookMetadata } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
@@ -11,7 +11,16 @@ interface WorkRow extends BookRow {
   medium: string;
   release_year: number | null;
   details_json: string;
+  /** The pin, kept only when it still names a live quote of this work. */
+  live_pin: string | null;
 }
+
+/** Works read with their pin resolved: a pin whose quote was deleted or moved simply is not shown. */
+const workSelect = bookSelect.replace(" FROM books", `,
+  (SELECT highlights.id FROM highlights
+   WHERE highlights.id = books.pinned_highlight_id AND highlights.book_id = books.id AND highlights.deleted = 0)
+  AS live_pin
+  FROM books`);
 
 /** One live book per ISBN-13, whether it is being created or edited. Call inside the write transaction. */
 export function requireUniqueIsbn(database: DatabaseSync, isbn13: string | undefined, excludingId = ""): void {
@@ -121,8 +130,23 @@ export class LocalWorks  {
     }
   }
 
+  pinQuote(input: PinQuote): Work {
+    requireRevision(input.expectedRevision, "Work");
+    writeTransaction(this.database, () => {
+      if (input.highlightId !== null && !this.database.prepare(
+        "SELECT 1 FROM highlights WHERE id = ? AND book_id = ? AND deleted = 0",
+      ).get(input.highlightId, input.workId)) throw new Error("That quote is not in this work");
+      const updated = this.database.prepare(
+        `UPDATE books SET pinned_highlight_id = ?, updated_at = ?, revision = revision + 1
+         WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL`,
+      ).run(input.highlightId, Date.now(), input.workId, input.expectedRevision);
+      if (updated.changes !== 1) throw new Error("Work changed elsewhere or no longer exists");
+    });
+    return this.getWork(input.workId)!;
+  }
+
   getWork(id: WorkId): Work | undefined {
-    const row = this.database.prepare(`${bookSelect} WHERE books.id = ? AND books.deleted_at IS NULL`).get(id) as WorkRow | undefined;
+    const row = this.database.prepare(`${workSelect} WHERE books.id = ? AND books.deleted_at IS NULL`).get(id) as WorkRow | undefined;
     return row ? this.mapWork(row) : undefined;
   }
 
@@ -134,7 +158,7 @@ export class LocalWorks  {
     }
     const medium = query.medium === undefined ? undefined : getWorkAdapter(query.medium).medium;
     const rows = this.database.prepare(
-      `${bookSelect} WHERE books.deleted_at IS NULL ${query.includeArchived ? "" : "AND books.archived = 0"}
+      `${workSelect} WHERE books.deleted_at IS NULL ${query.includeArchived ? "" : "AND books.archived = 0"}
        ${medium ? "AND books.medium = ?" : ""} ORDER BY books.updated_at DESC, books.id LIMIT ? OFFSET ?`,
     ).all(...(medium ? [medium] : []), limit + 1, offset) as unknown as WorkRow[];
     return { items: rows.slice(0, limit).map((row) => this.mapWork(row)), hasMore: rows.length > limit };
@@ -144,6 +168,7 @@ export class LocalWorks  {
     const policy = getWorkAdapter(row.medium);
     const { publisher, series, seriesNumber, isbn13, status, completedOn, ...base } = mapBook(row);
     return { ...base, medium: policy.medium,
+      ...(row.live_pin ? { pinnedHighlightId: row.live_pin as HighlightId } : {}),
       ...(row.release_year === null ? {} : { releaseYear: row.release_year }),
       details: normalizeWorkDetails(policy.medium, JSON.parse(row.details_json)),
       ...(policy.medium === "book" ? { ...(publisher ? { publisher } : {}), ...(series ? { series } : {}),

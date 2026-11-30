@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewWork, validateNewWorkLink, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 
 describe("work requests from the renderer", () => {
   it("accepts a new work in its medium's shape, normalized, and refuses fields its medium lacks", () => {
@@ -30,7 +30,7 @@ describe("work requests from the renderer", () => {
   it("lists works by medium and page, within limits", () => {
     expect(validateWorkQuery(undefined)).toBeUndefined();
     expect(validateWorkQuery({ medium: "album", limit: 50, offset: 100, includeArchived: false })).toEqual({ medium: "album", limit: 50, offset: 100, includeArchived: false });
-    for (const invalid of [{ medium: "podcast" }, { limit: 0 }, { limit: 501 }, { offset: -1 }, { includeArchived: "yes" }, { sort: "title" }]) {
+    for (const invalid of [{ medium: "podcast" }, { limit: 0 }, { limit: 201 }, { offset: -1 }, { includeArchived: "yes" }, { sort: "title" }]) {
       expect(() => validateWorkQuery(invalid)).toThrow(/Work query is invalid/);
     }
   });
@@ -57,6 +57,14 @@ describe("work requests from the renderer", () => {
       .toEqual({ id: ID, medium: "film", expectedRevision: 4, confirmationToken: "token-1" });
     expect(() => validateWorkMediumPreview(ID, "podcast")).toThrow(/Medium change is invalid/);
     expect(() => validateChangeWorkMedium({ id: ID, medium: "film", expectedRevision: 4 })).toThrow(/Medium change is invalid/);
+  });
+
+  it("pins a quote, or clears the pin, by ids and the revision the reader saw", () => {
+    expect(validatePinQuote({ workId: ID, highlightId: OTHER, expectedRevision: 2 })).toEqual({ workId: ID, highlightId: OTHER, expectedRevision: 2 });
+    expect(validatePinQuote({ workId: ID, highlightId: null, expectedRevision: 3 })).toEqual({ workId: ID, highlightId: null, expectedRevision: 3 });
+    for (const invalid of [{ workId: ID, expectedRevision: 2 }, { workId: ID, highlightId: "x", expectedRevision: 2 }, { workId: ID, highlightId: null, expectedRevision: 2, extra: 1 }]) {
+      expect(() => validatePinQuote(invalid)).toThrow(/Pin is invalid/);
+    }
   });
 
   it("sets the daily highlight's media as distinct known media", () => {

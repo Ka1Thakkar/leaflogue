@@ -190,6 +190,7 @@ interface SyncedStateRow extends Record<string, unknown> {
   tag_ids?: unknown;
   thread_ids?: unknown;
   status_events?: unknown;
+  pinned_highlight_id?: string | null;
 }
 
 /** PostgreSQL keeps its whole change history, so its cursor generation never advances. */
@@ -214,7 +215,7 @@ function syncedStateQuery(entityType: Exclude<SyncEntityType, "daily-selection">
 
 const SYNCED_STATE_QUERIES = {
   book: syncedStateQuery("book", "books", `entity.title, entity.authors, entity.metadata, entity.status, entity.archived,
-      entity.medium, entity.release_year, entity.details_json,
+      entity.medium, entity.release_year, entity.details_json, entity.pinned_highlight_id::text AS pinned_highlight_id,
       entity.completed_on::text AS completed_on,
       (SELECT coalesce(jsonb_agg(links.collection_id ORDER BY links.collection_id), '[]'::jsonb)
        FROM leaflogue.collection_books AS links
@@ -451,19 +452,20 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       if (stored && stored.medium !== medium) await this.#conformSyncedWork(entityId, stored.medium, medium);
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.books
-          (library_id, id, title, authors, metadata, status, archived, completed_on, medium, release_year, details_json, revision, created_at, updated_at)
-        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10, $11::jsonb, 1, now(), now())
+          (library_id, id, title, authors, metadata, status, archived, completed_on, medium, release_year, details_json, pinned_highlight_id, revision, created_at, updated_at)
+        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9, $10, $11::jsonb, $12, 1, now(), now())
         ON CONFLICT (library_id, id) DO UPDATE
           SET title = excluded.title, authors = excluded.authors, metadata = excluded.metadata,
               status = excluded.status, archived = excluded.archived, medium = excluded.medium,
               release_year = excluded.release_year, details_json = excluded.details_json,
+              pinned_highlight_id = excluded.pinned_highlight_id,
               completed_on = excluded.completed_on, deleted_at = NULL,
               revision = leaflogue.books.revision + 1, updated_at = now()
         RETURNING revision
       `, [
         this.#libraryId, entityId, title, JSON.stringify(authors), JSON.stringify(details),
         change.book.status, change.book.archived, completedOn ?? null,
-        medium, work?.releaseYear ?? null, JSON.stringify(work?.details ?? {}),
+        medium, work?.releaseYear ?? null, JSON.stringify(work?.details ?? {}), work?.pinnedHighlightId ?? null,
       ]);
       const revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced book could not be written");
@@ -2572,8 +2574,9 @@ function syncedChangeFromState(
     const book = mapBook(row as unknown as BookRow);
     const details = row.details_json === undefined ? {} : parseObject(row.details_json, "Stored work details are invalid");
     const releaseYear = row.release_year ?? undefined;
-    const work = includesSyncedWorkFields(row.medium, releaseYear, details)
-      ? normalizeSyncedWork(book, { medium: row.medium, releaseYear, details }) : undefined;
+    const pinnedHighlightId = row.pinned_highlight_id ?? undefined;
+    const work = includesSyncedWorkFields(row.medium, releaseYear, details, pinnedHighlightId)
+      ? normalizeSyncedWork(book, { medium: row.medium, releaseYear, details, ...(pinnedHighlightId ? { pinnedHighlightId } : {}) }) : undefined;
     return {
       entityType, operation: "upsert", ...claim, book, ...(work ? { work } : {}),
       collectionIds: requireSyncIds(row.collection_ids, "Book collection membership") as CollectionId[],

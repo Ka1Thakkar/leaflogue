@@ -554,6 +554,7 @@ export function installPreviewBridge(): void {
         create: async () => { throw new Error("The preview cannot add works"); },
         updateMetadata: async () => { throw new Error("The preview cannot edit works"); },
         setStatus: async () => { throw new Error("The preview cannot change a status"); },
+        pinQuote: async () => { throw new Error("The preview cannot pin a quote"); },
         previewMediumChange: async () => { throw new Error("The preview cannot change a medium"); },
         changeMedium: async () => { throw new Error("The preview cannot change a medium"); },
         listLinks: async () => ({ items: [], hasMore: false }),

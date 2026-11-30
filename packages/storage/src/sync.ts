@@ -269,12 +269,15 @@ export class LocalSync {
     const claim = { deviceId: writer.device_id, deviceRevision: current.revision };
     let change: SyncedChange;
     if (type === "book") {
-      const row = current as BookRow & { deleted_at: number | null; medium: string; release_year: number | null; details_json: string };
+      const row = current as BookRow & { deleted_at: number | null; medium: string; release_year: number | null; details_json: string; pinned_highlight_id: string | null };
       const organization = row.deleted_at === null ? this.#getBookOrganization(row.id as BookId) : undefined;
       const book = mapBook(row);
       const details = JSON.parse(row.details_json) as object;
-      const work = includesSyncedWorkFields(row.medium, row.release_year ?? undefined, details)
-        ? normalizeSyncedWork(book, { medium: row.medium, ...(row.release_year === null ? {} : { releaseYear: row.release_year }), details })
+      const work = includesSyncedWorkFields(row.medium, row.release_year ?? undefined, details, row.pinned_highlight_id)
+        ? normalizeSyncedWork(book, {
+          medium: row.medium, ...(row.release_year === null ? {} : { releaseYear: row.release_year }), details,
+          ...(row.pinned_highlight_id ? { pinnedHighlightId: row.pinned_highlight_id } : {}),
+        })
         : undefined;
       const statusEvents = row.deleted_at === null ? this.#database.prepare(
         `SELECT id, book_id, status, source, changed_at, completed_on, book_revision
@@ -654,26 +657,28 @@ export class LocalSync {
     if (stored && stored.medium !== medium) conformWorkToMedium(this.#database, entityId as BookId, stored.medium, medium, now);
     const releaseYear = work?.releaseYear ?? null;
     const details = JSON.stringify(work?.details ?? {});
+    // Kept even when its quote has not arrived yet; reads show it once the quote is live.
+    const pinnedHighlightId = work?.pinnedHighlightId ?? null;
     const revision = replicaRevision(current?.revision, change.deviceRevision, change.book.revision);
     if (current) {
       this.#database.prepare(
         `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?,
            series_number = ?, language = ?, isbn13 = ?, cover_url = ?, status = ?, completed_on = ?,
-           archived = ?, medium = ?, release_year = ?, details_json = ?, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
+           archived = ?, medium = ?, release_year = ?, details_json = ?, pinned_highlight_id = ?, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
       ).run(metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
         metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
         metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0, medium, releaseYear, details,
-        now, revision, entityId);
+        pinnedHighlightId, now, revision, entityId);
     } else {
       this.#database.prepare(
         `INSERT INTO books
           (id, title, authors_json, description, publisher, series, series_number, language, isbn13, cover_url,
-           status, completed_on, archived, medium, release_year, details_json, created_at, updated_at, revision)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           status, completed_on, archived, medium, release_year, details_json, pinned_highlight_id, created_at, updated_at, revision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(entityId, metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
         metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
         metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0,
-        medium, releaseYear, details, validIncomingEpoch(change.book.createdAt), now, revision);
+        medium, releaseYear, details, pinnedHighlightId, validIncomingEpoch(change.book.createdAt), now, revision);
     }
     this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'book' AND entity_id = ?").run(entityId);
     this.#database.prepare("DELETE FROM collection_books WHERE book_id = ?").run(entityId);

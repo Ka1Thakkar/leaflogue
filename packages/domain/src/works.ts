@@ -1,4 +1,4 @@
-import { WORK_MEDIA, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
 import { normalizeLibraryMetadata } from "./book-metadata";
 
 function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly WorkStatusOption[] {
@@ -133,8 +133,11 @@ export function normalizeWorkDetails(medium: WorkMedium, input: unknown): import
 export function normalizeSyncedWork(book: Book, value: unknown): SyncedWorkFields {
   const input = record(value, "Synced work");
   const { medium, statuses } = getWorkAdapter(input.medium);
-  if (Object.keys(input).some((key) => key !== "medium" && key !== "releaseYear" && key !== "details")) {
+  if (Object.keys(input).some((key) => key !== "medium" && key !== "releaseYear" && key !== "details" && key !== "pinnedHighlightId")) {
     throw new Error("Synced work contains unsupported fields");
+  }
+  if (input.pinnedHighlightId !== undefined && (typeof input.pinnedHighlightId !== "string" || !isUuid(input.pinnedHighlightId))) {
+    throw new Error("Synced work pin is invalid");
   }
   if (medium !== "book" && (book.publisher !== undefined || book.series !== undefined ||
       book.seriesNumber !== undefined || book.isbn13 !== undefined)) {
@@ -144,10 +147,14 @@ export function normalizeSyncedWork(book: Book, value: unknown): SyncedWorkField
   if (!statusAllowed || (book.status !== "finished" && book.completedOn !== undefined)) throw new Error("Synced work status is invalid");
   const releaseYear = normalizeReleaseYear(input.releaseYear);
   const details = normalizeWorkDetails(medium, input.details);
-  return { medium, ...(releaseYear !== undefined ? { releaseYear } : {}), details } as SyncedWorkFields;
+  return {
+    medium, ...(releaseYear !== undefined ? { releaseYear } : {}), details,
+    ...(typeof input.pinnedHighlightId === "string" ? { pinnedHighlightId: input.pinnedHighlightId } : {}),
+  } as SyncedWorkFields;
 }
 
 /** Plain books still fit the existing root payload while transport rollout is staged. */
-export function includesSyncedWorkFields(medium: unknown, releaseYear: unknown, details: object): boolean {
-  return (medium !== undefined && medium !== "book") || releaseYear !== undefined || Object.keys(details).length > 0;
+export function includesSyncedWorkFields(medium: unknown, releaseYear: unknown, details: object, pinnedHighlightId?: unknown): boolean {
+  return (medium !== undefined && medium !== "book") || releaseYear !== undefined || Object.keys(details).length > 0 ||
+    (pinnedHighlightId !== undefined && pinnedHighlightId !== null);
 }

@@ -31,6 +31,7 @@ export function createWorks(library: LeaflogueBridge["library"]): LeaflogueBridg
     create: () => later("Adding works"),
     updateMetadata: () => later("Editing works"),
     setStatus: () => later("Changing a status"),
+    pinQuote: () => later("Pinning a quote"),
     previewMediumChange: () => later("Changing a medium"),
     changeMedium: () => later("Changing a medium"),
     listLinks: async () => ({ items: [], hasMore: false }),
