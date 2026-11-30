@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Book, BookId, LeaflogueBridge } from "@leaflogue/contracts";
+import type { Book, BookId, LeaflogueBridge, WorkQuery } from "@leaflogue/contracts";
 import { LibraryPage } from "./Library";
 import { ImportDialogProvider } from "./shared";
 
@@ -19,7 +19,11 @@ beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const books: Book[] = Array.from({ length: 125 }, (_, i) => ({ id: `book-${i}` as BookId, title: `Book ${String(i).padStart(3, '0')}`, authors: [], status: i === 124 ? 'reading' : 'unread', archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 }));
   Object.defineProperty(window, 'leaflogue', { configurable: true, value: {
-    library: { listBooks: vi.fn().mockResolvedValue(books), findDuplicates: vi.fn().mockResolvedValue({ books: [] }) },
+    library: { findDuplicates: vi.fn().mockResolvedValue({ books: [] }) },
+    works: { list: vi.fn().mockImplementation(async ({ limit = 50, offset = 0 }: WorkQuery = {}) => ({
+      items: books.slice(offset, offset + limit).map((book) => ({ ...book, medium: 'book', details: {} })),
+      hasMore: offset + limit < books.length,
+    })) },
     organization: { listCollections: vi.fn().mockResolvedValue([]), listTags: vi.fn().mockResolvedValue([]), getBook: vi.fn().mockResolvedValue(undefined) },
     dashboards: { describe: vi.fn().mockRejectedValue(new Error('unavailable')) },
     statistics: { get: vi.fn().mockRejectedValue(new Error('unavailable')) },

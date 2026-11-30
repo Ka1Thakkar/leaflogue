@@ -1,7 +1,7 @@
 import { MultiSelect, type MultiSelectProps } from "@leaflogue/ui";
-import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
-import type { Book, ReadingStatus, ResolvedCoverImage } from "@leaflogue/contracts";
+import type { Book, ReadingStatus, ResolvedCoverImage, WorkMedium } from "@leaflogue/contracts";
 import { MarkdownText, PlainText } from "./MarkdownText";
 import { useModalDialog } from "./dismiss";
 import styles from "./knowledge.module.css";
@@ -199,9 +199,17 @@ export function Dialog({
   );
 }
 
-export function Cover({ book, onAccent }: {
-  readonly book: Pick<Book, "title" | "authors" | "coverUrl">;
-  readonly onAccent?: (accent: string | undefined) => void;
+/** A cover's art and accent as the custom properties the art-led styles read (`--art`, `--tint`). */
+export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | undefined {
+  if (!art) return undefined;
+  return { "--art": `url(${JSON.stringify(art.url)})`, ...(art.accent ? { "--tint": art.accent } : {}) } as CSSProperties;
+}
+
+/** A work's cover, framed by its medium: a print for films, a sleeve and record for albums, a case for games. */
+export function Cover({ book, onArt }: {
+  readonly book: Pick<Book, "title" | "authors" | "coverUrl"> & { readonly medium?: WorkMedium };
+  /** The resolved art and its accent, for a page to tint itself with; undefined while there is none. Pass a stable callback. */
+  readonly onArt?: (art: ResolvedCoverImage | undefined) => void;
 }) {
   const [resolved, setResolved] = useState<ResolvedCoverImage>();
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
@@ -225,7 +233,7 @@ export function Cover({ book, onAccent }: {
     let active = true;
     let pending = false;
     setResolved(undefined);
-    onAccent?.(undefined);
+    onArt?.(undefined);
     if (!book.coverUrl || !visible) return () => { active = false; };
     const requestId = crypto.randomUUID();
     pending = true;
@@ -233,26 +241,28 @@ export function Cover({ book, onAccent }: {
       pending = false;
       if (!active || !cover) return;
       setResolved(cover);
-      onAccent?.(cover.accent);
+      onArt?.(cover);
     }, () => { pending = false; });
     return () => {
       active = false;
       if (pending) void window.leaflogue.covers.cancel(requestId).catch(() => undefined);
     };
-  }, [book.coverUrl, onAccent, visible]);
+  }, [book.coverUrl, onArt, visible]);
   return (
-    <div ref={coverElement} className={`ll-book-cover ${styles.cover}`}>
-      {resolved ? (
-        <img src={resolved.url} alt={`Cover of ${book.title}`} onError={() => {
-          setResolved(undefined);
-          onAccent?.(undefined);
-        }} />
-      ) : (
-        <div className={`ll-book-placeholder ${styles.cloth}`}>
-          <span className="font-reader">{book.title}</span>
-          <small>{authorsLabel(book.authors)}</small>
-        </div>
-      )}
+    <div ref={coverElement} className={`ll-book-cover ${styles.cover}`} data-medium={book.medium ?? "book"}>
+      <div className={styles.coverFace}>
+        {resolved ? (
+          <img src={resolved.url} alt={`Cover of ${book.title}`} onError={() => {
+            setResolved(undefined);
+            onArt?.(undefined);
+          }} />
+        ) : (
+          <div className={`ll-book-placeholder ${styles.cloth}`}>
+            <span className="font-reader">{book.title}</span>
+            <small>{authorsLabel(book.authors)}</small>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

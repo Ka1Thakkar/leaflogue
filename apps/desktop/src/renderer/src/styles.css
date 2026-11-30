@@ -353,6 +353,10 @@ textarea.ll-field {
 }
 .ll-dialog::backdrop { background: color-mix(in srgb, var(--ink) 60%, transparent); }
 
+/* Artwork setting: how strongly a work's art washes the surfaces behind it. */
+:root { --art-strength: 0.3; }
+:root[data-artwork="immersive"] { --art-strength: 0.6; }
+
 .ll-book-cover {
   aspect-ratio: 2 / 3;
   width: 100%;

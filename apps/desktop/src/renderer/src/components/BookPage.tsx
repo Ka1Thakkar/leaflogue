@@ -5,7 +5,7 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Archive, ArchiveRestore, Trash2, GitMerge, MoreHorizontal, Pencil, RotateCcw, StickyNote } from "../components/icons";
-import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, HighlightId, LibraryBookStatistics, LibraryStatistics, ReadingStatus, ReadingStatusEvent, Tag, TagId } from "@leaflogue/contracts";
+import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, HighlightId, LibraryBookStatistics, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, TagId } from "@leaflogue/contracts";
 import { Bars, Panel, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
 import { href, navigate } from "../router";
@@ -86,6 +86,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const [passagesVersion, setPassagesVersion] = useState(0);
   const [metadataSource, setMetadataSource] = useState<BookMetadataSource>();
   const [bookAccent, setBookAccent] = useState<string>();
+  const showArt = useCallback((art: ResolvedCoverImage | undefined) => setBookAccent(art?.accent), []);
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   useEffect(() => {
     let active = true;
@@ -313,7 +314,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       style={bookAccent ? { "--book-accent": bookAccent } as CSSProperties : undefined}
     >
       <section className={`ui-panel ${sheet.hero}`} aria-label="About this book">
-        <div className={sheet.heroCover}><Cover book={book} onAccent={setBookAccent} /></div>
+        <div className={sheet.heroCover}><Cover book={book} onArt={showArt} /></div>
         <div className={sheet.heroText}>
           <span className="ui-label" data-tone={book.status === "finished" && !book.archived ? "good" : undefined}>{book.archived ? "Archived" : statusLabel(book.status)}{book.status === "finished" && book.completedOn ? ` · ${formatDate(book.completedOn)}` : ""}</span>
           <h1 className={sheet.title}>{book.title}</h1>

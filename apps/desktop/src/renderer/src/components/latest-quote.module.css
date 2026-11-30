@@ -1,0 +1,71 @@
+.spot {
+  --spot-tint: var(--tint, var(--ui-mark));
+  position: relative;
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: 32px;
+  align-items: center;
+  padding: 24px 24px 24px 32px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-panel) 60%, transparent);
+  overflow: hidden;
+  isolation: isolate;
+}
+/* The cover's art, blurred behind the band and darkened toward the text. */
+.spot::before {
+  content: ""; position: absolute; inset: -60px; z-index: -2;
+  background: var(--art, none) center / cover;
+  filter: blur(50px) saturate(1.3);
+  opacity: var(--art-strength);
+  transition: opacity 0.4s;
+}
+.spot::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ui-bg) 25%, transparent), color-mix(in srgb, var(--ui-bg) 65%, transparent));
+}
+/* Without transparency, a flat band of the cover's colour stands in for the wash. */
+@media (prefers-reduced-transparency: reduce) {
+  .spot::before { background: color-mix(in srgb, var(--spot-tint) 16%, var(--ui-panel)); filter: none; opacity: 1; inset: 0; }
+  .spot::after { display: none; }
+}
+.cover { display: block; color: inherit; filter: drop-shadow(0 14px 24px rgb(0 0 0 / 0.35)); transition: transform 0.25s; }
+.cover:hover, .cover:focus-visible { transform: translateY(-3px); }
+.body { display: grid; gap: 12px; min-width: 0; }
+.eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--spot-tint) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spot-tint) 35%, transparent);
+  color: var(--ui-text);
+  font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
+  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+}
+.quote {
+  margin: 0;
+  max-width: 46ch;
+  padding-left: 18px;
+  border-left: 3px solid var(--spot-tint);
+  font-size: clamp(18px, 1.8vw, 24px);
+  line-height: 1.35;
+  text-wrap: balance;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+.cite { margin: 0; padding-left: 21px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.recent { display: grid; gap: 10px; align-self: stretch; align-content: center; }
+.recent button { width: 40px; padding: 0; border: 0; background: none; opacity: 0.55; cursor: pointer; transition: opacity 0.2s, transform 0.2s; }
+.recent button:hover { opacity: 0.9; }
+.recent button[aria-pressed="true"] { opacity: 1; transform: translateX(-4px); }
+/* A thumbnail is too small for a placeholder's lettering. */
+.recent :global(.ll-book-placeholder) > * { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .cover, .recent button { transition: none; } }
+
+@media (max-width: 720px) {
+  .spot { grid-template-columns: 84px minmax(0, 1fr); gap: 16px 20px; padding: 16px; }
+  .recent { grid-column: 1 / -1; display: flex; }
+  .recent button[aria-pressed="true"] { transform: translateY(-3px); }
+}

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BookId, CollectionId, HighlightId, TagId, ThreadId } from "@leaflogue/contracts";
+import type { BookId, CollectionId, HighlightId, TagId, ThreadId, WorkId } from "@leaflogue/contracts";
 
 /**
  * In-document routes. Hash navigation never leaves the packaged page, so the
@@ -9,6 +9,7 @@ import type { BookId, CollectionId, HighlightId, TagId, ThreadId } from "@leaflo
 export type Route =
   | { readonly name: "library"; readonly collectionId?: CollectionId; readonly tagId?: TagId }
   | { readonly name: "book"; readonly bookId: BookId; readonly highlightId?: HighlightId; readonly mergeWith?: BookId }
+  | { readonly name: "work"; readonly workId: WorkId }
   | { readonly name: "highlights"; readonly search?: string; readonly tagId?: TagId; readonly bookId?: BookId }
   | { readonly name: "threads" }
   | { readonly name: "thread"; readonly threadId: ThreadId }
@@ -34,6 +35,7 @@ export function parseRoute(hash: string): Route {
       ...(mergeWith && UUID.test(mergeWith) && mergeWith !== parts[1] ? { mergeWith: mergeWith as BookId } : {}),
     };
   }
+  if (parts[0] === "works" && parts[1] && UUID.test(parts[1])) return { name: "work", workId: parts[1] as WorkId };
   if (parts[0] === "highlights") {
     const params = new URLSearchParams(query);
     const search = params.get("q")?.trim().slice(0, 200);
@@ -76,6 +78,8 @@ export const href = {
     return `#/library${query ? `?${query}` : ""}`;
   },
   book: (bookId: BookId, highlightId?: HighlightId) => `#/library/${bookId}${highlightId ? `?highlight=${highlightId}` : ""}`,
+  /** The page of a film, show, album, song or game. Books keep their own page. */
+  work: (workId: WorkId) => `#/works/${workId}`,
   /** A book page with its merge panel open on another copy. */
   mergeBooks: (bookId: BookId, otherId: BookId) => `#/library/${bookId}?merge=${otherId}`,
   /** Highlights, optionally opened on a search for these words, or narrowed to a tag or a book. */

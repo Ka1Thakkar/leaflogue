@@ -9,6 +9,7 @@ import { HostContext, hostOf } from "./host";
 import { HighlightsPage } from "./components/Highlights";
 import { ConflictsPage, ImportNotifications, ImportTool, type ImportRecord } from "./components/Imports";
 import { BookPage } from "./components/BookPage";
+import { WorkPage } from "./components/WorkPage";
 import { LibraryPage } from "./components/Library";
 import { SettingsPage } from "./components/Settings";
 import { SyncConflictsPage } from "./components/SyncConflicts";
@@ -23,7 +24,7 @@ import { CommandRegistryProvider } from "./palette/commands";
 
 
 const links = [
-  { href: href.library(), label: "Library", icon: "library" as IconName, matches: (route: Route) => route.name === "library" || route.name === "book" },
+  { href: href.library(), label: "Library", icon: "library" as IconName, matches: (route: Route) => route.name === "library" || route.name === "book" || route.name === "work" },
   { href: href.highlights(), label: "Highlights", icon: "passages" as IconName, matches: (route: Route) => route.name === "highlights" },
   { href: href.threads(), label: "Threads", icon: "threads" as IconName, matches: (route: Route) => route.name === "threads" || route.name === "thread" },
   { href: href.statistics(), label: "Statistics", icon: "statistics" as IconName, matches: (route: Route) => route.name === "statistics" },
@@ -33,7 +34,8 @@ const links = [
 function baseCrumbs(route: Route): Crumb[] {
   switch (route.name) {
     case "library": return [{ label: "Library" }];
-    case "book": return [{ label: "Library", href: href.library() }];
+    case "book":
+    case "work": return [{ label: "Library", href: href.library() }];
     case "highlights": return [{ label: "Highlights" }];
     case "threads": return [{ label: "Threads" }];
     case "thread": return [{ label: "Threads", href: href.threads() }];
@@ -48,6 +50,7 @@ function baseCrumbs(route: Route): Crumb[] {
 const titles: Readonly<Record<Route["name"], string>> = {
   library: "Library",
   book: "Book",
+  work: "Library",
   highlights: "Highlights",
   threads: "Threads",
   thread: "Thread",
@@ -188,7 +191,7 @@ function Application() {
     ? `highlights:${route.search ?? ""}:${route.tagId ?? ""}:${route.bookId ?? ""}:${libraryVersion}`
     : route.name === "library"
     ? `library:${route.collectionId ?? ""}:${route.tagId ?? ""}:${libraryVersion}`
-    : `${route.name}:${"bookId" in route ? route.bookId : ""}:${libraryVersion}`;
+    : `${route.name}:${"bookId" in route ? route.bookId : "workId" in route ? route.workId : ""}:${libraryVersion}`;
 
   const crumbs = [...baseCrumbs(route), ...(crumb ? [{ label: crumb }] : [])];
   const { expanded: sidebarExpanded, toggle: toggleSidebar } = sidebar;
@@ -237,6 +240,7 @@ function Application() {
             {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
             {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
             {route.name === "book" && <BookPage key={route.bookId} bookId={route.bookId} focusHighlightId={route.highlightId} mergeWith={route.mergeWith} />}
+            {route.name === "work" && <WorkPage key={route.workId} workId={route.workId} />}
             {route.name === "highlights" && <HighlightsPage {...(route.search ? { initialSearch: route.search } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} {...(route.bookId ? { initialBookId: route.bookId } : {})} />}
             {(route.name === "threads" || route.name === "thread") && <ThreadsPage {...(route.name === "thread" ? { selectedId: route.threadId } : {})} />}
             {route.name === "statistics" && <StatisticsPage />}

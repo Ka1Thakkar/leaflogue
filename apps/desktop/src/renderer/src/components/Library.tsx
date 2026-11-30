@@ -2,7 +2,8 @@
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Tags } from "../components/icons";
-import type { Book, BookId, BookOrganization, Collection, CollectionId, LibraryBookStatistics, LibraryDuplicates, LibraryStatistics, ReadingStatus, Tag, TagId } from "@leaflogue/contracts";
+import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
+import { getWorkAdapter } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
@@ -14,13 +15,56 @@ import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
 import sheet from "./library.module.css";
 import { AddToLibrary } from "./AddToLibrary";
+import { LatestQuote } from "./LatestQuote";
 import { CollectionManager, TagManager } from "./Organization";
 
 type Sort = "series" | "recent" | "title" | "author" | "highlights";
 type StatusTab = "all" | ReadingStatus;
+type MediumTab = "all" | WorkMedium;
 const SHELF_PAGE_SIZE = 60;
+const WORKS_PAGE_SIZE = 200;
+const ANY_MEDIUM_STATUSES = ["reading", "finished", "unread", "paused"] as const;
 
-function sortBooks(books: readonly Book[], sort: Sort): Book[] {
+/** Every work on the shelf, paged through the bridge's bounded list. */
+async function listAllWorks(includeArchived: boolean): Promise<Work[]> {
+  const works: Work[] = [];
+  for (let offset = 0; ; offset += WORKS_PAGE_SIZE) {
+    const page = await window.leaflogue.works.list({ ...(includeArchived ? { includeArchived: true } : {}), limit: WORKS_PAGE_SIZE, offset });
+    works.push(...page.items);
+    if (!page.hasMore || page.items.length === 0) return works;
+  }
+}
+
+/** A status in the words of one medium ("Watched", "Playing"), or the shared words across media. */
+function statusWord(status: ReadingStatus, medium: MediumTab): string {
+  return medium === "all" ? statusLabel(status) : getWorkAdapter(medium).statuses.find(({ value }) => value === status)?.label ?? statusLabel(status);
+}
+
+type ShelfLayout = "covers" | "cards";
+const LAYOUT_KEY = "leaflogue.library-layout";
+
+/** Covers or cards: a per-viewer convenience, so it lives in this browser and falls back to covers. */
+function useShelfLayout(): [ShelfLayout, (layout: ShelfLayout) => void] {
+  const [layout, setLayout] = useState<ShelfLayout>(() => {
+    try { return localStorage.getItem(LAYOUT_KEY) === "cards" ? "cards" : "covers"; } catch { return "covers"; }
+  });
+  const choose = useCallback((next: ShelfLayout) => {
+    setLayout(next);
+    try { localStorage.setItem(LAYOUT_KEY, next); } catch { /* session-only preference */ }
+  }, []);
+  return [layout, choose];
+}
+
+/** "Film, 2023 · Watched": what a cover alone doesn't say. Books need only their status. */
+function workCaption(work: Work): string {
+  const status = work.status ? statusWord(work.status, work.medium) : undefined;
+  const medium = work.medium === "book" ? undefined : [getWorkAdapter(work.medium).label, work.releaseYear].filter(Boolean).join(", ");
+  return [medium, status].filter(Boolean).join(" · ");
+}
+
+const workHref = (work: Work) => work.medium === "book" ? href.book(work.id) : href.work(work.id);
+
+function sortBooks(books: readonly Work[], sort: Sort): Work[] {
   return [...books].sort((a, b) =>
     sort === "series"
       ? (a.series?.trim() ? 1 : 0) - (b.series?.trim() ? 1 : 0) ||
@@ -38,7 +82,7 @@ function sortBooks(books: readonly Book[], sort: Sort): Book[] {
 
 export function LibraryPage({ initialCollectionId, initialTagId }: { readonly initialCollectionId?: CollectionId; readonly initialTagId?: TagId } = {}) {
   const [shelf, setShelf] = useState<"active" | "archived">("active");
-  const [books, setBooks] = useState<readonly Book[]>();
+  const [books, setBooks] = useState<readonly Work[]>();
   const [collections, setCollections] = useState<readonly Collection[]>([]);
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [organizations, setOrganizations] = useState<ReadonlyMap<BookId, BookOrganization>>(new Map());
@@ -52,6 +96,8 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const [duplicates, setDuplicates] = useState<LibraryDuplicates["books"]>([]);
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
+  const [mediumTab, setMediumTab] = useState<MediumTab>("all");
+  const [layout, setLayout] = useShelfLayout();
 
   useEffect(() => {
     let active = true;
@@ -72,7 +118,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     void (async () => {
       try {
         const [result, nextCollections, nextTags] = await Promise.all([
-          window.leaflogue.library.listBooks(shelf === "archived" ? { includeArchived: true } : undefined),
+          listAllWorks(shelf === "archived"),
           window.leaflogue.organization.listCollections(),
           window.leaflogue.organization.listTags(),
         ]);
@@ -104,8 +150,9 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       (!collection || organization?.collectionIds.includes(collection)) &&
       (!tag || organization?.tagIds.includes(tag));
   }), [books, organizations, needle, collection, tag]);
-  const filtered = useMemo(() => matching && sortBooks(matching.filter((book) => statusTab === "all" || book.status === statusTab), sort), [matching, statusTab, sort]);
-  const pageKey = JSON.stringify([shelf, needle, collection, tag, statusTab, sort]);
+  const inMedium = useMemo(() => matching?.filter((work) => mediumTab === "all" || work.medium === mediumTab), [matching, mediumTab]);
+  const filtered = useMemo(() => inMedium && sortBooks(inMedium.filter((book) => statusTab === "all" || book.status === statusTab), sort), [inMedium, statusTab, sort]);
+  const pageKey = JSON.stringify([shelf, needle, collection, tag, mediumTab, statusTab, sort]);
   const [paging, setPaging] = useState({ key: pageKey, page: 0 });
   useEffect(() => { setPaging({ key: pageKey, page: 0 }); }, [pageKey]);
   const lastPage = Math.max(0, Math.ceil((filtered?.length ?? 0) / SHELF_PAGE_SIZE) - 1);
@@ -118,9 +165,15 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   }, [page]);
   const pageStart = page * SHELF_PAGE_SIZE;
   const visibleBooks = filtered?.slice(pageStart, pageStart + SHELF_PAGE_SIZE);
-  const statusCounts = (["reading", "finished", "unread", "paused"] as const)
-    .map((status) => [status, matching?.filter((book) => book.status === status).length ?? 0] as const)
+  const statusCounts = (mediumTab === "all" ? ANY_MEDIUM_STATUSES : getWorkAdapter(mediumTab).statuses.map(({ value }) => value))
+    .map((status) => [status, inMedium?.filter((book) => book.status === status).length ?? 0] as const)
     .filter(([status, count]) => count > 0 || status === statusTab);
+  // A shelf of one medium needs no medium tabs; a chosen medium keeps its tab while a search empties it.
+  const mediumCounts = WORK_MEDIA
+    .map((medium) => [medium, matching?.filter((work) => work.medium === medium).length ?? 0] as const)
+    .filter(([medium, count]) => count > 0 || medium === mediumTab);
+  const showMediumTabs = new Set(books?.map(({ medium }) => medium)).size > 1 || mediumTab !== "all";
+  const chooseMedium = (medium: MediumTab) => { setMediumTab(medium); setStatusTab("all"); };
   const perBook = useMemo(() => new Map<BookId, LibraryBookStatistics>(statistics?.books.map((entry) => [entry.bookId, entry]) ?? []), [statistics]);
   const summary = statistics && shelf === "active" && statistics.totals.highlights > 0 ? readingSummary(statistics) : undefined;
   const dashboard = useDashboard("library");
@@ -152,11 +205,29 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           </ul>
         </div>
       )}
+      {showMediumTabs && (
+        <div className={sheet.tabsRow}>
+          <div className="ui-tabs" role="tablist" aria-label="Medium">
+            {([["all", matching?.length ?? 0] as const, ...mediumCounts]).map(([medium, count]) => (
+              <button key={medium} type="button" role="tab" className="ui-tab" aria-selected={mediumTab === medium} onClick={() => chooseMedium(medium)}>
+                {medium === "all" ? "All" : getWorkAdapter(medium).plural} {count}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className={sheet.tabsRow}>
-        <div className="ui-tabs" role="tablist" aria-label="Reading status">
-          {([["all", matching?.length ?? 0] as const, ...statusCounts]).map(([status, count]) => (
+        <div className="ui-tabs" role="tablist" aria-label="Status">
+          {([["all", inMedium?.length ?? 0] as const, ...statusCounts]).map(([status, count]) => (
             <button key={status} type="button" role="tab" className="ui-tab" aria-selected={statusTab === status} onClick={() => setStatusTab(status)}>
-              {status === "all" ? "All" : statusLabel(status)} {count}
+              {status === "all" ? "All" : statusWord(status, mediumTab)} {count}
+            </button>
+          ))}
+        </div>
+        <div className={sheet.layout} role="group" aria-label="Layout">
+          {(["covers", "cards"] as const).map((option) => (
+            <button key={option} type="button" aria-pressed={layout === option} onClick={() => setLayout(option)}>
+              {option === "covers" ? "Covers" : "Cards"}
             </button>
           ))}
         </div>
@@ -227,20 +298,31 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         )
       ) : filtered?.length === 0 ? (
         <Empty title="No books match your search">
-          <button className="ll-text-button" onClick={() => { setSearch(""); setCollection(""); setTag(""); setStatusTab("all"); }}>Clear search</button>
+          <button className="ll-text-button" onClick={() => { setSearch(""); setCollection(""); setTag(""); chooseMedium("all"); }}>Clear search</button>
         </Empty>
       ) : (
         <>
           <p className="ll-muted sr-only" role="status">{countOf(filtered?.length ?? 0, "book")}</p>
-          <div className={sheet.books}>
+          <div className={layout === "covers" ? sheet.posters : sheet.books}>
             {visibleBooks?.map((book, index) => {
               const counted = perBook.get(book.id);
-              return (
-                <a className={`ui-panel ${sheet.book}`} href={href.book(book.id)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
+              if (layout === "covers") return (
+                <a className={sheet.poster} href={workHref(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
                   <Cover book={book} />
                   <div>
                     <h2>{book.title}</h2>
                     <p className="ui-sub">{authorsLabel(book.authors)}</p>
+                    <p className={sheet.status}>{workCaption(book)}</p>
+                  </div>
+                </a>
+              );
+              return (
+                <a className={`ui-panel ${sheet.book}`} href={workHref(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
+                  <Cover book={book} />
+                  <div>
+                    <h2>{book.title}</h2>
+                    <p className="ui-sub">{authorsLabel(book.authors)}</p>
+                    {book.medium !== "book" && <p className={sheet.status}>{workCaption(book)}</p>}
                     <dl>
                       <div><dt className="ui-label">Passages</dt><dd className="ui-number">{book.highlightCount.toLocaleString()}</dd></div>
                       <div><dt className="ui-label">Notes</dt><dd className="ui-number">{(counted?.notes ?? 0).toLocaleString()}</dd></div>
@@ -289,6 +371,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           </>
         )}
       />
+      {shelf === "active" && books && <LatestQuote works={books} version={version} />}
       {showDashboard && statistics ? <Dashboard state={dashboard} statistics={statistics} {...(summary ? { summary } : {})} shelf={shelfSection} /> : shelfSection}
       <ExportLibrary />
       </div>

@@ -90,11 +90,64 @@
   border-radius: 3px;
   box-shadow: 0 4px 12px -8px var(--drop);
 }
+.cover { position: relative; isolation: isolate; }
+.coverFace { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
+
+/* Medium frames. The 2:3 box stays for every medium so a mixed shelf lines up;
+   the frame inside it says what the work is before its title does. */
+.cover[data-medium] { overflow: visible; border-radius: 3px; box-shadow: none; }
+.cover[data-medium] .coverFace { box-shadow: 0 4px 12px -8px var(--drop); }
+.cover[data-medium] .cloth { border-left: 0; }
+/* Book: a hardcover with its page block showing at the fore-edge. The frame is
+   wider than 2:3 so the cover itself (88% of the width) stays 2:3. */
+.cover[data-medium="book"] { aspect-ratio: 100 / 132; }
+.cover[data-medium="book"] .coverFace { right: 12%; z-index: 1; border-radius: 1px 3px 3px 1px; }
+.cover[data-medium="book"]::before {
+  content: ""; position: absolute; top: 2.5%; bottom: 2.5%; right: 1%; width: 18%; border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--kraft) 55%, #fffaf0) 0 1px, color-mix(in srgb, var(--kraft-ink) 18%, #f3ead7) 1px 2px);
+  box-shadow: 2px 3px 8px -5px var(--drop), inset -1px 0 0 color-mix(in srgb, var(--kraft-ink) 25%, transparent);
+}
+/* Film: a print with perforations down both edges. */
+.cover[data-medium="film"] .coverFace {
+  padding: 0 11%;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--ui-bg) 85%, transparent) 0 34%, transparent 36%) left top / 11% 9% repeat-y,
+    radial-gradient(circle, color-mix(in srgb, var(--ui-bg) 85%, transparent) 0 34%, transparent 36%) right top / 11% 9% repeat-y,
+    color-mix(in srgb, var(--kraft-ink) 26%, var(--kraft));
+}
+/* Show: the season stack, sleeves offset behind the front. */
+.cover[data-medium="show"]::before, .cover[data-medium="show"]::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: color-mix(in srgb, var(--kraft) 55%, var(--ui-bg));
+}
+.cover[data-medium="show"]::before { transform: translate(8%, -5%); opacity: 0.55; }
+.cover[data-medium="show"]::after { transform: translate(4%, -2.5%); opacity: 0.85; }
+/* Episode: one still, with a bar along its foot. */
+.cover[data-medium="episode"] .coverFace {
+  inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 16 / 10;
+  border-bottom: 4px solid color-mix(in srgb, var(--kraft-ink) 30%, var(--kraft));
+}
+/* Album: a square sleeve with its record half out. */
+.cover[data-medium="album"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
+.cover[data-medium="album"]::before {
+  content: ""; position: absolute; z-index: -1; top: 50%; right: -2%; width: 78%; aspect-ratio: 1; translate: 0 -50%; border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--kraft) 0 13%, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 14% 15%, transparent 16%),
+    repeating-radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 70%, var(--ui-bg)) 0 2px, color-mix(in srgb, var(--kraft-ink) 58%, var(--ui-bg)) 2px 3px);
+}
+/* Song: the record itself, its art on the label. */
+.cover[data-medium="recording"] .coverFace { inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 1; border-radius: 50%; }
+.cover[data-medium="recording"]::after {
+  content: ""; position: absolute; top: 50%; left: 50%; width: 9%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--ui-bg);
+}
+/* Game: a case with its band across the top. */
+.cover[data-medium="game"] .coverFace { padding-top: 13%; border-radius: 5px; background: color-mix(in srgb, var(--kraft-ink) 28%, var(--kraft)); }
 /* No cover art: bound in kraft, with the spine darker where it is creased. */
 .cloth {
   height: 100%;

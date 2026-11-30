@@ -209,6 +209,13 @@ beforeEach(() => {
       listHighlights: vi.fn().mockResolvedValue({ entries: [], hasMore: false }),
       listReadingStatusHistory: vi.fn().mockResolvedValue({ events: [], hasMore: false }),
     },
+    // Book-only tests keep mocking listBooks; the works view of the same shelf follows it.
+    works: {
+      list: vi.fn().mockImplementation(async (query?: { includeArchived?: boolean }) => {
+        const shelf = await window.leaflogue.library.listBooks(query?.includeArchived ? { includeArchived: true } : undefined);
+        return { items: shelf.map((book) => ({ ...book, medium: "book", details: {} })), hasMore: false };
+      }),
+    },
     covers: { resolve: vi.fn().mockResolvedValue(undefined), cancel: vi.fn().mockResolvedValue(undefined) },
     organization: {
       listCollections: vi.fn().mockResolvedValue([]),
@@ -935,6 +942,84 @@ describe("library", () => {
     await choose(labelledSelect("Collection"), "");
     await choose(labelledSelect("Tag"), tagId);
     expect(titles()).toEqual(["Piranesi"]);
+  });
+
+  it("shelves every medium together, with medium tabs and each medium's own status words", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 2 } as const;
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), film], hasMore: false }) } });
+    await render();
+    const tabs = (label: string) => Array.from(document.querySelectorAll(`[role='tablist'][aria-label='${label}'] [role='tab']`));
+    expect(tabs("Medium").map((tab) => tab.textContent)).toEqual(["All 3", "Books 2", "Films 1"]);
+    await click(tabs("Medium").find((tab) => tab.textContent === "Films 1"));
+    expect(Array.from(document.querySelectorAll("a[aria-label^='Open '] h2")).map((heading) => heading.textContent)).toEqual(["Perfect Days"]);
+    expect(tabs("Status").map((tab) => tab.textContent)).toEqual(["All 1", "Watched 1"]);
+    const card = document.querySelector("a[aria-label='Open Perfect Days']");
+    expect(card?.getAttribute("href")).toBe(`#/works/${filmId}`);
+    expect(card?.textContent).toContain("Watched");
+  });
+
+  it("spotlights the newest quote above the shelf and switches between recently quoted works", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 1 } as const;
+    const filmQuote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], text: "Next time is next time. Now is now.", createdAt: 9 });
+    const listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) =>
+      query.sort === "newest" && !query.bookId ? { entries: [filmQuote, entry({ createdAt: 5 })], hasMore: false } : { entries: [], hasMore: false });
+    override({
+      library: { listHighlights },
+      works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), film], hasMore: false }) },
+    });
+    await render();
+    const spotlight = document.querySelector("section[aria-label='Latest quote']");
+    expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
+    expect(spotlight?.querySelector("a[aria-label='Open Perfect Days']")?.getAttribute("href")).toBe(`#/works/${filmId}`);
+    const recent = spotlight?.querySelector("[role='group'][aria-label='Recently quoted']");
+    expect(Array.from(recent?.querySelectorAll("button") ?? []).map((choice) => choice.getAttribute("aria-label"))).toEqual(["Perfect Days", "Piranesi"]);
+    await click(recent?.querySelector("button[aria-label='Piranesi']"));
+    expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
+    expect(spotlight?.querySelector("a[aria-label='Open Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
+  });
+
+  it("washes the spotlight in its cover's art and colour once the cover resolves", async () => {
+    installLibrary();
+    override({
+      library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue(books.map((book) => ({ ...book, coverUrl: "https://covers.example/piranesi.jpg" }))) },
+      covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://piranesi", accent: "#7a4b2c" }) },
+    });
+    await render();
+    const spotlight = document.querySelector<HTMLElement>("section[aria-label='Latest quote']");
+    expect(spotlight?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(spotlight?.style.getPropertyValue("--tint")).toBe("#7a4b2c");
+  });
+
+  it("shows the shelf as covers until the reader picks cards, and remembers the pick", async () => {
+    installLibrary();
+    await render();
+    const card = () => document.querySelector("a[aria-label='Open Piranesi']");
+    expect(card()?.textContent).not.toContain("Passages");
+    await click(button("Cards", document.querySelector("[role='group'][aria-label='Layout']") ?? document));
+    expect(card()?.textContent).toContain("Passages");
+    act(() => root?.unmount());
+    root = createRoot(container!);
+    await render();
+    expect(card()?.textContent).toContain("Passages");
+    expect(button("Cards")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens a film on its own work page under the library", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
+    const getContents = vi.fn().mockResolvedValue({ work: film, highlights: [], standaloneNotes: [] });
+    override({ works: { getContents } });
+    await render(`#/works/${filmId}`);
+    expect(getContents).toHaveBeenCalledWith(filmId);
+    expect(document.querySelector("h1")?.textContent).toBe("Perfect Days");
+    expect(document.querySelector("main")?.textContent).toContain("Director");
+    expect(document.querySelector("main")?.textContent).toContain("Wim Wenders");
+    expect(document.querySelector("nav a[aria-current='page']")?.textContent).toContain("Library");
   });
 
   it("pins today's highlight inside the library and asks for another only on request", async () => {

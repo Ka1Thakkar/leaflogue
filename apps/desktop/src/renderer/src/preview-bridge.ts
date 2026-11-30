@@ -2,7 +2,7 @@ import { CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
 import { aiProviderName } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
-import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
 
@@ -27,6 +27,13 @@ export function installPreviewBridge(): void {
       ? { coverUrl: "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg" }
       : {}),
   };
+  // One work of each other medium, so the shelf shows its tabs, statuses and frames.
+  const previewWorks: readonly Work[] = Object.freeze([
+    { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: {} },
+    { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], releaseYear: 2005, status: "reading", details: {} },
+    { id: "7e6d5c4b-3a29-4180-8f7e-6d5c4b3a2918", medium: "album", title: "In a Silent Way", authors: ["Miles Davis"], releaseYear: 1969, status: "finished", details: {} },
+    { id: "3c2b1a09-8f7e-4d6c-a5b4-c3d2e1f0a9b8", medium: "game", title: "Outer Wilds", authors: ["Mobius Digital"], releaseYear: 2019, status: "reading", details: {} },
+  ].map((work) => ({ ...work, archived: false, createdAt: now, updatedAt: now, revision: 1, highlightCount: 0 }) as unknown as Work));
   let targetBook: Book = {
     id: "ad97b895-7fd8-46af-8de1-c12b1ca284af" as never,
     title: "Jonathan Strange & Mr Norrell",
@@ -546,11 +553,18 @@ export function installPreviewBridge(): void {
           databaseSchemaVersion: 3,
         }),
       }),
-      // The preview has one book; other media appear once the art-led screens add sample works.
+      // The preview's one book, beside one sample work of each other medium.
       works: Object.freeze({
-        list: async (query?: { medium?: string }) => ({ items: query?.medium && query.medium !== "book" ? [] : [{ ...previewBook, medium: "book", details: {} }], hasMore: false }),
-        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {} } : undefined,
-        getContents: async (id: string) => id === previewBook.id ? { ...previewContents, work: { ...previewBook, medium: "book", details: {} } } : undefined,
+        list: async (query?: { medium?: string }) => ({
+          items: [{ ...previewBook, medium: "book", details: {} }, ...previewWorks].filter((work) => !query?.medium || work.medium === query.medium),
+          hasMore: false,
+        }),
+        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {} } : previewWorks.find((work) => work.id === id),
+        getContents: async (id: string) => {
+          if (id === previewBook.id) return { ...previewContents, work: { ...previewBook, medium: "book", details: {} } };
+          const work = previewWorks.find((candidate) => candidate.id === id);
+          return work ? { work, highlights: [], standaloneNotes: [] } : undefined;
+        },
         create: async () => { throw new Error("The preview cannot add works"); },
         updateMetadata: async () => { throw new Error("The preview cannot edit works"); },
         setStatus: async () => { throw new Error("The preview cannot change a status"); },
