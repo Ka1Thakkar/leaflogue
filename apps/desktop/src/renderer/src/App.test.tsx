@@ -64,6 +64,16 @@ async function click(element: Element | null | undefined): Promise<void> {
   });
 }
 
+/** Type into a controlled input the way React notices. */
+async function type(input: HTMLInputElement | null | undefined, value: string): Promise<void> {
+  if (!input) throw new Error("Input is missing");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+  });
+}
+
 async function choose(select: HTMLElement | null | undefined, value: string): Promise<void> {
   if (!select) throw new Error("Select is missing");
   await act(async () => {
@@ -233,7 +243,10 @@ beforeEach(() => {
       initialize: vi.fn().mockResolvedValue({ configured: false, reachable: false, initialized: false }),
     },
     ai: {
-      describe: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
+      describe: vi.fn().mockResolvedValue({ enabled: false, connections: [], providers: [] }),
+      saveConnection: vi.fn(),
+      removeConnection: vi.fn(),
+      localClaude: vi.fn().mockResolvedValue({ state: "missing" }),
       acceptTerms: vi.fn(),
       describeExplainTask: vi.fn(),
       explainPassage: vi.fn(),
@@ -514,16 +527,19 @@ describe("settings", () => {
     expect(chosenTheme()).toBe("leaflogue");
   });
 
+  const geminiConnection = { id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat", "structured-output"], credential: "missing" as const, consented: false, removable: false };
+  const localClaudeConnection = { id: "claude-local", provider: "claude-local", label: "Claude on this computer", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local" as const, consented: false, removable: false };
+  const aiOptions = [
+    { id: "gemini", models: geminiConnection.models, defaultModel: geminiConnection.defaultModel },
+    { id: "claude-local", models: localClaudeConnection.models, defaultModel: "default" },
+  ];
+
   it("offers the default Gemini catalog and shows its warning only when enabling it", async () => {
-    const save = vi.fn().mockResolvedValue({ enabled: true, selectedProvider: "gemini", providers: [
-      { id: "gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat", "structured-output"], credential: "missing" },
-    ] });
-    override({ ai: { describe: vi.fn().mockResolvedValue({ enabled: false, providers: [
-      { id: "gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat", "structured-output"], credential: "missing" },
-    ] }), save } });
+    const summary = { enabled: false, connections: [geminiConnection], providers: aiOptions.slice(0, 1) };
+    const save = vi.fn().mockResolvedValue({ ...summary, enabled: true, selectedConnection: "gemini" });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), save } });
     await render("#/settings");
-    const provider = labelledSelect("AI provider");
-    expect((await selectOptions(provider)).map(({ text }) => text)).toEqual(["Google Gemini"]);
+    expect((await selectOptions(labelledSelect("AI connection"))).map(({ text }) => text)).toEqual(["Google Gemini"]);
     expect((await selectOptions(labelledSelect("AI model"))).map(({ value }) => value)).toEqual(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
     expect(document.body.textContent).not.toContain("Google may use free-tier Gemini prompts");
     await click(document.querySelector('input[aria-label="Enable AI features"]'));
@@ -531,15 +547,38 @@ describe("settings", () => {
     expect(confirmation()?.textContent).toContain("Google may use free-tier Gemini prompts");
     expect(save).not.toHaveBeenCalled();
     await click(button("Continue with Gemini", confirmation()));
-    expect(save).toHaveBeenCalledOnce();
+    expect(save).toHaveBeenCalledWith({ enabled: true, selectedConnection: "gemini" });
+  });
+
+  it("adds a second Claude Code sign-in with its own folder and shows whether it is signed in", async () => {
+    const personal = { ...localClaudeConnection, id: "claude-local-1a2b3c4d", label: "Personal", selectedModel: "sonnet", removable: true, claudeConfigDirectory: "/Users/reader/.claude_personal" };
+    const summary = { enabled: true, selectedConnection: "claude-local", connections: [geminiConnection, localClaudeConnection], providers: aiOptions };
+    const saveConnection = vi.fn().mockResolvedValue({ connectionId: personal.id, summary: { ...summary, connections: [...summary.connections, personal] } });
+    const localClaude = vi.fn().mockResolvedValue({ state: "ready", command: "/Users/reader/.local/bin/claude", plan: "pro" });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), saveConnection, localClaude } });
+    await render("#/settings");
+    expect(localClaude).toHaveBeenCalledWith("claude-local");
+    expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("signed in (pro plan)");
+
+    await click(button("Add connection"));
+    const form = document.querySelector<HTMLFormElement>("form[aria-label='Add AI connection']")!;
+    expect(form.querySelector("input[aria-label='AI API key']")).toBeNull();
+    await type(form.querySelector("input[aria-label='Connection name']"), "Personal");
+    await type(form.querySelector("input[aria-label='Claude folder']"), "/Users/reader/.claude_personal");
+    await choose(labelledSelect("Connection model"), "sonnet");
+    await click(button("Save connection", form));
+    expect(saveConnection).toHaveBeenCalledWith({
+      provider: "claude-local", label: "Personal", model: "sonnet", claudeCommand: null, claudeConfigDirectory: "/Users/reader/.claude_personal",
+    });
+    expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("Personal · Claude on this computer");
+    expect(button("Remove")).toBeDefined();
   });
 
   it("protects an unsaved provider secret from accidental in-app navigation", async () => {
-    override({ ai: { describe: vi.fn().mockResolvedValue({ enabled: false, providers: [
-      { id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "missing" },
-    ] }) } });
+    override({ ai: { describe: vi.fn().mockResolvedValue({ enabled: false, connections: [geminiConnection], providers: aiOptions.slice(0, 1) }) } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await render("#/settings");
+    await click(button("Edit"));
     const key = document.querySelector<HTMLInputElement>('input[aria-label="AI API key"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(key, "unsaved-secret");
@@ -1347,11 +1386,14 @@ describe("markdown", () => {
 describe("explaining a passage with AI", () => {
   const enabledAi = {
     enabled: true,
-    selectedProvider: "gemini",
-    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: false }],
+    selectedConnection: "gemini",
+    connections: [{ id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: false, removable: false }],
+    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash" }],
   };
   const disclosure = {
     disclosureId: "dddddddd-0000-4000-8000-000000000000",
+    connectionId: "gemini",
+    connectionLabel: "Google Gemini",
     providerId: "gemini",
     providerName: "Google Gemini",
     model: "gemini-3.8-flash",
@@ -1383,7 +1425,7 @@ describe("explaining a passage with AI", () => {
   });
 
   it("shows what would be sent, records consent once, and returns the explanation", async () => {
-    const acceptTerms = vi.fn().mockResolvedValue({ ...enabledAi, providers: [{ ...enabledAi.providers[0], consented: true }] });
+    const acceptTerms = vi.fn().mockResolvedValue({ ...enabledAi, connections: [{ ...enabledAi.connections[0], consented: true }] });
     const explainPassage = vi.fn().mockResolvedValue({ providerId: "gemini", model: "gemini-3.8-flash", explanation: "A house read as a presence.", saveable: true });
     override({
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
@@ -2014,8 +2056,9 @@ describe("command palette", () => {
   const collection = { id: collectionId, name: "Quiet wonders", bookCount: 1, createdAt: 1, updatedAt: 1, revision: 1 } as const;
   const enabledAi = {
     enabled: true,
-    selectedProvider: "gemini",
-    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: true }],
+    selectedConnection: "gemini",
+    connections: [{ id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: true, removable: false }],
+    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash" }],
   };
 
   function installPaletteLibrary(listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) => ({
@@ -2307,7 +2350,7 @@ describe("command palette", () => {
       installPaletteLibrary();
       await asWebApp();
       const web = settingsFor({ kind: "web", backend: "convex" }).map(({ id }) => id);
-      for (const desktopOnly of ["themes-folder", "theme-import", "sync-url", "ai-key", "backup-create", "backup-restore", "export", "updates-check", "storage-locations"]) expect(web).not.toContain(desktopOnly);
+      for (const desktopOnly of ["themes-folder", "theme-import", "sync-url", "backup-create", "backup-restore", "export", "updates-check", "storage-locations"]) expect(web).not.toContain(desktopOnly);
       await render("#/settings");
       await settle(50);
       expect(web.filter((id) => !document.querySelector(`[data-setting='${id}']`))).toEqual([]);

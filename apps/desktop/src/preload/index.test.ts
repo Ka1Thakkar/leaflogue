@@ -66,6 +66,9 @@ import {
   AI_DESCRIBE_TASK_CHANNEL,
   AI_EXPLAIN_CHANNEL,
   AI_CANCEL_CHANNEL,
+  AI_LOCAL_CLAUDE_CHANNEL,
+  AI_SAVE_CONNECTION_CHANNEL,
+  AI_REMOVE_CONNECTION_CHANNEL,
   APPEARANCE_DESCRIBE_CHANNEL,
   APPEARANCE_SAVE_CHANNEL,
   APPEARANCE_EXPORT_THEME_CHANNEL,
@@ -128,7 +131,7 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.dashboards).sort()).toEqual(["describe", "save"]);
     expect(Object.isFrozen(bridge.widgets)).toBe(true);
     expect(Object.keys(bridge.widgets).sort()).toEqual(["delete", "evaluate", "export", "import", "save"]);
-    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "describe", "describeExplainTask", "explainPassage", "localClaude", "save"]);
+    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "describe", "describeExplainTask", "explainPassage", "localClaude", "removeConnection", "save", "saveConnection"]);
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate"]);
@@ -217,9 +220,12 @@ describe("preload IPC bridge", () => {
     await bridge.remote.check();
     await bridge.remote.initialize();
     await bridge.ai.describe();
-    await bridge.ai.save({ enabled: false, selectedProvider: "openai", selectedModel: "gpt-5-mini" });
+    await bridge.ai.save({ enabled: false, selectedConnection: "openai" });
+    await bridge.ai.saveConnection({ provider: "claude-local", label: "Personal", model: "default" });
+    await bridge.ai.removeConnection("claude-local-1a2b3c4d");
     await bridge.ai.acceptTerms("gemini");
-    await bridge.ai.describeExplainTask(bookId, highlightId, true);
+    await bridge.ai.describeExplainTask(bookId, highlightId, true, { connectionId: "claude-local", model: "opus" });
+    await bridge.ai.localClaude("claude-local");
     await bridge.ai.explainPassage({ requestId, disclosureId: highlightId });
     await bridge.ai.cancel(requestId);
     await bridge.appearance.describe();
@@ -292,9 +298,12 @@ describe("preload IPC bridge", () => {
       [REMOTE_CHECK_CHANNEL],
       [REMOTE_INITIALIZE_CHANNEL],
       [AI_DESCRIBE_CHANNEL],
-      [AI_SAVE_CHANNEL, { enabled: false, selectedProvider: "openai", selectedModel: "gpt-5-mini" }],
+      [AI_SAVE_CHANNEL, { enabled: false, selectedConnection: "openai" }],
+      [AI_SAVE_CONNECTION_CHANNEL, { provider: "claude-local", label: "Personal", model: "default" }],
+      [AI_REMOVE_CONNECTION_CHANNEL, "claude-local-1a2b3c4d"],
       [AI_ACCEPT_TERMS_CHANNEL, "gemini"],
-      [AI_DESCRIBE_TASK_CHANNEL, bookId, highlightId, true],
+      [AI_DESCRIBE_TASK_CHANNEL, bookId, highlightId, true, { connectionId: "claude-local", model: "opus" }],
+      [AI_LOCAL_CLAUDE_CHANNEL, "claude-local"],
       [AI_EXPLAIN_CHANNEL, { requestId, disclosureId: highlightId }],
       [AI_CANCEL_CHANNEL, requestId],
       [APPEARANCE_DESCRIBE_CHANNEL],

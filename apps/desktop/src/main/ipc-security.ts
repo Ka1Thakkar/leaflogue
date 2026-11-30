@@ -1,5 +1,5 @@
 import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
-import type { AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
+import type { AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
@@ -237,33 +237,56 @@ export function validateDailyRequest(value: unknown): EnsureDailyHighlight {
   return { timezone: input.timezone.trim(), ...(typeof input.another === "boolean" ? { another: input.another } : {}) };
 }
 
+/** A connection or provider id as the config spells them. */
+const AI_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+const aiId = (value: unknown): value is string => typeof value === "string" && AI_ID.test(value);
+const aiModel = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
+const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const onlyKeys = (input: Record<string, unknown>, allowed: readonly string[]) => Object.keys(input).every((key) => allowed.includes(key));
+
 export function validateAiSettings(value: unknown): AiSettingsInput {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!plainObject(value) || !onlyKeys(value, ["enabled", "selectedConnection"]) || typeof value.enabled !== "boolean" || !aiId(value.selectedConnection)) {
     throw new Error("AI settings are invalid");
   }
-  const input = value as Record<string, unknown>;
-  const allowedKeys = new Set(["enabled", "selectedProvider", "selectedModel", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory"]);
+  return { enabled: value.enabled, selectedConnection: value.selectedConnection };
+}
+
+export function validateAiConnection(value: unknown): AiConnectionInput {
   // A location is a path or null (find it / use the default); the config checks it is a full path.
-  const location = (value: unknown) => value === undefined || value === null || (typeof value === "string" && value.length > 0 && value.length <= 4_096);
-  if (Object.keys(input).some((key) => !allowedKeys.has(key)) ||
-      !location(input.claudeCommand) || !location(input.claudeConfigDirectory) ||
-      typeof input.enabled !== "boolean" ||
-      typeof input.selectedProvider !== "string" || !input.selectedProvider || input.selectedProvider.length > 64 ||
-      typeof input.selectedModel !== "string" || !input.selectedModel || input.selectedModel.length > 200 ||
-      (input.apiKey !== undefined && (typeof input.apiKey !== "string" || !input.apiKey.trim() || input.apiKey.length > 8_192)) ||
-      (input.clearSavedApiKey !== undefined && typeof input.clearSavedApiKey !== "boolean") ||
-      (input.apiKey !== undefined && input.clearSavedApiKey === true)) {
-    throw new Error("AI settings are invalid");
+  const location = (item: unknown) => item === undefined || item === null || (typeof item === "string" && item.length > 0 && item.length <= 4_096);
+  if (!plainObject(value) ||
+      !onlyKeys(value, ["id", "provider", "label", "model", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory"]) ||
+      (value.id !== undefined && !aiId(value.id)) || !aiId(value.provider) || !aiModel(value.model) ||
+      typeof value.label !== "string" || value.label.length > 60 ||
+      !location(value.claudeCommand) || !location(value.claudeConfigDirectory) ||
+      (value.apiKey !== undefined && (typeof value.apiKey !== "string" || !value.apiKey.trim() || value.apiKey.length > 8_192)) ||
+      (value.clearSavedApiKey !== undefined && typeof value.clearSavedApiKey !== "boolean") ||
+      (value.apiKey !== undefined && value.clearSavedApiKey === true)) {
+    throw new Error("AI connection is invalid");
   }
   return {
-    enabled: input.enabled,
-    selectedProvider: input.selectedProvider,
-    selectedModel: input.selectedModel,
-    ...(typeof input.apiKey === "string" ? { apiKey: input.apiKey } : {}),
-    ...(typeof input.clearSavedApiKey === "boolean" ? { clearSavedApiKey: input.clearSavedApiKey } : {}),
-    ...(input.claudeCommand !== undefined ? { claudeCommand: input.claudeCommand as string | null } : {}),
-    ...(input.claudeConfigDirectory !== undefined ? { claudeConfigDirectory: input.claudeConfigDirectory as string | null } : {}),
+    ...(typeof value.id === "string" ? { id: value.id } : {}),
+    provider: value.provider,
+    label: value.label,
+    model: value.model,
+    ...(typeof value.apiKey === "string" ? { apiKey: value.apiKey } : {}),
+    ...(typeof value.clearSavedApiKey === "boolean" ? { clearSavedApiKey: value.clearSavedApiKey } : {}),
+    ...(value.claudeCommand !== undefined ? { claudeCommand: value.claudeCommand as string | null } : {}),
+    ...(value.claudeConfigDirectory !== undefined ? { claudeConfigDirectory: value.claudeConfigDirectory as string | null } : {}),
   };
+}
+
+export function validateAiChoice(value: unknown): AiChoice | undefined {
+  if (value === undefined) return undefined;
+  if (!plainObject(value) || !onlyKeys(value, ["connectionId", "model"]) || !aiId(value.connectionId) || !aiModel(value.model)) {
+    throw new Error("AI choice is invalid");
+  }
+  return { connectionId: value.connectionId, model: value.model };
+}
+
+export function validateAiConnectionId(value: unknown): string {
+  if (!aiId(value)) throw new Error("AI connection is invalid");
+  return value;
 }
 
 /**

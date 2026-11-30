@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
-import type { AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
+import type { AiChoice, AiConnectionSummary, AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
+import { useDesktop } from "../host";
+import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
 import { ArrowRight, Check, Sparkles, StickyNote } from "./icons";
 import { href } from "../router";
 import { MarkdownText } from "./MarkdownText";
@@ -139,6 +141,10 @@ const OPENING_QUESTION = "Explain this passage.";
  */
 export function ExplainPassage({ highlight }: { readonly highlight: HighlightListEntry; readonly onClose: () => void }) {
   const { reload, readOnly } = useContext(PassageContext);
+  // The desktop can switch connection and model for this conversation; the web server answers with one.
+  const desktop = useDesktop();
+  const [connections, setConnections] = useState<readonly AiConnectionSummary[]>([]);
+  const [choice, setChoice] = useState<AiChoice>();
   const [disclosure, setDisclosure] = useState<AiTaskDisclosure | null>();
   const [messages, setMessages] = useState<readonly CompanionMessage[]>([]);
   const [pending, setPending] = useState(false);
@@ -149,8 +155,13 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!desktop) return;
+    void window.leaflogue.ai.describe().then((summary) => setConnections(summary.connections), () => undefined);
+  }, [desktop]);
+
+  useEffect(() => {
     let active = true;
-    window.leaflogue.ai.describeExplainTask(highlight.bookId, highlight.id, false).then(
+    window.leaflogue.ai.describeExplainTask(highlight.bookId, highlight.id, false, choice).then(
       (next) => { if (active) setDisclosure(next); },
       () => {
         if (!active) return;
@@ -159,7 +170,7 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
       },
     );
     return () => { active = false; };
-  }, [highlight.bookId, highlight.id]);
+  }, [highlight.bookId, highlight.id, choice]);
 
   useEffect(() => () => {
     if (request.current) void window.leaflogue.ai.cancel(request.current).catch(() => undefined);
@@ -167,8 +178,18 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
 
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [messages, pending]);
 
-  async function ask(question: string, history: readonly CompanionMessage[]): Promise<void> {
-    if (!disclosure) return;
+  /** The reader agrees, once per connection, to what it receives. Nothing is sent before this. */
+  async function accept(): Promise<AiTaskDisclosure | undefined> {
+    if (!disclosure || disclosure.consented) return disclosure ?? undefined;
+    await window.leaflogue.ai.acceptTerms(disclosure.connectionId);
+    const accepted = { ...disclosure, consented: true };
+    setDisclosure(accepted);
+    return accepted;
+  }
+
+  async function ask(question: string, history: readonly CompanionMessage[], using: AiTaskDisclosure | null | undefined = disclosure): Promise<void> {
+    if (!using?.consented) return;
+    const disclosure = using;
     const requestId = crypto.randomUUID();
     request.current = requestId;
     setPending(true);
@@ -176,14 +197,10 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
     setRetry(undefined);
     setMessages([...history, { id: crypto.randomUUID(), role: "reader", text: question }]);
     try {
-      if (!disclosure.consented) {
-        await window.leaflogue.ai.acceptTerms(disclosure.providerId);
-        setDisclosure({ ...disclosure, consented: true });
-      }
       // Disclosures are short-lived; a follow-up asks for a fresh one so a long
       // conversation keeps going, and still sends only this passage.
       const current = history.length
-        ? await window.leaflogue.ai.describeExplainTask(highlight.bookId, highlight.id, false)
+        ? await window.leaflogue.ai.describeExplainTask(highlight.bookId, highlight.id, false, { connectionId: disclosure.connectionId, model: disclosure.model })
         : disclosure;
       const answer = await window.leaflogue.ai.explainPassage({
         requestId,
@@ -244,10 +261,16 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
   if (disclosure === undefined) return <Loading>Checking your AI settings…</Loading>;
   if (disclosure === null) return <InlineError>{error}</InlineError>;
 
+  const answeredBy = aiConnectionName({ label: disclosure.connectionLabel, provider: disclosure.providerId });
+  const picker = desktop && connections.filter(({ credential }) => credential !== "missing").length > 1 && (
+    <AiChoicePicker connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model }} disabled={pending} onChange={setChoice} />
+  );
+
   if (!disclosure.consented && messages.length === 0) {
     return (
       <div className={styles.explain}>
-        <p className="ll-muted">Leaflogue has not sent anything to {disclosure.providerName} yet. Asking about this passage transmits:</p>
+        {picker}
+        <p className="ll-muted">Leaflogue has not sent anything to {answeredBy} yet. Asking about this passage transmits:</p>
         <blockquote className={styles.quote}><PassageText text={disclosure.passage} /></blockquote>
         <p className="ll-muted">
           {disclosure.bookTitle}{disclosure.authors.length > 0 ? ` — ${disclosure.authors.join(", ")}` : ""}
@@ -266,10 +289,14 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
             key or another provider for passages you would rather keep out of that.
           </p>
         )}
-        <p className="ll-muted">You&apos;ll only be asked this once for {disclosure.providerName}.</p>
+        <p className="ll-muted">You&apos;ll only be asked this once for {answeredBy}.</p>
         <div className={styles.actions}>
-          <button className="ll-button" onClick={() => { started.current = true; void ask(OPENING_QUESTION, []); }}>Send to {disclosure.providerName}</button>
+          <button className="ll-button" onClick={() => {
+            started.current = true;
+            void accept().then((accepted) => ask(OPENING_QUESTION, [], accepted), () => setError("Leaflogue could not record your choice. Try again."));
+          }}>Send to {answeredBy}</button>
         </div>
+        {error && <InlineError>{error}</InlineError>}
       </div>
     );
   }
@@ -298,13 +325,21 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
           {retry && <button className="ll-button-secondary" onClick={() => void ask(retry.question, retry.history)}>Try again</button>}
         </div>
       )}
+      {!disclosure.consented && (
+        // Switched mid-conversation to a connection never used before: ask first, as at the start.
+        <div className={styles.companionError} role="status">
+          <p className="ll-muted">Your next question goes to {answeredBy} for the first time. It receives this passage, its book details and this conversation.</p>
+          <button className="ll-button-secondary" onClick={() => void accept().catch(() => setError("Leaflogue could not record your choice. Try again."))}>Use {answeredBy}</button>
+        </div>
+      )}
       <form className={styles.companionComposer} onSubmit={(event) => void submit(event)}>
         <label className="sr-only" htmlFor={`ai-question-${highlight.id}`}>Ask about this passage</label>
-        <textarea id={`ai-question-${highlight.id}`} name="question" rows={2} maxLength={2000} disabled={pending} placeholder="Ask a follow-up…"
+        <textarea id={`ai-question-${highlight.id}`} name="question" rows={2} maxLength={2000} disabled={pending || !disclosure.consented} placeholder="Ask a follow-up…"
           onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
         <button className="ll-button" disabled={pending} aria-label="Send question"><ArrowRight size={16} aria-hidden="true" /></button>
       </form>
-      <p className={styles.companionFooter}>Conversation is not saved · Written by {disclosure.providerName} ({disclosure.model}); check it against the book.</p>
+      {picker}
+      <p className={styles.companionFooter}>Conversation is not saved · Written by {answeredBy} ({disclosure.model}); check it against the book.</p>
     </div>
   );
 }

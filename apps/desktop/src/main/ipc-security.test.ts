@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
-import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
@@ -173,28 +173,38 @@ describe("main-process IPC security", () => {
     }
   });
 
-  it("accepts only bounded AI settings and keeps the key transient", () => {
-    expect(validateAiSettings({
-      enabled: true,
-      selectedProvider: "anthropic",
-      selectedModel: "claude-model",
-      apiKey: "  transient-key  ",
-    })).toEqual({ enabled: true, selectedProvider: "anthropic", selectedModel: "claude-model", apiKey: "  transient-key  " });
-    expect(validateAiSettings({
-      enabled: true, selectedProvider: "claude-local", selectedModel: "default",
-      claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null,
-    })).toEqual({ enabled: true, selectedProvider: "claude-local", selectedModel: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null });
+  it("accepts only bounded AI settings", () => {
+    expect(validateAiSettings({ enabled: true, selectedConnection: "claude-local-1a2b3c4d" })).toEqual({ enabled: true, selectedConnection: "claude-local-1a2b3c4d" });
+    for (const invalid of [null, {}, { enabled: "yes", selectedConnection: "gemini" }, { enabled: true, selectedConnection: "Bad Id" }, { enabled: true, selectedConnection: "gemini", extra: 1 }]) {
+      expect(() => validateAiSettings(invalid)).toThrow(/AI settings are invalid/);
+    }
+  });
+
+  it("accepts only bounded AI connections and keeps the key transient", () => {
+    expect(validateAiConnection({ id: "openai", provider: "openai", label: "Work", model: "claude-model", apiKey: "  transient-key  " }))
+      .toEqual({ id: "openai", provider: "openai", label: "Work", model: "claude-model", apiKey: "  transient-key  " });
+    expect(validateAiConnection({ provider: "claude-local", label: "Personal", model: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null }))
+      .toEqual({ provider: "claude-local", label: "Personal", model: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null });
     for (const invalid of [
-      { enabled: true, selectedProvider: "claude-local", selectedModel: "default", claudeCommand: 7 },
-      { enabled: true, selectedProvider: "claude-local", selectedModel: "default", claudeConfigDirectory: "x".repeat(4_097) },
       null,
       {},
-      { enabled: "yes", selectedProvider: "openai", selectedModel: "model" },
-      { enabled: false, selectedProvider: "openai", selectedModel: "model", unexpected: true },
-      { enabled: false, selectedProvider: "openai", selectedModel: "model", apiKey: " " },
-      { enabled: false, selectedProvider: "openai", selectedModel: "model", apiKey: "key", clearSavedApiKey: true },
+      { provider: "claude-local", label: "P", model: "default", claudeCommand: 7 },
+      { provider: "claude-local", label: "P", model: "default", claudeConfigDirectory: "x".repeat(4_097) },
+      { provider: "openai", label: "x".repeat(61), model: "m" },
+      { provider: "openai", label: "Work", model: "m", unexpected: true },
+      { provider: "openai", label: "Work", model: "m", apiKey: " " },
+      { provider: "openai", label: "Work", model: "m", apiKey: "key", clearSavedApiKey: true },
+      { id: "Not An Id", provider: "openai", label: "Work", model: "m" },
     ]) {
-      expect(() => validateAiSettings(invalid)).toThrow(/AI settings are invalid/);
+      expect(() => validateAiConnection(invalid)).toThrow(/AI connection is invalid/);
+    }
+  });
+
+  it("accepts a one-off connection and model choice, or none", () => {
+    expect(validateAiChoice(undefined)).toBeUndefined();
+    expect(validateAiChoice({ connectionId: "claude-local", model: "opus" })).toEqual({ connectionId: "claude-local", model: "opus" });
+    for (const invalid of [null, { connectionId: "claude-local" }, { connectionId: "x y", model: "m" }, { connectionId: "a", model: "m", more: 1 }]) {
+      expect(() => validateAiChoice(invalid)).toThrow(/AI choice is invalid/);
     }
   });
 

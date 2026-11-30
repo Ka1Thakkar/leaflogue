@@ -121,6 +121,11 @@
 .switchRow input:checked::before { background: var(--background); transform: translateX(1.18rem); }
 .formActions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 0.75rem 1rem; }
 .checkRow { display: flex; align-items: center; gap: 0.5rem; font-size: var(--text-sm); }
+/* AI connections: one row each, name and status on the left, actions on the right. */
+.connections { display: grid; gap: 0.5rem; max-width: 52rem; margin: 1.25rem 0 0.75rem; padding: 0; list-style: none; }
+.connection { display: flex; align-items: center; gap: 0.5rem; padding: 0.625rem 0.75rem; border: 1px solid var(--border); border-radius: var(--ui-radius, 6px); }
+.connection > div { display: grid; flex: 1; gap: 0.125rem; min-width: 0; }
+.connection small { color: var(--muted-foreground); font-size: var(--text-sm); }
 .checkRow input { accent-color: var(--accent); }
 .choices { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
 .choices legend { width: 100%; }

@@ -1,0 +1,12 @@
+/* Two compact selects side by side: which connection, then which of its models. */
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.select {
+  flex: 1 1 9rem;
+  min-width: 0;
+}

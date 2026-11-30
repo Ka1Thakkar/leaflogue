@@ -1,6 +1,8 @@
 import { CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
-import type { AiConfigurationSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata } from "@leaflogue/contracts";
+import { aiProviderName } from "@leaflogue/ai";
+import { chosenAiConnection } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
 
@@ -91,15 +93,26 @@ export function installPreviewBridge(): void {
   }];
   let previewDashboards: DashboardLayouts = previewCustomDashboards(new URLSearchParams(window.location.search));
   let previewAutomaticUpdates = false;
+  const previewConnection = (connection: Omit<AiConnectionSummary, "label" | "removable"> & Partial<Pick<AiConnectionSummary, "label" | "removable">>): AiConnectionSummary =>
+    ({ label: aiProviderName(connection.provider), removable: true, ...connection });
   let previewAiConfig: AiConfigurationSummary = {
     enabled: false,
-    selectedProvider: "anthropic",
-    providers: [
-      { id: "anthropic", models: ["claude-sonnet", "claude-haiku"], defaultModel: "claude-sonnet", selectedModel: "claude-sonnet", capabilities: ["chat"], credential: "saved", consented: true },
-      { id: "openai", models: ["gpt-standard", "gpt-mini"], defaultModel: "gpt-standard", selectedModel: "gpt-mini", capabilities: ["chat", "structured-output"], credential: "environment", consented: false },
-      { id: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash", selectedModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"], credential: "missing", consented: false },
-      { id: "openai-compatible", models: ["local-model"], defaultModel: "local-model", selectedModel: "local-model", endpoint: "http://127.0.0.1:11434/v1", capabilities: ["chat"], credential: "missing", consented: false },
+    selectedConnection: "anthropic",
+    connections: [
+      previewConnection({ id: "anthropic", provider: "anthropic", models: ["claude-sonnet", "claude-haiku"], defaultModel: "claude-sonnet", selectedModel: "claude-sonnet", capabilities: ["chat"], credential: "saved", consented: true }),
+      previewConnection({ id: "openai", provider: "openai", models: ["gpt-standard", "gpt-mini"], defaultModel: "gpt-standard", selectedModel: "gpt-mini", capabilities: ["chat", "structured-output"], credential: "environment", consented: false }),
+      previewConnection({ id: "gemini", provider: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash", selectedModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"], credential: "missing", consented: false, removable: false }),
+      previewConnection({ id: "claude-local", provider: "claude-local", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local", consented: false, removable: false }),
     ],
+    providers: [
+      { id: "anthropic", models: ["claude-sonnet", "claude-haiku"], defaultModel: "claude-sonnet" },
+      { id: "openai", models: ["gpt-standard", "gpt-mini"], defaultModel: "gpt-standard" },
+      { id: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash" },
+      { id: "claude-local", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default" },
+    ],
+  };
+  const updatePreviewConnection = (id: string, change: (connection: AiConnectionSummary) => AiConnectionSummary) => {
+    previewAiConfig = { ...previewAiConfig, connections: previewAiConfig.connections.map((connection) => connection.id === id ? change(connection) : connection) };
   };
   // The browser preview can open in any theme: ?theme=nord&mode=light.
   const previewQuery = new URLSearchParams(window.location.search);
@@ -561,19 +574,21 @@ export function installPreviewBridge(): void {
       }),
       ai: Object.freeze({
         describe: async () => previewAiConfig,
-        acceptTerms: async (providerId: string) => {
-          previewAiConfig = { ...previewAiConfig, providers: previewAiConfig.providers.map((provider) => provider.id === providerId ? { ...provider, consented: true } : provider) };
+        acceptTerms: async (connectionId: string) => {
+          updatePreviewConnection(connectionId, (connection) => ({ ...connection, consented: true }));
           return previewAiConfig;
         },
-        describeExplainTask: async (_bookId: never, highlightId: never, includeNotes: boolean) => {
+        describeExplainTask: async (_bookId: never, highlightId: never, includeNotes: boolean, choice?: AiChoice) => {
           const passage = previewContents.highlights.find(({ id }) => id === highlightId);
-          const provider = previewAiConfig.providers.find(({ id }) => id === previewAiConfig.selectedProvider)!;
+          const connection = chosenAiConnection(previewAiConfig, choice?.connectionId)!;
           return {
-            providerId: provider.id,
-            providerName: provider.id === "anthropic" ? "Anthropic" : provider.id,
-            model: provider.selectedModel,
-            trainsOnFreeTier: provider.id === "gemini",
-            consented: provider.consented,
+            connectionId: connection.id,
+            connectionLabel: connection.label,
+            providerId: connection.provider,
+            providerName: aiProviderName(connection.provider),
+            model: choice?.model ?? connection.selectedModel,
+            trainsOnFreeTier: connection.provider === "gemini",
+            consented: connection.consented,
             bookTitle: previewBook.title,
             authors: previewBook.authors,
             ...(previewBook.description ? { description: previewBook.description } : {}),
@@ -591,17 +606,31 @@ export function installPreviewBridge(): void {
         },
         cancel: async () => undefined,
         save: async (input: AiSettingsInput) => {
+          previewAiConfig = { ...previewAiConfig, enabled: input.enabled, selectedConnection: input.selectedConnection };
+          return previewAiConfig;
+        },
+        saveConnection: async (input: AiConnectionInput) => {
+          const connectionId = input.id ?? `${input.provider}-${previewAiConfig.connections.length}`;
+          const option = previewAiConfig.providers.find(({ id }) => id === input.provider)!;
+          const existing = previewAiConfig.connections.find(({ id }) => id === connectionId);
+          const saved: AiConnectionSummary = {
+            ...(existing ?? previewConnection({ id: connectionId, provider: input.provider, models: option.models, defaultModel: option.defaultModel, selectedModel: input.model, capabilities: ["chat"], credential: input.provider === "claude-local" ? "local" : "missing", consented: false })),
+            label: input.label,
+            selectedModel: input.model,
+            ...(input.apiKey ? { credential: "saved" as const } : input.clearSavedApiKey ? { credential: "missing" as const } : {}),
+          };
+          previewAiConfig = { ...previewAiConfig, connections: existing ? previewAiConfig.connections.map((connection) => connection.id === connectionId ? saved : connection) : [...previewAiConfig.connections, saved] };
+          return { connectionId, summary: previewAiConfig };
+        },
+        removeConnection: async (connectionId: string) => {
           previewAiConfig = {
-            enabled: input.enabled,
-            selectedProvider: input.selectedProvider,
-            providers: previewAiConfig.providers.map((provider) => provider.id === input.selectedProvider ? {
-              ...provider,
-              selectedModel: input.selectedModel,
-              credential: input.clearSavedApiKey ? "missing" : input.apiKey ? "saved" : provider.credential,
-            } : provider),
+            ...previewAiConfig,
+            ...(previewAiConfig.selectedConnection === connectionId ? { selectedConnection: undefined } : {}),
+            connections: previewAiConfig.connections.filter(({ id }) => id !== connectionId),
           };
           return previewAiConfig;
         },
+        localClaude: async () => ({ state: "ready" as const, command: "/Users/reader/.local/bin/claude", plan: "pro" }),
       }),
       appearance: Object.freeze({
         describe: async () => previewAppearance,

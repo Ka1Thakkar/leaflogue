@@ -289,13 +289,20 @@ describe("ai", () => {
     const ai = bridge().ai;
     const summary = await ai.describe();
     expect(summary.enabled).toBe(true);
-    expect(summary.selectedProvider).toBe("anthropic");
-    expect(summary.providers.map(({ id, credential, selectedModel }) => ({ id, credential, selectedModel }))).toEqual([
-      { id: "anthropic", credential: "environment", selectedModel: "claude-b" },
-      { id: "gemini", credential: "missing", selectedModel: "gemini-x" },
+    expect(summary.selectedConnection).toBe("anthropic");
+    expect(summary.connections.map(({ id, label, credential, selectedModel, removable }) => ({ id, label, credential, selectedModel, removable }))).toEqual([
+      { id: "anthropic", label: "Anthropic", credential: "environment", selectedModel: "claude-b", removable: false },
+      { id: "gemini", label: "Google Gemini", credential: "missing", selectedModel: "gemini-x", removable: false },
     ]);
-    expect((await ai.acceptTerms("anthropic")).providers[0]?.consented).toBe(true);
-    expect((await ai.describe()).providers[0]?.consented).toBe(true);
+    expect((await ai.acceptTerms("anthropic")).connections[0]?.consented).toBe(true);
+    expect((await ai.describe()).connections[0]?.consented).toBe(true);
+    await expect(ai.removeConnection("anthropic")).rejects.toThrow("sets up its AI providers");
+  });
+
+  it("answers only through the library's chosen provider and model", async () => {
+    const ai = bridge().ai;
+    await expect(ai.describeExplainTask(BOOK, "h1" as HighlightId, false, { connectionId: "gemini", model: "gemini-x" })).rejects.toThrow("desktop app");
+    await expect(ai.describeExplainTask(BOOK, "h1" as HighlightId, false, { connectionId: "anthropic", model: "claude-b" })).resolves.toMatchObject({ connectionId: "anthropic", connectionLabel: "Anthropic" });
   });
 
   it("discloses the passage, book, and notes, then explains it through the companion", async () => {
@@ -331,11 +338,12 @@ describe("ai", () => {
   it("turns AI off in this browser and saves the model when turned on", async () => {
     transport.on("aiRuntime:setSettings", () => null);
     const ai = bridge().ai;
-    expect((await ai.save({ enabled: false, selectedProvider: "anthropic", selectedModel: "claude-a" })).enabled).toBe(false);
+    expect((await ai.save({ enabled: false, selectedConnection: "anthropic" })).enabled).toBe(false);
     expect(transport.called("aiRuntime:setSettings")).toHaveLength(0);
     await expect(ai.describeExplainTask(BOOK, "h1" as HighlightId, false)).rejects.toThrow("turned off");
-    expect((await ai.save({ enabled: true, selectedProvider: "anthropic", selectedModel: "claude-a", apiKey: "ignored" })).enabled).toBe(true);
+    expect((await ai.saveConnection({ id: "anthropic", provider: "anthropic", label: "ignored", model: "claude-a", apiKey: "ignored" })).connectionId).toBe("anthropic");
     expect(transport.called("aiRuntime:setSettings")[0]).toMatchObject({ kind: "mutation", args: { libraryId: LIBRARY, provider: "anthropic", model: "claude-a" } });
+    expect((await ai.save({ enabled: true, selectedConnection: "anthropic" })).enabled).toBe(true);
   });
 });
 

@@ -1,13 +1,13 @@
-import type { AiConfigurationSummary, AppearanceConfiguration, AppearanceMode, ConnectedReader } from "@leaflogue/contracts";
+import { chosenAiConnection, type AiConfigurationSummary, type AppearanceConfiguration, type AppearanceMode, type ConnectedReader } from "@leaflogue/contracts";
 import { activateAppearance } from "../appearance";
 import { href, navigate, parseRoute } from "../router";
 import { createChannel } from "./intents";
 
-/** Whether AI actions may be offered: switched on, with a usable provider. */
+/** Whether AI actions may be offered: switched on, with a usable default connection. */
 export function aiAvailable(summary: AiConfigurationSummary | undefined): boolean {
   if (!summary?.enabled) return false;
-  const selected = summary.selectedProvider ?? summary.providers[0]?.id;
-  return summary.providers.some(({ id, credential }) => id === selected && credential !== "missing");
+  const connection = chosenAiConnection(summary);
+  return connection !== undefined && connection.credential !== "missing";
 }
 
 /** Sent when the palette saves a theme or mode, so an open Settings page shows it. */

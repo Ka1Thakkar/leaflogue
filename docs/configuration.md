@@ -340,6 +340,27 @@ desktop counts recipes in the main process over a snapshot of the library
 [`config.ai.example.json`](../config.ai.example.json) records the intended shape.
 `ai.enabled` defaults to `false`.
 
+AI settings are a set of **connections** under `ai.connections`, keyed by an id
+(`[a-z0-9-]`, up to 64 characters). Each names its `provider`, an optional
+`label`, and the chosen `model`; `ai.selectedConnection` is the default. A reader
+may keep several connections for the same provider, each with its own key,
+model and accepted terms. A request may name another connection and model for
+itself without changing the default. Files from before connections
+(`providers`, `selectedProvider`, `selectedModels`) are read as one connection
+per provider and rewritten in the new shape the next time AI settings are saved;
+a file may not mix both shapes. Two connections are always offered and can be
+changed but not removed: `gemini` and `claude-local`.
+
+`claude-local` (**Claude on this computer**, desktop only) runs the reader's own,
+unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
+it accepts only `label`, `model` (Claude Code's aliases: `default`, `sonnet`,
+`opus`, `haiku`), `claudeCommand` (a full path, when Claude Code is not in a
+usual place) and `claudeConfigDirectory` (a full path, passed as
+`CLAUDE_CONFIG_DIR`). Leaflogue never handles the Claude sign-in. Each call runs
+with no tools, safe mode (no plugins, hooks, skills or MCP servers), no saved
+session, one turn at low effort, from an empty temporary folder, with a trimmed
+environment that drops API keys, and with the prompt on standard input.
+
 Google Gemini is offered without any catalog in the config, so a free Google AI
 Studio key works out of the box. Its default models are the current free-tier
 Flash and Flash-Lite models the free tier serves reliably (`gemini-2.5-flash`,
@@ -364,10 +385,10 @@ To use a free key:
 
 Other providers still need their own catalog entry.
 
-Before Leaflogue sends anything to a provider it shows exactly what would be
+Before Leaflogue sends anything through a connection it shows exactly what would be
 transmitted and records the reader's acceptance as `consentAcceptedAt` on that
-provider. The trusted runtime refuses to resolve a provider without it, so
-clearing that field in the config asks again on the next request. Each provider declares the models exposed by
+connection. The trusted runtime refuses to resolve a connection without it, so
+clearing that field in the config asks again on the next request. Each API connection declares the models exposed by
 the UI and one default model. A provider may use `apiKeyEnv` to avoid putting a
 key in JSON, or the desktop setup form may write `apiKey` into its protected
 configuration. Logs, exports, IPC responses, and configuration summaries redact

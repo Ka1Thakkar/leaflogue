@@ -1,0 +1,365 @@
+import { randomUUID } from "node:crypto";
+import { isAbsolute } from "node:path";
+import { aiProviderName, DEFAULT_AI_PROVIDERS, isAiProviderId, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
+import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSaved, AiConnectionSummary, AiProviderOption, AiSettingsInput } from "@leaflogue/contracts";
+import { activeConfigPath, ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, type ConfigFile } from "./config-file";
+
+/**
+ * The desktop's AI settings, kept in the protected config file.
+ *
+ * A reader can hold several connections to the same provider (two Claude
+ * folders, a work key and a personal key), each with its own label, model and
+ * accepted terms. One is the default; a single request may pick another
+ * connection or model without changing it.
+ *
+ * Files written before connections existed (`providers`, `selectedProvider`,
+ * `selectedModels`) are read as one connection per provider, and are rewritten
+ * in the new shape the next time AI settings are saved.
+ */
+
+const CONNECTION_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const AI_CAPABILITIES = new Set(["chat", "structured-output", "vision", "tools"]);
+const MAX_LABEL_LENGTH = 60;
+const MAX_CONNECTIONS = 32;
+const PROVIDER_DEFAULTS: Readonly<Record<string, AiProviderDefaults>> = DEFAULT_AI_PROVIDERS as Readonly<Record<string, AiProviderDefaults>>;
+/** Connections offered before the reader configures anything; they can be changed, not removed. */
+const BUILT_IN_CONNECTIONS: readonly string[] = [...Object.keys(PROVIDER_DEFAULTS), LOCAL_CLAUDE_PROVIDER_ID];
+/** The `ai` keys this module writes; any others are kept as they are. */
+const OWNED_AI_KEYS = new Set(["enabled", "selectedConnection", "connections", "providers", "selectedProvider", "selectedModels"]);
+
+interface Connection {
+  readonly provider: string;
+  readonly label: string;
+  readonly models: readonly string[];
+  readonly defaultModel: string;
+  readonly model?: string;
+  readonly capabilities: readonly string[];
+  readonly endpoint?: string;
+  readonly apiKey?: string;
+  readonly apiKeyEnv?: string;
+  readonly claudeCommand?: string;
+  readonly claudeConfigDirectory?: string;
+  readonly consentAcceptedAt?: number;
+}
+
+type RawConnection = Record<string, unknown>;
+
+interface AiDocument {
+  readonly enabled: boolean;
+  readonly selectedConnection?: string;
+  readonly connections: ReadonlyMap<string, Connection>;
+  /** The connections exactly as stored (or converted from the old shape), for writing back. */
+  readonly raw: Readonly<Record<string, RawConnection>>;
+  /** Everything else in the `ai` section, kept as it was. */
+  readonly rest: Readonly<Record<string, unknown>>;
+}
+
+interface ConfigLocation {
+  readonly defaultConfigPath: string;
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
+}
+
+// --- reading ---------------------------------------------------------------
+
+function record(value: unknown, message: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(message);
+  return value as Record<string, unknown>;
+}
+
+function stringList(value: unknown, label: string, count: number, length: number): string[] {
+  if (!Array.isArray(value) || value.length > count || value.some((item) => typeof item !== "string" || !item || item.length > length)) throw new Error(`${label} are invalid`);
+  return value as string[];
+}
+
+/** A full path to something on this computer, as the reader typed or chose it. */
+function localPath(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.length > 4_096 || value.includes("\0") || !isAbsolute(value)) throw new Error(`${label} must be a full path`);
+  return value;
+}
+
+function consentRecord(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) throw new Error("AI consent record is invalid");
+  return value;
+}
+
+function label(value: unknown, provider: string): string {
+  if (value === undefined) return aiProviderName(provider);
+  if (typeof value !== "string" || !value.trim() || value.trim().length > MAX_LABEL_LENGTH) throw new Error("AI connection name is invalid");
+  return value.trim();
+}
+
+function validateAiEndpoint(value: unknown): string {
+  if (typeof value !== "string" || value.length > 2_048) throw new Error("AI provider endpoint is invalid");
+  let url: URL;
+  try { url = new URL(value); } catch { throw new Error("AI provider endpoint is invalid"); }
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (!url.hostname || (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) || url.username || url.password || url.search || url.hash) {
+    throw new Error("AI provider endpoint must be credential-free HTTPS, except loopback development");
+  }
+  return url.toString().replace(/\/$/u, "");
+}
+
+/** The reader's own Claude Code: no key, no endpoint, Claude Code's model aliases. */
+function parseLocalClaude(raw: RawConnection): Omit<Connection, "label" | "model"> {
+  if (Object.keys(raw).some((key) => !["provider", "label", "model", "claudeCommand", "claudeConfigDirectory", "consentAcceptedAt"].includes(key))) throw new Error("AI connection configuration is invalid");
+  const consentAcceptedAt = consentRecord(raw.consentAcceptedAt);
+  return {
+    provider: LOCAL_CLAUDE_PROVIDER_ID,
+    models: LOCAL_CLAUDE_MODELS,
+    defaultModel: "default",
+    capabilities: ["chat"],
+    ...(raw.claudeCommand !== undefined ? { claudeCommand: localPath(raw.claudeCommand, "Claude Code location") } : {}),
+    ...(raw.claudeConfigDirectory !== undefined ? { claudeConfigDirectory: localPath(raw.claudeConfigDirectory, "Claude folder") } : {}),
+    ...(consentAcceptedAt !== undefined ? { consentAcceptedAt } : {}),
+  };
+}
+
+/** An API provider. A provider with built-in defaults inherits any catalog field the entry leaves out. */
+function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection, "label" | "model"> {
+  if (!isAiProviderId(provider)) throw new Error("AI connection configuration is invalid");
+  const defaults = PROVIDER_DEFAULTS[provider];
+  const merged: RawConnection = {
+    ...(defaults && raw.models === undefined && raw.defaultModel === undefined ? { models: defaults.models, defaultModel: defaults.defaultModel } : {}),
+    ...(defaults && raw.capabilities === undefined ? { capabilities: defaults.capabilities } : {}),
+    ...(defaults && raw.apiKeyEnv === undefined ? { apiKeyEnv: defaults.apiKeyEnv } : {}),
+    ...raw,
+  };
+  const models = stringList(merged.models, "AI provider models", 100, 200);
+  if (models.length === 0 || new Set(models).size !== models.length) throw new Error("AI provider models are invalid");
+  if (typeof merged.defaultModel !== "string" || !models.includes(merged.defaultModel)) throw new Error("AI provider default model is invalid");
+  if (merged.apiKey !== undefined && (typeof merged.apiKey !== "string" || !merged.apiKey.trim() || merged.apiKey.length > 8_192)) throw new Error("Saved AI API key is invalid");
+  if (merged.apiKeyEnv !== undefined && (typeof merged.apiKeyEnv !== "string" || !ENVIRONMENT_NAME.test(merged.apiKeyEnv))) throw new Error("AI key environment variable is invalid");
+  const capabilities = stringList(merged.capabilities ?? [], "AI provider capabilities", 10, 40);
+  if (capabilities.some((capability) => !AI_CAPABILITIES.has(capability)) || new Set(capabilities).size !== capabilities.length) throw new Error("AI provider capabilities are invalid");
+  const endpoint = merged.endpoint === undefined ? undefined : validateAiEndpoint(merged.endpoint);
+  if (provider === "openai-compatible" && !endpoint) throw new Error("OpenAI-compatible endpoint is required");
+  if (provider !== "openai-compatible" && endpoint) throw new Error("Built-in AI providers cannot override their endpoint");
+  const consentAcceptedAt = consentRecord(merged.consentAcceptedAt);
+  return {
+    provider,
+    models,
+    defaultModel: merged.defaultModel,
+    capabilities,
+    ...(endpoint ? { endpoint } : {}),
+    ...(typeof merged.apiKey === "string" ? { apiKey: merged.apiKey } : {}),
+    ...(typeof merged.apiKeyEnv === "string" ? { apiKeyEnv: merged.apiKeyEnv } : {}),
+    ...(consentAcceptedAt !== undefined ? { consentAcceptedAt } : {}),
+  };
+}
+
+function parseConnection(id: string, raw: RawConnection): Connection {
+  if (!CONNECTION_ID.test(id) || typeof raw.provider !== "string") throw new Error("AI connection configuration is invalid");
+  const parsed = raw.provider === LOCAL_CLAUDE_PROVIDER_ID ? parseLocalClaude(raw) : parseApiProvider(raw.provider, raw);
+  if (raw.model !== undefined && (typeof raw.model !== "string" || !parsed.models.includes(raw.model))) throw new Error("Selected AI model is unavailable");
+  return { ...parsed, label: label(raw.label, raw.provider), ...(typeof raw.model === "string" ? { model: raw.model } : {}) };
+}
+
+/** Connections as stored, converting a file written before connections existed. */
+function storedConnections(ai: Record<string, unknown>): { raw: Record<string, RawConnection>; selectedConnection?: unknown } {
+  if (ai.connections !== undefined) {
+    if (ai.providers !== undefined || ai.selectedProvider !== undefined || ai.selectedModels !== undefined) throw new Error("AI configuration mixes connections with the older provider settings");
+    const connections = record(ai.connections, "AI connections must be an object");
+    return { raw: Object.fromEntries(Object.entries(connections).map(([id, value]) => [id, record(value, "AI connection configuration is invalid")])), selectedConnection: ai.selectedConnection };
+  }
+  const providers = record(ai.providers ?? {}, "AI providers must be an object");
+  const selectedModels = record(ai.selectedModels ?? {}, "Selected AI models are invalid");
+  const raw: Record<string, RawConnection> = {};
+  for (const [id, value] of Object.entries(providers)) {
+    const model = selectedModels[id];
+    if (model !== undefined && (typeof model !== "string" || !model)) throw new Error("Selected AI models are invalid");
+    raw[id] = { provider: id, ...record(value, "AI provider configuration is invalid"), ...(typeof model === "string" ? { model } : {}) };
+  }
+  return { raw, selectedConnection: ai.selectedProvider };
+}
+
+function parseAiDocument(value: unknown): AiDocument {
+  const ai = record(value ?? {}, "AI configuration must be an object");
+  if (ai.enabled !== undefined && typeof ai.enabled !== "boolean") throw new Error("AI enabled setting is invalid");
+  const { raw, selectedConnection } = storedConnections(ai);
+  if (Object.keys(raw).length > MAX_CONNECTIONS) throw new Error("Too many AI connections");
+  const connections = new Map<string, Connection>();
+  for (const [id, entry] of Object.entries(raw)) connections.set(id, parseConnection(id, entry));
+  // Built-ins come last, so a configured connection stays the first choice.
+  for (const id of BUILT_IN_CONNECTIONS) if (!connections.has(id)) connections.set(id, parseConnection(id, { provider: id }));
+  if (selectedConnection !== undefined && (typeof selectedConnection !== "string" || !connections.has(selectedConnection))) throw new Error("Selected AI connection is unavailable");
+  const rest = Object.fromEntries(Object.entries(ai).filter(([key]) => !OWNED_AI_KEYS.has(key)));
+  return { enabled: ai.enabled === true, ...(typeof selectedConnection === "string" ? { selectedConnection } : {}), connections, raw, rest };
+}
+
+function readAiDocument(path: string, platform: NodeJS.Platform): { document: ConfigFile; ai: AiDocument } {
+  const document = readConfigDocument(path, platform) ?? {};
+  return { document, ai: parseAiDocument(document.ai) };
+}
+
+// --- summarizing -------------------------------------------------------------
+
+function credential(connection: Connection, environment: NodeJS.ProcessEnv): AiConnectionSummary["credential"] {
+  if (connection.provider === LOCAL_CLAUDE_PROVIDER_ID) return "local";
+  if (connection.apiKey) return "saved";
+  return connection.apiKeyEnv && environment[connection.apiKeyEnv]?.trim() ? "environment" : "missing";
+}
+
+/** What a new connection can be made with: providers with defaults, and any already configured. */
+function providerOptions(ai: AiDocument): AiProviderOption[] {
+  const options = new Map<string, AiProviderOption>();
+  for (const connection of ai.connections.values()) {
+    if (!options.has(connection.provider)) options.set(connection.provider, { id: connection.provider, models: connection.models, defaultModel: connection.defaultModel });
+  }
+  return [...options.values()];
+}
+
+function summarize(ai: AiDocument, environment: NodeJS.ProcessEnv): AiConfigurationSummary {
+  const connections = [...ai.connections].map(([id, connection]): AiConnectionSummary => ({
+    id,
+    provider: connection.provider,
+    label: connection.label,
+    models: connection.models,
+    defaultModel: connection.defaultModel,
+    selectedModel: connection.model ?? connection.defaultModel,
+    ...(connection.endpoint ? { endpoint: connection.endpoint } : {}),
+    capabilities: connection.capabilities,
+    credential: credential(connection, environment),
+    consented: connection.consentAcceptedAt !== undefined,
+    removable: !BUILT_IN_CONNECTIONS.includes(id),
+    ...(connection.claudeCommand ? { claudeCommand: connection.claudeCommand } : {}),
+    ...(connection.claudeConfigDirectory ? { claudeConfigDirectory: connection.claudeConfigDirectory } : {}),
+  }));
+  return { enabled: ai.enabled, ...(ai.selectedConnection ? { selectedConnection: ai.selectedConnection } : {}), connections, providers: providerOptions(ai) };
+}
+
+export function summarizeAiConfig(options: ConfigLocation): AiConfigurationSummary {
+  const environment = options.environment ?? process.env;
+  const { ai } = readAiDocument(activeConfigPath(options.defaultConfigPath, environment), options.platform ?? process.platform);
+  return summarize(ai, environment);
+}
+
+// --- writing -------------------------------------------------------------------
+
+/**
+ * Apply one change to the stored connections and settings, validate the whole
+ * result as if it had been read back, and only then write it. Built-in
+ * connections the reader never changed stay out of the file, so their
+ * catalog keeps following application releases.
+ */
+function update(
+  path: string,
+  environment: NodeJS.ProcessEnv,
+  change: (ai: AiDocument) => { readonly enabled?: boolean; readonly selectedConnection?: string | null; readonly raw: Record<string, RawConnection> },
+): AiConfigurationSummary {
+  const { document, ai } = readAiDocument(path, process.platform);
+  const next = change(ai);
+  const selected = next.selectedConnection === undefined ? ai.selectedConnection : next.selectedConnection ?? undefined;
+  const stored: Record<string, unknown> = {
+    ...ai.rest,
+    enabled: next.enabled ?? ai.enabled,
+    ...(selected ? { selectedConnection: selected } : {}),
+    connections: next.raw,
+  };
+  const parsed = parseAiDocument(stored);
+  writeConfigDocument(path, { ...document, version: 1, ai: stored });
+  return summarize(parsed, environment);
+}
+
+export function writeAiSettings(path: string, input: AiSettingsInput, environment: NodeJS.ProcessEnv = process.env): AiConfigurationSummary {
+  return update(path, environment, (ai) => {
+    if (!ai.connections.has(input.selectedConnection)) throw new Error("Selected AI connection is unavailable");
+    return { enabled: input.enabled, selectedConnection: input.selectedConnection, raw: { ...ai.raw } };
+  });
+}
+
+/** A new connection's id: its provider and a short random suffix, so ids never collide or repeat. */
+const newConnectionId = (provider: string) => `${provider}-${randomUUID().slice(0, 8)}`;
+
+export function saveAiConnection(path: string, input: AiConnectionInput, environment: NodeJS.ProcessEnv = process.env): AiConnectionSaved {
+  let connectionId = input.id ?? "";
+  const summary = update(path, environment, (ai) => {
+    const existing = input.id === undefined ? undefined : ai.connections.get(input.id);
+    if (input.id !== undefined && (!existing || existing.provider !== input.provider)) throw new Error("That AI connection is unavailable");
+    // A new connection copies its provider's catalog from a connection that already has it.
+    const template = existing ?? [...ai.connections.values()].find(({ provider }) => provider === input.provider);
+    if (!template) throw new Error("Selected AI provider is unavailable");
+    if (!template.models.includes(input.model)) throw new Error("Selected AI model is unavailable");
+    connectionId = input.id ?? newConnectionId(input.provider);
+    const local = input.provider === LOCAL_CLAUDE_PROVIDER_ID;
+    if (local && (input.apiKey !== undefined || input.clearSavedApiKey)) throw new Error("Claude on this computer does not use an API key");
+    if (!local && (input.claudeCommand !== undefined || input.claudeConfigDirectory !== undefined)) throw new Error("Only Claude on this computer has a location");
+    if (input.apiKey !== undefined && input.clearSavedApiKey) throw new Error("Choose either a replacement key or key removal");
+    const apiKey = input.apiKey?.trim();
+    if (input.apiKey !== undefined && (!apiKey || apiKey.length > 8_192)) throw new Error("AI API key is invalid");
+
+    const stored: RawConnection = input.id !== undefined && ai.raw[input.id]
+      ? { ...ai.raw[input.id] }
+      : {
+          provider: input.provider,
+          ...(!local && !PROVIDER_DEFAULTS[input.provider] ? {
+            models: [...template.models], defaultModel: template.defaultModel, capabilities: [...template.capabilities],
+            ...(template.endpoint ? { endpoint: template.endpoint } : {}),
+          } : {}),
+        };
+    stored.label = label(input.label, input.provider);
+    stored.model = input.model;
+    if (apiKey) stored.apiKey = apiKey;
+    if (input.clearSavedApiKey) delete stored.apiKey;
+    if (input.claudeCommand === null) delete stored.claudeCommand;
+    else if (input.claudeCommand !== undefined) stored.claudeCommand = localPath(input.claudeCommand, "Claude Code location");
+    if (input.claudeConfigDirectory === null) delete stored.claudeConfigDirectory;
+    else if (input.claudeConfigDirectory !== undefined) stored.claudeConfigDirectory = localPath(input.claudeConfigDirectory, "Claude folder");
+    return { raw: { ...ai.raw, [connectionId]: stored } };
+  });
+  return { connectionId, summary };
+}
+
+export function removeAiConnection(path: string, connectionId: string, environment: NodeJS.ProcessEnv = process.env): AiConfigurationSummary {
+  return update(path, environment, (ai) => {
+    if (BUILT_IN_CONNECTIONS.includes(connectionId)) throw new Error("Built-in AI connections can be changed but not removed");
+    if (!ai.raw[connectionId]) throw new Error("That AI connection is unavailable");
+    const raw = Object.fromEntries(Object.entries(ai.raw).filter(([id]) => id !== connectionId));
+    return { raw, ...(ai.selectedConnection === connectionId ? { selectedConnection: null } : {}) };
+  });
+}
+
+/** Record that the reader accepted what one connection receives, changing nothing else. */
+export function acceptAiConnectionTerms(path: string, connectionId: string, environment: NodeJS.ProcessEnv = process.env, now: number = Date.now()): AiConfigurationSummary {
+  return update(path, environment, (ai) => {
+    const connection = ai.connections.get(connectionId);
+    if (!connection) throw new Error("That AI connection is unavailable");
+    return { raw: { ...ai.raw, [connectionId]: { ...(ai.raw[connectionId] ?? { provider: connection.provider }), consentAcceptedAt: now } } };
+  });
+}
+
+// --- the trusted runtime boundary -------------------------------------------------
+
+/**
+ * Everything one request needs, resolved inside the main process. The default
+ * connection and model apply unless the request picked others.
+ */
+export function loadAiRuntime(options: ConfigLocation, choice?: AiChoice): AiRuntime {
+  const environment = options.environment ?? process.env;
+  const document = readConfigDocument(activeConfigPath(options.defaultConfigPath, environment), options.platform ?? process.platform);
+  if (!document?.ai) throw new Error("AI is not configured");
+  const ai = parseAiDocument(document.ai);
+  if (!ai.enabled) throw new Error("AI features are disabled");
+  const connectionId = choice?.connectionId ?? ai.selectedConnection;
+  if (!connectionId) throw new Error("An AI connection has not been selected");
+  const connection = ai.connections.get(connectionId);
+  if (!connection) throw new Error("That AI connection is unavailable");
+  const model = choice?.model ?? connection.model ?? connection.defaultModel;
+  if (!connection.models.includes(model)) throw new Error("Selected AI model is unavailable");
+  if (!connection.capabilities.includes("chat")) throw new Error("That AI connection does not enable text generation");
+  // Defence in depth: nothing leaves this process through a connection whose
+  // terms the reader has not explicitly accepted.
+  if (connection.consentAcceptedAt === undefined) throw new Error("That AI connection has not been accepted yet");
+  if (connection.provider === LOCAL_CLAUDE_PROVIDER_ID) {
+    return {
+      id: LOCAL_CLAUDE_PROVIDER_ID,
+      model,
+      ...(connection.claudeCommand ? { command: connection.claudeCommand } : {}),
+      ...(connection.claudeConfigDirectory ? { configDirectory: connection.claudeConfigDirectory } : {}),
+    };
+  }
+  const apiKey = connection.apiKey?.trim() || (connection.apiKeyEnv ? environment[connection.apiKeyEnv]?.trim() : undefined);
+  if (!apiKey) throw new Error("That AI connection has no key yet");
+  return { id: connection.provider as AiRuntimeProvider["id"], model, apiKey, ...(connection.endpoint ? { endpoint: connection.endpoint } : {}) };
+}

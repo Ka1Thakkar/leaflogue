@@ -1,9 +1,9 @@
-import { aiProviderName, isAiProviderId, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
+import { aiProviderName, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
 import { ARTICLE_PREVIEW_CHANNEL, ARTICLE_SAVE_CHANNEL, ARTICLE_CANCEL_CHANNEL } from "@leaflogue/contracts";
 import { ArticleCapture } from "./article-capture";
-import { normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
+import { chosenAiConnection, normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
 import { searchCatalog } from "@leaflogue/catalog";
@@ -110,6 +110,8 @@ import {
   AI_EXPLAIN_CHANNEL,
   AI_CANCEL_CHANNEL,
   AI_LOCAL_CLAUDE_CHANNEL,
+  AI_SAVE_CONNECTION_CHANNEL,
+  AI_REMOVE_CONNECTION_CHANNEL,
   APPEARANCE_DESCRIBE_CHANNEL,
   APPEARANCE_SAVE_CHANNEL,
   APPEARANCE_CHANGED_CHANNEL,
@@ -145,6 +147,7 @@ import {
   type LibraryExportReceipt,
   type RemoteConfigurationSummary,
   type RemoteDatabaseStatus,
+  type AiChoice,
   type AiConfigurationSummary,
   type AiTaskDisclosure,
   type ExplainPassageRequest,
@@ -203,9 +206,9 @@ import {
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
-import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiProviderTerms, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAiRuntimeProvider, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAiConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
+import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
 import { explainPassageDisclosure, explainPassageRequest, generateAiText, type CompanionInput, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, parseCompanionAnswer, validateCompanionInput, parseExplanation } from "@leaflogue/ai";
-import { readingStatusHistoryPage, registerTrustedHandler, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
@@ -1041,13 +1044,19 @@ void app.whenReady().then(async () => {
     return describeAi();
   });
   handle(AI_SAVE_CHANNEL, (input: unknown) => {
-    return saveAi(input);
+    return writeAiSettings(activeConfigPath(), validateAiSettings(input));
   });
-  handle(AI_ACCEPT_TERMS_CHANNEL, (providerId: unknown) => {
-    return acceptAiProviderTerms(activeConfigPath(), validateProviderId(providerId));
+  handle(AI_SAVE_CONNECTION_CHANNEL, (input: unknown) => {
+    return saveAiConnection(activeConfigPath(), validateAiConnection(input));
   });
-  handle(AI_DESCRIBE_TASK_CHANNEL, (bookId: unknown, highlightId: unknown, includeNotes: unknown) => {
-    return describeExplainTask(validateExplainTarget(bookId, highlightId, includeNotes));
+  handle(AI_REMOVE_CONNECTION_CHANNEL, (connectionId: unknown) => {
+    return removeAiConnection(activeConfigPath(), validateAiConnectionId(connectionId));
+  });
+  handle(AI_ACCEPT_TERMS_CHANNEL, (connectionId: unknown) => {
+    return acceptAiConnectionTerms(activeConfigPath(), validateAiConnectionId(connectionId));
+  });
+  handle(AI_DESCRIBE_TASK_CHANNEL, (bookId: unknown, highlightId: unknown, includeNotes: unknown, choice: unknown) => {
+    return describeExplainTask(validateExplainTarget(bookId, highlightId, includeNotes), validateAiChoice(choice));
   });
   handle(AI_EXPLAIN_CHANNEL, async (input: unknown) => {
     return explainPassage(validateExplainRequest(input));
@@ -1056,11 +1065,13 @@ void app.whenReady().then(async () => {
     if (typeof requestId !== "string" || !isUuid(requestId)) throw new Error("AI request is invalid");
     aiRequests.get(requestId)?.abort();
   });
-  handle(AI_LOCAL_CLAUDE_CHANNEL, () => {
-    const local = describeAi().providers.find(({ id }) => id === LOCAL_CLAUDE_PROVIDER_ID);
+  handle(AI_LOCAL_CLAUDE_CHANNEL, (connectionId: unknown) => {
+    const id = validateAiConnectionId(connectionId);
+    const local = describeAi().connections.find((connection) => connection.id === id && connection.provider === LOCAL_CLAUDE_PROVIDER_ID);
+    if (!local) throw new Error("That AI connection is unavailable");
     return findLocalClaude({
-      ...(local?.claudeCommand ? { command: local.claudeCommand } : {}),
-      ...(local?.claudeConfigDirectory ? { configDirectory: local.claudeConfigDirectory } : {}),
+      ...(local.claudeCommand ? { command: local.claudeCommand } : {}),
+      ...(local.claudeConfigDirectory ? { configDirectory: local.claudeConfigDirectory } : {}),
     });
   });
   handle(APPEARANCE_DESCRIBE_CHANNEL, () => {
@@ -1908,11 +1919,6 @@ function describeAi(): AiConfigurationSummary {
   return summarizeAiConfig({ defaultConfigPath: remoteConfigPath() });
 }
 
-function saveAi(value: unknown): AiConfigurationSummary {
-  const configPath = process.env.LEAFLOGUE_CONFIG_FILE?.trim() || remoteConfigPath();
-  return writeAiConfig(configPath, validateAiSettings(value));
-}
-
 /** Providers whose free tier may use what is sent to improve their products. */
 const AI_FREE_TIER_TRAINING = new Set(["gemini"]);
 const MAX_ACTIVE_AI_REQUESTS = 4;
@@ -1923,11 +1929,6 @@ interface ExplainTarget {
   readonly bookId: BookId;
   readonly highlightId: HighlightId;
   readonly includeNotes: boolean;
-}
-
-function validateProviderId(value: unknown): string {
-  if (!isAiProviderId(value) && value !== LOCAL_CLAUDE_PROVIDER_ID) throw new Error("AI provider is invalid");
-  return value;
 }
 
 /**
@@ -2000,26 +2001,25 @@ function explainMaterial(request: ExplainTarget): ExplainPassageDisclosure {
   });
 }
 
-function describeExplainTask(request: ExplainTarget): AiTaskDisclosure {
+function describeExplainTask(request: ExplainTarget, choice?: AiChoice): AiTaskDisclosure {
   const summary = describeAi();
   if (!summary.enabled) throw new Error("AI features are disabled");
-  const providerId = summary.selectedProvider ?? summary.providers[0]?.id;
-  const provider = summary.providers.find(({ id }) => id === providerId);
-  if (!provider) throw new Error("An AI provider has not been configured");
-  if (provider.credential === "missing") throw new Error("The selected AI provider has no key yet");
+  const connection = chosenAiConnection(summary, choice?.connectionId);
+  if (!connection) throw new Error("An AI connection has not been set up");
+  const model = choice?.model ?? connection.selectedModel;
+  if (!connection.models.includes(model)) throw new Error("Selected AI model is unavailable");
+  if (connection.credential === "missing") throw new Error("That AI connection has no key yet");
   const disclosure = explainMaterial(request);
-  const disclosureId = aiDisclosures.issue({
-    providerId: provider.id,
-    model: provider.selectedModel,
-    material: disclosure,
-  });
+  const disclosureId = aiDisclosures.issue({ connectionId: connection.id, model, material: disclosure });
   return {
     disclosureId,
-    providerId: provider.id,
-    providerName: aiProviderName(provider.id),
-    model: provider.selectedModel,
-    trainsOnFreeTier: AI_FREE_TIER_TRAINING.has(provider.id),
-    consented: provider.consented,
+    connectionId: connection.id,
+    connectionLabel: connection.label,
+    providerId: connection.provider,
+    providerName: aiProviderName(connection.provider),
+    model,
+    trainsOnFreeTier: AI_FREE_TIER_TRAINING.has(connection.provider),
+    consented: connection.consented,
     bookTitle: disclosure.bookTitle,
     authors: disclosure.authors,
     ...(disclosure.series ? { series: disclosure.series } : {}),
@@ -2034,10 +2034,10 @@ function describeExplainTask(request: ExplainTarget): AiTaskDisclosure {
 async function explainPassage(request: ExplainPassageRequest): Promise<PassageExplanation> {
   if (aiRequests.has(request.requestId)) throw new Error("That AI request is already running");
   if (aiRequests.size >= MAX_ACTIVE_AI_REQUESTS) throw new Error("Too many AI requests are already running");
-  // Resolving the provider enforces enabled, credential, and accepted terms
-  // before any material is prepared.
-  const provider = loadAiRuntimeProvider({ defaultConfigPath: remoteConfigPath() });
-  const bound = aiDisclosures.resolveFor(request.disclosureId, provider.id, provider.model);
+  // The send uses exactly the connection, model and material that were shown.
+  // Resolving the connection enforces enabled, credential, and accepted terms.
+  const bound = aiDisclosures.resolve(request.disclosureId);
+  const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, { connectionId: bound.connectionId, model: bound.model });
   const controller = new AbortController();
   aiRequests.set(request.requestId, controller);
   try {

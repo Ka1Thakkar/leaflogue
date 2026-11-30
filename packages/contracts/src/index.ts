@@ -1768,8 +1768,16 @@ export interface SyncStatus {
   readonly lastError?: string;
 }
 
-export interface AiProviderConfigurationSummary {
+/**
+ * One way to reach a model: a provider plus the reader's sign-in for it. A
+ * reader can keep several for the same provider (two Claude folders, a work
+ * key and a personal key), each with its own name, model and accepted terms.
+ */
+export interface AiConnectionSummary {
   readonly id: string;
+  readonly provider: string;
+  /** The reader's name for it, such as "Personal" or "Work". */
+  readonly label: string;
   readonly models: readonly string[];
   readonly defaultModel: string;
   readonly selectedModel: string;
@@ -1777,12 +1785,27 @@ export interface AiProviderConfigurationSummary {
   readonly capabilities: readonly string[];
   /** "local" is the reader's own signed-in Claude Code, which needs no key. */
   readonly credential: "saved" | "environment" | "missing" | "local";
-  /** Whether the reader has accepted what this provider receives. */
+  /** Whether the reader has accepted what this connection receives. */
   readonly consented: boolean;
+  /** Built-in connections can be changed but not removed. */
+  readonly removable: boolean;
   /** Where the reader's Claude Code lives, when they chose it (otherwise it is found). */
   readonly claudeCommand?: string;
   /** The reader's Claude folder when it is not the default (CLAUDE_CONFIG_DIR). */
   readonly claudeConfigDirectory?: string;
+}
+
+/** A provider a new connection can be made with, and its models. */
+export interface AiProviderOption {
+  readonly id: string;
+  readonly models: readonly string[];
+  readonly defaultModel: string;
+}
+
+/** A one-off pick for a single request; the default connection and model stay as they are. */
+export interface AiChoice {
+  readonly connectionId: string;
+  readonly model: string;
 }
 
 /** What Settings shows about the reader's own Claude Code. Never the account's name or email. */
@@ -1793,14 +1816,24 @@ export type LocalClaudeStatus =
 
 export interface AiConfigurationSummary {
   readonly enabled: boolean;
-  readonly selectedProvider?: string;
-  readonly providers: readonly AiProviderConfigurationSummary[];
+  /** The default connection; a request may still pick another. */
+  readonly selectedConnection?: string;
+  readonly connections: readonly AiConnectionSummary[];
+  readonly providers: readonly AiProviderOption[];
+}
+
+/** The connection a request uses: the one picked for it, else the default, else the first. */
+export function chosenAiConnection(summary: AiConfigurationSummary, connectionId?: string): AiConnectionSummary | undefined {
+  const id = connectionId ?? summary.selectedConnection;
+  return id === undefined ? summary.connections[0] : summary.connections.find((connection) => connection.id === id);
 }
 
 /** What one AI task would transmit, shown before the reader's first request. */
 export interface AiTaskDisclosure {
-  /** Opaque, short-lived binding for the exact provider, model, and material shown. */
+  /** Opaque, short-lived binding for the exact connection, model, and material shown. */
   readonly disclosureId: string;
+  readonly connectionId: string;
+  readonly connectionLabel: string;
   readonly providerId: string;
   readonly providerName: string;
   readonly model: string;
@@ -1844,14 +1877,27 @@ export interface PassageExplanation {
 
 export interface AiSettingsInput {
   readonly enabled: boolean;
-  readonly selectedProvider: string;
-  readonly selectedModel: string;
+  /** The default connection. */
+  readonly selectedConnection: string;
+}
+
+/** Add a connection (no id) or change one. */
+export interface AiConnectionInput {
+  readonly id?: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly model: string;
   readonly apiKey?: string;
   readonly clearSavedApiKey?: boolean;
   /** Claude on this computer: a full path to Claude Code, or null to find it automatically. */
   readonly claudeCommand?: string | null;
   /** Claude on this computer: a full path to the Claude folder, or null for Claude Code's default. */
   readonly claudeConfigDirectory?: string | null;
+}
+
+export interface AiConnectionSaved {
+  readonly connectionId: string;
+  readonly summary: AiConfigurationSummary;
 }
 
 export type AppearanceMode = "light" | "dark" | "system";
@@ -1988,6 +2034,8 @@ export const REMOTE_INITIALIZE_CHANNEL = "remote:initialize";
 export const REMOTE_SAVE_CHANNEL = "remote:save";
 export const AI_DESCRIBE_CHANNEL = "ai:describe";
 export const AI_SAVE_CHANNEL = "ai:save";
+export const AI_SAVE_CONNECTION_CHANNEL = "ai:save-connection";
+export const AI_REMOVE_CONNECTION_CHANNEL = "ai:remove-connection";
 export const AI_ACCEPT_TERMS_CHANNEL = "ai:accept-terms";
 export const AI_DESCRIBE_TASK_CHANNEL = "ai:describe-explain-task";
 export const AI_EXPLAIN_CHANNEL = "ai:explain-passage";
@@ -2249,14 +2297,16 @@ export interface LeaflogueBridge {
   readonly ai: {
     describe(): Promise<AiConfigurationSummary>;
     save(input: AiSettingsInput): Promise<AiConfigurationSummary>;
-    /** Record that the reader accepted what this provider receives. */
-    acceptTerms(providerId: string): Promise<AiConfigurationSummary>;
-    /** What an explanation would transmit, without sending anything. */
-    describeExplainTask(bookId: BookId, highlightId: HighlightId, includeNotes: boolean): Promise<AiTaskDisclosure>;
+    saveConnection(input: AiConnectionInput): Promise<AiConnectionSaved>;
+    removeConnection(connectionId: string): Promise<AiConfigurationSummary>;
+    /** Record that the reader accepted what this connection receives. */
+    acceptTerms(connectionId: string): Promise<AiConfigurationSummary>;
+    /** What an explanation would transmit, without sending anything. A choice overrides the default connection and model. */
+    describeExplainTask(bookId: BookId, highlightId: HighlightId, includeNotes: boolean, choice?: AiChoice): Promise<AiTaskDisclosure>;
     explainPassage(input: ExplainPassageRequest): Promise<PassageExplanation>;
     cancel(requestId: string): Promise<void>;
-    /** Whether the reader's own Claude Code is installed and signed in (desktop only). */
-    localClaude(): Promise<LocalClaudeStatus>;
+    /** Whether the reader's own Claude Code for this connection is installed and signed in (desktop only). */
+    localClaude(connectionId: string): Promise<LocalClaudeStatus>;
   };
   readonly appearance: {
     describe(): Promise<AppearanceConfiguration>;
@@ -2335,6 +2385,7 @@ export const BRIDGE_CHANNELS = {
   ai: {
     describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
     explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,
+    saveConnection: AI_SAVE_CONNECTION_CHANNEL, removeConnection: AI_REMOVE_CONNECTION_CHANNEL,
   },
   appearance: {
     describe: APPEARANCE_DESCRIBE_CHANNEL, save: APPEARANCE_SAVE_CHANNEL, exportTheme: APPEARANCE_EXPORT_THEME_CHANNEL,

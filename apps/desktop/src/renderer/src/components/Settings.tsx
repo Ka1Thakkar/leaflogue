@@ -1,4 +1,6 @@
-import { aiProviderName as providerName } from "@leaflogue/ai";
+import { aiProviderName as providerName, LOCAL_CLAUDE_PROVIDER_ID } from "@leaflogue/ai";
+import { chosenAiConnection } from "@leaflogue/contracts";
+import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,8 +8,11 @@ import { ArchiveRestore, Download, FolderOpen, LogOut, Network, Palette, Refresh
 import { BUILT_IN_THEMES } from "@leaflogue/appearance";
 import { TitleRow } from "@leaflogue/ui";
 import type {
+  AiChoice,
   AiConfigurationSummary,
-  AiProviderConfigurationSummary,
+  AiConnectionSummary,
+  AiProviderOption,
+  LocalClaudeStatus,
   McpConfiguration,
   AppearanceConfiguration,
   AppearanceMode,
@@ -31,7 +36,7 @@ import styles from "./settings.module.css";
 /** Stands in for a saved secret, which the interface never receives. */
 const SAVED_SECRET = "•••••••••••••••• Saved — leave blank to keep";
 
-function credentialLabel(credential: AiProviderConfigurationSummary["credential"] | undefined): string {
+function credentialLabel(credential: AiConnectionSummary["credential"] | undefined): string {
   if (credential === "saved") return "saved in protected config";
   if (credential === "environment") return "provided by environment";
   if (credential === "local") return "uses your Claude sign-in";
@@ -470,40 +475,96 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
   );
 }
 
+/** A connection being added (no id) or changed in the Settings form. */
+interface ConnectionDraft {
+  readonly id?: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly model: string;
+  readonly apiKey: string;
+  readonly clearSavedApiKey: boolean;
+  readonly claudeCommand: string;
+  readonly claudeConfigDirectory: string;
+}
+
+function draftFor(connection: AiConnectionSummary): ConnectionDraft {
+  return {
+    id: connection.id, provider: connection.provider, label: connection.label, model: connection.selectedModel,
+    apiKey: "", clearSavedApiKey: false, claudeCommand: connection.claudeCommand ?? "", claudeConfigDirectory: connection.claudeConfigDirectory ?? "",
+  };
+}
+
 function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean) => void }) {
   // On the web, provider keys live in the server's environment, never in a browser.
   const desktop = useDesktop();
   const [confirm, confirmDialog] = useConfirm();
   const [config, setConfig] = useState<AiConfigurationSummary>();
   const [enabled, setEnabled] = useState(false);
-  const [provider, setProvider] = useState("");
-  const [model, setModel] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [clearSavedKey, setClearSavedKey] = useState(false);
+  const [choice, setChoice] = useState<AiChoice>({ connectionId: "", model: "" });
+  const [draft, setDraft] = useState<ConnectionDraft>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const apply = useCallback((result: AiConfigurationSummary) => {
-    const providerId = result.selectedProvider ?? result.providers[0]?.id ?? "";
+    const chosen = chosenAiConnection(result);
     setConfig(result);
     setEnabled(result.enabled);
-    setProvider(providerId);
-    setModel(result.providers.find(({ id }) => id === providerId)?.selectedModel ?? "");
+    setChoice({ connectionId: chosen?.id ?? "", model: chosen?.selectedModel ?? "" });
   }, []);
   useEffect(() => {
     void window.leaflogue.ai.describe().then(apply, () => {
-      setConfig({ enabled: false, providers: [] });
+      setConfig({ enabled: false, connections: [], providers: [] });
       setMessage("Leaflogue could not read the AI provider catalog.");
     });
   }, [apply]);
-  const selected = config?.providers.find(({ id }) => id === provider);
+  const chosen = config ? chosenAiConnection(config, choice.connectionId) : undefined;
   useEffect(() => {
-    const configuredProvider = config?.selectedProvider ?? config?.providers[0]?.id ?? "";
-    const configuredModel = config?.providers.find(({ id }) => id === provider)?.selectedModel ?? "";
-    onDirtyChange(Boolean(apiKey || clearSavedKey || (config && (
-      enabled !== config.enabled || provider !== configuredProvider || model !== configuredModel
-    ))));
+    const saved = config ? chosenAiConnection(config) : undefined;
+    onDirtyChange(Boolean(draft || (config && (enabled !== config.enabled || choice.connectionId !== (saved?.id ?? "") || choice.model !== (saved?.selectedModel ?? "")))));
     return () => onDirtyChange(false);
-  }, [apiKey, clearSavedKey, config, enabled, model, onDirtyChange, provider]);
+  }, [choice, config, draft, enabled, onDirtyChange]);
+
+  async function run(action: () => Promise<AiConfigurationSummary>, done: string): Promise<boolean> {
+    setPending(true); setMessage("");
+    try {
+      apply(await action());
+      window.dispatchEvent(new Event("leaflogue:ai-saved"));
+      setMessage(done);
+      return true;
+    } catch {
+      setMessage("Leaflogue could not save those AI settings. Check the provider catalog and key.");
+      return false;
+    } finally { setPending(false); }
+  }
+
+  async function saveDefaults(): Promise<void> {
+    if (!chosen) return;
+    if (enabled && chosen.provider === "gemini" && !await confirm({
+      title: "Use Gemini?",
+      message: "Google may use free-tier Gemini prompts and responses to improve its products, and free-tier requests are rate limited.",
+      confirmLabel: "Continue with Gemini",
+    })) return;
+    await run(async () => {
+      if (choice.model !== chosen.selectedModel) {
+        await window.leaflogue.ai.saveConnection({ id: chosen.id, provider: chosen.provider, label: chosen.label, model: choice.model });
+      }
+      return window.leaflogue.ai.save({ enabled, selectedConnection: chosen.id });
+    }, "AI preferences saved.");
+  }
+
+  async function saveDraft(next: ConnectionDraft): Promise<void> {
+    const local = next.provider === LOCAL_CLAUDE_PROVIDER_ID;
+    const saved = await run(async () => (await window.leaflogue.ai.saveConnection({
+      ...(next.id ? { id: next.id } : {}),
+      provider: next.provider,
+      label: next.label,
+      model: next.model,
+      ...(!local && next.apiKey.trim() ? { apiKey: next.apiKey } : {}),
+      ...(!local && next.clearSavedApiKey ? { clearSavedApiKey: true } : {}),
+      ...(local && desktop ? { claudeCommand: next.claudeCommand.trim() || null, claudeConfigDirectory: next.claudeConfigDirectory.trim() || null } : {}),
+    })).summary, desktop ? "Connection saved. Keys are never shown again." : "Connection saved.");
+    if (saved) setDraft(undefined);
+  }
+
   return (
     <details className={styles.section}>
       <summary className={styles.sectionHeading}>
@@ -513,62 +574,106 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
       <div className={styles.sectionBody} aria-labelledby="ai-settings-title">
       {config === undefined ? (
         <Loading>Reading configuration…</Loading>
-      ) : config.providers.length === 0 ? (
+      ) : config.connections.length === 0 ? (
         <p className="ll-muted">{desktop
           ? "No provider catalog is configured. Add validated providers and visible models to the protected config file before enabling AI."
           : "This server has no AI provider set up. Whoever runs it can add a provider key to its environment."}</p>
       ) : (
-        <form className={styles.form} onSubmit={async (event) => {
-          event.preventDefault();
-          if (!selected) return;
-          if (enabled && provider === "gemini" && !await confirm({
-            title: "Use Gemini?",
-            message: "Google may use free-tier Gemini prompts and responses to improve its products, and free-tier requests are rate limited.",
-            confirmLabel: "Continue with Gemini",
-          })) return;
-          setPending(true); setMessage("");
-          try {
-            const result = await window.leaflogue.ai.save({
-              enabled,
-              selectedProvider: provider,
-              selectedModel: model,
-              ...(apiKey.trim() ? { apiKey } : {}),
-              ...(clearSavedKey ? { clearSavedApiKey: true } : {}),
-            });
-            setConfig(result);
-            window.dispatchEvent(new Event("leaflogue:ai-saved"));
-            setApiKey("");
-            setClearSavedKey(false);
-            setMessage(desktop ? "AI preferences saved. The API key was not returned to the interface." : "AI preferences saved.");
-          } catch {
-            setMessage("Leaflogue could not save those AI settings. Check the provider catalog and key.");
-          } finally { setPending(false); }
-        }}>
-          <label className={styles.switchRow}>
-            <span><strong>Enable AI features</strong><small>Adds one action: explaining a passage you choose. Nothing is sent until you ask for it.</small></span>
-            <input type="checkbox" role="switch" {...settingAnchor("ai-enabled")} aria-label="Enable AI features" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          </label>
-          <div className={styles.fields}>
-            <label className="ll-label">Provider<Select className="ll-field" {...settingAnchor("ai-provider")} aria-label="AI provider" value={provider} onValueChange={(value) => {
-              const next = config.providers.find(({ id }) => id === value);
-              setProvider(value);
-              setModel(next?.selectedModel ?? "");
-              setApiKey("");
-              setClearSavedKey(false);
-            }}>{config.providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}</SelectItem>)}</Select></label>
-            <label className="ll-label">Model<Select className="ll-field" {...settingAnchor("ai-model")} aria-label="AI model" value={model} onValueChange={(value) => setModel(value)}>{selected?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>
-            {desktop && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(selected?.credential)})</span><input className="ll-field" {...settingAnchor("ai-key")} aria-label="AI API key" type="password" value={apiKey} autoComplete="off" spellCheck={false} placeholder={selected?.credential === "missing" ? "Paste a key" : selected?.credential === "saved" ? SAVED_SECRET : "Replace with your own key"} onChange={(event) => { setApiKey(event.target.value); setClearSavedKey(false); }} /></label>}
-          </div>
-          <div className={styles.formActions}>
-            {desktop && selected?.credential === "saved" && <label className={styles.checkRow}><input type="checkbox" checked={clearSavedKey} disabled={Boolean(apiKey)} onChange={(event) => setClearSavedKey(event.target.checked)} />Remove saved key</label>}
-            <button className="ll-button-secondary" disabled={pending || !provider || !model || (clearSavedKey && Boolean(apiKey))}>Save AI settings</button>
-          </div>
-        </form>
+        <>
+          <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void saveDefaults(); }}>
+            <label className={styles.switchRow}>
+              <span><strong>Enable AI features</strong><small>Explains a passage you choose and answers questions about it. Nothing is sent until you ask.</small></span>
+              <input type="checkbox" role="switch" {...settingAnchor("ai-enabled")} aria-label="Enable AI features" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+            </label>
+            <div className={styles.fields}>
+              <span className="ll-label">Answer with, unless you switch in the sidebar</span>
+              <AiChoicePicker connections={config.connections} value={choice} onChange={setChoice} disabled={pending} label="Default AI connection" usableOnly={false} connectionProps={settingAnchor("ai-provider")} />
+            </div>
+            <div className={styles.formActions}>
+              <button className="ll-button-secondary" disabled={pending || !chosen || !choice.model}>Save AI settings</button>
+            </div>
+          </form>
+          <ul className={styles.connections} aria-label="AI connections" tabIndex={-1} {...settingAnchor("ai-connections")}>
+            {config.connections.map((connection) => (
+              <li key={connection.id} className={styles.connection}>
+                <div>
+                  <strong>{aiConnectionName(connection)}</strong>
+                  <small>{connection.selectedModel} · {connection.provider === LOCAL_CLAUDE_PROVIDER_ID && desktop
+                    ? <LocalClaudeStatusLine connectionId={connection.id} />
+                    : credentialLabel(connection.credential)}{connection.consented ? " · terms accepted" : ""}</small>
+                </div>
+                {(desktop || connection.models.length > 1) && <button className="ll-button-secondary" disabled={pending} onClick={() => setDraft(draftFor(connection))}>Edit</button>}
+                {desktop && connection.removable && <button className="ll-button-secondary" disabled={pending} onClick={() => void run(() => window.leaflogue.ai.removeConnection(connection.id), "Connection removed.")}>Remove</button>}
+              </li>
+            ))}
+          </ul>
+          {desktop && !draft && config.providers.length > 0 && (
+            <button className="ll-button-secondary" disabled={pending} onClick={() => {
+              const option = config.providers.find(({ id }) => id === LOCAL_CLAUDE_PROVIDER_ID) ?? config.providers[0]!;
+              setDraft({ provider: option.id, label: "", model: option.defaultModel, apiKey: "", clearSavedApiKey: false, claudeCommand: "", claudeConfigDirectory: "" });
+            }}>Add connection</button>
+          )}
+          {draft && <ConnectionForm draft={draft} providers={config.providers} credential={config.connections.find(({ id }) => id === draft.id)?.credential}
+            desktop={desktop} pending={pending} onChange={setDraft} onCancel={() => setDraft(undefined)} onSave={(next) => void saveDraft(next)} />}
+        </>
       )}
       {message && <p className={styles.status} role="status">{message}</p>}
       {confirmDialog}
       </div>
     </details>
+  );
+}
+
+/** Whether a Claude Code connection's program is installed and signed in, checked when shown. */
+function LocalClaudeStatusLine({ connectionId }: { readonly connectionId: string }) {
+  const [status, setStatus] = useState<LocalClaudeStatus>();
+  useEffect(() => {
+    let active = true;
+    void window.leaflogue.ai.localClaude(connectionId).then((next) => { if (active) setStatus(next); }, () => { if (active) setStatus({ state: "missing" }); });
+    return () => { active = false; };
+  }, [connectionId]);
+  if (!status) return <>checking Claude Code…</>;
+  if (status.state === "missing") return <>Claude Code not found on this computer</>;
+  if (status.state === "signed-out") return <>signed out: run <code>claude</code> in a terminal to sign in</>;
+  return <>signed in{status.plan ? ` (${status.plan} plan)` : ""}</>;
+}
+
+function ConnectionForm({ draft, providers, credential, desktop, pending, onChange, onCancel, onSave }: {
+  readonly draft: ConnectionDraft;
+  readonly providers: readonly AiProviderOption[];
+  readonly credential?: AiConnectionSummary["credential"];
+  readonly desktop: boolean;
+  readonly pending: boolean;
+  readonly onChange: (draft: ConnectionDraft) => void;
+  readonly onCancel: () => void;
+  readonly onSave: (draft: ConnectionDraft) => void;
+}) {
+  const option = providers.find(({ id }) => id === draft.provider);
+  const local = draft.provider === LOCAL_CLAUDE_PROVIDER_ID;
+  const update = (change: Partial<ConnectionDraft>) => onChange({ ...draft, ...change });
+  return (
+    <form className={styles.form} aria-label={draft.id ? "Edit AI connection" : "Add AI connection"} onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
+      <div className={styles.fields}>
+        {!draft.id && <label className="ll-label">Provider<Select className="ll-field" aria-label="Connection provider" value={draft.provider} onValueChange={(provider) => {
+          const next = providers.find(({ id }) => id === provider);
+          update({ provider, model: next?.defaultModel ?? "", apiKey: "", claudeCommand: "", claudeConfigDirectory: "" });
+        }}>{providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}</SelectItem>)}</Select></label>}
+        {desktop && <label className="ll-label">Name<input className="ll-field" aria-label="Connection name" value={draft.label} maxLength={60} placeholder={local ? "Personal, Work…" : providerName(draft.provider)} onChange={(event) => update({ label: event.target.value })} /></label>}
+        <label className="ll-label">Model<Select className="ll-field" aria-label="Connection model" value={draft.model} onValueChange={(model) => update({ model })}>{option?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>
+        {desktop && !local && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(credential)})</span><input className="ll-field" aria-label="AI API key" type="password" value={draft.apiKey} autoComplete="off" spellCheck={false}
+          placeholder={credential === "saved" ? SAVED_SECRET : "Paste a key"} onChange={(event) => update({ apiKey: event.target.value, clearSavedApiKey: false })} /></label>}
+        {desktop && local && <>
+          <label className="ll-label">Claude folder <span className="ll-muted">(optional)</span><input className="ll-field" aria-label="Claude folder" value={draft.claudeConfigDirectory} spellCheck={false} placeholder="Claude Code's own default" onChange={(event) => update({ claudeConfigDirectory: event.target.value })} /></label>
+          <label className="ll-label">Claude Code location <span className="ll-muted">(optional)</span><input className="ll-field" aria-label="Claude Code location" value={draft.claudeCommand} spellCheck={false} placeholder="Found automatically" onChange={(event) => update({ claudeCommand: event.target.value })} /></label>
+          <p className="ll-muted">Uses the Claude plan you are signed in with in Claude Code. Leaflogue never sees your sign-in, and Claude gets no tools: it can only read the passage you send and reply.</p>
+        </>}
+      </div>
+      <div className={styles.formActions}>
+        {desktop && !local && credential === "saved" && <label className={styles.checkRow}><input type="checkbox" checked={draft.clearSavedApiKey} disabled={Boolean(draft.apiKey)} onChange={(event) => update({ clearSavedApiKey: event.target.checked })} />Remove saved key</label>}
+        <button type="button" className="ll-button-secondary" onClick={onCancel}>Cancel</button>
+        <button className="ll-button" disabled={pending || !draft.model || (desktop && !draft.label.trim())}>Save connection</button>
+      </div>
+    </form>
   );
 }
 

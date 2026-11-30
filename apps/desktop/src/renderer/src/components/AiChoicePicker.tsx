@@ -1,0 +1,42 @@
+import { aiProviderName } from "@leaflogue/ai";
+import type { AiChoice, AiConnectionSummary } from "@leaflogue/contracts";
+import { Select, SelectItem } from "@leaflogue/ui";
+import styles from "./ai-choice-picker.module.css";
+
+/** How a connection reads in a list: its name, and its provider when the name does not already say it. */
+export function aiConnectionName(connection: Pick<AiConnectionSummary, "label" | "provider">): string {
+  const provider = aiProviderName(connection.provider);
+  return connection.label === provider ? provider : `${connection.label} · ${provider}`;
+}
+
+/**
+ * Which connection and model to use: the sidebar's per-conversation switch and
+ * Settings' default share it. The sidebar leaves out connections without a key;
+ * Settings lists them all, since a key can be added after choosing.
+ */
+export function AiChoicePicker({ connections, value, onChange, disabled, label = "Answer with", usableOnly = true, connectionProps }: {
+  readonly connections: readonly AiConnectionSummary[];
+  readonly value: AiChoice;
+  readonly onChange: (choice: AiChoice) => void;
+  readonly disabled?: boolean;
+  readonly label?: string;
+  readonly usableOnly?: boolean;
+  /** Extra attributes for the connection select, such as a Settings search anchor. */
+  readonly connectionProps?: Readonly<Record<string, string>>;
+}) {
+  const usable = usableOnly ? connections.filter(({ credential }) => credential !== "missing") : connections;
+  const connection = usable.find(({ id }) => id === value.connectionId);
+  return (
+    <div className={styles.picker} role="group" aria-label={label}>
+      <Select className={styles.select} {...connectionProps} aria-label="AI connection" value={value.connectionId} disabled={disabled} onValueChange={(connectionId) => {
+        const next = usable.find(({ id }) => id === connectionId);
+        if (next) onChange({ connectionId, model: next.selectedModel });
+      }}>
+        {usable.map((item) => <SelectItem value={item.id} key={item.id}>{aiConnectionName(item)}</SelectItem>)}
+      </Select>
+      <Select className={styles.select} aria-label="AI model" value={value.model} disabled={disabled || !connection} onValueChange={(model) => onChange({ connectionId: value.connectionId, model })}>
+        {connection?.models.map((model) => <SelectItem value={model} key={model}>{model}</SelectItem>)}
+      </Select>
+    </div>
+  );
+}
