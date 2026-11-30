@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, Work } from "@leaflogue/contracts";
+import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { App } from "./App";
 
@@ -1224,6 +1224,37 @@ describe("library", () => {
     });
   });
 
+  it("adds a film with its director, year, running time and cast, then opens the film's page", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const saved = vi.fn();
+    const create = vi.fn().mockImplementation(async (input: NewWork) => {
+      const work = { ...input, details: input.details ?? {}, authors: input.authors ?? [], id: filmId, status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 };
+      saved(work);
+      return work;
+    });
+    override({ works: { create, getContents: vi.fn().mockImplementation(async () => ({ work: saved.mock.calls[0]?.[0], highlights: [], standaloneNotes: [] })) } });
+    await render("#/library");
+    await click(button("Add to library"));
+    await choose(labelledSelect("What are you adding?"), "film");
+    const form = document.querySelector<HTMLFormElement>("[role='region'][aria-label='Add film'] form");
+    const field = (name: string) => form?.querySelector<HTMLInputElement>(`[name='${name}']`);
+    await type(field("title"), "Perfect Days");
+    form!.querySelector<HTMLTextAreaElement>("[name='authors']")!.value = "Wim Wenders";
+    await type(field("releaseYear"), "2023");
+    await type(field("durationSeconds"), "124");
+    await click(button("Add credit", form ?? document));
+    await choose(labelledSelect("Credit 1 role"), "Cast");
+    await type(form?.querySelector<HTMLInputElement>("[aria-label='Credit 1 name']"), "Koji Yakusho");
+    await type(form?.querySelector<HTMLInputElement>("[aria-label='Credit 1 character']"), "Hirayama");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(create).toHaveBeenCalledWith({
+      medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023,
+      details: { durationSeconds: 7440, credits: [{ role: "Cast", name: "Koji Yakusho", character: "Hirayama" }] },
+    });
+    expect(window.location.hash).toBe(`#/works/${filmId}`);
+  });
+
   it("places the cursor in a dialog form's first field when it opens", async () => {
     installLibrary();
     await render("#/library");
@@ -1290,6 +1321,36 @@ describe("work page", () => {
     await choose(labelledSelect("Status"), "finished");
     expect(setStatus).toHaveBeenCalledWith({ id: filmId, status: "finished", expectedRevision: 1 });
     expect(labelledSelect("Status")?.textContent).toContain("Watched");
+  });
+
+  it("edits a film's details from its page, saving past a new quote but never over an edit made elsewhere", async () => {
+    installWork(film({ details: { durationSeconds: 7440 } }));
+    let latest = film({ details: { durationSeconds: 7440 }, revision: 2, highlightCount: 1 });
+    const updateMetadata = vi.fn().mockImplementation(async (input: UpdateWorkMetadata) => {
+      if (input.expectedRevision !== latest.revision) throw new Error("Work changed elsewhere or no longer exists");
+      const { expectedRevision, ...metadata } = input;
+      latest = { ...latest, ...metadata, id: filmId, revision: expectedRevision + 1 } as Work<"film">;
+      return latest;
+    });
+    override({ works: { updateMetadata, get: vi.fn().mockImplementation(async () => latest) } });
+    await render(`#/works/${filmId}`);
+    await click(button("Edit details"));
+    const form = document.querySelector<HTMLFormElement>("dialog[open] form");
+    expect(form?.querySelector<HTMLInputElement>("[name='durationSeconds']")?.value).toBe("124");
+    await type(form?.querySelector<HTMLInputElement>("[name='title']"), "Perfect Days (Tokyo)");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(updateMetadata).toHaveBeenLastCalledWith({
+      id: filmId, expectedRevision: 2, medium: "film", title: "Perfect Days (Tokyo)", authors: ["Wim Wenders"], releaseYear: 2023, details: { durationSeconds: 7440 },
+    });
+    expect(document.querySelector("h1")?.textContent).toBe("Perfect Days (Tokyo)");
+
+    // Someone retitles it on another device: this editor keeps its edits and says so.
+    latest = { ...latest, title: "Perfect Days", revision: 9 };
+    await click(button("Edit details"));
+    const again = document.querySelector<HTMLFormElement>("dialog[open] form");
+    await act(async () => { again?.requestSubmit(); await tick(); await tick(); });
+    expect(updateMetadata).toHaveBeenCalledTimes(3);
+    expect(again?.querySelector("[role='alert']")?.textContent).toContain("changed while the editor was open");
   });
 
   it("washes the film's page in its poster's art and colour once the poster resolves", async () => {

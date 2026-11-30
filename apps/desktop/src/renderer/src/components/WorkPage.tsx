@@ -4,7 +4,8 @@ import { getWorkAdapter } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { href } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
-import { Plus } from "./icons";
+import { Pencil, Plus } from "./icons";
+import { WorkForm } from "./WorkForm";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
@@ -81,6 +82,13 @@ function LoadedWork({ work, highlights, onWorkChanged }: {
             </p>
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
             {work.authors.length > 0 && <p className={sheet.byline}>{adapter.creatorLabel} <b>{authorsLabel(work.authors)}</b></p>}
+            {work.medium !== "book" && (
+              <div className={sheet.actions}>
+                <Dialog label="Edit details" title={`Edit ${adapter.label.toLocaleLowerCase()} details`} icon={Pencil} secondary>
+                  {(close) => <WorkForm medium={work.medium} work={work} onClose={close} onSaved={onWorkChanged} />}
+                </Dialog>
+              </div>
+            )}
           </div>
           {pins && <PinnedQuote className={sheet.pull} work={work} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
         </section>

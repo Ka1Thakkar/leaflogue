@@ -1,0 +1,62 @@
+---
+title: Films, shows, music and games
+description: Keep lines from films, shows, albums, songs and games next to your books.
+---
+
+Your library isn't only for books. Films, shows, albums, songs and games sit
+on the same shelves, each with its own page for the lines you want to keep.
+This is a desktop app feature for now.
+
+## Add one
+
+In your library, choose **Add to library**, then pick what you're adding:
+**Film**, **Show**, **Album**, **Song** or **Game**. Only the title is
+required. You can also fill in:
+
+- **Who made it.** The label changes with what you're adding: **Director**
+  for a film, **Artist** for an album or song, **Studio** for a game. Put each
+  name on its own line, or separate them with semicolons.
+- **Release year**, and a **running time** for films and songs. Type minutes
+  (`124`) or hours and minutes (`2:04`). For a song, type minutes and seconds
+  (`3:45`).
+- **Version**, such as a director's cut or a remaster, and **platforms** for
+  a game.
+- **Credits.** Choose **Add credit**, pick a role and type a name. Cast roles
+  also ask who the person played.
+- A **cover image URL**: a public `https://` link to a poster or sleeve.
+  Leaflogue fetches it once and keeps a private copy on this computer.
+
+Choose **Add film** (or **Add album**, and so on), and its page opens.
+
+## Its page
+
+The top of the page shows the cover, the status and who made it. With a cover
+image, its colours wash the top of the page. **Settings → Appearance →
+Artwork** sets how strongly.
+
+- **Status** uses the words that fit: a film is **Want to watch** or
+  **Watched**, an album is **Listening** or **Listened**, and a game is
+  **Playing** or **Finished**. Change it in the details panel.
+- **Your quotes** holds the lines you kept. Choose **Add highlight** to keep a
+  new one.
+- **Pinned quote.** Choose the pin on any quote to keep it at the top of the
+  page. Choose the pin again, or **Unpin**, to take it down. Books can have a
+  pinned quote too.
+- **Credits** lists everyone you added, grouped by role.
+- **Edit details** changes anything you entered when you added it.
+
+## Related works
+
+Link a book to its film, a film to its sequel, or two tellings of the same
+story. On either page, choose **+** next to **Related works**, pick how they
+relate, search for the other work, and choose **Link**. Each page reads the
+link its own way: the film says **Adaptation of** the book, and the book says
+**Adapted as** the film. Each keeps its own quotes; the link only points
+across.
+
+## Browse your shelves
+
+Once your library has more than one kind of work, tabs along the top of the
+library narrow it to **Books**, **Films** and so on. The status tabs then use
+that kind's own words. **Covers** shows the shelf as a wall of covers; **Cards**
+adds each work's details. Your choice is remembered.
