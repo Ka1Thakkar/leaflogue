@@ -1,4 +1,4 @@
-import { isAiProviderId, DEFAULT_AI_PROVIDERS as SHARED_DEFAULT_AI_PROVIDERS, type AiProviderDefaults } from "@leaflogue/ai";
+import { isAiProviderId, DEFAULT_AI_PROVIDERS as SHARED_DEFAULT_AI_PROVIDERS, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime } from "@leaflogue/ai";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -536,7 +536,7 @@ export function loadAiRuntimeProvider(options: {
   readonly defaultConfigPath: string;
   readonly environment?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
-}): AiRuntimeProvider {
+}): AiRuntime {
   const environment = options.environment ?? process.env;
   const configPath = environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath;
   const document = readConfigDocument(configPath, options.platform ?? process.platform);
@@ -550,6 +550,14 @@ export function loadAiRuntimeProvider(options: {
   // Defence in depth: no request can leave this process for a provider whose
   // terms the reader has not explicitly accepted.
   if (typeof provider.consentAcceptedAt !== "number") throw new Error("The selected AI provider has not been accepted yet");
+  if (ai.selectedProvider === LOCAL_CLAUDE_PROVIDER_ID) {
+    return {
+      id: LOCAL_CLAUDE_PROVIDER_ID,
+      model: ai.selectedModels[ai.selectedProvider] ?? provider.defaultModel,
+      ...(provider.claudeCommand ? { command: provider.claudeCommand } : {}),
+      ...(provider.claudeConfigDirectory ? { configDirectory: provider.claudeConfigDirectory } : {}),
+    };
+  }
   const apiKey = provider.apiKey?.trim() || (provider.apiKeyEnv ? environment[provider.apiKeyEnv]?.trim() : undefined);
   if (!apiKey) throw new Error("The selected AI provider credential is unavailable");
   return {
@@ -580,8 +588,15 @@ export function writeAiConfig(path: string, input: AiSettingsInput, environment:
     ? rawAi.providers as Record<string, Record<string, unknown>>
     : {};
   const storedProvider: Record<string, unknown> = { ...(rawProviders[input.selectedProvider] ?? {}) };
+  const local = input.selectedProvider === LOCAL_CLAUDE_PROVIDER_ID;
+  if (local && (apiKey || input.clearSavedApiKey)) throw new Error("Claude on this computer does not use an API key");
+  if (!local && (input.claudeCommand !== undefined || input.claudeConfigDirectory !== undefined)) throw new Error("Only Claude on this computer has a location");
   if (apiKey) storedProvider.apiKey = apiKey;
   if (input.clearSavedApiKey) delete storedProvider.apiKey;
+  if (input.claudeCommand === null) delete storedProvider.claudeCommand;
+  else if (input.claudeCommand !== undefined) storedProvider.claudeCommand = localPath(input.claudeCommand, "Claude Code location");
+  if (input.claudeConfigDirectory === null) delete storedProvider.claudeConfigDirectory;
+  else if (input.claudeConfigDirectory !== undefined) storedProvider.claudeConfigDirectory = localPath(input.claudeConfigDirectory, "Claude folder");
   const storedAi = {
     ...rawAi,
     enabled: input.enabled,
@@ -950,6 +965,31 @@ interface ParsedAiProvider extends Record<string, unknown> {
   models: string[];
   endpoint?: string;
   capabilities: string[];
+  claudeCommand?: string;
+  claudeConfigDirectory?: string;
+}
+
+/** A full path to something on this computer, as the reader typed or chose it. */
+function localPath(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.length > 4_096 || value.includes("\0") || !isAbsolute(value)) throw new Error(`${label} must be a full path`);
+  return value;
+}
+
+/**
+ * The reader's own Claude Code: no key, no endpoint, Claude Code's model
+ * aliases. Only where it lives and which Claude folder it uses can be set.
+ */
+function parseLocalClaudeProvider(configured: Record<string, unknown>): ParsedAiProvider {
+  if (Object.keys(configured).some((key) => !["claudeCommand", "claudeConfigDirectory", "consentAcceptedAt"].includes(key))) throw new Error("AI provider configuration is invalid");
+  if (configured.consentAcceptedAt !== undefined && (typeof configured.consentAcceptedAt !== "number" || !Number.isSafeInteger(configured.consentAcceptedAt) || configured.consentAcceptedAt < 0)) throw new Error("AI consent record is invalid");
+  return {
+    models: [...LOCAL_CLAUDE_MODELS],
+    defaultModel: "default",
+    capabilities: ["chat"],
+    ...(configured.claudeCommand !== undefined ? { claudeCommand: localPath(configured.claudeCommand, "Claude Code location") } : {}),
+    ...(configured.claudeConfigDirectory !== undefined ? { claudeConfigDirectory: localPath(configured.claudeConfigDirectory, "Claude folder") } : {}),
+    ...(typeof configured.consentAcceptedAt === "number" ? { consentAcceptedAt: configured.consentAcceptedAt } : {}),
+  };
 }
 
 interface ParsedAiDocument extends Record<string, unknown> {
@@ -969,6 +1009,10 @@ function parseAiDocument(value: unknown): ParsedAiDocument {
   const selectedModels = stringRecord(input.selectedModels, "Selected AI models");
   const providers: Record<string, ParsedAiProvider> = {};
   for (const [id, rawProvider] of Object.entries(input.providers as Record<string, unknown>)) {
+    if (id === LOCAL_CLAUDE_PROVIDER_ID && typeof rawProvider === "object" && rawProvider !== null && !Array.isArray(rawProvider)) {
+      providers[id] = parseLocalClaudeProvider(rawProvider as Record<string, unknown>);
+      continue;
+    }
     if (!PROVIDER_ID.test(id) || !isAiProviderId(id) || typeof rawProvider !== "object" || rawProvider === null || Array.isArray(rawProvider)) throw new Error("AI provider configuration is invalid");
     const defaults = DEFAULT_AI_PROVIDERS[id];
     const configured = rawProvider as Record<string, unknown>;
@@ -996,6 +1040,8 @@ function parseAiDocument(value: unknown): ParsedAiDocument {
   for (const [id, defaults] of Object.entries(DEFAULT_AI_PROVIDERS)) {
     providers[id] ??= { models: [...defaults.models], defaultModel: defaults.defaultModel, capabilities: [...defaults.capabilities], apiKeyEnv: defaults.apiKeyEnv };
   }
+  // Always on offer last, so it never becomes the default by accident.
+  providers[LOCAL_CLAUDE_PROVIDER_ID] ??= parseLocalClaudeProvider({});
   const selectedProvider = typeof input.selectedProvider === "string" ? input.selectedProvider : undefined;
   if (selectedProvider && !providers[selectedProvider]) throw new Error("Selected AI provider is unavailable");
   for (const [id, model] of Object.entries(selectedModels)) {
@@ -1012,8 +1058,11 @@ function summarizeAiDocument(ai: ParsedAiDocument, environment: NodeJS.ProcessEn
     selectedModel: ai.selectedModels[id] ?? provider.defaultModel,
     ...(provider.endpoint ? { endpoint: provider.endpoint } : {}),
     capabilities: provider.capabilities,
-    credential: provider.apiKey ? "saved" as const : provider.apiKeyEnv && environment[provider.apiKeyEnv]?.trim() ? "environment" as const : "missing" as const,
+    credential: id === LOCAL_CLAUDE_PROVIDER_ID ? "local" as const
+      : provider.apiKey ? "saved" as const : provider.apiKeyEnv && environment[provider.apiKeyEnv]?.trim() ? "environment" as const : "missing" as const,
     consented: typeof provider.consentAcceptedAt === "number",
+    ...(provider.claudeCommand ? { claudeCommand: provider.claudeCommand } : {}),
+    ...(provider.claudeConfigDirectory ? { claudeConfigDirectory: provider.claudeConfigDirectory } : {}),
   }));
   return { enabled: ai.enabled, ...(ai.selectedProvider ? { selectedProvider: ai.selectedProvider } : {}), providers };
 }

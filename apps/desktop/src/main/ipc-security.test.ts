@@ -180,7 +180,13 @@ describe("main-process IPC security", () => {
       selectedModel: "claude-model",
       apiKey: "  transient-key  ",
     })).toEqual({ enabled: true, selectedProvider: "anthropic", selectedModel: "claude-model", apiKey: "  transient-key  " });
+    expect(validateAiSettings({
+      enabled: true, selectedProvider: "claude-local", selectedModel: "default",
+      claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null,
+    })).toEqual({ enabled: true, selectedProvider: "claude-local", selectedModel: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null });
     for (const invalid of [
+      { enabled: true, selectedProvider: "claude-local", selectedModel: "default", claudeCommand: 7 },
+      { enabled: true, selectedProvider: "claude-local", selectedModel: "default", claudeConfigDirectory: "x".repeat(4_097) },
       null,
       {},
       { enabled: "yes", selectedProvider: "openai", selectedModel: "model" },

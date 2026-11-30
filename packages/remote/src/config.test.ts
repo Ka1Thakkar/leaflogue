@@ -240,7 +240,7 @@ describe("desktop remote configuration", () => {
       expect(saved.sync).toEqual({ provider: "convex", deploymentUrl: "https://quiet-otter-123.convex.cloud" });
       expect(JSON.stringify(saved)).not.toContain("destination-only-key");
       expect(summarizeAiConfig({ defaultConfigPath: destinationPath, environment: {}, platform: "linux" }))
-        .toMatchObject({ enabled: false, selectedProvider: "anthropic", providers: [{ credential: "saved" }, { id: "gemini" }] });
+        .toMatchObject({ enabled: false, selectedProvider: "anthropic", providers: [{ credential: "saved" }, { id: "gemini" }, { id: "claude-local" }] });
       expect(readFileSync(sourcePath, "utf8")).toContain("preserve-me");
       expect(statMode(destinationPath)).toBe(0o600);
       expect(readdirSync(directory).sort()).toEqual(["active.json", "selected.json"]);
@@ -406,7 +406,45 @@ const DEFAULT_GEMINI = {
   consented: false,
 } as const;
 
+/** The reader's own Claude Code is always on offer on the desktop, last. */
+const DEFAULT_LOCAL_CLAUDE = {
+  id: "claude-local",
+  models: ["default", "sonnet", "opus", "haiku"],
+  defaultModel: "default",
+  selectedModel: "default",
+  capabilities: ["chat"],
+  credential: "local",
+  consented: false,
+} as const;
+
 describe("desktop AI configuration", () => {
+  it("offers the reader's own Claude Code with no key, behind accepted terms, remembering where it lives", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-claude-"));
+    const path = join(directory, "config.json");
+    try {
+      writeFileSync(path, JSON.stringify({ version: 1 }), { mode: 0o600 });
+      const summary = writeAiConfig(path, {
+        enabled: true, selectedProvider: "claude-local", selectedModel: "sonnet",
+        claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: "/Users/reader/.claude_personal",
+      }, {});
+
+      expect(summary.providers.find(({ id }) => id === "claude-local")).toEqual({
+        id: "claude-local", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default", selectedModel: "sonnet",
+        capabilities: ["chat"], credential: "local", consented: false,
+        claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: "/Users/reader/.claude_personal",
+      });
+      expect(() => loadAiRuntimeProvider({ defaultConfigPath: path, environment: {}, platform: "linux" })).toThrow(/has not been accepted yet/);
+      acceptAiProviderTerms(path, "claude-local", {}, 1_700_000_000_000);
+      expect(loadAiRuntimeProvider({ defaultConfigPath: path, environment: {}, platform: "linux" })).toEqual({
+        id: "claude-local", model: "sonnet", command: "/Users/reader/.local/bin/claude", configDirectory: "/Users/reader/.claude_personal",
+      });
+      expect(() => writeAiConfig(path, { enabled: true, selectedProvider: "claude-local", selectedModel: "default", claudeCommand: "claude" }, {}))
+        .toThrow(/Claude Code location must be a full path/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("offers Gemini by default and saves a key without copying its catalog", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-gemini-"));
     const path = join(directory, "config.json");
@@ -414,12 +452,12 @@ describe("desktop AI configuration", () => {
     try {
       writeFileSync(path, JSON.stringify({ version: 1, sync }), { mode: 0o600 });
       expect(summarizeAiConfig({ defaultConfigPath: path, environment: {}, platform: "linux" }))
-        .toEqual({ enabled: false, providers: [DEFAULT_GEMINI] });
+        .toEqual({ enabled: false, providers: [DEFAULT_GEMINI, DEFAULT_LOCAL_CLAUDE] });
       expect(summarizeAiConfig({ defaultConfigPath: path, environment: { GEMINI_API_KEY: "free-tier-key" }, platform: "linux" }).providers)
-        .toEqual([{ ...DEFAULT_GEMINI, credential: "environment" }]);
+        .toEqual([{ ...DEFAULT_GEMINI, credential: "environment" }, DEFAULT_LOCAL_CLAUDE]);
 
       const summary = writeAiConfig(path, { enabled: true, selectedProvider: "gemini", selectedModel: "gemini-3.5-flash-lite", apiKey: " studio-key " }, {});
-      expect(summary).toEqual({ enabled: true, selectedProvider: "gemini", providers: [{ ...DEFAULT_GEMINI, selectedModel: "gemini-3.5-flash-lite", credential: "saved" }] });
+      expect(summary).toEqual({ enabled: true, selectedProvider: "gemini", providers: [{ ...DEFAULT_GEMINI, selectedModel: "gemini-3.5-flash-lite", credential: "saved" }, DEFAULT_LOCAL_CLAUDE] });
       const stored = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
       expect(stored).toEqual({
         version: 1,
@@ -432,7 +470,7 @@ describe("desktop AI configuration", () => {
       expect(() => loadAiRuntimeProvider({ defaultConfigPath: path, environment: {}, platform: "linux" }))
         .toThrow(/has not been accepted yet/);
       expect(acceptAiProviderTerms(path, "gemini", {}, 1_700_000_000_000).providers)
-        .toEqual([{ ...DEFAULT_GEMINI, selectedModel: "gemini-3.5-flash-lite", credential: "saved", consented: true }]);
+        .toEqual([{ ...DEFAULT_GEMINI, selectedModel: "gemini-3.5-flash-lite", credential: "saved", consented: true }, DEFAULT_LOCAL_CLAUDE]);
       expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
         sync,
         ai: { enabled: true, providers: { gemini: { apiKey: "studio-key", consentAcceptedAt: 1_700_000_000_000 } } },
@@ -452,7 +490,7 @@ describe("desktop AI configuration", () => {
       writeFileSync(path, readFileSync(fileURLToPath(new URL("../../../config.ai.example.json", import.meta.url))), { mode: 0o600 });
       const summary = summarizeAiConfig({ defaultConfigPath: path, environment: {}, platform: "linux" });
       expect(summary.providers.find(({ id }) => id === "gemini")).toEqual(DEFAULT_GEMINI);
-      expect(summary.providers.map(({ id }) => id)).toEqual(["openai", "anthropic", "gemini", "mistral", "xai", "deepseek", "openai-compatible"]);
+      expect(summary.providers.map(({ id }) => id)).toEqual(["openai", "anthropic", "gemini", "mistral", "xai", "deepseek", "openai-compatible", "claude-local"]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
@@ -466,7 +504,7 @@ describe("desktop AI configuration", () => {
         gemini: { apiKeyEnv: "MY_GEMINI_KEY", defaultModel: "gemini-2.5-flash", models: ["gemini-2.5-flash"] },
       } } }), { mode: 0o600 });
       expect(summarizeAiConfig({ defaultConfigPath: path, environment: { MY_GEMINI_KEY: "k" }, platform: "linux" }).providers)
-        .toEqual([{ id: "gemini", models: ["gemini-2.5-flash"], defaultModel: "gemini-2.5-flash", selectedModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"], credential: "environment", consented: false }]);
+        .toEqual([{ id: "gemini", models: ["gemini-2.5-flash"], defaultModel: "gemini-2.5-flash", selectedModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"], credential: "environment", consented: false }, DEFAULT_LOCAL_CLAUDE]);
       expect(() => writeAiConfig(path, { enabled: true, selectedProvider: "gemini", selectedModel: "gemini-3.8-flash" }, {}))
         .toThrow(/model is unavailable/);
     } finally {
@@ -487,7 +525,7 @@ describe("desktop AI configuration", () => {
       expect(loadAiRuntimeProvider({ defaultConfigPath: path, environment: { TEST_AI_KEY: "environment-secret" }, platform: "linux" }))
         .toEqual({ id: "openai", model: "model-b", apiKey: "environment-secret" });
       expect(summarizeAiConfig({ defaultConfigPath: path, environment: { TEST_AI_KEY: "environment-secret" }, platform: "linux" }))
-        .toMatchObject({ enabled: true, providers: [{ credential: "environment" }, { id: "gemini" }] });
+        .toMatchObject({ enabled: true, providers: [{ credential: "environment" }, { id: "gemini" }, { id: "claude-local" }] });
       expect(() => loadAiRuntimeProvider({ defaultConfigPath: path, environment: {}, platform: "linux" })).toThrow(/credential is unavailable/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -496,7 +534,7 @@ describe("desktop AI configuration", () => {
 
   it("is disabled by default and never returns saved keys", () => {
     expect(summarizeAiConfig({ defaultConfigPath: "/does/not/exist", environment: {}, platform: "linux" }))
-      .toEqual({ enabled: false, providers: [DEFAULT_GEMINI] });
+      .toEqual({ enabled: false, providers: [DEFAULT_GEMINI, DEFAULT_LOCAL_CLAUDE] });
 
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-config-"));
     const path = join(directory, "config.json");
@@ -517,6 +555,7 @@ describe("desktop AI configuration", () => {
           { id: "anthropic", models: ["model-a", "model-b"], defaultModel: "model-a", selectedModel: "model-a", capabilities: [], credential: "saved", consented: false },
           { id: "openai", models: ["model-c"], defaultModel: "model-c", selectedModel: "model-c", capabilities: [], credential: "environment", consented: false },
           DEFAULT_GEMINI,
+          DEFAULT_LOCAL_CLAUDE,
         ],
       });
       expect(JSON.stringify(summary)).not.toContain("secret");
@@ -545,7 +584,7 @@ describe("desktop AI configuration", () => {
       expect(summary).toEqual({
         enabled: true,
         selectedProvider: "openai",
-        providers: [{ id: "openai", models: ["model-a", "model-b"], defaultModel: "model-a", selectedModel: "model-b", capabilities: [], credential: "saved", consented: false }, DEFAULT_GEMINI],
+        providers: [{ id: "openai", models: ["model-a", "model-b"], defaultModel: "model-a", selectedModel: "model-b", capabilities: [], credential: "saved", consented: false }, DEFAULT_GEMINI, DEFAULT_LOCAL_CLAUDE],
       });
       const stored = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
       expect(stored.sync).toEqual(sync);
@@ -626,7 +665,7 @@ describe("desktop AI configuration", () => {
         capabilities: ["chat", "structured-output"],
         credential: "environment",
         consented: false,
-      }, DEFAULT_GEMINI]);
+      }, DEFAULT_GEMINI, DEFAULT_LOCAL_CLAUDE]);
       expect(JSON.stringify(summary)).not.toContain("LOCAL_AI_KEY");
       expect(JSON.stringify(summary)).not.toContain("private-key");
     } finally {

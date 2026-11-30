@@ -242,8 +242,11 @@ export function validateAiSettings(value: unknown): AiSettingsInput {
     throw new Error("AI settings are invalid");
   }
   const input = value as Record<string, unknown>;
-  const allowedKeys = new Set(["enabled", "selectedProvider", "selectedModel", "apiKey", "clearSavedApiKey"]);
+  const allowedKeys = new Set(["enabled", "selectedProvider", "selectedModel", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory"]);
+  // A location is a path or null (find it / use the default); the config checks it is a full path.
+  const location = (value: unknown) => value === undefined || value === null || (typeof value === "string" && value.length > 0 && value.length <= 4_096);
   if (Object.keys(input).some((key) => !allowedKeys.has(key)) ||
+      !location(input.claudeCommand) || !location(input.claudeConfigDirectory) ||
       typeof input.enabled !== "boolean" ||
       typeof input.selectedProvider !== "string" || !input.selectedProvider || input.selectedProvider.length > 64 ||
       typeof input.selectedModel !== "string" || !input.selectedModel || input.selectedModel.length > 200 ||
@@ -258,6 +261,8 @@ export function validateAiSettings(value: unknown): AiSettingsInput {
     selectedModel: input.selectedModel,
     ...(typeof input.apiKey === "string" ? { apiKey: input.apiKey } : {}),
     ...(typeof input.clearSavedApiKey === "boolean" ? { clearSavedApiKey: input.clearSavedApiKey } : {}),
+    ...(input.claudeCommand !== undefined ? { claudeCommand: input.claudeCommand as string | null } : {}),
+    ...(input.claudeConfigDirectory !== undefined ? { claudeConfigDirectory: input.claudeConfigDirectory as string | null } : {}),
   };
 }
 

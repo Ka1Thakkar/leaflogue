@@ -1,4 +1,4 @@
-import type { AiProviderId } from "./ai";
+import type { AiProviderId, AiRuntimeProvider } from "./ai";
 
 /**
  * Providers Leaflogue can call, with the environment variable that holds each
@@ -56,6 +56,31 @@ export const AI_PROVIDER_NAMES: Readonly<Record<AiProviderId, string>> = {
   openai: "OpenAI", anthropic: "Anthropic", gemini: "Google Gemini", mistral: "Mistral",
   xai: "xAI", deepseek: "DeepSeek", "openai-compatible": "OpenAI-compatible",
 };
+
+/**
+ * The reader's own signed-in Claude Code on this computer, desktop only. It is
+ * not an API provider: no key, no endpoint, and servers never offer it. Its
+ * models are Claude Code's aliases; "default" leaves the choice to Claude Code.
+ */
+export const LOCAL_CLAUDE_PROVIDER_ID = "claude-local";
+export const LOCAL_CLAUDE_MODELS: readonly string[] = Object.freeze(["default", "sonnet", "opus", "haiku"]);
+export const LOCAL_CLAUDE_NAME = "Claude on this computer";
+
+/** What the desktop needs to ask the reader's Claude Code. */
+export interface LocalClaudeRuntime {
+  readonly id: typeof LOCAL_CLAUDE_PROVIDER_ID;
+  readonly model: string;
+  readonly command?: string;
+  readonly configDirectory?: string;
+}
+
+export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime;
+
+export function isLocalClaudeRuntime(runtime: AiRuntime): runtime is LocalClaudeRuntime {
+  return runtime.id === LOCAL_CLAUDE_PROVIDER_ID;
+}
+
 export function aiProviderName(id: string): string {
+  if (id === LOCAL_CLAUDE_PROVIDER_ID) return LOCAL_CLAUDE_NAME;
   return isAiProviderId(id) ? AI_PROVIDER_NAMES[id] : id;
 }

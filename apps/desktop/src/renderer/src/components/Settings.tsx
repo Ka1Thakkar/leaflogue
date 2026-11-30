@@ -7,6 +7,7 @@ import { BUILT_IN_THEMES } from "@leaflogue/appearance";
 import { TitleRow } from "@leaflogue/ui";
 import type {
   AiConfigurationSummary,
+  AiProviderConfigurationSummary,
   McpConfiguration,
   AppearanceConfiguration,
   AppearanceMode,
@@ -30,9 +31,10 @@ import styles from "./settings.module.css";
 /** Stands in for a saved secret, which the interface never receives. */
 const SAVED_SECRET = "•••••••••••••••• Saved — leave blank to keep";
 
-function credentialLabel(credential: "saved" | "environment" | "missing" | undefined): string {
+function credentialLabel(credential: AiProviderConfigurationSummary["credential"] | undefined): string {
   if (credential === "saved") return "saved in protected config";
   if (credential === "environment") return "provided by environment";
+  if (credential === "local") return "uses your Claude sign-in";
   return "not configured";
 }
 

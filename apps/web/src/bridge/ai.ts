@@ -177,5 +177,10 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
     async cancel(requestId) {
       cancelled.add(requestId);
     },
+
+    // A browser cannot run programs on the reader's computer; only the desktop app offers this.
+    async localClaude() {
+      return { state: "missing" } as const;
+    },
   };
 }

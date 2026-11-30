@@ -1775,10 +1775,21 @@ export interface AiProviderConfigurationSummary {
   readonly selectedModel: string;
   readonly endpoint?: string;
   readonly capabilities: readonly string[];
-  readonly credential: "saved" | "environment" | "missing";
+  /** "local" is the reader's own signed-in Claude Code, which needs no key. */
+  readonly credential: "saved" | "environment" | "missing" | "local";
   /** Whether the reader has accepted what this provider receives. */
   readonly consented: boolean;
+  /** Where the reader's Claude Code lives, when they chose it (otherwise it is found). */
+  readonly claudeCommand?: string;
+  /** The reader's Claude folder when it is not the default (CLAUDE_CONFIG_DIR). */
+  readonly claudeConfigDirectory?: string;
 }
+
+/** What Settings shows about the reader's own Claude Code. Never the account's name or email. */
+export type LocalClaudeStatus =
+  | { readonly state: "ready"; readonly command: string; readonly plan?: string }
+  | { readonly state: "signed-out"; readonly command: string }
+  | { readonly state: "missing" };
 
 export interface AiConfigurationSummary {
   readonly enabled: boolean;
@@ -1837,6 +1848,10 @@ export interface AiSettingsInput {
   readonly selectedModel: string;
   readonly apiKey?: string;
   readonly clearSavedApiKey?: boolean;
+  /** Claude on this computer: a full path to Claude Code, or null to find it automatically. */
+  readonly claudeCommand?: string | null;
+  /** Claude on this computer: a full path to the Claude folder, or null for Claude Code's default. */
+  readonly claudeConfigDirectory?: string | null;
 }
 
 export type AppearanceMode = "light" | "dark" | "system";
@@ -1977,6 +1992,7 @@ export const AI_ACCEPT_TERMS_CHANNEL = "ai:accept-terms";
 export const AI_DESCRIBE_TASK_CHANNEL = "ai:describe-explain-task";
 export const AI_EXPLAIN_CHANNEL = "ai:explain-passage";
 export const AI_CANCEL_CHANNEL = "ai:cancel";
+export const AI_LOCAL_CLAUDE_CHANNEL = "ai:local-claude";
 export const APPEARANCE_DESCRIBE_CHANNEL = "appearance:describe";
 export const APPEARANCE_SAVE_CHANNEL = "appearance:save";
 export const APPEARANCE_CHANGED_CHANNEL = "appearance:changed";
@@ -2239,6 +2255,8 @@ export interface LeaflogueBridge {
     describeExplainTask(bookId: BookId, highlightId: HighlightId, includeNotes: boolean): Promise<AiTaskDisclosure>;
     explainPassage(input: ExplainPassageRequest): Promise<PassageExplanation>;
     cancel(requestId: string): Promise<void>;
+    /** Whether the reader's own Claude Code is installed and signed in (desktop only). */
+    localClaude(): Promise<LocalClaudeStatus>;
   };
   readonly appearance: {
     describe(): Promise<AppearanceConfiguration>;
@@ -2316,7 +2334,7 @@ export const BRIDGE_CHANNELS = {
   remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
   ai: {
     describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
-    explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL,
+    explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,
   },
   appearance: {
     describe: APPEARANCE_DESCRIBE_CHANNEL, save: APPEARANCE_SAVE_CHANNEL, exportTheme: APPEARANCE_EXPORT_THEME_CHANNEL,

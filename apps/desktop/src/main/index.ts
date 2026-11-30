@@ -1,4 +1,5 @@
-import { aiProviderName, isAiProviderId } from "@leaflogue/ai";
+import { aiProviderName, isAiProviderId, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
+import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
 import { ARTICLE_PREVIEW_CHANNEL, ARTICLE_SAVE_CHANNEL, ARTICLE_CANCEL_CHANNEL } from "@leaflogue/contracts";
 import { ArticleCapture } from "./article-capture";
@@ -108,6 +109,7 @@ import {
   AI_DESCRIBE_TASK_CHANNEL,
   AI_EXPLAIN_CHANNEL,
   AI_CANCEL_CHANNEL,
+  AI_LOCAL_CLAUDE_CHANNEL,
   APPEARANCE_DESCRIBE_CHANNEL,
   APPEARANCE_SAVE_CHANNEL,
   APPEARANCE_CHANGED_CHANNEL,
@@ -1054,6 +1056,13 @@ void app.whenReady().then(async () => {
     if (typeof requestId !== "string" || !isUuid(requestId)) throw new Error("AI request is invalid");
     aiRequests.get(requestId)?.abort();
   });
+  handle(AI_LOCAL_CLAUDE_CHANNEL, () => {
+    const local = describeAi().providers.find(({ id }) => id === LOCAL_CLAUDE_PROVIDER_ID);
+    return findLocalClaude({
+      ...(local?.claudeCommand ? { command: local.claudeCommand } : {}),
+      ...(local?.claudeConfigDirectory ? { configDirectory: local.claudeConfigDirectory } : {}),
+    });
+  });
   handle(APPEARANCE_DESCRIBE_CHANNEL, () => {
     return describeAppearance();
   });
@@ -1917,8 +1926,23 @@ interface ExplainTarget {
 }
 
 function validateProviderId(value: unknown): string {
-  if (!isAiProviderId(value)) throw new Error("AI provider is invalid");
+  if (!isAiProviderId(value) && value !== LOCAL_CLAUDE_PROVIDER_ID) throw new Error("AI provider is invalid");
   return value;
+}
+
+/**
+ * One way to ask for text whichever provider the reader chose: an API
+ * provider over HTTPS, or the reader's own Claude Code on this computer.
+ */
+async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
+  if (!isLocalClaudeRuntime(provider)) return generateAiText(provider, request);
+  const command = locateLocalClaude(provider.command);
+  if (!command) throw new Error("Claude Code was not found on this computer. Install it or choose where it is in Settings.");
+  const text = await runLocalClaude(
+    { command, model: provider.model, ...(provider.configDirectory ? { configDirectory: provider.configDirectory } : {}) },
+    { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) },
+  );
+  return { provider: provider.id, model: provider.model, text };
 }
 
 function validateExplainTarget(bookId: unknown, highlightId: unknown, includeNotes: unknown): ExplainTarget {
@@ -2018,7 +2042,7 @@ async function explainPassage(request: ExplainPassageRequest): Promise<PassageEx
   aiRequests.set(request.requestId, controller);
   try {
     if (!request.followUp) {
-      const response = await generateAiText(provider, { ...explainPassageRequest(bound.material), signal: controller.signal });
+      const response = await generateText(provider, { ...explainPassageRequest(bound.material), signal: controller.signal });
       return { providerId: response.provider, model: response.model, explanation: parseExplanation(response.text), saveable: true };
     }
     // Follow-ups reuse the web companion's bounded prompts, so both apps hold
@@ -2030,10 +2054,10 @@ async function explainPassage(request: ExplainPassageRequest): Promise<PassageEx
       history: request.followUp.history,
     };
     if (companionNeedsScopeCheck(input)) {
-      const verdict = await generateAiText(provider, { ...companionScopeRequest(input), signal: controller.signal });
+      const verdict = await generateText(provider, { ...companionScopeRequest(input), signal: controller.signal });
       if (!companionInScope(verdict.text)) return { providerId: verdict.provider, model: verdict.model, explanation: companionOutOfScope(input), saveable: false };
     }
-    const response = await generateAiText(provider, { ...companionRequest(input), signal: controller.signal });
+    const response = await generateText(provider, { ...companionRequest(input), signal: controller.signal });
     return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: true };
   } finally {
     aiRequests.delete(request.requestId);
