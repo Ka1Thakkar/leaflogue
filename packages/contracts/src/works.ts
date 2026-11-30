@@ -6,14 +6,25 @@ export const WORK_MEDIA = Object.freeze(["book", "film", "show", "episode", "alb
 export type WorkMedium = typeof WORK_MEDIA[number];
 export type ChildWorkMedium = "episode" | "recording";
 
+/** One person or company and what they did, in a role the work's medium names. */
+export interface WorkCredit {
+  readonly role: string;
+  readonly name: string;
+  /** Who they played or voiced, for cast. */
+  readonly character?: string;
+}
+
+type Credits = { readonly credits?: readonly WorkCredit[] };
+
+/** Books keep their authors; every other medium can carry credits by role. */
 export interface WorkDetailsByMedium {
   readonly book: Readonly<Record<string, never>>;
-  readonly film: { readonly version?: string; readonly durationSeconds?: number };
-  readonly show: { readonly version?: string };
-  readonly episode: { readonly version?: string; readonly durationSeconds?: number };
-  readonly album: { readonly version?: string };
-  readonly recording: { readonly version?: string; readonly durationSeconds?: number };
-  readonly game: { readonly version?: string; readonly platforms?: readonly string[] };
+  readonly film: { readonly version?: string; readonly durationSeconds?: number } & Credits;
+  readonly show: { readonly version?: string } & Credits;
+  readonly episode: { readonly version?: string; readonly durationSeconds?: number } & Credits;
+  readonly album: { readonly version?: string } & Credits;
+  readonly recording: { readonly version?: string; readonly durationSeconds?: number } & Credits;
+  readonly game: { readonly version?: string; readonly platforms?: readonly string[] } & Credits;
 }
 
 /** Fields carried alongside the existing book-root identity and common metadata. */
@@ -76,7 +87,8 @@ export type WorkDetailField<M extends WorkMedium = WorkMedium> = M extends "book
     readonly label: string;
     readonly kind: NonNullable<WorkDetailsByMedium[M][K]> extends string ? "text"
       : NonNullable<WorkDetailsByMedium[M][K]> extends number ? "duration"
-        : NonNullable<WorkDetailsByMedium[M][K]> extends readonly string[] ? "platforms" : never;
+        : NonNullable<WorkDetailsByMedium[M][K]> extends readonly string[] ? "platforms"
+          : NonNullable<WorkDetailsByMedium[M][K]> extends readonly WorkCredit[] ? "credits" : never;
   }
 }[keyof WorkDetailsByMedium[M]] : never;
 
@@ -89,6 +101,8 @@ interface WorkAdapterDefinition<M extends WorkMedium> {
   readonly locationKinds: readonly QuoteLocation["kind"][];
   readonly statuses: readonly WorkStatusOption[];
   readonly detailFields: readonly WorkDetailField<M>[];
+  /** The roles credits may use, in the order a work page shows them. Empty for books. */
+  readonly creditRoles: readonly string[];
   readonly childMedium?: M extends "show" ? "episode" : M extends "album" ? "recording" : never;
   readonly capabilities: {
     readonly reader: boolean;

@@ -4,7 +4,7 @@ import {
   type WorkMedium,
   type WorkMediumChange, type WorkMediumChangePreview, type WorkRepository
 } from "@leaflogue/contracts";
-import { containsLinkSurvives, getWorkAdapter, normalizeQuoteLocation, normalizeWorkDetails, quoteLocationClearance } from "@leaflogue/domain";
+import { containsLinkSurvives, getWorkAdapter, normalizeQuoteLocation, normalizeWorkDetails, quoteLocationClearance, retainedWorkDetails } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { activeWorkImportSourceIds, freezeWorkImportSources } from "./import-provenance";
@@ -101,9 +101,8 @@ export class LocalMediumChanges {
     const status = target.statuses.some(({ value }) => value === rawStatus.status) ? rawStatus.status : "unread";
     const clearedFields: string[] = (["publisher", "series", "seriesNumber", "isbn13"] as const).filter((field) =>
       medium !== "book" && work[field] !== undefined);
-    const detailKeys = target.detailFields.map(({ key }) => key as string);
-    const retainedDetails = Object.fromEntries(Object.entries(work.details).filter(([key]) => detailKeys.includes(key)));
-    clearedFields.push(...Object.keys(work.details).filter((key) => !detailKeys.includes(key)).map((key) => `details.${key}`));
+    const { details: retainedDetails, cleared } = retainedWorkDetails(work.details, medium);
+    clearedFields.push(...cleared);
     const links = this.database.prepare(`SELECT links.id, links.revision, links.from_work_id, source.medium AS from_medium, target.medium AS to_medium
       FROM work_links AS links JOIN books AS source ON source.id = links.from_work_id JOIN books AS target ON target.id = links.to_work_id
       WHERE links.kind = 'contains' AND links.deleted_at IS NULL AND (links.from_work_id = ? OR links.to_work_id = ?)

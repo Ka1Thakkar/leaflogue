@@ -128,6 +128,24 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(laptop.library.getWork(film.id)).toMatchObject({ medium: "film", details: { durationSeconds: 7_000, version: "Theatrical cut" } });
   });
 
+  it("carries a film's credits, in role order, to another device and edits back", async () => {
+    const laptop = device("credits-laptop");
+    const phone = device("credits-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival", details: { credits: [
+      { role: "Cast", name: "Amy Adams", character: "Louise Banks" }, { role: "Director", name: "Denis Villeneuve" },
+    ] } });
+    await laptop.sync();
+    await phone.sync();
+    const received = phone.library.getWork(film.id)!;
+    expect(received.details).toEqual({ credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Cast", name: "Amy Adams", character: "Louise Banks" }] });
+
+    phone.library.updateWorkMetadata({ id: film.id, expectedRevision: received.revision, medium: "film", title: "Arrival",
+      details: { credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Music", name: "Jóhann Jóhannsson" }] } });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getWork(film.id)?.details).toEqual({ credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Music", name: "Jóhann Jóhannsson" }] });
+  });
+
   it("carries a pinned quote to another device and clears it from there", async () => {
     const laptop = device("pin-laptop");
     const phone = device("pin-phone");

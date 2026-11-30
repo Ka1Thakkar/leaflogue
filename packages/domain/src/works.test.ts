@@ -22,6 +22,30 @@ describe("work metadata", () => {
   });
 });
 
+describe("credits", () => {
+  it("keeps a film's credits in its own roles, ordered as the medium shows them, and gives books none", () => {
+    expect(getWorkAdapter("film").creditRoles).toEqual(["Director", "Writer", "Cast", "Music", "Cinematography", "Producer"]);
+    expect(getWorkAdapter("book").creditRoles).toEqual([]);
+    expect(normalizeWorkMetadata({ medium: "film", title: "Arrival", details: { credits: [
+      { role: "Cast", name: " Amy   Adams ", character: "Louise Banks" },
+      { role: "Director", name: "Denis Villeneuve" },
+      { role: "Cast", name: "Jeremy Renner", character: " " },
+    ] } }).details).toEqual({ credits: [
+      { role: "Director", name: "Denis Villeneuve" },
+      { role: "Cast", name: "Amy Adams", character: "Louise Banks" },
+      { role: "Cast", name: "Jeremy Renner" },
+    ] });
+    for (const credits of [
+      [{ role: "Gaffer", name: "Someone" }],
+      [{ role: "Director", name: " " }],
+      [{ role: "Director", name: "x".repeat(301) }],
+      [{ role: "Director", name: "A", extra: true }],
+      Array.from({ length: 201 }, (_, index) => ({ role: "Cast", name: `Person ${index}` })),
+    ]) expect(() => normalizeWorkMetadata({ medium: "film", title: "Arrival", details: { credits } })).toThrow(/Credit/);
+    expect(() => normalizeWorkMetadata({ medium: "book", title: "Piranesi", details: { credits: [{ role: "Director", name: "A" }] } })).toThrow();
+  });
+});
+
 it("rejects prototype names and unknown media instead of selecting a book adapter", () => {
   for (const value of ["__proto__", "constructor", "toString", "track", "article", "", null, 1, {}]) {
     expect(() => getWorkAdapter(value)).toThrow("supported work medium");

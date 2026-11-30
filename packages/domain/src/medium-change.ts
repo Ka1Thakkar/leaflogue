@@ -1,4 +1,4 @@
-import type { QuoteLocation, WorkMedium } from "@leaflogue/contracts";
+import type { QuoteLocation, WorkCredit, WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter } from "./works";
 
 /**
@@ -14,6 +14,33 @@ export function quoteLocationClearance(
     clearTyped: location !== undefined && !getWorkAdapter(to).locationKinds.includes(location.kind),
     clearLegacy: hasLegacyAnchor && from === "book" && to !== "book",
   };
+}
+
+/**
+ * The details a work keeps when it becomes `to`: fields the new medium has,
+ * and of its credits only those in roles the new medium uses. `cleared` names
+ * what goes, for the review shown before the change.
+ */
+export function retainedWorkDetails(details: Readonly<Record<string, unknown>>, to: WorkMedium): { readonly details: Record<string, unknown>; readonly cleared: readonly string[] } {
+  const target = getWorkAdapter(to);
+  const keys = target.detailFields.map(({ key }) => key as string);
+  const retained: Record<string, unknown> = {};
+  const cleared: string[] = [];
+  for (const [key, value] of Object.entries(details)) {
+    if (!keys.includes(key)) {
+      cleared.push(`details.${key}`);
+    } else if (key === "credits" && Array.isArray(value)) {
+      const credits = value as readonly WorkCredit[];
+      const kept = credits.filter(({ role }) => target.creditRoles.includes(role));
+      const dropped = new Map<string, number>();
+      for (const { role } of credits) if (!target.creditRoles.includes(role)) dropped.set(role, (dropped.get(role) ?? 0) + 1);
+      if (dropped.size > 0) cleared.push(`details.credits: ${[...dropped].map(([role, count]) => `${role} (${count})`).join(", ")}`);
+      if (kept.length > 0) retained[key] = kept;
+    } else {
+      retained[key] = value;
+    }
+  }
+  return { details: retained, cleared };
 }
 
 /** Whether a containment link touching `workId` still holds once that work's medium is `medium`; other kinds always hold. */

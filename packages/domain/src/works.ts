@@ -1,4 +1,4 @@
-import { isUuid, WORK_MEDIA, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type WorkCredit, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
 import { normalizeLibraryMetadata } from "./book-metadata";
 
 function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly WorkStatusOption[] {
@@ -8,6 +8,7 @@ function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly Work
 function adapter<const T extends WorkAdapter>(value: T): T {
   for (const field of value.detailFields) Object.freeze(field);
   Object.freeze(value.detailFields);
+  Object.freeze(value.creditRoles);
   Object.freeze(value.locationKinds);
   Object.freeze(value.capabilities);
   return Object.freeze(value);
@@ -16,29 +17,59 @@ function adapter<const T extends WorkAdapter>(value: T): T {
 const VERSION = { key: "version", label: "Version", kind: "text" } as const;
 const DURATION = { key: "durationSeconds", label: "Duration", kind: "duration" } as const;
 const PLATFORMS = { key: "platforms", label: "Platforms", kind: "platforms" } as const;
+const CREDITS = { key: "credits", label: "Credits", kind: "credits" } as const;
+const MAX_CREDITS = 200;
+const MAX_CREDIT_TEXT = 300;
 
 /** Every supported medium has exactly one stateless policy, checked when the registry changes. */
 const WORK_ADAPTERS = Object.freeze({
-  book: adapter({ medium: "book", locationKinds: ["page", "scene"], detailFields: [], label: "Book", plural: "Books", creatorLabel: "Author",
+  book: adapter({ medium: "book", locationKinds: ["page", "scene"], detailFields: [], creditRoles: [], label: "Book", plural: "Books", creatorLabel: "Author",
     statuses: statuses({ unread: "Want to read", reading: "Reading", finished: "Read", paused: "Paused" }),
     capabilities: { reader: true, calibre: true, dialogue: false, lyrics: false } }),
-  film: adapter({ medium: "film", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION], label: "Film", plural: "Films", creatorLabel: "Director",
+  film: adapter({ medium: "film", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Film", plural: "Films", creatorLabel: "Director",
+    creditRoles: ["Director", "Writer", "Cast", "Music", "Cinematography", "Producer"],
     statuses: statuses({ unread: "Want to watch", finished: "Watched" }),
     capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  show: adapter({ medium: "show", locationKinds: ["scene"], detailFields: [VERSION], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
+  show: adapter({ medium: "show", locationKinds: ["scene"], detailFields: [VERSION, CREDITS], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
+    creditRoles: ["Created by", "Studio", "Director", "Cast", "Voice cast", "Music"],
     statuses: statuses({ unread: "Want to watch", reading: "Watching", finished: "Watched", paused: "On hold" }),
     capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  episode: adapter({ medium: "episode", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION], label: "Episode", plural: "Episodes", creatorLabel: "Director",
+  episode: adapter({ medium: "episode", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Episode", plural: "Episodes", creatorLabel: "Director",
+    creditRoles: ["Director", "Writer", "Guest cast"],
     statuses: statuses({}), capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  album: adapter({ medium: "album", locationKinds: ["scene"], detailFields: [VERSION], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
+  album: adapter({ medium: "album", locationKinds: ["scene"], detailFields: [VERSION, CREDITS], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
+    creditRoles: ["Artist", "Producer", "Label", "Artwork"],
     statuses: statuses({ unread: "Want to listen", reading: "Listening", finished: "Listened", paused: "On hold" }),
     capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  recording: adapter({ medium: "recording", locationKinds: ["time"], detailFields: [VERSION, DURATION], label: "Song", plural: "Songs", creatorLabel: "Artist",
+  recording: adapter({ medium: "recording", locationKinds: ["time"], detailFields: [VERSION, DURATION, CREDITS], label: "Song", plural: "Songs", creatorLabel: "Artist",
+    creditRoles: ["Artist", "Written by", "Composed by", "Lyrics by", "Produced by"],
     statuses: statuses({}), capabilities: { reader: false, calibre: false, dialogue: false, lyrics: true } }),
-  game: adapter({ medium: "game", locationKinds: ["scene"], detailFields: [VERSION, PLATFORMS], label: "Game", plural: "Games", creatorLabel: "Studio",
+  game: adapter({ medium: "game", locationKinds: ["scene"], detailFields: [VERSION, PLATFORMS, CREDITS], label: "Game", plural: "Games", creatorLabel: "Studio",
+    creditRoles: ["Developer", "Publisher", "Director", "Composer", "Voice cast"],
     statuses: statuses({ unread: "Want to play", reading: "Playing", finished: "Finished", paused: "On hold" }),
     capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
 } satisfies { readonly [M in WorkMedium]: WorkAdapter<M> });
+
+/**
+ * A medium's credits: known roles only, names required, ordered by role as
+ * the medium shows them (the reader's order kept within a role).
+ */
+function normalizeCredits(roles: readonly string[], value: unknown): readonly WorkCredit[] {
+  if (!Array.isArray(value) || value.length > MAX_CREDITS) throw new Error("Credits are invalid");
+  const credits = value.map((candidate): WorkCredit => {
+    const credit = record(candidate, "Credit");
+    if (Object.keys(credit).some((key) => key !== "role" && key !== "name" && key !== "character")) throw new Error("Credit contains unsupported fields");
+    if (typeof credit.role !== "string" || !roles.includes(credit.role)) throw new Error("Credit role is not one this medium uses");
+    const name = text(credit.name, "Credit name", MAX_CREDIT_TEXT);
+    if (!name) throw new Error("Credit name is required");
+    const character = text(credit.character, "Credit character", MAX_CREDIT_TEXT);
+    return { role: credit.role, name, ...(character ? { character } : {}) };
+  });
+  return credits
+    .map((credit, index) => ({ credit, index }))
+    .sort((left, right) => roles.indexOf(left.credit.role) - roles.indexOf(right.credit.role) || left.index - right.index)
+    .map(({ credit }) => credit);
+}
 
 /** An untrusted medium never indexes Object.prototype or silently becomes a book. */
 export function getWorkAdapter<M extends WorkMedium>(medium: M): WorkAdapter<M>;
@@ -107,11 +138,14 @@ export function normalizeWorkDetails(medium: WorkMedium, input: unknown): import
   const incomingDetails = input === undefined ? {} : record(input, "Work details");
   const fields = policy.detailFields;
   if (Object.keys(incomingDetails).some((key) => !fields.some((field) => field.key === key))) throw new Error("Work details contain fields unsupported by its medium");
-  const details: Record<string, string | number | readonly string[]> = {};
+  const details: Record<string, string | number | readonly string[] | readonly WorkCredit[]> = {};
   for (const field of fields) {
     const candidate = incomingDetails[field.key];
     if (candidate === undefined) continue;
-    if (field.kind === "text") {
+    if (field.kind === "credits") {
+      const credits = normalizeCredits(policy.creditRoles, candidate);
+      if (credits.length > 0) details[field.key] = credits;
+    } else if (field.kind === "text") {
       const normalized = text(candidate, field.label, 500);
       if (normalized !== undefined) details[field.key] = normalized;
     } else if (field.kind === "duration") {

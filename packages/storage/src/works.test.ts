@@ -634,6 +634,17 @@ it("rejects a stale medium-change review when another containment link was added
   expect(library.getWork(episode.id)).toMatchObject({ medium: "episode", title: "Pilot" });
 });
 
+it("keeps the credits whose roles the new medium uses, and lists the ones it drops before the change", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Spec Ops", details: { credits: [
+    { role: "Director", name: "Cory Davis" }, { role: "Cast", name: "Nolan North", character: "Walker" },
+  ] } });
+  const preview = library.previewWorkMediumChange(film.id, "game");
+  expect(preview.clearedFields).toEqual(["details.credits: Cast (1)"]);
+  const changed = library.changeWorkMedium({ id: film.id, medium: "game", expectedRevision: film.revision, confirmationToken: preview.confirmationToken });
+  expect(changed.work.details).toEqual({ credits: [{ role: "Director", name: "Cory Davis" }] });
+});
+
 it("applies the thread limit across quotes and reflections together", () => {
   using library = new LocalLibrary(":memory:");
   const film = library.createWork({ medium: "film", title: "Film" });
