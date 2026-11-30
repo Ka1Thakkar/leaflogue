@@ -66,6 +66,7 @@ const PATHS = {
   collapse: <path d="M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" />,
   "sidebar-right": <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM15 4v16" />,
   sidebar: <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16" />,
+  pin: <path d="M9 4h6M10 4v6l-3 4h10l-3-4V4M12 14v6" />,
 } as const;
 
 export type IconName = keyof typeof PATHS;

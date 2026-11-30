@@ -516,6 +516,8 @@ export interface HighlightQuery {
 export interface HighlightListEntry extends Highlight {
   readonly bookTitle: string;
   readonly authors: readonly string[];
+  /** The medium of the quote's work when it is not a book; absent for book passages. */
+  readonly medium?: WorkMedium;
   readonly imported: boolean;
   readonly tagIds: readonly TagId[];
 }

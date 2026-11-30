@@ -1,11 +1,12 @@
 import { HighlightColourPicker } from "./HighlightColourPicker";
+import { PinQuoteButton } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
 import { useContextWorkspace } from "./ContextPanel";
 
 import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useContext, useDeferredValue, useEffect, useId, useRef, useState, type RefObject, type CSSProperties } from "react";
+import { useCallback, useContext, useDeferredValue, useEffect, useId, useRef, useState, type RefObject, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
 import type { Book, BookId, HighlightId, HighlightListEntry, HighlightQuery, LibraryStatistics, Tag, TagId } from "@leaflogue/contracts";
 import { Bars, Facet, Panel, StatTile, TitleRow } from "@leaflogue/ui";
@@ -86,7 +87,7 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
     >
       <div className={styles.passageMeta}>
-        {showBook && <a href={href.book(highlight.bookId)}>{highlight.bookTitle}</a>}
+        {showBook && <a href={href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" })}>{highlight.bookTitle}</a>}
         <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
           {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
@@ -101,12 +102,14 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
             <blockquote className={styles.quote}>
               <PassageText text={highlight.text} />
             </blockquote>
-            {window.leaflogue.reader && contextWorkspace && <button className={styles.contextLink} onClick={() => contextWorkspace.showPassage(highlight)}><BookOpen size={15} aria-hidden="true" />Read in context</button>}
+            {/* Only a book has pages to open at a passage. */}
+            {!highlight.medium && window.leaflogue.reader && contextWorkspace && <button className={styles.contextLink} onClick={() => contextWorkspace.showPassage(highlight)}><BookOpen size={15} aria-hidden="true" />Read in context</button>}
             {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={refreshList} />)}
             {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
           </div>
           {!readOnly && !deleted && (
             <div className={styles.actions}>
+              <PinQuoteButton quote={highlight} />
               <HighlightColourPicker highlight={highlight} onSaved={refreshList} />
               {aiEnabled && (
                 <button className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" ref={explainTrigger} onClick={() => contextWorkspace?.showAssistant({ highlight, reload, readOnly })}><Sparkles size={18} aria-hidden="true" /></button>
@@ -179,6 +182,7 @@ export function HighlightList({
   aiEnabled = false,
   tags,
   version,
+  empty,
 }: {
   readonly bookId?: BookId;
   readonly filters: HighlightFilters;
@@ -187,6 +191,8 @@ export function HighlightList({
   readonly aiEnabled?: boolean;
   readonly tags: readonly Tag[];
   readonly version?: number;
+  /** What an unfiltered empty list shows instead of the book invitation. */
+  readonly empty?: ReactNode;
 }) {
   const search = useDeferredValue(filters.search.trim());
   const [results, setResults] = useState<readonly HighlightListEntry[]>();
@@ -329,7 +335,8 @@ export function HighlightList({
           <Loading>Finding your passages…</Loading>
         ) : (
           <>
-            {results.length === 0 && !error && (
+            {results.length === 0 && !error && !filtered && empty}
+            {results.length === 0 && !error && (filtered || !empty) && (
               <Empty title={filtered ? "No matching passages" : "No highlights yet"} level="h3">
                 <p className="ll-muted">
                   {filtered
@@ -370,7 +377,10 @@ export function HighlightBrowser({
   initialSearch,
   initialTagId,
   initialBookId,
+  empty,
 }: {
+  /** What an unfiltered empty list shows instead of the book invitation. */
+  readonly empty?: ReactNode;
   readonly initialSearch?: string;
   readonly initialTagId?: TagId;
   readonly initialBookId?: BookId;
@@ -411,7 +421,7 @@ export function HighlightBrowser({
       <div className={styles.toolbar}>
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
-          <span className={styles.srOnly}>{fixedBookId ? "Search quotes and notes in this book" : "Search quotes and notes"}</span>
+          <span className={styles.srOnly}>{fixedBookId ? "Search quotes and notes on this page" : "Search quotes and notes"}</span>
           <input className="ll-field" type="search" maxLength={200} placeholder="Find a word you kept…" value={filters.search} onChange={(event) => change("search", event.target.value)} />
         </label>
         <label className={styles.iconField}>
@@ -496,6 +506,7 @@ export function HighlightBrowser({
           aiEnabled={aiEnabled}
           tags={tags}
           version={version}
+          empty={empty}
         />
       )}
     </>

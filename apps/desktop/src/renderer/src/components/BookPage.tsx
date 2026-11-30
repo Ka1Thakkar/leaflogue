@@ -5,12 +5,13 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Archive, ArchiveRestore, Trash2, GitMerge, MoreHorizontal, Pencil, RotateCcw, StickyNote } from "../components/icons";
-import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, HighlightId, LibraryBookStatistics, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, TagId } from "@leaflogue/contracts";
+import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, Highlight, HighlightId, LibraryBookStatistics, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, TagId, Work } from "@leaflogue/contracts";
 import { Bars, Panel, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
 import { href, navigate } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { NoteCard, NoteForm } from "./PassageForms";
+import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
 import { authorsLabel, Cover, Dialog, InlineError, Loading, SearchableMultiSelect, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
@@ -20,6 +21,8 @@ import sheet from "./book.module.css";
 import { useAction } from "./useAction";
 import { useCommands } from "../palette/commands";
 import { MetadataForm, ResetMetadata, resettableFields } from "./BookForms";
+
+const NO_HIGHLIGHTS: readonly Highlight[] = [];
 
 function formatDate(value: number | string): string {
   const date = typeof value === "string" ? new Date(`${value}T00:00:00`) : new Date(value);
@@ -201,6 +204,18 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
     { id: "book.restore", title: "Restore this book to the library", icon: "restore", run: () => void setShelf(false) },
   ] : []);
   const highlights = contents?.highlights;
+  // The pin lives on the book's work record; without it the page simply doesn't offer pinning.
+  const [bookWork, setBookWork] = useState<Work>();
+  useEffect(() => {
+    let active = true;
+    setBookWork(undefined);
+    Promise.resolve().then(() => window.leaflogue.works.get(bookId)).then(
+      (work) => { if (active) setBookWork(work); },
+      () => undefined,
+    );
+    return () => { active = false; };
+  }, [bookId]);
+  const pins = useWorkPins(book && !book.archived ? bookWork : undefined, highlights ?? NO_HIGHLIGHTS, setBookWork);
   const timeline = useMemo(() => highlights ? bookTimeline(highlights) : undefined, [highlights]);
   const positions = useMemo(() => highlights ? bookPositions(highlights) : undefined, [highlights]);
   const needle = mergeSearch.trim().toLocaleLowerCase();
@@ -309,6 +324,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const applyBook = (updated: Book) => setContents((current) => current ? { ...current, book: updated } : current);
   const standaloneNotes = contents.standaloneNotes;
   return (
+    <QuotePinsProvider value={pins}>
     <div
       className={`${styles.knowledgePage} ${styles.bookWorkspace} ${sheet.page}`}
       style={bookAccent ? { "--book-accent": bookAccent } as CSSProperties : undefined}
@@ -391,6 +407,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
           {readOnly && (
             <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and notes.</p>
           )}
+          {pins && <PinnedQuote work={book} pins={pins} />}
           {(!readOnly || standaloneNotes.length > 0) && (
             <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
               <h2 id="book-notes-title">Book notes</h2>
@@ -575,6 +592,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       </div>
       {confirmDialog}
     </div>
+    </QuotePinsProvider>
   );
 }
 

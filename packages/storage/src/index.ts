@@ -1372,8 +1372,9 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         (query.dateBefore !== undefined && !Number.isSafeInteger(query.dateBefore))) {
       throw new Error("Highlight date filter is invalid");
     }
-    // Book passages only, matching the web server, until this page shows every medium.
-    const conditions = ["highlights.archived = 0", "highlights.deleted = 0", "books.archived = 0", BOOKS_ONLY];
+    // One work's own quotes come whatever its medium; the shared list keeps to
+    // book passages, matching the web server, until it shows every medium.
+    const conditions = ["highlights.archived = 0", "highlights.deleted = 0", "books.archived = 0", ...(query.bookId ? [] : [BOOKS_ONLY])];
     const parameters: (string | number)[] = [];
     const imported = "EXISTS (SELECT 1 FROM source_annotations WHERE source_annotations.highlight_id = highlights.id)";
     if (query.bookId) {
@@ -1432,7 +1433,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       const rows = this.#database.prepare(
         `SELECT highlights.id, highlights.book_id, highlights.text, highlights.colour, highlights.source_location,
                 highlights.source_created_at, highlights.created_at, highlights.updated_at,
-                highlights.revision, books.title AS book_title, books.authors_json,
+                highlights.revision, books.title AS book_title, books.authors_json, books.medium,
                 ${imported} AS imported
          FROM highlights JOIN books ON books.id = highlights.book_id
          WHERE ${conditions.join(" AND ")}
@@ -1441,6 +1442,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       ).all(...parameters, ...orderParameters, limit + 1, offset) as unknown as (HighlightRow & {
         book_title: string;
         authors_json: string;
+        medium: WorkMedium;
         imported: number;
       })[];
       const page = rows.slice(0, limit);
@@ -1485,6 +1487,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
           notes: notesByHighlight.get(row.id) ?? [],
           bookTitle: row.book_title,
           authors: parseAuthors(row.authors_json, row.book_id),
+          ...(row.medium === "book" ? {} : { medium: row.medium }),
           imported: row.imported === 1,
           tagIds: tagsByHighlight.get(row.id) ?? [],
         })),

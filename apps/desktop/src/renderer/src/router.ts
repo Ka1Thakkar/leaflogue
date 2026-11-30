@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BookId, CollectionId, HighlightId, TagId, ThreadId, WorkId } from "@leaflogue/contracts";
+import type { BookId, CollectionId, HighlightId, TagId, ThreadId, WorkId, WorkMedium } from "@leaflogue/contracts";
 
 /**
  * In-document routes. Hash navigation never leaves the packaged page, so the
@@ -80,6 +80,8 @@ export const href = {
   book: (bookId: BookId, highlightId?: HighlightId) => `#/library/${bookId}${highlightId ? `?highlight=${highlightId}` : ""}`,
   /** The page of a film, show, album, song or game. Books keep their own page. */
   work: (workId: WorkId) => `#/works/${workId}`,
+  /** Wherever a work lives: a book's page, or the work page for every other medium. */
+  page: (work: { readonly id: WorkId; readonly medium: WorkMedium }) => work.medium === "book" ? `#/library/${work.id}` : `#/works/${work.id}`,
   /** A book page with its merge panel open on another copy. */
   mergeBooks: (bookId: BookId, otherId: BookId) => `#/library/${bookId}?merge=${otherId}`,
   /** Highlights, optionally opened on a search for these words, or narrowed to a tag or a book. */

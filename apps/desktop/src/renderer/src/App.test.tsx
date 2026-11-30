@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata } from "@leaflogue/contracts";
+import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, Work } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { App } from "./App";
 
@@ -1087,6 +1087,26 @@ describe("library", () => {
     expect(document.querySelector<HTMLElement>('[style*="--book-accent"]')?.style.getPropertyValue("--book-accent")).toBe("rgb(235 111 146)");
   });
 
+  it("pins one of a book's passages above its passages", async () => {
+    installLibrary();
+    const quote = entry();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    const pinQuote = vi.fn().mockImplementation(async ({ highlightId: pinned, expectedRevision }: { highlightId: HighlightId | null; expectedRevision: number }) =>
+      ({ ...piranesi, revision: expectedRevision + 1, ...(pinned ? { pinnedHighlightId: pinned } : {}) }));
+    override({
+      works: { get: vi.fn().mockResolvedValue(piranesi), pinQuote },
+      library: {
+        getBookContents: vi.fn().mockResolvedValue({ book: books[0], highlights: [quote], standaloneNotes: [] }),
+        listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }),
+      },
+    });
+    await render(`#/library/${firstBookId}`);
+    expect(document.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
+    await click(button("Pin to the top of this page"));
+    expect(pinQuote).toHaveBeenCalledWith({ workId: firstBookId, highlightId: quote.id, expectedRevision: 1 });
+    expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
+  });
+
   it("keeps a saved status when only its history refresh fails", async () => {
     const { listReadingStatusHistory, setBookReadingStatus } = installLibrary();
     await render(`#/library/${firstBookId}`);
@@ -1243,6 +1263,173 @@ describe("library", () => {
     expect(listHighlights).toHaveBeenCalledTimes(2);
     expect(document.body.textContent).toContain("The first passage kept here.");
     expect(document.body.textContent).not.toContain("No highlights yet");
+  });
+});
+
+describe("work page", () => {
+  const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+  const film = (overrides: Partial<Work<"film">> = {}): Work<"film"> => ({
+    id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "unread", details: {},
+    archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0, ...overrides,
+  });
+  function installWork(work: Work = film(), highlights: readonly HighlightListEntry[] = []) {
+    let current = work;
+    const getContents = vi.fn().mockImplementation(async () => ({ work: current, highlights, standaloneNotes: [] }));
+    const setStatus = vi.fn().mockImplementation(async ({ status, expectedRevision }: SetBookReadingStatus) => {
+      current = { ...current, status, revision: expectedRevision + 1 } as Work;
+      return { changed: true, work: current };
+    });
+    override({ works: { getContents, setStatus } });
+    return { getContents, setStatus };
+  }
+
+  it("changes a film's status in the film's own words", async () => {
+    const { setStatus } = installWork();
+    await render(`#/works/${filmId}`);
+    expect(document.querySelector("main")?.textContent).toContain("Want to watch");
+    await choose(labelledSelect("Status"), "finished");
+    expect(setStatus).toHaveBeenCalledWith({ id: filmId, status: "finished", expectedRevision: 1 });
+    expect(labelledSelect("Status")?.textContent).toContain("Watched");
+  });
+
+  it("washes the film's page in its poster's art and colour once the poster resolves", async () => {
+    installWork(film({ coverUrl: "https://covers.example/perfect-days.jpg" }));
+    override({ covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://perfect-days", accent: "#2f5d62" }) } });
+    await render(`#/works/${filmId}`);
+    const page = document.querySelector<HTMLElement>("[data-work-page]");
+    expect(page?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://perfect-days")');
+    expect(page?.style.getPropertyValue("--tint")).toBe("#2f5d62");
+  });
+
+  it("pins one of the film's quotes to the top of its page, and unpins it", async () => {
+    const quote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], text: "Next time is next time. Now is now." });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    const pinQuote = vi.fn().mockImplementation(async ({ highlightId: pinned, expectedRevision }: { highlightId: HighlightId | null; expectedRevision: number }) =>
+      film({ highlightCount: 1, revision: expectedRevision + 1, ...(pinned ? { pinnedHighlightId: pinned } : {}) }));
+    override({
+      works: { pinQuote },
+      library: { listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === filmId ? [quote] : [], hasMore: false })) },
+    });
+    await render(`#/works/${filmId}`);
+    const pull = () => document.querySelector("figure[aria-label='Pinned quote']");
+    expect(pull()?.textContent).toContain("No pinned quote");
+    await click(button("Pin to the top of this page"));
+    expect(pinQuote).toHaveBeenCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 1 });
+    expect(pull()?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
+    expect(button("Unpin from the top of this page")?.getAttribute("aria-pressed")).toBe("true");
+    await click(button("Unpin", pull() ?? document));
+    expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: null, expectedRevision: 2 });
+    expect(pull()?.textContent).toContain("No pinned quote");
+  });
+
+  it("invites the first quote from a film without speaking of books or readers", async () => {
+    installWork();
+    await render(`#/works/${filmId}`);
+    const quotes = document.querySelector("section[aria-labelledby='work-quotes-heading']");
+    expect(quotes?.textContent).toContain("No quotes yet");
+    expect(quotes?.textContent).not.toMatch(/book|reader/iu);
+  });
+
+  it("offers no reader for a film's quotes, which have no book to open", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    override({
+      reader: { open: vi.fn().mockResolvedValue(undefined) },
+      library: {
+        getBookContents: vi.fn().mockResolvedValue({ book: { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 }, highlights: [entry()], standaloneNotes: [] }),
+        listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === filmId ? [quote] : [entry()], hasMore: false })),
+      },
+    });
+    await render(`#/works/${filmId}`);
+    expect(document.querySelector("article[aria-label='Highlight from Perfect Days']")).not.toBeNull();
+    expect(button("Read in context")).toBeUndefined();
+    await render(`#/library/${firstBookId}`);
+    expect(button("Read in context")).toBeDefined();
+  });
+
+  it("lists the film's credits by role, directors before cast, with who each actor plays", async () => {
+    installWork(film({ details: { credits: [
+      { role: "Cast", name: "Koji Yakusho", character: "Hirayama" },
+      { role: "Director", name: "Wim Wenders" },
+      { role: "Cast", name: "Tokio Emoto", character: "Takashi" },
+    ] } }));
+    await render(`#/works/${filmId}`);
+    const credits = document.querySelector("section[aria-labelledby='work-credits-heading']");
+    expect(Array.from(credits?.querySelectorAll("dt") ?? []).map((role) => role.textContent)).toEqual(["Director", "Cast"]);
+    expect(Array.from(credits?.querySelectorAll("dd") ?? []).map((person) => person.textContent)).toEqual(["WWWim Wenders", "KYKoji YakushoHirayama", "TETokio EmotoTakashi"]);
+  });
+
+  it("shows related works in the direction each link reads from this film", async () => {
+    installWork();
+    const sequelId = "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d" as BookId;
+    const link = (kind: string, fromWorkId: BookId, toWorkId: BookId, id: string) => ({ id, kind, fromWorkId, toWorkId, createdAt: 1, updatedAt: 1, revision: 1 });
+    const works: Record<string, Work> = {
+      [firstBookId]: { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 },
+      [sequelId]: film({ id: sequelId, title: "Perfect Nights", releaseYear: 2027 }),
+    };
+    override({ works: {
+      listLinks: vi.fn().mockResolvedValue({ items: [link("adaptation", filmId, firstBookId, "8b7a6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d"), link("sequel", sequelId, filmId, "9c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d")], hasMore: false }),
+      get: vi.fn().mockImplementation(async (id: string) => works[id]),
+    } });
+    await render(`#/works/${filmId}`);
+    const related = Array.from(document.querySelectorAll("section[aria-labelledby='work-related-heading'] li a"));
+    expect(related.map((row) => [row.querySelector(":scope > span > small")?.textContent, row.querySelector(":scope > span > b")?.textContent, row.getAttribute("href")])).toEqual([
+      ["Adaptation of", "Piranesi", `#/library/${firstBookId}`],
+      ["Followed by", "Perfect Nights", `#/works/${sequelId}`],
+    ]);
+  });
+
+  it("links the film to the book it adapts, read from the film's side", async () => {
+    installWork();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 };
+    const links: unknown[] = [];
+    const createLink = vi.fn().mockImplementation(async (input: object) => {
+      const created = { ...input, id: "8b7a6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d", createdAt: 1, updatedAt: 1, revision: 1 };
+      links.push(created);
+      return created;
+    });
+    override({ works: {
+      list: vi.fn().mockResolvedValue({ items: [piranesi, film()], hasMore: false }),
+      listLinks: vi.fn().mockImplementation(async () => ({ items: links, hasMore: false })),
+      get: vi.fn().mockImplementation(async (id: string) => id === firstBookId ? piranesi : undefined),
+      createLink,
+    } });
+    await render(`#/works/${filmId}`);
+    await click(button("Link a work"));
+    const dialog = document.querySelector("dialog[open]");
+    await choose(labelledSelect("Relation"), "adaptation:from");
+    await type(dialog?.querySelector<HTMLInputElement>("input[type='search']"), "pira");
+    expect(Array.from(dialog?.querySelectorAll("input[type='radio']") ?? []).map((choice) => choice.closest("label")?.textContent)).toEqual(["PiranesiBook · Susanna Clarke"]);
+    await click(dialog?.querySelector("input[type='radio']"));
+    await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createLink).toHaveBeenCalledWith({ kind: "adaptation", fromWorkId: filmId, toWorkId: firstBookId });
+    expect(document.querySelector("section[aria-labelledby='work-related-heading'] li")?.textContent).toContain("Adaptation of");
+  });
+
+  it("still pins after a new quote moved the film's revision, but not over someone else's pin", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", text: "Next time is next time. Now is now." });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    let latest = film({ highlightCount: 2, revision: 2 });
+    const pinQuote = vi.fn().mockImplementation(async ({ highlightId: pinned, expectedRevision }: { highlightId: HighlightId | null; expectedRevision: number }) => {
+      if (expectedRevision !== latest.revision) throw new Error("Work changed");
+      latest = film({ highlightCount: 2, revision: latest.revision + 1, ...(pinned ? { pinnedHighlightId: pinned } : {}) });
+      return latest;
+    });
+    override({
+      works: { pinQuote, get: vi.fn().mockImplementation(async () => latest) },
+      library: { listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === filmId ? [quote] : [], hasMore: false })) },
+    });
+    await render(`#/works/${filmId}`);
+    await click(button("Pin to the top of this page"));
+    expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 2 });
+    expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Next time is next time. Now is now.");
+
+    // Another device pins something else: this page shows that instead of overwriting it.
+    const elsewhere = "1e2d3c4b-5a69-4788-9a6b-5c4d3e2f1a0b" as HighlightId;
+    latest = film({ highlightCount: 2, revision: 9, pinnedHighlightId: elsewhere });
+    await click(button("Unpin from the top of this page"));
+    expect(pinQuote).toHaveBeenCalledTimes(3);
+    expect(document.querySelector("figure[aria-label='Pinned quote'] [role='alert']")?.textContent).toContain("The pin changed elsewhere");
   });
 });
 

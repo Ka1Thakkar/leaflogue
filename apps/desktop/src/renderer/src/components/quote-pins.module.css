@@ -1,0 +1,21 @@
+/* The pinned quote, or the empty place it would sit. */
+.pull {
+  margin: 0; padding: 16px 20px 18px; border-radius: 10px;
+  border: 1px solid var(--ui-line);
+  background: color-mix(in srgb, var(--ui-panel) 55%, transparent);
+  backdrop-filter: blur(16px);
+}
+.pull blockquote {
+  margin: 0; padding-left: 14px;
+  border-left: 3px solid var(--tint, var(--book-accent, var(--ui-mark)));
+  font-size: 18px; font-style: italic; line-height: 1.45; text-wrap: pretty;
+}
+.pull figcaption { margin-top: 10px; padding-left: 17px; color: var(--ui-dim); font-size: var(--ui-text-xs); }
+.head {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 12px;
+  font: 600 10px/1 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim);
+}
+.head button { margin-left: auto; }
+.pull[data-empty] { border-style: dashed; background: color-mix(in srgb, var(--ui-panel) 30%, transparent); }
+.pull[data-empty] p { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); line-height: 1.5; }
+@media (prefers-reduced-transparency: reduce) { .pull { background: var(--ui-panel); backdrop-filter: none; } }

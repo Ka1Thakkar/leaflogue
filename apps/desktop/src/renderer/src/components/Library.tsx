@@ -16,24 +16,14 @@ import styles from "./knowledge.module.css";
 import sheet from "./library.module.css";
 import { AddToLibrary } from "./AddToLibrary";
 import { LatestQuote } from "./LatestQuote";
+import { listAllWorks } from "./works-list";
 import { CollectionManager, TagManager } from "./Organization";
 
 type Sort = "series" | "recent" | "title" | "author" | "highlights";
 type StatusTab = "all" | ReadingStatus;
 type MediumTab = "all" | WorkMedium;
 const SHELF_PAGE_SIZE = 60;
-const WORKS_PAGE_SIZE = 200;
 const ANY_MEDIUM_STATUSES = ["reading", "finished", "unread", "paused"] as const;
-
-/** Every work on the shelf, paged through the bridge's bounded list. */
-async function listAllWorks(includeArchived: boolean): Promise<Work[]> {
-  const works: Work[] = [];
-  for (let offset = 0; ; offset += WORKS_PAGE_SIZE) {
-    const page = await window.leaflogue.works.list({ ...(includeArchived ? { includeArchived: true } : {}), limit: WORKS_PAGE_SIZE, offset });
-    works.push(...page.items);
-    if (!page.hasMore || page.items.length === 0) return works;
-  }
-}
 
 /** A status in the words of one medium ("Watched", "Playing"), or the shared words across media. */
 function statusWord(status: ReadingStatus, medium: MediumTab): string {
@@ -62,7 +52,6 @@ function workCaption(work: Work): string {
   return [medium, status].filter(Boolean).join(" · ");
 }
 
-const workHref = (work: Work) => work.medium === "book" ? href.book(work.id) : href.work(work.id);
 
 function sortBooks(books: readonly Work[], sort: Sort): Work[] {
   return [...books].sort((a, b) =>
@@ -307,7 +296,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             {visibleBooks?.map((book, index) => {
               const counted = perBook.get(book.id);
               if (layout === "covers") return (
-                <a className={sheet.poster} href={workHref(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
+                <a className={sheet.poster} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
                   <Cover book={book} />
                   <div>
                     <h2>{book.title}</h2>
@@ -317,7 +306,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                 </a>
               );
               return (
-                <a className={`ui-panel ${sheet.book}`} href={workHref(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
+                <a className={`ui-panel ${sheet.book}`} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
                   <Cover book={book} />
                   <div>
                     <h2>{book.title}</h2>

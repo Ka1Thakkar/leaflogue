@@ -1,0 +1,90 @@
+/* A work's page: the cover leads, its art washes the top of the page. */
+.page { --work-tint: var(--tint, var(--ui-mark)); position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 16px; }
+
+/* The art stage: the cover blurred behind the hero, fading into the page. */
+.stage { position: absolute; inset: -24px -24px auto; height: 520px; z-index: -1; overflow: hidden; pointer-events: none; }
+:root[data-artwork="immersive"] .stage { height: 720px; }
+.stage::before {
+  content: ""; position: absolute; inset: -120px;
+  background: var(--art, none) center / cover;
+  filter: blur(80px) saturate(1.35);
+  opacity: var(--art-strength);
+  transform: scale(1.15);
+  transition: opacity 0.4s;
+}
+.stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, var(--ui-bg)); }
+@media (prefers-reduced-transparency: reduce) {
+  .stage::before { display: none; }
+  .stage { background: linear-gradient(180deg, color-mix(in srgb, var(--work-tint) 14%, var(--ui-bg)), var(--ui-bg)); }
+}
+
+.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: end; padding: 16px 0 8px; }
+.heroCover { filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.45)); }
+.heroCover > * { max-width: none; }
+:root[data-appearance="light"] .heroCover { filter: drop-shadow(0 20px 28px rgb(40 30 20 / 0.25)); }
+.heroText { display: grid; gap: 12px; min-width: 0; padding-bottom: 4px; }
+.eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--work-tint) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--work-tint) 35%, transparent);
+  color: var(--ui-text);
+  font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
+  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+}
+.title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.byline { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.byline b { color: var(--ui-text); font-weight: 500; }
+/* Where the pinned quote sits: beside the title, under it on narrow windows. */
+.pull { margin-bottom: 4px; }
+
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.main, .side { display: grid; gap: 16px; min-width: 0; }
+.panel { display: grid; gap: 12px; padding: 14px 16px 16px; }
+.panel h2 { margin: 0; }
+.panelHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+.details { display: grid; gap: 4px; margin: 0; font-size: var(--ui-text-sm); }
+.details dt { margin-top: 10px; font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
+.details dt:first-child { margin-top: 0; }
+.details dd { margin: 0; }
+
+.credits { display: grid; gap: 14px; margin: 0; }
+.credits > div { display: grid; gap: 6px; }
+.credits dt { font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
+.credits dd { display: flex; align-items: center; gap: 10px; margin: 0; min-width: 0; }
+.avatar {
+  flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: color-mix(in srgb, var(--work-tint) 20%, var(--ui-raised));
+  color: var(--ui-text); font: 600 11px/1 var(--ui-font-condensed); letter-spacing: 0.04em;
+}
+.credits dd > span:last-child { display: grid; min-width: 0; }
+.credits b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.credits small { color: var(--ui-dim); font-size: var(--ui-text-xs); }
+
+.related { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.related a { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: center; padding: 6px; border-radius: 6px; color: inherit; text-decoration: none; }
+.related a:hover { background: var(--ui-raised); }
+.related a > span:last-child { display: grid; min-width: 0; }
+.related small { color: var(--work-tint); font: 600 10px/1.2 var(--ui-font-condensed); letter-spacing: 0.08em; text-transform: uppercase; }
+.related b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.related a > span:last-child > span { color: var(--ui-dim); font-size: var(--ui-text-xs); }
+.related :global(.ll-book-placeholder) > * { display: none; }
+
+.matches { display: grid; gap: 6px; max-height: 18rem; overflow-y: auto; min-width: 0; padding: 0; border: 0; margin: 0; }
+.matches label { display: flex; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--ui-line); border-radius: 6px; cursor: pointer; }
+.matches label:has(input:checked) { background: var(--ui-raised); border-color: var(--ui-control); }
+.matches label > span { display: grid; gap: 2px; min-width: 0; }
+.matches b { font-weight: 500; overflow-wrap: anywhere; }
+.matches small { color: var(--ui-dim); }
+.matches input { margin-top: 3px; accent-color: var(--ui-text); }
+
+@media (max-width: 1100px) {
+  .hero { grid-template-columns: 148px minmax(0, 1fr); }
+  .hero > .pull { grid-column: 1 / -1; }
+  .body { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .hero { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; }
+  .title { font-size: 32px; }
+}

@@ -1,10 +1,15 @@
-import { useEffect, useState } from "react";
-import type { WorkContents, WorkId } from "@leaflogue/contracts";
+import { useCallback, useEffect, useState } from "react";
+import type { Highlight, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
-import { TitleRow } from "@leaflogue/ui";
+import { Select, SelectItem } from "@leaflogue/ui";
 import { href } from "../router";
-import { authorsLabel, Cover, Loading, useCrumb } from "./shared";
+import { AddHighlight, HighlightBrowser } from "./Highlights";
+import { Plus } from "./icons";
+import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
+import { artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
+import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
+import sheet from "./work.module.css";
 
 /** The page of a film, show, album, song or game. Books keep their reader-backed BookPage. */
 export function WorkPage({ workId }: { readonly workId: WorkId }) {
@@ -48,16 +53,286 @@ export function WorkPage({ workId }: { readonly workId: WorkId }) {
       </div>
     );
   }
+  const replaceWork = (next: Work) => setContents((current) => current ? { ...current, work: next } : current);
+  return <LoadedWork work={work} highlights={contents.highlights} onWorkChanged={replaceWork} />;
+}
+
+function LoadedWork({ work, highlights, onWorkChanged }: {
+  readonly work: Work;
+  readonly highlights: readonly Highlight[];
+  readonly onWorkChanged: (work: Work) => void;
+}) {
   const adapter = getWorkAdapter(work.medium);
+  const statusWord = adapter.statuses.find(({ value }) => value === work.status)?.label;
+  const [quotesVersion, setQuotesVersion] = useState(0);
+  const pins = useWorkPins(work, highlights, onWorkChanged);
+  const [art, setArt] = useState<ResolvedCoverImage>();
+  const showArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
   return (
-    <div className={styles.knowledgePage}>
-      <TitleRow title={work.title} meta={[adapter.label, work.releaseYear].filter(Boolean).join(" · ")} />
-      <Cover book={work} />
-      {work.authors.length > 0 && (
-        <dl>
-          <div><dt className="ui-label">{adapter.creatorLabel}</dt><dd>{authorsLabel(work.authors)}</dd></div>
-        </dl>
+    <QuotePinsProvider value={pins}>
+      <div className={`${styles.knowledgePage} ${sheet.page}`} data-work-page="" style={artStyle(art)}>
+        <div className={sheet.stage} aria-hidden="true" />
+        <section className={sheet.hero}>
+          <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
+          <div className={sheet.heroText}>
+            <p className={sheet.eyebrow}>
+              {statusWord && <span className={sheet.chip}>{statusWord}</span>}
+              <span>{[adapter.label, work.releaseYear].filter(Boolean).join(" · ")}</span>
+            </p>
+            <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
+            {work.authors.length > 0 && <p className={sheet.byline}>{adapter.creatorLabel} <b>{authorsLabel(work.authors)}</b></p>}
+          </div>
+          {pins && <PinnedQuote className={sheet.pull} work={work} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
+        </section>
+        <div className={sheet.body}>
+          <div className={sheet.main}>
+            <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-quotes-heading">
+              <div className={sheet.panelHead}>
+                <h2 id="work-quotes-heading" className="ui-label">Your quotes</h2>
+                <AddHighlight bookId={work.id} onSaved={() => setQuotesVersion((value) => value + 1)} />
+              </div>
+              <HighlightBrowser
+                bookId={work.id}
+                version={quotesVersion}
+                empty={(
+                  <Empty title="No quotes yet" level="h3">
+                    <p className="ll-muted">Keep a line from {work.title} you want to remember. Pin your favourite to the top of this page.</p>
+                  </Empty>
+                )}
+              />
+            </section>
+          </div>
+          <aside className={sheet.side}>
+            <WorkDetails work={work} onWorkChanged={onWorkChanged} />
+            <WorkCredits work={work} />
+            <RelatedWorks work={work} />
+          </aside>
+        </div>
+      </div>
+    </QuotePinsProvider>
+  );
+}
+
+/** "Koji Yakusho" → "KY": a face for a name until credits carry pictures. */
+const initials = (name: string) => name.split(/\s+/u).filter(Boolean).map((part) => [...part][0]).slice(0, 2).join("").toLocaleUpperCase();
+
+/** Who made the work, grouped in the order its medium names roles. */
+function WorkCredits({ work }: { readonly work: Work }) {
+  const credits = "credits" in work.details ? work.details.credits ?? [] : [];
+  const groups = getWorkAdapter(work.medium).creditRoles
+    .map((role) => [role, credits.filter((credit) => credit.role === role)] as const)
+    .filter(([, people]) => people.length > 0);
+  if (groups.length === 0) return null;
+  return (
+    <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-credits-heading">
+      <h2 id="work-credits-heading" className="ui-label">Credits</h2>
+      <dl className={sheet.credits}>
+        {groups.map(([role, people]) => (
+          <div key={role}>
+            <dt>{role}</dt>
+            {people.map((person, index) => (
+              <dd key={`${person.name}-${index}`}>
+                <span className={sheet.avatar} aria-hidden="true">{initials(person.name)}</span>
+                <span><b>{person.name}</b>{person.character && <small>{person.character}</small>}</span>
+              </dd>
+            ))}
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** How a link reads from each end: "Adaptation of" from the adaptation, "Adapted as" from its source. */
+const LINK_WORDS: Readonly<Record<Exclude<WorkLinkKind, "contains">, { readonly from: string; readonly to: string }>> = {
+  adaptation: { from: "Adaptation of", to: "Adapted as" },
+  "same-story": { from: "Same story as", to: "Same story as" },
+  sequel: { from: "Sequel to", to: "Followed by" },
+  series: { from: "Same series as", to: "Same series as" },
+};
+
+function linkWords(link: WorkLink, fromHere: boolean, other: Work): string {
+  if (link.kind === "contains") return fromHere ? getWorkAdapter(other.medium).label : "Part of";
+  return LINK_WORDS[link.kind][fromHere ? "from" : "to"];
+}
+
+/** The most related works a page lists; linking more is allowed, showing them all is not. */
+const RELATED_LIMIT = 50;
+
+/** Works linked to this one. Each keeps its own writing; the list only points across. */
+function RelatedWorks({ work }: { readonly work: Work }) {
+  const [related, setRelated] = useState<readonly { readonly link: WorkLink; readonly words: string; readonly other: Work }[]>([]);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let active = true;
+    // A bonus beside the writing: if the links cannot be read, the page still shows.
+    void Promise.resolve().then(async () => {
+      const { items } = await window.leaflogue.works.listLinks(work.id, { limit: RELATED_LIMIT });
+      const rows = await Promise.all(items.map(async (link) => {
+        const fromHere = link.fromWorkId === work.id;
+        const other = await window.leaflogue.works.get(fromHere ? link.toWorkId : link.fromWorkId);
+        return other ? [{ link, words: linkWords(link, fromHere, other), other }] : [];
+      }));
+      if (active) setRelated(rows.flat());
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [work.id, version]);
+  return (
+    <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-related-heading">
+      <div className={sheet.panelHead}>
+        <h2 id="work-related-heading" className="ui-label">Related works</h2>
+        <Dialog label="Link a work" title={`Link ${work.title} to another work`} icon={Plus} iconOnly>
+          {(close) => <LinkWorkForm work={work} onClose={close} onLinked={() => { setVersion((value) => value + 1); close(); }} />}
+        </Dialog>
+      </div>
+      {related.length === 0 && <p className="ll-muted">Link a book and its film, a sequel, or another telling of the same story.</p>}
+      <ul className={sheet.related}>
+        {related.map(({ link, words, other }) => (
+          <li key={link.id}>
+            <a href={href.page(other)}>
+              <Cover book={other} />
+              <span>
+                <small>{words}</small>
+                <b>{other.title}</b>
+                <span>{[getWorkAdapter(other.medium).label, other.authors.length > 0 ? authorsLabel(other.authors) : undefined].filter(Boolean).join(" · ")}</span>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Each relation as this work's sentence, and which end of the stored link this work takes. */
+const RELATIONS = [
+  { value: "adaptation:from", label: "is an adaptation of" },
+  { value: "adaptation:to", label: "was adapted as" },
+  { value: "same-story:from", label: "tells the same story as" },
+  { value: "sequel:from", label: "is a sequel to" },
+  { value: "sequel:to", label: "is followed by" },
+  { value: "series:from", label: "is in the same series as" },
+] as const;
+type Relation = (typeof RELATIONS)[number]["value"];
+
+/** The most matches the picker lists; a few more letters narrow the rest. */
+const MATCH_LIMIT = 20;
+
+function LinkWorkForm({ work, onClose, onLinked }: { readonly work: Work; readonly onClose: () => void; readonly onLinked: () => void }) {
+  const [relation, setRelation] = useState<Relation>("adaptation:from");
+  const [works, setWorks] = useState<readonly Work[]>();
+  const [query, setQuery] = useState("");
+  const [chosen, setChosen] = useState<WorkId>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    listAllWorks().then(
+      (all) => { if (active) setWorks(all.filter(({ id }) => id !== work.id)); },
+      () => { if (active) setError("Your library couldn't be read just now. Close this and try again."); },
+    );
+    return () => { active = false; };
+  }, [work.id]);
+  const needle = query.trim().toLocaleLowerCase();
+  const found = needle && works
+    ? works.filter((other) => [other.title, ...other.authors].some((text) => text.toLocaleLowerCase().includes(needle)))
+    : [];
+  const matches = found.slice(0, MATCH_LIMIT);
+  async function link() {
+    if (!chosen) return;
+    const [kind, end] = relation.split(":") as [Exclude<WorkLinkKind, "contains">, "from" | "to"];
+    setPending(true);
+    setError("");
+    try {
+      await window.leaflogue.works.createLink(end === "from"
+        ? { kind, fromWorkId: work.id, toWorkId: chosen }
+        : { kind, fromWorkId: chosen, toWorkId: work.id });
+      onLinked();
+    } catch {
+      setError("These works couldn't be linked. They may already be linked this way, or one was archived.");
+      setPending(false);
+    }
+  }
+  return (
+    <form className={styles.form} aria-label="Link a work" onSubmit={(event) => { event.preventDefault(); void link(); }}>
+      <div className="ll-label">
+        <span>{work.title}</span>
+        <Select className="ll-field" aria-label="Relation" value={relation} disabled={pending} onValueChange={(value) => setRelation(value as Relation)}>
+          {RELATIONS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+        </Select>
+      </div>
+      <label className="ll-label">
+        Find a work
+        <input
+          className="ll-field"
+          type="search"
+          placeholder="Title or creator…"
+          maxLength={200}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          disabled={pending}
+          onChange={(event) => { setQuery(event.target.value); setChosen(undefined); }}
+        />
+      </label>
+      {works === undefined && !error && <p role="status" className="ll-muted">Reading your library…</p>}
+      {needle && works && (
+        <fieldset className={sheet.matches} disabled={pending}>
+          <legend className="ll-label">Choose the work</legend>
+          {matches.map((other) => (
+            <label key={other.id}>
+              <input type="radio" name="link-work" value={other.id} checked={chosen === other.id} onChange={() => setChosen(other.id)} />
+              <span>
+                <b>{other.title}</b>
+                <small>{[getWorkAdapter(other.medium).label, other.authors.length > 0 ? authorsLabel(other.authors) : undefined].filter(Boolean).join(" · ")}</small>
+              </span>
+            </label>
+          ))}
+          {matches.length === 0 && <p className="ll-muted">Nothing in your library matches “{query.trim()}”.</p>}
+          {found.length > MATCH_LIMIT && <p className="ll-muted">Showing the first {MATCH_LIMIT} of {found.length.toLocaleString()} matches. Type more of the title to narrow them.</p>}
+        </fieldset>
       )}
-    </div>
+      <InlineError>{error}</InlineError>
+      <div className={styles.actions}>
+        <button className="ll-button" disabled={!chosen || pending}>{pending ? "Linking…" : "Link"}</button>
+        <button type="button" className="ll-button-secondary" disabled={pending} onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly onWorkChanged: (work: Work) => void }) {
+  const adapter = getWorkAdapter(work.medium);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  async function setStatus(status: ReadingStatus) {
+    setPending(true);
+    setError("");
+    try {
+      const change = await window.leaflogue.works.setStatus({ id: work.id, status, expectedRevision: work.revision });
+      onWorkChanged(change.work);
+    } catch {
+      setError("The status changed elsewhere before it could be saved. Reload and try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-details-heading">
+      <h2 id="work-details-heading" className="ui-label">{adapter.label} details</h2>
+      <dl className={sheet.details}>
+        {adapter.statuses.length > 0 && work.status && (
+          <>
+            <dt>Status</dt>
+            <dd>
+              <Select className="ll-field" aria-label="Status" value={work.status} disabled={pending} onValueChange={(value) => void setStatus(value as ReadingStatus)}>
+                {adapter.statuses.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+              </Select>
+            </dd>
+          </>
+        )}
+      </dl>
+      <InlineError>{error}</InlineError>
+    </section>
   );
 }

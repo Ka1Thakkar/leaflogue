@@ -15,6 +15,19 @@ describe("local works", () => {
     expect(library.listBooks()).toEqual([]);
     expect(library.listWorks({ medium: "film" }).items).toEqual([film]);
   });
+
+  it("lists a film's own quotes, naming its medium, while the shared list stays with books", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const book = library.createBook({ title: "Story of Your Life", authors: ["Ted Chiang"] });
+    library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilisation." });
+    library.createHighlight({ bookId: book.id, text: "What made it possible for me to exercise freedom?" });
+    expect(library.listHighlights({ bookId: film.id }).entries.map(({ text, medium }) => [text, medium]))
+      .toEqual([["Language is the foundation of civilisation.", "film"]]);
+    const shared = library.listHighlights({}).entries;
+    expect(shared.map(({ bookTitle }) => bookTitle)).toEqual(["Story of Your Life"]);
+    expect("medium" in shared[0]!).toBe(false);
+  });
 });
 
 it("stores symmetric links once and enforces episode containment without merging writing", () => {
