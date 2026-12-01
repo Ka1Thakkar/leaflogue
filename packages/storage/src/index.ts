@@ -19,6 +19,8 @@ import type {
   DeleteThread, DeleteWorkLink, EnsureDailyHighlight,
   HighlightId,
   HighlightPage,
+  ReflectionPage,
+  ReflectionQuery,
   HighlightQuery,
   HighlightSource,
   ImportAnnotation,
@@ -1362,6 +1364,37 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     return (this.#database.prepare(
       "SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision FROM notes WHERE book_id = ? AND highlight_id IS NULL AND deleted = 0 ORDER BY created_at, id LIMIT ? OFFSET ?",
     ).all(id, options.limit, options.offset) as unknown as NoteRow[]).map(mapNote);
+  }
+
+  /** Reflections on whole works, newest first, from works still on the shelf. */
+  listReflections(query: ReflectionQuery): ReflectionPage {
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_HIGHLIGHT_PAGE || !Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000 ||
+        (query.medium !== undefined && query.medium !== "any" && !(WORK_MEDIA as readonly string[]).includes(query.medium)) ||
+        (query.bookId !== undefined && !isUuid(query.bookId))) {
+      throw new Error("Reflection query is invalid");
+    }
+    const conditions = ["notes.highlight_id IS NULL", "notes.deleted = 0", "books.deleted_at IS NULL", "books.archived = 0"];
+    const parameters: (string | number)[] = [];
+    if (query.bookId) { conditions.push("notes.book_id = ?"); parameters.push(query.bookId); }
+    if (query.medium !== undefined && query.medium !== "any") { conditions.push("books.medium = ?"); parameters.push(query.medium); }
+    const rows = this.#database.prepare(
+      `SELECT notes.id, notes.book_id, notes.highlight_id, notes.markdown, notes.origin, notes.created_at, notes.updated_at, notes.revision,
+              books.title AS book_title, books.authors_json, books.medium
+       FROM notes JOIN books ON books.id = notes.book_id
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY notes.created_at DESC, notes.id DESC LIMIT ? OFFSET ?`,
+    ).all(...parameters, limit + 1, offset) as unknown as (NoteRow & { book_title: string; authors_json: string; medium: WorkMedium })[];
+    return {
+      entries: rows.slice(0, limit).map((row) => ({
+        ...mapNote(row),
+        bookTitle: row.book_title,
+        authors: JSON.parse(row.authors_json) as string[],
+        ...(row.medium === "book" ? {} : { medium: row.medium }),
+      })),
+      hasMore: rows.length > limit,
+    };
   }
 
   getBookContents(id: BookId): BookContents | undefined {

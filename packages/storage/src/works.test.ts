@@ -45,6 +45,23 @@ describe("local works", () => {
     expect(() => library.listHighlights({ medium: "podcast" as never })).toThrow("Highlight medium is invalid");
   });
 
+  it("lists reflections on whole works across the library, newest first, by medium or work", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival", authors: ["Denis Villeneuve"] });
+    const book = library.createBook({ title: "Story of Your Life", authors: ["Ted Chiang"] });
+    const quote = library.createHighlight({ bookId: book.id, text: "What made it possible?" });
+    library.createNote({ bookId: book.id, highlightId: quote.id, markdown: "On a passage, so not here." });
+    const older = library.createNote({ bookId: book.id, markdown: "The daughter's chapters hit harder on paper." });
+    const newer = library.createNote({ bookId: film.id, markdown: "Second watch, knowing the ending." });
+    const shown = (query: Parameters<typeof library.listReflections>[0]) => library.listReflections(query).entries.map(({ id }) => id).sort();
+    expect(shown({ medium: "any" })).toEqual([older.id, newer.id].sort());
+    expect(library.listReflections({ medium: "film" }).entries).toEqual([expect.objectContaining({ id: newer.id, bookTitle: "Arrival", authors: ["Denis Villeneuve"], medium: "film" })]);
+    expect(shown({ medium: "any", bookId: book.id })).toEqual([older.id]);
+    expect("medium" in library.listReflections({ medium: "book" }).entries[0]!).toBe(false);
+    expect(library.listReflections({ medium: "any", limit: 1 }).hasMore).toBe(true);
+    expect(() => library.listReflections({ limit: 101 })).toThrow("Reflection query is invalid");
+  });
+
   it("lists each quote with the moment or scene it was marked at", () => {
     using library = new LocalLibrary(":memory:");
     const film = library.createWork({ medium: "film", title: "Arrival" });

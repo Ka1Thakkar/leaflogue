@@ -46,6 +46,7 @@ import {
   LIBRARY_CREATE_NOTE_CHANNEL,
   LIBRARY_GET_CONTENTS_CHANNEL,
   LIBRARY_LIST_HIGHLIGHTS_CHANNEL,
+  LIBRARY_LIST_REFLECTIONS_CHANNEL,
   LIBRARY_EXPORT_CHANNEL,
   LIBRARY_LIST_CHANNEL,
   LIBRARY_LIST_READING_STATUS_CHANNEL,
@@ -215,7 +216,7 @@ import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
 import { explainPassageDisclosure, explainPassageRequest, generateAiText, type CompanionInput, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, parseCompanionAnswer, validateCompanionInput, parseExplanation } from "@leaflogue/ai";
-import { readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
@@ -746,6 +747,10 @@ void app.whenReady().then(async () => {
   handle(LIBRARY_LIST_HIGHLIGHTS_CHANNEL, (query: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.listHighlights(validateHighlightQuery(query));
+  });
+  handle(LIBRARY_LIST_REFLECTIONS_CHANNEL, (query: unknown) => {
+    if (!library) throw new Error("Local library unavailable");
+    return library.listReflections(validateReflectionQuery(query));
   });
   handle(LIBRARY_CREATE_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");

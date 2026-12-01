@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
-import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
@@ -161,6 +161,15 @@ describe("main-process IPC security", () => {
       "leaflogue://app/", "https://user:pass@example.test", `https://example.test/${"x".repeat(2_048)}`,
     ]) {
       expect(() => validateExternalUrl(invalid)).toThrow();
+    }
+  });
+
+  it("accepts only bounded, allowlisted reflection queries", () => {
+    const bookId = "10000000-0000-4000-8000-000000000000";
+    expect(validateReflectionQuery({ medium: "film", bookId, offset: 20, limit: 20 })).toEqual({ medium: "film", bookId, offset: 20, limit: 20 });
+    expect(validateReflectionQuery({})).toEqual({});
+    for (const invalid of [null, [], { medium: "podcast" }, { bookId: "bad" }, { limit: 0 }, { limit: 101 }, { offset: -1 }, { search: "x" }]) {
+      expect(() => validateReflectionQuery(invalid)).toThrow("Reflection query is invalid");
     }
   });
 

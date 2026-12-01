@@ -1,5 +1,5 @@
 import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
-import type { AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
+import type { AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
@@ -164,6 +164,20 @@ export function validateExternalUrl(value: unknown): URL {
   }
   if (url.protocol !== "https:" || !url.hostname || url.username || url.password) throw new Error("Only https links can be opened");
   return url;
+}
+
+export function validateReflectionQuery(value: unknown): ReflectionQuery {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Reflection query is invalid");
+  const input = value as Record<string, unknown>;
+  const integer = (key: string, minimum: number, maximum: number) => input[key] === undefined ||
+    (typeof input[key] === "number" && Number.isSafeInteger(input[key]) && input[key] >= minimum && input[key] <= maximum);
+  if (Object.keys(input).some((key) => !["medium", "bookId", "offset", "limit"].includes(key)) ||
+      (input.medium !== undefined && (typeof input.medium !== "string" || !["any", ...WORK_MEDIA].includes(input.medium))) ||
+      (input.bookId !== undefined && (typeof input.bookId !== "string" || !isUuid(input.bookId))) ||
+      !integer("offset", 0, 1_000_000) || !integer("limit", 1, MAX_HIGHLIGHT_PAGE)) {
+    throw new Error("Reflection query is invalid");
+  }
+  return Object.fromEntries(Object.entries(input).filter(([, entry]) => entry !== undefined)) as ReflectionQuery;
 }
 
 export function validateHighlightQuery(value: unknown): HighlightQuery {

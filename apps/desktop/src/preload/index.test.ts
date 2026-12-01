@@ -18,6 +18,7 @@ import {
   LIBRARY_CREATE_NOTE_CHANNEL,
   LIBRARY_GET_CONTENTS_CHANNEL,
   LIBRARY_LIST_HIGHLIGHTS_CHANNEL,
+  LIBRARY_LIST_REFLECTIONS_CHANNEL,
   LIBRARY_EXPORT_CHANNEL,
   LIBRARY_LIST_CHANNEL,
   LIBRARY_LIST_READING_STATUS_CHANNEL,
@@ -176,6 +177,7 @@ describe("preload IPC bridge", () => {
     await bridge.library.getMetadataSource(bookId);
     await bridge.library.getBookContents(bookId);
     await bridge.library.listHighlights({ bookId, limit: 20 });
+    await bridge.library.listReflections?.({ medium: "any", limit: 20 });
     await bridge.library.createHighlight({ bookId, text: "Passage" });
     await bridge.library.updateHighlight({ id: highlightId, bookId, text: "Passage", expectedRevision: 1 });
     await bridge.library.createNote({ bookId, markdown: "Note" });
@@ -258,6 +260,7 @@ describe("preload IPC bridge", () => {
       [LIBRARY_METADATA_SOURCE_CHANNEL, bookId],
       [LIBRARY_GET_CONTENTS_CHANNEL, bookId],
       [LIBRARY_LIST_HIGHLIGHTS_CHANNEL, { bookId, limit: 20 }],
+      [LIBRARY_LIST_REFLECTIONS_CHANNEL, { medium: "any", limit: 20 }],
       [LIBRARY_CREATE_HIGHLIGHT_CHANNEL, { bookId, text: "Passage" }],
       [LIBRARY_UPDATE_HIGHLIGHT_CHANNEL, { id: highlightId, bookId, text: "Passage", expectedRevision: 1 }],
       [LIBRARY_CREATE_NOTE_CHANNEL, { bookId, markdown: "Note" }],

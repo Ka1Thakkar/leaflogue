@@ -552,6 +552,26 @@ export interface HighlightListEntry extends Highlight {
   readonly tagIds: readonly TagId[];
 }
 
+/** Reflections on a whole work, from across the library, newest first. */
+export interface ReflectionQuery {
+  readonly medium?: WorkMedium | "any";
+  readonly bookId?: BookId;
+  readonly offset?: number;
+  readonly limit?: number;
+}
+
+export interface ReflectionListEntry extends Note {
+  readonly bookTitle: string;
+  readonly authors: readonly string[];
+  /** The medium of the reflection's work when it is not a book. */
+  readonly medium?: WorkMedium;
+}
+
+export interface ReflectionPage {
+  readonly entries: readonly ReflectionListEntry[];
+  readonly hasMore: boolean;
+}
+
 export interface HighlightPage {
   readonly entries: readonly HighlightListEntry[];
   readonly hasMore: boolean;
@@ -663,6 +683,7 @@ export interface LibraryRepository {
   getBook(id: BookId): Book | undefined;
   getBookContents(id: BookId): BookContents | undefined;
   listHighlights(query: HighlightQuery): HighlightPage;
+  listReflections(query: ReflectionQuery): ReflectionPage;
   listBooks(options?: { readonly includeArchived?: boolean }): readonly Book[];
   createHighlight(input: NewHighlight): Highlight;
   updateHighlight(input: UpdateHighlight): Highlight;
@@ -2034,6 +2055,7 @@ export const LIBRARY_UPDATE_METADATA_CHANNEL = "library:update-book-metadata";
 export const LIBRARY_METADATA_SOURCE_CHANNEL = "library:get-metadata-source";
 export const LIBRARY_GET_CONTENTS_CHANNEL = "library:get-contents";
 export const LIBRARY_LIST_HIGHLIGHTS_CHANNEL = "library:list-highlights";
+export const LIBRARY_LIST_REFLECTIONS_CHANNEL = "library:list-reflections";
 export const LIBRARY_CREATE_HIGHLIGHT_CHANNEL = "library:create-highlight";
 export const LIBRARY_UPDATE_HIGHLIGHT_CHANNEL = "library:update-highlight";
 export const LIBRARY_CREATE_NOTE_CHANNEL = "library:create-note";
@@ -2264,6 +2286,8 @@ export interface LeaflogueBridge {
     getMetadataSource(id: BookId): Promise<BookMetadataSource | undefined>;
     getBookContents(id: BookId): Promise<BookContents | undefined>;
     listHighlights(query: HighlightQuery): Promise<HighlightPage>;
+    /** Absent where reflections on every work aren't available yet (the web). */
+    listReflections?(query: ReflectionQuery): Promise<ReflectionPage>;
     createHighlight(input: NewHighlight): Promise<Highlight>;
     updateHighlight(input: UpdateHighlight): Promise<Highlight>;
     createNote(input: NewNote): Promise<Note>;
@@ -2463,7 +2487,7 @@ export const BRIDGE_CHANNELS = {
   library: {
     findDuplicates: LIBRARY_DUPLICATES_CHANNEL, listBooks: LIBRARY_LIST_CHANNEL, createBook: LIBRARY_CREATE_CHANNEL,
     updateBookMetadata: LIBRARY_UPDATE_METADATA_CHANNEL, getMetadataSource: LIBRARY_METADATA_SOURCE_CHANNEL,
-    getBookContents: LIBRARY_GET_CONTENTS_CHANNEL, listHighlights: LIBRARY_LIST_HIGHLIGHTS_CHANNEL,
+    getBookContents: LIBRARY_GET_CONTENTS_CHANNEL, listHighlights: LIBRARY_LIST_HIGHLIGHTS_CHANNEL, listReflections: LIBRARY_LIST_REFLECTIONS_CHANNEL,
     createHighlight: LIBRARY_CREATE_HIGHLIGHT_CHANNEL, updateHighlight: LIBRARY_UPDATE_HIGHLIGHT_CHANNEL,
     createNote: LIBRARY_CREATE_NOTE_CHANNEL, updateNote: LIBRARY_UPDATE_NOTE_CHANNEL, deleteHighlight: LIBRARY_DELETE_HIGHLIGHT_CHANNEL,
     deleteNote: LIBRARY_DELETE_NOTE_CHANNEL, getHighlightSource: LIBRARY_HIGHLIGHT_SOURCE_CHANNEL,
