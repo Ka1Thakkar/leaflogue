@@ -120,7 +120,8 @@ this book**. Choose a highlight to go to its page and open the same actions,
 including its colour, **Add reflection** and **Remove highlight**. Press **Escape**
 or choose **Cancel** to return to the page.
 
-Point at a library passage, or move to it with the keyboard, and choose
+Click a quote to open it in a linked book file. Selecting text still lets you copy it.
+You can also point at a library passage, or move to it with the keyboard, and choose
 **Read in context** (the open-book icon) among its actions to open its
 matching EPUB page. If you have not linked a file, link it when prompted.
 Missing or ambiguous matches produce a message instead of a guessed jump.

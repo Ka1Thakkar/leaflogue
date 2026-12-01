@@ -545,7 +545,7 @@ describe("settings", () => {
   });
 
   const geminiConnection = { id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat", "structured-output"], credential: "missing" as const, consented: false, removable: false };
-  const localClaudeConnection = { id: "claude-local", provider: "claude-local", label: "Claude on this computer", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local" as const, consented: false, removable: false };
+  const localClaudeConnection = { id: "claude-local", provider: "claude-local", label: "Claude subscription", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local" as const, consented: false, removable: false };
   const aiOptions = [
     { id: "gemini", models: geminiConnection.models, defaultModel: geminiConnection.defaultModel },
     { id: "claude-local", models: localClaudeConnection.models, defaultModel: "default" },
@@ -587,7 +587,7 @@ describe("settings", () => {
     expect(saveConnection).toHaveBeenCalledWith({
       provider: "claude-local", label: "Personal", model: "sonnet", claudeCommand: null, claudeConfigDirectory: "/Users/reader/.claude_personal",
     });
-    expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("Personal · Claude on this computer");
+    expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("Personal · Claude subscription");
     expect(button("Remove")).toBeDefined();
   });
 
@@ -1675,6 +1675,24 @@ describe("work page", () => {
     expect(action?.closest("[class*='actions']")).not.toBeNull();
     await click(action);
     expect(open).toHaveBeenCalledWith(passage.bookId);
+  });
+
+  it("opens linked quote text on click and preserves text selection", async () => {
+    const passage = entry();
+    const open = vi.fn().mockResolvedValueOnce({ format: "epub" }).mockResolvedValue(undefined);
+    override({ reader: { open }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) } });
+    await render("#/highlights");
+    const quote = document.querySelector<HTMLElement>(`#highlight-${passage.id} blockquote`)!;
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(quote);
+    selection.removeAllRanges(); selection.addRange(range);
+    await click(quote);
+    expect(open).not.toHaveBeenCalled();
+    selection.removeAllRanges();
+    await click(quote);
+    expect(open).toHaveBeenCalledWith(passage.bookId);
+    expect(document.querySelector("[aria-label='Reading context']")?.hasAttribute("hidden")).toBe(false);
   });
 
   it("lists the film's credits by role, directors before cast, with who each actor plays", async () => {

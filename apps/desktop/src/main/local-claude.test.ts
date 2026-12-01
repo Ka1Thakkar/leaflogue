@@ -1,6 +1,6 @@
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { describe, expect, it } from "vitest";
 import { findLocalClaude, runLocalClaude } from "./local-claude";
 
@@ -26,6 +26,24 @@ process.stdin.on("end", () => {
 }
 
 describe.skipIf(process.platform === "win32")("running the reader's own Claude Code", () => {
+  it("finds the OS user's login when the app has an isolated HOME", async () => {
+    const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ is_error: false, result: "OK" }));`);
+    const previous = process.env.HOME;
+    try {
+      process.env.HOME = claude.root;
+      await runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p" });
+      expect((await claude.recorded()).home).toBe(userInfo().homedir);
+      expect((await claude.recorded()).configDir).toBeNull();
+    } finally {
+      if (previous === undefined) delete process.env.HOME; else process.env.HOME = previous;
+    }
+  });
+
+  it("reads the result from the current CLI's JSON event array", async () => {
+    const claude = await fakeClaude(`process.stdout.write(JSON.stringify([{ type: "system" }, { type: "result", is_error: false, result: "OK" }]));`);
+    await expect(runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p" })).resolves.toBe("OK");
+  });
+
   it("answers from print mode with every tool, plugin and saved session turned off", async () => {
     const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "A short explanation." }));`);
 
@@ -47,14 +65,14 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "Credit balance is too low" })); process.exit(1);`);
 
     await expect(runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p" }))
-      .rejects.toThrow("Claude on this computer could not answer: Credit balance is too low");
+      .rejects.toThrow("Claude subscription could not answer: Credit balance is too low");
   });
 
   it("explains a Claude Code that exits without an answer, such as one too old for these options", async () => {
     const claude = await fakeClaude(`process.stderr.write("error: unknown option '--safe-mode'\\n"); process.exit(1);`);
 
     await expect(runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p" }))
-      .rejects.toThrow("Claude on this computer stopped without an answer (error: unknown option '--safe-mode'). Update Claude Code and try again.");
+      .rejects.toThrow("Claude subscription stopped without an answer (error: unknown option '--safe-mode'). Update Claude Code and try again.");
   });
 
   it("stops Claude Code when the reader cancels or it runs past the time limit", async () => {
@@ -65,14 +83,14 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
 
     await expect(cancelled).rejects.toThrow("The AI request was cancelled");
     await expect(runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p", timeoutMs: 200 }))
-      .rejects.toThrow("Claude on this computer took too long to answer");
+      .rejects.toThrow("Claude subscription took too long to answer");
   });
 
   it("refuses an answer larger than Leaflogue will hold", async () => {
     const claude = await fakeClaude(`process.stdout.write("x".repeat(3 * 1024 * 1024)); setInterval(() => {}, 1000);`);
 
     await expect(runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p" }))
-      .rejects.toThrow("Claude on this computer sent an answer too large to use");
+      .rejects.toThrow("Claude subscription sent an answer too large to use");
   });
 
   it("uses the reader's chosen Claude folder and model, from an empty folder, without Leaflogue's other keys", async () => {
@@ -88,7 +106,7 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     const recorded = await claude.recorded();
     expect(recorded.configDir).toBe(join(claude.root, ".claude_personal"));
     expect(recorded.apiKey).toBeNull();
-    expect(recorded.home).toBe(process.env.HOME);
+    expect(recorded.home).toBe(userInfo().homedir);
     expect(recorded.argv[recorded.argv.indexOf("--model") + 1]).toBe("sonnet");
     expect(recorded.cwd).not.toBe(process.cwd());
     expect(recorded.cwdEntries).toEqual([]);

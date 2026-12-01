@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, statSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, join } from "node:path";
 import type { LocalClaudeStatus } from "@leaflogue/contracts";
 
@@ -28,6 +28,12 @@ function claudeEnvironment(claude: LocalClaude): NodeJS.ProcessEnv {
     const value = process.env[name];
     if (value !== undefined) environment[name] = value;
   }
+  // Isolated desktop profiles can override HOME. Claude's login belongs to the OS user.
+  const user = userInfo();
+  environment.HOME = user.homedir;
+  environment.USER = user.username;
+  environment.LOGNAME = user.username;
+  delete environment.CLAUDE_CONFIG_DIR;
   if (claude.configDirectory) environment.CLAUDE_CONFIG_DIR = claude.configDirectory;
   return environment;
 }
@@ -107,11 +113,11 @@ function runClaudeProcess(claude: LocalClaude, args: readonly string[], options:
     };
     const stop = (message: string) => finish(() => { child.kill("SIGKILL"); reject(new Error(message)); });
     const onAbort = () => stop("The AI request was cancelled");
-    const timer = setTimeout(() => stop("Claude on this computer took too long to answer"), options.timeoutMs);
+    const timer = setTimeout(() => stop("Claude subscription took too long to answer"), options.timeoutMs);
     options.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       stdout += chunk;
-      if (stdout.length > MAX_OUTPUT_CHARACTERS) stop("Claude on this computer sent an answer too large to use");
+      if (stdout.length > MAX_OUTPUT_CHARACTERS) stop("Claude subscription sent an answer too large to use");
     });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => { if (stderr.length < MAX_ERROR_CHARACTERS) stderr += chunk; });
     child.on("error", (error: NodeJS.ErrnoException) => finish(() => reject(error.code === "ENOENT" || error.code === "EACCES"
@@ -131,9 +137,21 @@ export async function runLocalClaude(claude: LocalClaude, request: LocalClaudeRe
     ...(request.signal ? { signal: request.signal } : {}),
     timeoutMs: request.timeoutMs ?? DEFAULT_TIMEOUT_MS,
   });
-  const result = parseObject(stdout);
-  if (!result) throw new Error(`Claude on this computer stopped without an answer (${firstLine(stderr)}). Update Claude Code and try again.`);
-  if (result.is_error !== false) throw new Error(`Claude on this computer could not answer: ${String(result.result)}`);
+  let result = parseObject(stdout);
+  if (!result) {
+    try {
+      const events: unknown = JSON.parse(stdout);
+      if (Array.isArray(events)) {
+        result = events.findLast((event: unknown): event is Record<string, unknown> =>
+          typeof event === "object" && event !== null && "type" in event && event.type === "result");
+      }
+    } catch { /* The bounded CLI diagnostic below explains malformed output. */ }
+  }
+  if (!result) throw new Error(`Claude subscription stopped without an answer (${firstLine(stderr)}). Update Claude Code and try again.`);
+  if (result.is_error !== false && typeof result.result === "string" && /not logged in/iu.test(result.result)) {
+    throw new Error("Claude subscription is signed out for its configured Claude folder. In Settings → AI connections, select the folder used by your signed-in Claude Code, or sign in to that folder with claude auth login.");
+  }
+  if (result.is_error !== false) throw new Error(`Claude subscription could not answer: ${String(result.result)}`);
   return String(result.result);
 }
 

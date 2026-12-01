@@ -28,7 +28,7 @@ provider and your account; check the provider's current terms and usage limits.
 ### Use your Claude plan
 
 If you use Claude Code on this computer, the desktop app can answer with your
-Claude plan instead of an API key. Choose **Claude on this computer**. Leaflogue
+Claude plan instead of an API key. Choose **Claude subscription**. Leaflogue
 runs your own Claude Code and never sees your sign-in. If you keep more than one
 Claude account (Claude Code's `CLAUDE_CONFIG_DIR`), add a connection for each and
 give it the matching **Claude folder**. Settings shows whether each one is signed

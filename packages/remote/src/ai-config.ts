@@ -283,8 +283,8 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
     if (!template.models.includes(input.model)) throw new Error("Selected AI model is unavailable");
     connectionId = input.id ?? newConnectionId(input.provider);
     const local = input.provider === LOCAL_CLAUDE_PROVIDER_ID;
-    if (local && (input.apiKey !== undefined || input.clearSavedApiKey)) throw new Error("Claude on this computer does not use an API key");
-    if (!local && (input.claudeCommand !== undefined || input.claudeConfigDirectory !== undefined)) throw new Error("Only Claude on this computer has a location");
+    if (local && (input.apiKey !== undefined || input.clearSavedApiKey)) throw new Error("Claude subscription does not use an API key");
+    if (!local && (input.claudeCommand !== undefined || input.claudeConfigDirectory !== undefined)) throw new Error("Only Claude subscription has a location");
     if (input.apiKey !== undefined && input.clearSavedApiKey) throw new Error("Choose either a replacement key or key removal");
     const apiKey = input.apiKey?.trim();
     if (input.apiKey !== undefined && (!apiKey || apiKey.length > 8_192)) throw new Error("AI API key is invalid");

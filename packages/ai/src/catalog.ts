@@ -64,7 +64,7 @@ export const AI_PROVIDER_NAMES: Readonly<Record<AiProviderId, string>> = {
  */
 export const LOCAL_CLAUDE_PROVIDER_ID = "claude-local";
 export const LOCAL_CLAUDE_MODELS: readonly string[] = Object.freeze(["default", "sonnet", "opus", "haiku"]);
-export const LOCAL_CLAUDE_NAME = "Claude on this computer";
+export const LOCAL_CLAUDE_NAME = "Claude subscription";
 
 /** What the desktop needs to ask the reader's Claude Code. */
 export interface LocalClaudeRuntime {

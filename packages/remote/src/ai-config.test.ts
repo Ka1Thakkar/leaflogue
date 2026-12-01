@@ -22,7 +22,7 @@ const GEMINI = {
 const LOCAL_CLAUDE = {
   id: "claude-local",
   provider: "claude-local",
-  label: "Claude on this computer",
+  label: "Claude subscription",
   models: ["default", "sonnet", "opus", "haiku"],
   defaultModel: "default",
   selectedModel: "default",
@@ -142,7 +142,7 @@ describe("desktop AI connections", () => {
   it("refuses keys for Claude Code, locations for API providers, and relative paths", () => {
     withConfig({ version: 1 }, (path) => {
       expect(() => saveAiConnection(path, { provider: "claude-local", label: "Work", model: "default", apiKey: "sk" }, {})).toThrow(/does not use an API key/);
-      expect(() => saveAiConnection(path, { id: "gemini", provider: "gemini", label: "Gemini", model: "gemini-2.5-flash", claudeCommand: "/bin/claude" }, {})).toThrow(/Only Claude on this computer/);
+      expect(() => saveAiConnection(path, { id: "gemini", provider: "gemini", label: "Gemini", model: "gemini-2.5-flash", claudeCommand: "/bin/claude" }, {})).toThrow(/Only Claude subscription/);
       expect(() => saveAiConnection(path, { provider: "claude-local", label: "Work", model: "default", claudeCommand: "claude" }, {})).toThrow(/must be a full path/);
       expect(() => saveAiConnection(path, { provider: "claude-local", label: " ", model: "default" }, {})).toThrow(/name is invalid/);
       expect(read(path)).toEqual({ version: 1 });

@@ -1942,9 +1942,9 @@ export interface AiConnectionInput {
   readonly model: string;
   readonly apiKey?: string;
   readonly clearSavedApiKey?: boolean;
-  /** Claude on this computer: a full path to Claude Code, or null to find it automatically. */
+  /** Claude subscription: a full path to Claude Code, or null to find it automatically. */
   readonly claudeCommand?: string | null;
-  /** Claude on this computer: a full path to the Claude folder, or null for Claude Code's default. */
+  /** Claude subscription: a full path to the Claude folder, or null for Claude Code's default. */
   readonly claudeConfigDirectory?: string | null;
 }
 

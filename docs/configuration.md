@@ -351,7 +351,7 @@ per provider and rewritten in the new shape the next time AI settings are saved;
 a file may not mix both shapes. Two connections are always offered and can be
 changed but not removed: `gemini` and `claude-local`.
 
-`claude-local` (**Claude on this computer**, desktop only) runs the reader's own,
+`claude-local` (**Claude subscription**, desktop only) runs the reader's own,
 unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
 it accepts only `label`, `model` (Claude Code's aliases: `default`, `sonnet`,
 `opus`, `haiku`), `claudeCommand` (a full path, when Claude Code is not in a

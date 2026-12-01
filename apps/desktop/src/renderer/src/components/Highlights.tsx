@@ -78,6 +78,14 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
 
   const tagNames = highlight.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => tag !== undefined);
   // Only a book has pages to open at a passage.
+  const openQuote = async () => {
+    if (!canReadInContext || deleted || !window.getSelection()?.isCollapsed) return;
+    try {
+      if (await window.leaflogue.reader?.open(highlight.bookId)) contextWorkspace?.showPassage(highlight);
+    } catch {
+      setError("The linked book file could not be opened. Use Read in context to review its link.");
+    }
+  };
   const canReadInContext = !highlight.medium && Boolean(window.leaflogue.reader) && Boolean(contextWorkspace);
   return (
     <article
@@ -103,7 +111,7 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
       ) : (
         <div className={styles.record}>
           <div className={styles.passage}>
-            <blockquote className={styles.quote}>
+            <blockquote className={styles.quote} onClick={() => void openQuote()}>
               <PassageText text={highlight.text} />
             </blockquote>
             {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={refreshList} />)}
