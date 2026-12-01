@@ -1894,6 +1894,16 @@ describe("work page", () => {
     expect(deleteBook).toHaveBeenCalledWith({ id: filmId, expectedRevision: 2 });
   });
 
+  it("tells a library of only films that statistics count books for now", async () => {
+    const base = await bridge().statistics.get();
+    override({
+      statistics: { get: vi.fn().mockResolvedValue({ ...base, totals: { ...base.totals, books: 0, reading: 0, highlights: 0, notes: 0 } }) },
+      works: { list: vi.fn().mockResolvedValue({ items: [film()], hasMore: false }) },
+    });
+    await render("#/statistics");
+    expect(document.body.textContent).toContain("Statistics count books for now.");
+  });
+
   it("opens the side panel on its assistant on a film's page, and says books open in the reader", async () => {
     installWork();
     await render(`#/works/${filmId}`);
