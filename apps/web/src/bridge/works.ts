@@ -36,6 +36,7 @@ export function createWorks(library: LeaflogueBridge["library"]): LeaflogueBridg
     changeMedium: () => later("Changing a medium"),
     listLinks: async () => ({ items: [], hasMore: false }),
     createLink: () => later("Linking works"),
+    createContained: () => later("Adding episodes"),
     updateLink: () => later("Linking works"),
     deleteLink: () => later("Linking works"),
     getDailyMedia: async () => ({ media: ["book"], revision: 0 }),

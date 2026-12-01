@@ -952,6 +952,16 @@ describe("library", () => {
     expect(document.querySelector("main")?.textContent).not.toContain("Today's highlight");
   });
 
+  it("keeps episodes on their show's page, off the shelf", async () => {
+    installLibrary();
+    const show = { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
+    const episode = { ...show, id: "7b6c5d4e-3f2a-4b1c-8d9e-0f1a2b3c4d5e", medium: "episode", title: "The Green Seat" } as const;
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), show, episode], hasMore: false }) } });
+    await render();
+    expect(document.querySelector("a[aria-label='Open The Green Seat']")).toBeNull();
+    expect(Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']")).map((tab) => tab.textContent)).toEqual(["All 3", "Books 2", "Shows 1"]);
+  });
+
   it("shelves every medium together, with medium tabs and each medium's own status words", async () => {
     installLibrary();
     const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
@@ -1419,6 +1429,42 @@ describe("work page", () => {
     });
     await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
     expect(createNote).toHaveBeenCalledWith({ bookId: filmId, markdown: "A film about the gift of routine." });
+  });
+
+  it("lists a show's episodes by season and number, and adds the next one", async () => {
+    const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
+    const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading" } as unknown as Work;
+    installWork(show);
+    const episode = (id: string, title: string): Work => ({ ...film(), id: id as BookId, medium: "episode", title } as unknown as Work);
+    const second = episode("6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d", "The Light of the Eyelid");
+    const first = episode("7b6c5d4e-3f2a-4b1c-8d9e-0f1a2b3c4d5e", "The Green Seat");
+    const contains = (to: Work, number: number) => ({ id: `${number}c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d`, kind: "contains", fromWorkId: showId, toWorkId: to.id, season: 1, number, createdAt: 1, updatedAt: 1, revision: 1 });
+    const links = [contains(second, 2), contains(first, 1)];
+    const works: Record<string, Work> = { [first.id]: first, [second.id]: second };
+    const createContained = vi.fn().mockImplementation(async ({ work, season, number }: { work: { title: string }; season: number; number: number }) => {
+      const added = episode("8c7d6e5f-4a3b-4c2d-9e0f-1a2b3c4d5e6f", work.title);
+      works[added.id] = added;
+      const link = { ...contains(added, number), season };
+      links.push(link);
+      return { work: added, link };
+    });
+    override({ works: {
+      listLinks: vi.fn().mockImplementation(async () => ({ items: [...links], hasMore: false })),
+      get: vi.fn().mockImplementation(async (id: string) => works[id]),
+      createContained,
+    } });
+    await render(`#/works/${showId}`);
+    const panel = () => document.querySelector("section[aria-labelledby='work-episodes-heading']");
+    expect(Array.from(panel()?.querySelectorAll("li a") ?? []).map((row) => row.textContent)).toEqual(["1The Green Seat", "2The Light of the Eyelid"]);
+    // Episodes are listed here, not again among the related works.
+    expect(document.querySelector("section[aria-labelledby='work-related-heading']")?.textContent).not.toContain("The Green Seat");
+    await click(button("Add episode"));
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    expect(dialog?.querySelector<HTMLInputElement>("[name='number']")?.value).toBe("3");
+    await type(dialog?.querySelector<HTMLInputElement>("[name='title']"), "Tender Horns");
+    await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createContained).toHaveBeenCalledWith({ parentId: showId, work: { medium: "episode", title: "Tender Horns", authors: [], details: {} }, season: 1, number: 3 });
+    expect(Array.from(panel()?.querySelectorAll("li a") ?? []).map((row) => row.textContent)).toEqual(["1The Green Seat", "2The Light of the Eyelid", "3Tender Horns"]);
   });
 
   it("changes a film into a show after saying what that clears, and opens it", async () => {

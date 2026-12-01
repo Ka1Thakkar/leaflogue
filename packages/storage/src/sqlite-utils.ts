@@ -20,6 +20,20 @@ export function readSnapshot<T>(database: DatabaseSync, read: () => T): T {
 
 /** The caller owns the connection; composing a write must not open a second transaction. */
 export function writeTransaction<T>(database: DatabaseSync, write: () => T): T {
+  // Inside another write (two steps that must land together), nest as a
+  // savepoint: a failure undoes only this step and the outer write decides.
+  if (database.isTransaction) {
+    database.exec("SAVEPOINT nested_write");
+    try {
+      const result = write();
+      database.exec("RELEASE nested_write");
+      return result;
+    } catch (error) {
+      database.exec("ROLLBACK TO nested_write");
+      database.exec("RELEASE nested_write");
+      throw error;
+    }
+  }
   database.exec("BEGIN IMMEDIATE");
   try {
     const result = write();

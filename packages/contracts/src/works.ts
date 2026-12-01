@@ -145,6 +145,8 @@ export interface WorkRepository {
   getWorkContents(id: WorkId): WorkContents | undefined;
   listWorks(query?: WorkQuery): WorkPage;
   createWorkLink(input: NewWorkLink): WorkLink;
+  /** Create a work inside another (an episode in its show) in one transaction: both or neither. */
+  createContainedWork(input: NewContainedWork): ContainedWork;
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage;
   deleteWorkLink(input: DeleteWorkLink): void;
   updateWorkLink(input: UpdateWorkLink): WorkLink;
@@ -212,6 +214,20 @@ export interface WorkLinkQuery {
 export interface WorkLinkPage {
   readonly items: readonly WorkLink[];
   readonly hasMore: boolean;
+}
+
+/** A new work that belongs to another from the start: an episode in its show. */
+export interface NewContainedWork {
+  readonly parentId: WorkId;
+  readonly work: NewWork;
+  readonly season?: number;
+  readonly number?: number;
+  readonly disc?: number;
+  readonly position?: number;
+}
+export interface ContainedWork {
+  readonly work: Work;
+  readonly link: WorkLink;
 }
 
 export interface WorkMediumChangePreview {

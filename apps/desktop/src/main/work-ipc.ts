@@ -1,4 +1,4 @@
-import { isUuid, WORK_MEDIA, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewContainedWork, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
 
 /**
@@ -62,6 +62,19 @@ function linkFields(value: Record<string, unknown>): NewWorkLink {
 
 export function validateNewWorkLink(value: unknown): NewWorkLink {
   return linkFields(only(value, LINK_FIELDS, "Work link is invalid"));
+}
+
+const POSITIONS = ["season", "number", "disc", "position"] as const;
+
+/** A new work inside another: the parent, the work in its medium's shape, and positive positions. */
+export function validateNewContainedWork(value: unknown): NewContainedWork {
+  const input = only(value, ["parentId", "work", ...POSITIONS], "Contained work is invalid");
+  if (!uuid(input.parentId) || POSITIONS.some((key) => input[key] !== undefined && !positive(input[key]))) throw new Error("Contained work is invalid");
+  return {
+    parentId: input.parentId as WorkId,
+    work: normalizeWorkMetadata(input.work),
+    ...Object.fromEntries(POSITIONS.filter((key) => input[key] !== undefined).map((key) => [key, input[key]])),
+  };
 }
 
 export function validateUpdateWorkLink(value: unknown): UpdateWorkLink {

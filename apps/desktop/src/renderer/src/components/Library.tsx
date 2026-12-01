@@ -111,7 +111,8 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         ]);
         const entries = await Promise.all(result.map(async (book) => [book.id, await window.leaflogue.organization.getBook(book.id)] as const));
         if (!active) return;
-        setBooks(result.filter((book) => book.archived === (shelf === "archived")));
+        // Episodes live on their show's page; the shelf holds the show.
+        setBooks(result.filter((book) => book.archived === (shelf === "archived") && book.medium !== "episode"));
         setCollections(nextCollections);
         setTags(nextTags);
         setCollection((current) => current && !nextCollections.some(({ id }) => id === current) ? "" : current);

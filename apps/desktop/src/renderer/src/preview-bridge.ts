@@ -600,6 +600,7 @@ export function installPreviewBridge(): void {
         changeMedium: async () => { throw new Error("The preview cannot change a medium"); },
         listLinks: async () => ({ items: [], hasMore: false }),
         createLink: async () => { throw new Error("The preview cannot link works"); },
+        createContained: async () => { throw new Error("The preview cannot add episodes"); },
         updateLink: async () => { throw new Error("The preview cannot link works"); },
         deleteLink: async () => { throw new Error("The preview cannot link works"); },
         getDailyMedia: async () => ({ media: ["book"], revision: 0 }),

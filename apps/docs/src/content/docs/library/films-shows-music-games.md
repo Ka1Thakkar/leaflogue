@@ -56,6 +56,11 @@ Artwork** sets how strongly.
   its first lines; scroll inside it to read the rest. Books can have a
   pinned quote too.
 - **Write reflection** keeps your thoughts on the whole work.
+- **Episodes**, on a show's page, lists its episodes by season. Choose
+  **Add episode** to add the next one: it suggests the season and number. Each
+  episode has its own page for its quotes, marked by time or scene, and says
+  which show it's part of. Episodes stay off your library shelf; the show is
+  there.
 - **Credits** lists everyone you added, grouped by role.
 - **Edit details**, the pencil in the details panel, changes anything you
   entered when you added it.

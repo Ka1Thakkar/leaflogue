@@ -39,7 +39,7 @@ import type {
   NewHighlight,
   NewNote,
   NewTag,
-  NewThread, NewWork, NewWorkLink, Note,
+  NewThread, NewWork, NewWorkLink, NewContainedWork, ContainedWork, Note,
   NoteId, NoteMembership, ReadingStatus,
   ReadingStatusEvent, ResetHighlightToSource,
   ResolvedSyncBatch,
@@ -320,6 +320,20 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   listWorks(query?: WorkQuery): WorkPage { return this.#works.listWorks(query); }
 
   createWorkLink(input: NewWorkLink): WorkLink { return this.#workLinks.createWorkLink(input); }
+  createContainedWork(input: NewContainedWork): ContainedWork {
+    // One write: if the link is refused (a film holds no episodes), the new work goes too.
+    return writeTransaction(this.#database, () => {
+      const work = this.#works.createWork(input.work);
+      const link = this.#workLinks.createWorkLink({
+        kind: "contains", fromWorkId: input.parentId, toWorkId: work.id,
+        ...(input.season !== undefined ? { season: input.season } : {}),
+        ...(input.number !== undefined ? { number: input.number } : {}),
+        ...(input.disc !== undefined ? { disc: input.disc } : {}),
+        ...(input.position !== undefined ? { position: input.position } : {}),
+      });
+      return { work: this.#works.getWork(work.id)!, link };
+    });
+  }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
   updateWorkLink(input: UpdateWorkLink): WorkLink { return this.#workLinks.updateWorkLink(input); }
   deleteWorkLink(input: DeleteWorkLink): void { return this.#workLinks.deleteWorkLink(input); }

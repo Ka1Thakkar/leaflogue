@@ -63,6 +63,19 @@ it("stores symmetric links once and enforces episode containment without merging
   expect(library.createWorkLink({ kind: "contains", fromWorkId: compilation.id, toWorkId: song.id })).toMatchObject({ fromWorkId: compilation.id });
 });
 
+it("adds an episode to its show in one step, or not at all", () => {
+  using library = new LocalLibrary(":memory:");
+  const show = library.createWork({ medium: "show", title: "Mushishi" });
+  const { work, link } = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "The Green Seat" }, season: 1, number: 1 });
+  expect(work).toMatchObject({ medium: "episode", title: "The Green Seat" });
+  expect(link).toMatchObject({ kind: "contains", fromWorkId: show.id, toWorkId: work.id, season: 1, number: 1 });
+  expect(library.listWorkLinks(show.id).items).toEqual([link]);
+  // A film holds no episodes: the link is refused, and so is the episode it would have made.
+  const film = library.createWork({ medium: "film", title: "Perfect Days" });
+  expect(() => library.createContainedWork({ parentId: film.id, work: { medium: "episode", title: "Orphan" }, season: 1, number: 1 })).toThrow();
+  expect(library.listWorks({ medium: "episode" }).items.map(({ title }) => title)).toEqual(["The Green Seat"]);
+});
+
 it("refuses a second live book with the same ISBN-13, however it is created", () => {
   using library = new LocalLibrary(":memory:");
   library.createBook({ title: "Piranesi", isbn13: "9781635575637" });

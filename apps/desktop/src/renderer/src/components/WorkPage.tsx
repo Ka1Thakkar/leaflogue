@@ -7,6 +7,7 @@ import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { Pencil, Plus, StickyNote } from "./icons";
 import { NoteCard, NoteForm } from "./PassageForms";
 import { ChangeMedium } from "./ChangeMedium";
+import { Episodes } from "./Episodes";
 import { WorkForm } from "./WorkForm";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
@@ -126,6 +127,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
                 )}
               />
             </section>
+            {adapter.childMedium === "episode" && <Episodes show={work} />}
           </div>
           <aside className={sheet.side}>
             <WorkDetails work={work} onWorkChanged={onWorkChanged} />
@@ -255,7 +257,8 @@ export function RelatedWorks({ work }: { readonly work: Work }) {
     // A bonus beside the writing: if the links cannot be read, the page still shows.
     void Promise.resolve().then(async () => {
       const { items } = await window.leaflogue.works.listLinks(work.id, { limit: RELATED_LIMIT });
-      const rows = await Promise.all(items.map(async (link) => {
+      // A show's own episodes have their own panel; from an episode, its show still reads "Part of".
+      const rows = await Promise.all(items.filter((link) => !(link.kind === "contains" && link.fromWorkId === work.id)).map(async (link) => {
         const fromHere = link.fromWorkId === work.id;
         const other = await window.leaflogue.works.get(fromHere ? link.toWorkId : link.fromWorkId);
         return other ? [{ link, words: linkWords(link, fromHere, other), other }] : [];

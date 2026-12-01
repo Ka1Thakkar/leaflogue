@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 
 describe("work requests from the renderer", () => {
   it("accepts a new work in its medium's shape, normalized, and refuses fields its medium lacks", () => {
@@ -49,6 +49,20 @@ describe("work requests from the renderer", () => {
       { kind: "contains", fromWorkId: ID, toWorkId: OTHER, extra: 1 },
     ]) expect(() => validateNewWorkLink(invalid)).toThrow(/Work link is invalid/);
     expect(() => validateDeleteWorkLink({ id: LINK })).toThrow(/Work link is invalid/);
+  });
+
+  it("adds a work inside another only with a parent id, a valid work and positive positions", () => {
+    const parentId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41";
+    expect(validateNewContainedWork({ parentId, work: { medium: "episode", title: " Pilot " }, season: 1, number: 2 }))
+      .toEqual({ parentId, work: { medium: "episode", title: "Pilot", authors: [], details: {} }, season: 1, number: 2 });
+    for (const invalid of [
+      null,
+      { parentId: "nope", work: { medium: "episode", title: "Pilot" } },
+      { parentId, work: { medium: "episode", title: "" } },
+      { parentId, work: { medium: "episode", title: "Pilot" }, season: 0 },
+      { parentId, work: { medium: "episode", title: "Pilot" }, number: 1.5 },
+      { parentId, work: { medium: "episode", title: "Pilot" }, kind: "adaptation" },
+    ]) expect(() => validateNewContainedWork(invalid)).toThrow();
   });
 
   it("changes a work's medium only with the preview's confirmation", () => {
