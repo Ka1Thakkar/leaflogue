@@ -29,7 +29,7 @@
 .actions > :global(.ll-button:hover) { background: color-mix(in oklab, var(--work-tint) 30%, var(--ui-text)); }
 
 /* Where the pinned quote sits: beside the title, under it on narrow windows. */
-.pull { margin-bottom: 4px; }
+.pull { min-width: 0; margin-bottom: 4px; overflow-wrap: anywhere; }
 
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .main, .side { display: grid; gap: 16px; min-width: 0; }
@@ -85,12 +85,16 @@
 .matches small { color: var(--ui-dim); }
 .matches input { margin-top: 3px; accent-color: var(--ui-text); }
 
-@media (max-width: 1100px) {
-  .hero { grid-template-columns: 148px minmax(0, 1fr); }
+/* The reader and side rail can narrow the workspace without resizing the window. */
+@container workspace (max-width: 1000px) {
+  .hero { grid-template-columns: 148px minmax(0, 1fr); gap: 20px 24px; align-items: start; }
+  .title { font-size: clamp(36px, 5.5cqi, 56px); }
   .hero > .pull { grid-column: 1 / -1; }
-  .body { grid-template-columns: 1fr; }
 }
-@media (max-width: 640px) {
+@container workspace (max-width: 880px) {
+  .body { grid-template-columns: minmax(0, 1fr); }
+}
+@container workspace (max-width: 640px) {
   /* On a phone a long title would sink the cover beside it: it stays at the top instead. */
   .hero { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: start; }
   .title { font-size: 32px; }

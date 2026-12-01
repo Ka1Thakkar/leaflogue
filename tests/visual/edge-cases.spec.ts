@@ -80,3 +80,33 @@ test("keeps long titles, names and credits inside the window", async ({ page }) 
     expect(outside, `${url} has text past the edge`).toEqual([]);
   }
 });
+
+test("reflows the book page when the reader narrows the workspace", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "wide", "Uses the desktop split reader");
+  await open(page, `/?reader=epub&edge=quote${BOOK}`);
+  await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Reading context" })).toBeVisible();
+
+  const header = page.getByRole("region", { name: "About this book" });
+  const actions = header.getByRole("button", { name: "Read", exact: true });
+  const quote = header.getByRole("figure", { name: "Pinned quote" });
+  const writing = page.getByRole("region", { name: "Book highlights" });
+  const details = page.getByRole("complementary", { name: "Book details" });
+  const box = async (locator: typeof header) => {
+    const rect = await locator.boundingBox();
+    if (!rect) throw new Error("Expected the book page element to be laid out");
+    return rect;
+  };
+
+  const resize = page.getByRole("separator", { name: "Resize context panel" });
+  for (const width of [1440, 1180]) {
+    await page.setViewportSize({ width, height: 900 });
+    await resize.press("End");
+    const [action, pull, writingPanel, detailsPanel, pane] = await Promise.all([
+      box(actions), box(quote), box(writing), box(details), box(page.locator("#content")),
+    ]);
+    expect(pull.y).toBeGreaterThanOrEqual(action.y + action.height);
+    expect(detailsPanel.y).toBeGreaterThanOrEqual(writingPanel.y + writingPanel.height);
+    expect(pull.x + pull.width).toBeLessThanOrEqual(pane.x + pane.width);
+  }
+});
