@@ -68,6 +68,8 @@ export class HighlightPages {
   }
 
   async list(query: HighlightQuery): Promise<HighlightPage> {
+    // The server holds books only, so every medium is its books and any other medium is empty.
+    if (!query.bookId && query.medium !== undefined && query.medium !== "any" && query.medium !== "book") return { entries: [], hasMore: false };
     const offset = Math.max(0, Math.trunc(query.offset ?? 0));
     const limit = Math.min(MAX_HIGHLIGHT_PAGE, Math.max(1, Math.trunc(query.limit ?? DEFAULT_LIMIT)));
     const translated = translateHighlightQuery(query);

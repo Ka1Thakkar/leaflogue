@@ -2,7 +2,7 @@ import { CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
 import { aiProviderName } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
-import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work, WorkMedium } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
 
@@ -261,15 +261,20 @@ export function installPreviewBridge(): void {
             return { entries, hasMore: false };
           }
           const needle = query.search?.toLocaleLowerCase() ?? "";
+          const wanted = (medium: WorkMedium) => query.bookId !== undefined || query.medium === "any" || (query.medium ?? "book") === medium;
+          const workEntries: HighlightListEntry[] = previewWorks.filter((work) => !query.bookId && wanted(work.medium)).flatMap((work) =>
+            previewWorkQuotes.filter(({ bookId }) => bookId === work.id)
+              .map((quote) => ({ ...quote, bookTitle: work.title, authors: work.authors, medium: work.medium, imported: false, tagIds: [] })));
           const entries = [previewContents]
-            .filter(({ book }) => !book.archived && (!query.bookId || query.bookId === book.id))
-            .flatMap(({ book, highlights }) => highlights.map((highlight) => ({
+            .filter(({ book }) => !book.archived && (!query.bookId || query.bookId === book.id) && wanted("book"))
+            .flatMap(({ book, highlights }): HighlightListEntry[] => highlights.map((highlight) => ({
               ...highlight,
               bookTitle: book.title,
               authors: book.authors,
               imported: highlight.notes.some(({ origin }) => origin === "import"),
               tagIds: previewOrganization.highlightTags.find((entry) => entry.highlightId === highlight.id)?.tagIds ?? [],
             })))
+            .concat(workEntries)
             .filter((entry) => !needle || entry.text.toLocaleLowerCase().includes(needle) || entry.notes.some(({ markdown }) => markdown.toLocaleLowerCase().includes(needle)))
             .filter((entry) => !query.source || entry.imported === (query.source === "imported"))
             .filter((entry) => !query.notes || (entry.notes.length > 0) === (query.notes === "with"))

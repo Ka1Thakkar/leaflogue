@@ -90,6 +90,7 @@ import {
   requiredNote,
   requiredText,
   requireRevision,
+  WORK_MEDIA,
 } from "@leaflogue/contracts";
 import {
   assertUniqueImportIds,
@@ -1386,10 +1387,17 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         (query.dateBefore !== undefined && !Number.isSafeInteger(query.dateBefore))) {
       throw new Error("Highlight date filter is invalid");
     }
-    // One work's own quotes come whatever its medium; the shared list keeps to
-    // book passages, matching the web server, until it shows every medium.
-    const conditions = ["highlights.archived = 0", "highlights.deleted = 0", "books.archived = 0", ...(query.bookId ? [] : [BOOKS_ONLY])];
+    if (query.medium !== undefined && query.medium !== "any" && !(WORK_MEDIA as readonly string[]).includes(query.medium)) {
+      throw new Error("Highlight medium is invalid");
+    }
+    // One work's own quotes come whatever its medium. The shared list holds the
+    // medium asked for, or every one; left unasked, it keeps to books as the web server does.
+    const conditions = ["highlights.archived = 0", "highlights.deleted = 0", "books.archived = 0"];
     const parameters: (string | number)[] = [];
+    if (!query.bookId && query.medium !== "any") {
+      conditions.push("books.medium = ?");
+      parameters.push(query.medium ?? "book");
+    }
     const imported = "EXISTS (SELECT 1 FROM source_annotations WHERE source_annotations.highlight_id = highlights.id)";
     if (query.bookId) {
       conditions.push("highlights.book_id = ?");

@@ -525,6 +525,11 @@ export const WEB_DEVICE_ID = "00000000-0000-4000-8000-000000000001";
  */
 export interface HighlightQuery {
   readonly bookId?: BookId;
+  /**
+   * Whose quotes the shared list holds: one medium, or `any` for every one.
+   * Left out, it keeps to books, as the web server does. A `bookId` overrides it.
+   */
+  readonly medium?: WorkMedium | "any";
   readonly search?: string;
   readonly source?: "imported" | "manual";
   readonly notes?: "with" | "without";

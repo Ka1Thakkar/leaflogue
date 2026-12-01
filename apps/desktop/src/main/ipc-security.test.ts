@@ -170,8 +170,10 @@ describe("main-process IPC security", () => {
       .toEqual({ bookId, search: "house", source: "imported", notes: "with", sort: "newest", dateKind: "created", dateFrom: 0, dateBefore: 86_400_000, offset: 20, limit: 20 });
     expect(validateHighlightQuery({})).toEqual({});
     expect(validateHighlightQuery({ search: " house ", sort: "relevance" })).toEqual({ search: " house ", sort: "relevance" });
+    expect(validateHighlightQuery({ medium: "any" })).toEqual({ medium: "any" });
+    expect(validateHighlightQuery({ medium: "album" })).toEqual({ medium: "album" });
     for (const invalid of [
-      null, [], "query", { bookId: "bad" }, { tagId: 1 }, { search: "x".repeat(201) }, { source: "kobo" },
+      null, [], "query", { bookId: "bad" }, { tagId: 1 }, { search: "x".repeat(201) }, { source: "kobo" }, { medium: "podcast" }, { medium: 1 },
       { notes: "some" }, { sort: "relevance" }, { search: "  ", sort: "relevance" }, { dateKind: "read" }, { dateFrom: 1.5 }, { offset: -1 },
       { limit: 0 }, { limit: 101 }, { sql: "1=1" },
     ]) {

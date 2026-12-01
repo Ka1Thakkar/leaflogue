@@ -1,4 +1,4 @@
-import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
+import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import type { AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
@@ -171,7 +171,7 @@ export function validateHighlightQuery(value: unknown): HighlightQuery {
     throw new Error("Highlight query is invalid");
   }
   const input = value as Record<string, unknown>;
-  const allowedKeys = new Set(["bookId", "search", "source", "notes", "tagId", "dateKind", "dateFrom", "dateBefore", "sort", "offset", "limit"]);
+  const allowedKeys = new Set(["bookId", "medium", "search", "source", "notes", "tagId", "dateKind", "dateFrom", "dateBefore", "sort", "offset", "limit"]);
   const optionalUuid = (key: string) => input[key] === undefined || (typeof input[key] === "string" && isUuid(input[key]));
   const optionalChoice = (key: string, choices: readonly string[]) =>
     input[key] === undefined || (typeof input[key] === "string" && choices.includes(input[key]));
@@ -180,6 +180,7 @@ export function validateHighlightQuery(value: unknown): HighlightQuery {
   if (Object.keys(input).some((key) => !allowedKeys.has(key)) ||
       !optionalUuid("bookId") || !optionalUuid("tagId") ||
       (input.search !== undefined && (typeof input.search !== "string" || input.search.length > MAX_HIGHLIGHT_SEARCH_LENGTH)) ||
+      !optionalChoice("medium", ["any", ...WORK_MEDIA]) ||
       !optionalChoice("source", ["imported", "manual"]) ||
       !optionalChoice("notes", ["with", "without"]) ||
       !optionalChoice("dateKind", ["created", "imported"]) ||

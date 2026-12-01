@@ -52,6 +52,15 @@ afterEach(() => {
 });
 
 describe("listHighlights", () => {
+  it("holds no film, song or game quotes until the server carries other works, and books for every medium", async () => {
+    const reads: unknown[] = [];
+    transport.on("browse:highlights", (args) => { reads.push(args); return { page: [passage(1)], isDone: true, continueCursor: "end" }; });
+    const library = bridge().library;
+    expect(await library.listHighlights({ medium: "film" })).toEqual({ entries: [], hasMore: false });
+    expect(reads).toEqual([]);
+    expect((await library.listHighlights({ medium: "any" })).entries).toHaveLength(1);
+  });
+
   it("walks cursors to reach an offset and continues where the last read stopped", async () => {
     const pages: Record<string, { page: WirePassage[]; isDone: boolean; continueCursor: string }> = {
       start: { page: [passage(1, { tags: [{ id: TAG, name: "Revisit" }], notes: [{ id: "n1" as NoteId, markdown: "Mine", origin: "reader", revision: 1, createdAt: 5, updatedAt: 5 }] })], isDone: false, continueCursor: "a" },

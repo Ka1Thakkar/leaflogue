@@ -29,6 +29,22 @@ describe("local works", () => {
     expect("medium" in shared[0]!).toBe(false);
   });
 
+  it("lists quotes from every medium, or from one, when asked", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const album = library.createWork({ medium: "album", title: "Kid A" });
+    const book = library.createBook({ title: "Story of Your Life", authors: [] });
+    library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilisation." });
+    library.createHighlight({ bookId: album.id, text: "Everything in its right place." });
+    library.createHighlight({ bookId: book.id, text: "What made it possible?" });
+    const titles = (medium: Parameters<typeof library.listHighlights>[0]["medium"]) =>
+      library.listHighlights({ medium }).entries.map(({ bookTitle }) => bookTitle).sort();
+    expect(titles("any")).toEqual(["Arrival", "Kid A", "Story of Your Life"]);
+    expect(titles("album")).toEqual(["Kid A"]);
+    expect(titles("book")).toEqual(["Story of Your Life"]);
+    expect(() => library.listHighlights({ medium: "podcast" as never })).toThrow("Highlight medium is invalid");
+  });
+
   it("lists each quote with the moment or scene it was marked at", () => {
     using library = new LocalLibrary(":memory:");
     const film = library.createWork({ medium: "film", title: "Arrival" });
