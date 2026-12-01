@@ -28,7 +28,7 @@ test("custom selects support keyboard dismissal, typeahead, and empty filter val
   await page.getByRole("button", { name: /^Filters/ }).click();
   const shelf = page.getByRole("combobox", { name: "Shelf" });
   await selectOption(shelf, "archived");
-  await expect(page.getByRole("heading", { name: "Archived books", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Archived", exact: true })).toBeVisible();
   await selectOption(shelf, "active");
   const collections = page.getByRole("combobox", { name: "Collection", exact: true });
   await selectOption(collections, "");

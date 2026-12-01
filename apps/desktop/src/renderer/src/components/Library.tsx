@@ -168,7 +168,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   useCommands([
     { id: "library.collections", title: "Manage collections", icon: "folder", run: () => collectionsTrigger.current?.click() },
     { id: "library.tags", title: "Manage tags", icon: "tag", run: () => tagsTrigger.current?.click() },
-    { id: "library.archived", title: shelf === "archived" ? "Show active books" : "Show archived books", icon: "archive", run: () => setShelf(shelf === "archived" ? "active" : "archived") },
+    { id: "library.archived", title: shelf === "archived" ? "Show your shelf" : "Show archived", icon: "archive", run: () => setShelf(shelf === "archived" ? "active" : "archived") },
   ]);
 
   // The shelf: everything about the books themselves, placed among the widgets where the reader put it.
@@ -268,30 +268,30 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       </div>
       <InlineError>{error}</InlineError>
       {books === undefined ? (
-        <Loading>Loading your books…</Loading>
+        <Loading>Loading your library…</Loading>
       ) : books.length === 0 ? (
         shelf === "archived" ? (
-          <Empty title="No archived books">
-            <p className="ll-muted">Books you archive from their page wait here, with their passages and reflections intact.</p>
+          <Empty title="Nothing archived">
+            <p className="ll-muted">Whatever you archive from its page waits here, with its quotes and reflections intact.</p>
           </Empty>
         ) : (
           <div className="ll-empty">
             <div className={styles.emptyBook} aria-hidden="true" />
             <h2 className="font-reader">A place for what stays with you.</h2>
             <p className="ll-muted">
-              Add a book to start collecting passages and your own notes.
+              Add a book, film, show, album or game to start keeping quotes and your own reflections.
               <br />
               Already reading on Kobo or Kindle? Import your books and annotations together.
             </p>
           </div>
         )
       ) : filtered?.length === 0 ? (
-        <Empty title="No books match your search">
+        <Empty title="Nothing matches your search">
           <button className="ll-text-button" onClick={() => { setSearch(""); setCollection(""); setTag(""); chooseMedium("all"); }}>Clear search</button>
         </Empty>
       ) : (
         <>
-          <p className="ll-muted sr-only" role="status">{countOf(filtered?.length ?? 0, "book")}</p>
+          <p className="ll-muted sr-only" role="status">{countOf(filtered?.length ?? 0, "work")}</p>
           <div className={layout === "covers" ? sheet.posters : sheet.books}>
             {visibleBooks?.map((book, index) => {
               const counted = perBook.get(book.id);
@@ -338,7 +338,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     <div className={styles.knowledgePage}>
       <div className={sheet.page}>
       <TitleRow
-        title={shelf === "archived" ? "Archived books" : "Your library"}
+        title={shelf === "archived" ? "Archived" : "Your library"}
         meta={books && (
           <dl className={sheet.counts} aria-label="Library counts">
             <div><dt>Works</dt><dd>{books.length.toLocaleString()}</dd></div>
@@ -420,7 +420,7 @@ function ExportLibraryForm() {
               <legend className="ll-label">Format</legend>
               <label className={styles.exportChoice}>
                 <input type="radio" name="export-format" checked={format === "markdown"} onChange={() => setFormat("markdown")} />
-                <span><strong>Markdown</strong><small>One file per book plus a single library.md, for notes apps like Obsidian or for pasting into an AI tool.</small></span>
+                <span><strong>Markdown</strong><small>One file per book, film, show, album, song or game, plus a single library.md, for notes apps like Obsidian or for pasting into an AI tool.</small></span>
               </label>
               <label className={styles.exportChoice}>
                 <input type="radio" name="export-format" checked={format === "json"} onChange={() => setFormat("json")} />

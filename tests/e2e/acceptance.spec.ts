@@ -114,7 +114,7 @@ test("completes setup and core navigation with the keyboard alone", async () => 
     await expect(page.getByText("No import conflicts need review.")).toBeVisible();
     await openRail(page, "Library");
     await chooseShelf(page, "archived");
-    await expect(page.getByRole("heading", { name: "No archived books" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing archived" })).toBeVisible();
     await chooseShelf(page, "active");
   });
 

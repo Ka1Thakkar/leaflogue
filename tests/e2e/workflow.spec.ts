@@ -159,7 +159,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(page.getByRole("link", { name: `Open ${MANUAL_BOOK}` })).toHaveCount(0);
 
     await chooseShelf(page, "archived");
-    await expect(page.getByRole("heading", { level: 1, name: "Archived books" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Archived", exact: true })).toBeVisible();
     await page.getByRole("link", { name: `Open ${MANUAL_BOOK}` }).click();
     await expect(page.getByText("This book is archived.", { exact: false })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add quote" })).toHaveCount(0);
