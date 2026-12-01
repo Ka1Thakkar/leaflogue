@@ -92,7 +92,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     });
     expect(portable).toMatch(/2 new books/u);
     await openRail(page, "Library");
-    await expect(page.getByText("5 books", { exact: true })).toBeVisible();
+    await expect(page.getByText("5 works", { exact: true })).toBeVisible();
   });
 
   await test.step("browse books, passages, and notes", async () => {
@@ -101,7 +101,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(passage(page, KOBO_PASSAGES[0])).toContainText(KOBO_NOTE);
     await expect(passage(page, KOBO_PASSAGES[1])).toBeVisible();
 
-    await openRail(page, "Highlights");
+    await openRail(page, "Writing");
     await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
     await page.getByRole("searchbox", { name: "Search quotes and notes" }).fill("lighthouse");
     const found = passage(page, KINDLE_PASSAGE);
@@ -182,11 +182,11 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await confirmDialog(page, /^Merge these books\?$/u, "Merge books");
     await expect(page.getByRole("button", { name: "Merging books..." })).toHaveCount(0);
     await expect(passage(page, PORTABLE_PASSAGES.orchard)).toBeVisible();
-    // The hero's counts: "Passages" over its number.
-    await expect(page.getByRole("region", { name: "About this book" }).getByLabel("Counts").locator("div", { hasText: /^Passages/u }).locator("dd")).toHaveText("3");
+    // The writing tabs count the merged book's quotes.
+    await expect(page.getByRole("tab", { name: "Quotes 3", exact: true })).toBeVisible();
 
     await openRail(page, "Library");
-    await expect(page.getByText("4 books", { exact: true })).toBeVisible();
+    await expect(page.getByText("4 works", { exact: true })).toBeVisible();
     await chooseShelf(page, "archived");
     await expect(page.getByRole("link", { name: `Open ${KOBO_BOOK.title}` })).toHaveCount(1);
     await chooseShelf(page, "active");
@@ -277,7 +277,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(page.getByText("Restored 5 books from leaflogue-backup.sqlite.")).toBeVisible();
 
     await openRail(page, "Library");
-    await expect(page.getByText("4 books", { exact: true })).toBeVisible();
+    await expect(page.getByText("4 works", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Added after the backup" })).toHaveCount(0);
     await openBook(page, KOBO_BOOK.title, 3);
     await expect(passage(page, PORTABLE_PASSAGES.orchard)).toBeVisible();

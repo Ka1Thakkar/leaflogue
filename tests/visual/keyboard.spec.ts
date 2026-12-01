@@ -39,8 +39,8 @@ test.describe("keyboard and screen-reader workflows", () => {
       reached.push(await focusedName(page));
     }
     expect(reached).toContain("Library");
-    expect(reached.indexOf("Highlights")).toBeGreaterThan(reached.indexOf("Library"));
-    expect(reached.indexOf("Threads")).toBeGreaterThan(reached.indexOf("Highlights"));
+    expect(reached.indexOf("Writing")).toBeGreaterThan(reached.indexOf("Library"));
+    expect(reached.indexOf("Threads")).toBeGreaterThan(reached.indexOf("Writing"));
 
     // Whatever holds focus must show it: an invisible focus ring strands a
     // keyboard reader with no idea where they are.

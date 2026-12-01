@@ -7,7 +7,7 @@ import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
-import { authorsLabel, countOf, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, statusLabel } from "./shared";
+import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, statusLabel } from "./shared";
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
@@ -300,7 +300,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                   <Cover book={book} />
                   <div>
                     <h2>{book.title}</h2>
-                    <p className="ui-sub">{authorsLabel(book.authors)}</p>
+                    {creatorsLabel(book) && <p className="ui-sub">{creatorsLabel(book)}</p>}
                     <p className={sheet.status}>{[workCaption(book), book.highlightCount > 0 ? countOf(book.highlightCount, "quote") : undefined].filter(Boolean).join(" · ")}</p>
                   </div>
                 </a>
@@ -310,10 +310,10 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                   <Cover book={book} />
                   <div>
                     <h2>{book.title}</h2>
-                    <p className="ui-sub">{authorsLabel(book.authors)}</p>
+                    {creatorsLabel(book) && <p className="ui-sub">{creatorsLabel(book)}</p>}
                     {book.medium !== "book" && <p className={sheet.status}>{workCaption(book)}</p>}
                     <dl>
-                      <div><dt className="ui-label">Passages</dt><dd className="ui-number">{book.highlightCount.toLocaleString()}</dd></div>
+                      <div><dt className="ui-label">Quotes</dt><dd className="ui-number">{book.highlightCount.toLocaleString()}</dd></div>
                       <div><dt className="ui-label">Reflections</dt><dd className="ui-number">{(counted?.notes ?? 0).toLocaleString()}</dd></div>
                       <div><dt className="ui-label">Days</dt><dd className="ui-number">{(counted?.activeDays ?? 0).toLocaleString()}</dd></div>
                     </dl>

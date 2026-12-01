@@ -47,7 +47,7 @@ test.describe("appearance regression", () => {
     test.skip(testInfo.project.name !== "compact", "Compact-width behavior only");
     await open(page, "#/library", "Latest quote");
     // Compact widths turn the rail into a labelled tab bar along the bottom.
-    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Highlights" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Writing" })).toBeVisible();
     await expect(page).toHaveScreenshot("library-navigation.png");
   });
 

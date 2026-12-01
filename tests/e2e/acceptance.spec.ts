@@ -103,7 +103,7 @@ test("completes setup and core navigation with the keyboard alone", async () => 
 
   await test.step("empty states explain what to do next", async () => {
     await expect(page.getByRole("heading", { name: "A place for what stays with you." })).toBeVisible();
-    await openRail(page, "Highlights");
+    await openRail(page, "Writing");
     await expect(page.getByRole("heading", { name: "No highlights yet" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Go to your library" })).toBeVisible();
     const imports = await openImport(page);
@@ -126,15 +126,15 @@ test("completes setup and core navigation with the keyboard alone", async () => 
       order.push(await focusedName(page));
     }
     expect(order.indexOf("Library")).toBeGreaterThan(-1);
-    expect(order.indexOf("Highlights")).toBeGreaterThan(order.indexOf("Library"));
-    expect(order.indexOf("Threads")).toBeGreaterThan(order.indexOf("Highlights"));
+    expect(order.indexOf("Writing")).toBeGreaterThan(order.indexOf("Library"));
+    expect(order.indexOf("Threads")).toBeGreaterThan(order.indexOf("Writing"));
     await page.keyboard.press("Shift+Tab");
-    expect(await focusedName(page)).toBe("Highlights");
+    expect(await focusedName(page)).toBe("Writing");
     await expectVisibleFocus(page);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Highlights" })).toHaveAttribute("aria-current", "page");
-    await expect(page).toHaveTitle("Highlights | Leaflogue");
+    await expect(page.getByRole("link", { name: "Writing" })).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveTitle("Writing | Leaflogue");
 
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
     const palette = page.getByRole("dialog", { name: "Search and commands" });
@@ -186,7 +186,7 @@ test("completes setup and core navigation with the keyboard alone", async () => 
     for (const [where, open] of [
       ["library", () => openRail(page, "Library")],
       ["book", () => openBook(page, "Keyboard Almanac")],
-      ["highlights", () => openRail(page, "Highlights")],
+      ["highlights", () => openRail(page, "Writing")],
       ["settings", () => openRail(page, "Settings")],
     ] as const) {
       await open();
@@ -227,7 +227,7 @@ test("imports and edits in a compact window and switches light and dark", async 
     const tabs = page.getByRole("navigation", { name: "Main navigation" });
     const tabBox = await tabs.boundingBox();
     expect(tabBox && tabBox.y + tabBox.height >= 844 - 1 && tabBox.width >= 389, "tab bar spans the bottom edge").toBe(true);
-    await tabs.getByRole("link", { name: "Highlights" }).click();
+    await tabs.getByRole("link", { name: "Writing" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
 
     await openCompactRail(page, "Library");

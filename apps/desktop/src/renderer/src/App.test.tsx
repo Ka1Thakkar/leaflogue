@@ -1006,6 +1006,16 @@ describe("library", () => {
     expect(document.querySelector("main")?.textContent).not.toContain("Today's highlight");
   });
 
+  it("leaves out who made a film when nobody is named, rather than saying the author is unknown", async () => {
+    installLibrary();
+    const film = { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "film", title: "Arrival", authors: [], status: "watched", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), film], hasMore: false }) } });
+    await render();
+    const card = document.querySelector<HTMLElement>("a[aria-label='Open Arrival']");
+    expect(card?.textContent).toContain("Arrival");
+    expect(card?.textContent).not.toContain("unknown");
+  });
+
   it("keeps episodes on their show's page, off the shelf", async () => {
     installLibrary();
     const show = { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
@@ -1078,13 +1088,13 @@ describe("library", () => {
     installLibrary();
     await render();
     const card = () => document.querySelector("a[aria-label='Open Piranesi']");
-    expect(card()?.textContent).not.toContain("Passages");
+    expect(card()?.textContent).not.toContain("Quotes");
     await click(button("Cards", document.querySelector("[role='group'][aria-label='Layout']") ?? document));
-    expect(card()?.textContent).toContain("Passages");
+    expect(card()?.textContent).toContain("Quotes");
     act(() => root?.unmount());
     root = createRoot(container!);
     await render();
-    expect(card()?.textContent).toContain("Passages");
+    expect(card()?.textContent).toContain("Quotes");
     expect(button("Cards")?.getAttribute("aria-pressed")).toBe("true");
   });
 

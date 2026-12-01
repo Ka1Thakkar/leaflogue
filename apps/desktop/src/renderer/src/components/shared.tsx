@@ -9,6 +9,9 @@ import styles from "./knowledge.module.css";
 import stageSheet from "./art-stage.module.css";
 
 export const authorsLabel = (authors: readonly string[]) => authors.join(", ") || "Author unknown";
+/** Who made a work. A book without an author says so; a film or game with nobody named says nothing. */
+export const creatorsLabel = (work: { readonly authors: readonly string[]; readonly medium?: WorkMedium }): string | undefined =>
+  work.medium === undefined || work.medium === "book" ? authorsLabel(work.authors) : work.authors.join(", ") || undefined;
 
 /** "1 book", "2 books": every noun here pluralises by adding an s. */
 export const countOf = (count: number, noun: string) => `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
@@ -268,7 +271,7 @@ export function Cover({ book, onArt }: {
         ) : (
           <div className={`ll-book-placeholder ${styles.cloth}`}>
             <span className="font-reader">{book.title}</span>
-            <small>{authorsLabel(book.authors)}</small>
+            {creatorsLabel(book) && <small>{creatorsLabel(book)}</small>}
           </div>
         )}
       </div>

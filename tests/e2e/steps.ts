@@ -4,7 +4,7 @@ import type { Session } from "./harness";
 
 /** Reader-level steps shared by the end-to-end specs. */
 
-export async function openRail(page: Page, name: "Library" | "Highlights" | "Settings"): Promise<void> {
+export async function openRail(page: Page, name: "Library" | "Writing" | "Settings"): Promise<void> {
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
   await navigation.getByRole("link", { name: new RegExp(`^${name}`, "u") }).click();
 }
