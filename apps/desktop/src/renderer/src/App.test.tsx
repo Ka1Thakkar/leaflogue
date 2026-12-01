@@ -1856,6 +1856,44 @@ describe("work page", () => {
     expect(open).toHaveBeenCalledWith(passage.bookId);
   });
 
+  it("shows a film's facts and description, files it in collections, and archives then deletes it", async () => {
+    const work = film({ description: "A toilet cleaner in Tokyo.", details: { durationSeconds: 124 * 60, version: "Director's cut" } } as Partial<Work>);
+    installWork(work);
+    const collection = { id: collectionId, name: "Quiet wonders", bookCount: 0, createdAt: 1, updatedAt: 1, revision: 1 };
+    const setBookCollection = vi.fn().mockResolvedValue({ bookId: filmId, collectionIds: [collectionId], tagIds: [], highlightTags: [] });
+    const setBookArchived = vi.fn().mockResolvedValue({ bookId: filmId, archived: true, revision: 2, updatedAt: 2 });
+    const deleteBook = vi.fn().mockResolvedValue(undefined);
+    override({
+      organization: { getBook: vi.fn().mockResolvedValue({ bookId: filmId, collectionIds: [], tagIds: [], highlightTags: [] }), listCollections: vi.fn().mockResolvedValue([collection]), listTags: vi.fn().mockResolvedValue([]), setBookCollection },
+      library: { setBookArchived, deleteBook },
+    });
+    await render(`#/works/${filmId}`);
+    const details = document.querySelector("section[aria-labelledby='work-details-heading']")!;
+    expect(details.textContent).toContain("Running time124 min");
+    expect(details.textContent).toContain("VersionDirector's cut");
+    expect(details.textContent).toContain("A toilet cleaner in Tokyo.");
+    const option = Array.from(details.querySelectorAll<HTMLInputElement>("input[type='checkbox']")).find((input) => input.closest("label")?.textContent?.includes("Quiet wonders"));
+    await click(option);
+    expect(setBookCollection).toHaveBeenCalledWith({ bookId: filmId, collectionId, included: true });
+
+    await click(button("More film actions"));
+    await click(button("Archive film"));
+    expect(confirmation()?.textContent).toContain("will be hidden from your active library");
+    await click(button("Archive film", confirmation()));
+    expect(setBookArchived).toHaveBeenCalledWith({ id: filmId, archived: true, expectedRevision: work.revision });
+    expect(window.location.hash).toBe("#/library");
+
+    // Archived: kept, not worked on, and deletable for good.
+    installWork({ ...work, archived: true, revision: 2 } as Work);
+    await render(`#/works/${filmId}`);
+    expect(button("Add quote")).toBeUndefined();
+    expect(document.body.textContent).toContain("Archived");
+    await click(button("More film actions"));
+    await click(button("Delete permanently"));
+    await click(button("Delete permanently", confirmation()));
+    expect(deleteBook).toHaveBeenCalledWith({ id: filmId, expectedRevision: 2 });
+  });
+
   it("opens a Writing card at its quote on the book's page, beside the linked book, and leaves a selection alone", async () => {
     const passage = entry();
     // Linked: the first open answers with a file; the panel's own read then finds none, which is enough here.

@@ -62,6 +62,8 @@
 .details dt { margin-top: 10px; font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
 .details dt:first-child { margin-top: 0; }
 .details dd { margin: 0; }
+.disclosure { margin-top: 12px; }
+.description { margin: 8px 0 0; white-space: pre-line; font-size: var(--ui-text-sm); line-height: 1.55; overflow-wrap: anywhere; }
 
 .credits { display: grid; gap: 14px; margin: 0; }
 .credits > div { display: grid; gap: 6px; }

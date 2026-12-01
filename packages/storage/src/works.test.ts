@@ -220,6 +220,21 @@ it("tombstones links when an archived work is permanently deleted", () => {
   expect(library.listPendingSyncChanges().filter(({ entityId }) => entityId === link.id).at(-1)!.operation).toBe("tombstone");
 });
 
+it("deletes a show's episodes with it, but keeps an album's songs", () => {
+  using library = new LocalLibrary(":memory:");
+  const show = library.createWork({ medium: "show", title: "Mushishi" });
+  const { work: episode } = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "The Green Seat" }, season: 1, number: 1 });
+  const album = library.createWork({ medium: "album", title: "Kid A" });
+  const { work: song } = library.createContainedWork({ parentId: album.id, work: { medium: "recording", title: "Idioteque" }, disc: 1, position: 8 });
+  for (const work of [show, album]) {
+    const archived = library.setBookArchived({ id: work.id, archived: true, expectedRevision: library.getWork(work.id)!.revision });
+    library.deleteBook({ id: work.id, expectedRevision: archived.revision });
+  }
+  expect(library.getWork(episode.id)).toBeUndefined();
+  expect(library.listPendingSyncChanges().some(({ entityId, operation }) => entityId === episode.id && operation === "tombstone")).toBe(true);
+  expect(library.getWork(song.id)?.title).toBe("Idioteque");
+});
+
 it("keeps multimedia queued instead of projecting it into the old book-only protocol", () => {
   using library = new LocalLibrary(":memory:");
   library.createWork({ medium: "film", title: "Arrival" });

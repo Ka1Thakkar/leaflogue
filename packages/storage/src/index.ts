@@ -1889,7 +1889,15 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     try {
       const book = this.#database.prepare("SELECT revision, archived FROM books WHERE id = ? AND deleted_at IS NULL").get(input.id) as { revision: number; archived: number } | undefined;
       if (!book || book.archived !== 1 || book.revision !== input.expectedRevision) throw new Error("Only an unchanged archived item can be deleted");
-      tombstoneBook(this.#database, input.id, book.revision, Date.now());
+      const now = Date.now();
+      // Episodes live only on their show's page, so they go with it. Songs keep their own place on the shelf.
+      const episodes = this.#database.prepare(
+        `SELECT child.id, child.revision FROM work_links
+         JOIN books AS child ON child.id = work_links.to_work_id AND child.deleted_at IS NULL AND child.medium = 'episode'
+         WHERE work_links.kind = 'contains' AND work_links.from_work_id = ? AND work_links.deleted_at IS NULL`,
+      ).all(input.id) as unknown as Array<{ id: string; revision: number }>;
+      tombstoneBook(this.#database, input.id, book.revision, now);
+      for (const episode of episodes) tombstoneBook(this.#database, episode.id, episode.revision, now);
       this.#database.exec("COMMIT");
     } catch (error) { this.#database.exec("ROLLBACK"); throw error; }
   }

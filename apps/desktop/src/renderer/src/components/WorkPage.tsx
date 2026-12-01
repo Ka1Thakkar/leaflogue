@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Highlight, HighlightId, Note, NoteId, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
@@ -9,7 +9,8 @@ import { NoteCard, NoteForm } from "./PassageForms";
 import { ChangeMedium } from "./ChangeMedium";
 import { AlbumTracks } from "./AlbumTracks";
 import { Episodes } from "./Episodes";
-import { WorkForm } from "./WorkForm";
+import { formatDuration, WorkForm } from "./WorkForm";
+import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions, useWorkOrganization } from "./work-shelf";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
@@ -87,7 +88,15 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
   const adapter = getWorkAdapter(work.medium);
   const statusWord = adapter.statuses.find(({ value }) => value === work.status)?.label;
   const [quotesVersion, setQuotesVersion] = useState(0);
-  const pins = useWorkPins(work, highlights, onWorkChanged);
+  // An archived work is kept, not worked on: no new writing, pins or edits until it is restored.
+  const readOnly = work.archived;
+  const pins = useWorkPins(readOnly ? undefined : work, highlights, onWorkChanged);
+  const [shelfError, setShelfError] = useState("");
+  const shelf = useShelfActions(work, {
+    noun: workLabel(work).toLocaleLowerCase(),
+    onRestored: async () => { const latest = await window.leaflogue.works.get(work.id); if (latest) onWorkChanged(latest); },
+    onError: setShelfError,
+  });
   const [art, setArt] = useState<ResolvedCoverImage>();
   const showArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
   return (
@@ -98,17 +107,22 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
           <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
           <div className={sheet.heroText}>
             <p className={sheet.eyebrow}>
-              {statusWord && <span className={sheet.chip}>{statusWord}</span>}
+              {(readOnly || statusWord) && <span className={sheet.chip}>{readOnly ? "Archived" : statusWord}</span>}
               <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
             </p>
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
             <Byline work={work} />
             <div className={sheet.actions}>
-              <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => setQuotesVersion((value) => value + 1)} />
-              <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} secondary>
-                {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
-              </Dialog>
+              {!readOnly && <>
+                <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => setQuotesVersion((value) => value + 1)} />
+                <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} secondary>
+                  {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
+                </Dialog>
+              </>}
+              <ShelfMenu archived={work.archived} actions={shelf} />
             </div>
+            <InlineError>{shelfError}</InlineError>
+            {shelf.confirmDialog}
           </div>
           {pins && <PinnedQuote className={sheet.pull} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
         </section>
@@ -123,6 +137,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
                   <HighlightBrowser
                     bookId={work.id}
                     version={quotesVersion}
+                    readOnly={readOnly}
                     {...(focusHighlightId ? { focusHighlightId } : {})}
                     empty={(
                       <Empty title="No quotes yet" level="h3">
@@ -386,6 +401,14 @@ function LinkWorkForm({ work, onClose, onLinked }: { readonly work: Work; readon
 
 function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly onWorkChanged: (work: Work) => void }) {
   const adapter = getWorkAdapter(work.medium);
+  const organization = useWorkOrganization(work.id);
+  // The facts the editor keeps, shown in the medium's own field names.
+  const details = work.details as { readonly version?: string; readonly durationSeconds?: number; readonly platforms?: readonly string[] };
+  const facts = [
+    ["Running time", details.durationSeconds === undefined ? undefined : `${formatDuration(details.durationSeconds, work.medium)}${work.medium === "recording" || details.durationSeconds % 60 !== 0 ? "" : " min"}`],
+    ["Version", details.version],
+    ["Platforms", details.platforms?.join(", ")],
+  ].filter((fact): fact is [string, string] => Boolean(fact[1]));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   async function setStatus(status: ReadingStatus) {
@@ -404,14 +427,14 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-details-heading" data-details>
       <div className={sheet.panelHead}>
         <h2 id="work-details-heading" className="ui-label">{workLabel(work)} details</h2>
-        {work.medium !== "book" && (
+        {work.medium !== "book" && !work.archived && (
           <Dialog label="Edit details" title={`Edit ${workLabel(work).toLocaleLowerCase()} details`} icon={Pencil} iconOnly>
             {(close) => <WorkForm medium={work.medium} work={work} onClose={close} onSaved={onWorkChanged} />}
           </Dialog>
         )}
       </div>
       <dl className={sheet.details}>
-        {adapter.statuses.length > 0 && work.status && (
+        {adapter.statuses.length > 0 && work.status && !work.archived && (
           <>
             <dt>Status</dt>
             <dd>
@@ -421,11 +444,24 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
             </dd>
           </>
         )}
+        {facts.map(([term, value]) => <Fragment key={term}><dt>{term}</dt><dd>{value}</dd></Fragment>)}
       </dl>
+      <OrganizationPickers className={sheet.disclosure} collections={organization.collections} tags={organization.tags} organization={organization.organization}
+        disabled={work.archived || organization.failed}
+        onChange={async (kind, ids) => {
+          try { organization.setOrganization(await changeMembership(work.id, kind, organization.organization, kind === "collection" ? organization.collections : organization.tags, ids)); }
+          catch { setError("That change couldn't be saved. Reload and try again."); organization.reload(); }
+        }} />
+      {work.description && (
+        <details className={`ll-disclosure ${sheet.disclosure}`}>
+          <summary>Description</summary>
+          <p className={sheet.description}>{work.description}</p>
+        </details>
+      )}
       <InlineError>{error}</InlineError>
-      <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${sheet.quietAction}`}>
+      {!work.archived && <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${sheet.quietAction}`}>
         {(close) => <ChangeMedium work={work} onClose={close} onChanged={onWorkChanged} />}
-      </Dialog>
+      </Dialog>}
     </section>
   );
 }

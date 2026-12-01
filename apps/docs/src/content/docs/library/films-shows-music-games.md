@@ -80,6 +80,17 @@ Artwork** sets how strongly.
   title, creators, quotes and reflections, and tells you first what the new
   medium can't keep (a running time, a quote's time mark, a book file's link).
 
+## Archive or delete
+
+The details panel shows the running time, version, platforms and description
+you saved, and lets you add the work to your **Collections** and **Tags**, as
+with books. To put a work away, open the **⋯** menu at the top of its page and
+choose **Archive**. Archived works keep their quotes and reflections but can't
+be changed until you **Restore to library**. An archived work can then be
+deleted for good with **Delete permanently**. Deleting a show also deletes its
+episodes; deleting an album keeps its songs, which have their own place in your
+library.
+
 ## Related works
 
 Link a book to its film, a film to its sequel, or two tellings of the same

@@ -1,11 +1,10 @@
 import { useContextWorkspace } from "./ContextPanel";
 
-import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Archive, ArchiveRestore, Trash2, GitMerge, MoreHorizontal, Pencil, RotateCcw, StickyNote } from "../components/icons";
-import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, TagId, Work } from "@leaflogue/contracts";
+import { GitMerge, Pencil, RotateCcw, StickyNote } from "../components/icons";
+import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, Work } from "@leaflogue/contracts";
 import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
 import { href, navigate } from "../router";
@@ -13,7 +12,8 @@ import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { NoteCard, NoteForm } from "./PassageForms";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, InlineError, Loading, SearchableMultiSelect, statusLabel, useCrumb } from "./shared";
+import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions } from "./work-shelf";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, InlineError, Loading, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
 import { formatDay } from "./reading-summary";
 import styles from "./knowledge.module.css";
@@ -38,12 +38,6 @@ function historySource(event: ReadingStatusEvent): string {
       : event.source === "kobo" ? "From Kobo"
         : event.source === "kindle" ? "From Kindle"
           : "From an import";
-}
-
-/** " · Quiet wonders": which of these the book is already in, visible while collapsed. */
-function memberNames(options: readonly { readonly id: string; readonly name: string }[], ids: readonly string[] = []) {
-  const names = options.filter((option) => ids.includes(option.id)).map((option) => option.name);
-  return names.length > 0 ? <span className="ll-muted"> · {names.join(", ")}</span> : null;
 }
 
 /** Open a picker's disclosure, bring it into view, and put the cursor in its search. */
@@ -75,7 +69,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const [historyTruncated, setHistoryTruncated] = useState(false);
   const [candidates, setCandidates] = useState<readonly Book[]>([]);
   const [statusPending, setStatusPending] = useState(false);
-  const { pending, error, setError, run } = useAction();
+  const { error, setError } = useAction();
   const [mergePending, setMergePending] = useState(false);
   const [mergeCandidateId, setMergeCandidateId] = useState<BookId | "">(mergeWith ?? "");
   const [repeats, setRepeats] = useState<readonly (readonly HighlightId[])[]>([]);
@@ -182,6 +176,8 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   }, [bookId, loadAttempt, loadAuxiliary, refreshHistory, setError]);
 
   const book = contents?.book;
+  const shelf = useShelfActions(book && { ...book, medium: "book" }, { noun: "book", onRestored: refreshBook, onError: setError });
+  const { setShelf } = shelf;
   useCrumb(book?.title);
   const addHighlightTrigger = useRef<HTMLButtonElement>(null);
   const addNoteTrigger = useRef<HTMLButtonElement>(null);
@@ -289,45 +285,9 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
     }
   }
 
-  async function setShelf(archived: boolean) {
+  async function updateMembership(kind: "collection" | "tag", next: readonly string[]) {
     if (!book) return;
-    if (archived && !await confirm({
-      title: "Archive this book?",
-      message: `“${book.title}” and its passages and reflections will be hidden from your active library until you restore it.`,
-      confirmLabel: "Archive book",
-    })) return;
-    await run(async () => {
-      await window.leaflogue.library.setBookArchived({ id: book.id, archived, expectedRevision: book.revision });
-      if (archived) navigate(href.library());
-      else await refreshBook();
-    }, "This book changed before it could be moved. Reload it and try again.");
-  }
-
-  async function deleteArchived() {
-    if (!book?.archived || !await confirm({
-      title: "Delete from your library?",
-      message: `“${book.title}” and its passages and reflections will be removed from your library. This cannot be undone in Leaflogue. Original book files are not deleted.`,
-      confirmLabel: "Delete permanently",
-      destructive: true,
-    })) return;
-    await run(async () => {
-      await window.leaflogue.library.deleteBook({ id: book.id, expectedRevision: book.revision });
-      contextWorkspace?.close();
-      navigate(href.library());
-    }, "This item changed before it could be deleted. Reload it and try again.");
-  }
-
-  async function changeMembership(kind: "collection" | "tag", next: readonly string[]) {
-    if (!book) return;
-    const current = new Set<string>(kind === "collection" ? organization?.collectionIds ?? [] : organization?.tagIds ?? []);
-    const wanted = new Set(next);
-    const options = kind === "collection" ? collections : tags;
-    for (const option of options) {
-      if (current.has(option.id) === wanted.has(option.id)) continue;
-      setOrganization(kind === "collection"
-        ? await window.leaflogue.organization.setBookCollection({ bookId: book.id, collectionId: option.id as CollectionId, included: wanted.has(option.id) })
-        : await window.leaflogue.organization.setBookTag({ bookId: book.id, tagId: option.id as TagId, included: wanted.has(option.id) }));
-    }
+    setOrganization(await changeMembership(book.id, kind, organization, kind === "collection" ? collections : tags, next));
     await refreshBook();
   }
 
@@ -364,25 +324,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
               </>
             )}
             {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
-            <Menu trigger={<button type="button" className="ll-icon-button" aria-label="More book actions" title="More book actions"><MoreHorizontal size={18} aria-hidden="true" /></button>}>
-
-
-                {book.archived ? (
-                  <>
-                  <MenuItem asChild disabled={pending} onSelect={() => void setShelf(false)}><button type="button" className={styles.menuAction} disabled={pending}>
-                    <ArchiveRestore size={16} aria-hidden="true" />Restore to library
-                  </button></MenuItem>
-                  <MenuItem asChild disabled={pending} onSelect={() => void deleteArchived()}><button type="button" className={`${styles.menuAction} ${styles.danger}`} disabled={pending}>
-                    <Trash2 size={16} aria-hidden="true" />Delete permanently
-                  </button></MenuItem>
-                  </>
-                ) : (
-                  <MenuItem asChild disabled={pending} onSelect={() => void setShelf(true)}><button type="button" className={`${styles.menuAction} ${styles.danger}`} disabled={pending}>
-                    <Archive size={16} aria-hidden="true" />Archive book
-                  </button></MenuItem>
-                )}
-
-            </Menu>
+            <ShelfMenu archived={book.archived} actions={shelf} />
           </div>
         </div>
         {pins && <PinnedQuote className={layout.pull} pins={pins} emptyHint={`Pin one of your passages and it stays here, at the top of ${book.title}.`} />}
@@ -498,32 +440,9 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
               <button type="button" className="ll-text-button" onClick={() => void loadAuxiliary()}>Try again</button>
             </p>
           )}
-          {collections.length > 0 && (
-            <details ref={collectionsDetails} className={`ll-disclosure ${styles.descriptionDetails}`}>
-              <summary>Collections{memberNames(collections, organization?.collectionIds)}</summary>
-              <SearchableMultiSelect
-                inline
-                label="Collections"
-                disabled={readOnly || auxiliaryFailed.has("organization")}
-                options={collections.map((item) => ({ id: item.id, label: item.name }))}
-                selected={organization?.collectionIds ?? []}
-                onChange={(ids) => changeMembership("collection", ids)}
-              />
-            </details>
-          )}
-          {tags.length > 0 && (
-            <details ref={tagsDetails} className={`ll-disclosure ${styles.descriptionDetails}`}>
-              <summary>Tags{memberNames(tags, organization?.tagIds)}</summary>
-              <SearchableMultiSelect
-                inline
-                label="Tags"
-                disabled={readOnly || auxiliaryFailed.has("organization")}
-                options={tags.map((item) => ({ id: item.id, label: item.name }))}
-                selected={organization?.tagIds ?? []}
-                onChange={(ids) => changeMembership("tag", ids)}
-              />
-            </details>
-          )}
+          <OrganizationPickers className={styles.descriptionDetails} collections={collections} tags={tags} organization={organization}
+            disabled={readOnly || auxiliaryFailed.has("organization")} onChange={updateMembership}
+            collectionsRef={collectionsDetails} tagsRef={tagsDetails} />
           {book.description && (
             <details className={`ll-disclosure ${styles.descriptionDetails}`}>
               <summary>Book description</summary>
@@ -610,6 +529,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
         </div>
       </div>
       {confirmDialog}
+      {shelf.confirmDialog}
     </div>
     </QuotePinsProvider>
   );
