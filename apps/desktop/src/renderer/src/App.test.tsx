@@ -1483,6 +1483,60 @@ describe("work page", () => {
     expect(createNote).toHaveBeenCalledWith({ bookId: filmId, markdown: "A film about the gift of routine." });
   });
 
+  it("manages album tracks using containment, without deleting songs", async () => {
+    const album = { ...film(), medium: "album", title: "Album", authors: ["Artist"], status: "unread" } as unknown as Work;
+    const song = { ...album, id: firstBookId, medium: "recording", title: "Song" } as Work;
+    const link = { id: "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d", kind: "contains", fromWorkId: album.id, toWorkId: song.id, disc: 1, position: 1, revision: 1, createdAt: 1, updatedAt: 1 };
+    let links = [link];
+    installWork(album);
+    const createContained = vi.fn().mockResolvedValue({ work: song, link });
+    const createLink = vi.fn().mockImplementation(async () => { links = [link]; return link; });
+    const updateLink = vi.fn().mockImplementation(async (input: typeof link) => { links = [{ ...input, revision: 2 }]; return links[0]; });
+    const deleteLink = vi.fn().mockImplementation(async () => { links = []; });
+    override({ works: {
+      get: vi.fn().mockResolvedValue(song), list: vi.fn().mockResolvedValue({ items: [song], hasMore: false }),
+      listLinks: vi.fn().mockImplementation(async () => ({ items: links, hasMore: false })), createContained, createLink, updateLink, deleteLink,
+    } });
+    await render(`#/works/${album.id}`);
+    const panel = () => document.querySelector("section[aria-labelledby='album-tracks-heading']")!;
+    expect(panel().textContent).toContain("1.1Song");
+    await click(button("Edit track", panel()));
+    let dialog = document.querySelector<HTMLElement>("dialog[open]")!;
+    await type(dialog.querySelector("input[name='position']"), "3");
+    await act(async () => { dialog.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(updateLink).toHaveBeenCalledWith(expect.objectContaining({ id: link.id, expectedRevision: 1, disc: 1, position: 3 }));
+    expect(panel().textContent).toContain("1.3Song");
+    await click(button("Remove Song from album", panel()));
+    expect(deleteLink).toHaveBeenCalledWith({ id: link.id, expectedRevision: 2 });
+    expect(panel().textContent).not.toContain("1.3Song");
+    await click(button("Add song", panel()));
+    dialog = document.querySelector<HTMLElement>("dialog[open]")!;
+    await type(dialog.querySelector("input[name='title']"), "New song");
+    await act(async () => { dialog.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createContained).toHaveBeenCalledWith({ parentId: album.id, work: { medium: "recording", title: "New song", authors: ["Artist"], details: {} }, disc: 1, position: 1 });
+    await click(button("Add song", panel()));
+    dialog = document.querySelector<HTMLElement>("dialog[open]")!;
+    await choose(labelledSelect("Song source"), "existing");
+    await act(async () => { await tick(); await tick(); });
+    await choose(labelledSelect("Song"), song.id);
+    await act(async () => { dialog.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createLink).toHaveBeenCalledWith({ kind: "contains", fromWorkId: album.id, toWorkId: song.id, disc: 1, position: 1 });
+  });
+
+  it("links a song back to its containing album", async () => {
+    const album = { ...film(), medium: "album", title: "Album" } as unknown as Work;
+    const song = { ...album, id: firstBookId, medium: "recording", title: "Song" } as Work;
+    installWork(song);
+    override({ works: {
+      get: vi.fn().mockResolvedValue(album),
+      listLinks: vi.fn().mockResolvedValue({ items: [{ id: "link", kind: "contains", fromWorkId: album.id, toWorkId: song.id }], hasMore: false }),
+    } });
+    await render(`#/works/${song.id}`);
+    const related = document.querySelector("section[aria-labelledby='work-related-heading']");
+    expect(related?.textContent).toContain("Album");
+    expect(related?.querySelector("a")?.getAttribute("href")).toBe(`#/works/${album.id}`);
+  });
+
   it("lists a show's episodes by season and number, and adds the next one", async () => {
     const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
     const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading" } as unknown as Work;

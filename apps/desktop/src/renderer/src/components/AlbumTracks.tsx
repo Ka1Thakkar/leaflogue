@@ -1,0 +1,110 @@
+import { useEffect, useState } from "react";
+import { Select, SelectItem } from "@leaflogue/ui";
+import type { Work, WorkLink } from "@leaflogue/contracts";
+import { normalizeWorkMetadata } from "@leaflogue/domain";
+import { href } from "../router";
+import { Dialog, InlineError } from "./shared";
+import { Plus } from "./icons";
+import { listAllWorks } from "./works-list";
+import { listAllWorkLinks } from "./work-links";
+import styles from "./knowledge.module.css";
+import sheet from "./work.module.css";
+
+type Track = { link: WorkLink; work: Work };
+const ordered = (a: Track, b: Track) => (a.link.disc ?? 1) - (b.link.disc ?? 1) || (a.link.position ?? Infinity) - (b.link.position ?? Infinity) || a.work.title.localeCompare(b.work.title);
+
+export function AlbumTracks({ album }: { readonly album: Work }) {
+  const [tracks, setTracks] = useState<Track[]>();
+  const [error, setError] = useState("");
+  const [version, setVersion] = useState(0);
+  const [pending, setPending] = useState(false);
+  const reload = () => setVersion(value => value + 1);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const links = (await listAllWorkLinks(album.id)).filter(link => link.kind === "contains" && link.fromWorkId === album.id);
+      const rows = await Promise.all(links.map(async link => ({ link, work: await window.leaflogue.works.get(link.toWorkId) })));
+      if (active) { setTracks(rows.filter((row): row is Track => row.work?.medium === "recording").sort(ordered)); setError(""); }
+    })().catch(() => { if (active) setError("The tracklist couldn't be loaded. Try again."); });
+    return () => { active = false; };
+  }, [album.id, version]);
+  const last = tracks?.at(-1)?.link;
+  const next = { disc: last?.disc ?? 1, position: (last?.position ?? 0) + 1 };
+  return <section className={`ui-panel ${sheet.panel}`} aria-labelledby="album-tracks-heading">
+    <div className={sheet.panelHead}>
+      <h2 id="album-tracks-heading" className="ui-label">Tracks</h2>
+      {!album.archived && <Dialog label="Add song" title={`Add a song to ${album.title}`} icon={Plus} secondary>
+        {close => <TrackForm album={album} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
+      </Dialog>}
+    </div>
+    <InlineError>{error}</InlineError>
+    {error && <button type="button" className="ll-button-secondary" onClick={reload}>Retry tracklist</button>}
+    {tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}
+    <ol className={sheet.episodes}>
+      {tracks?.map(track => <li key={track.link.id}>
+        <a href={href.page(track.work)}><span className={sheet.episodeNumber}>{track.link.disc ?? 1}.{track.link.position ?? "–"}</span><b>{track.work.title}</b></a>
+        {!album.archived && <div className={styles.actions}>
+          <Dialog label="Edit track" title={`Disc and track number for ${track.work.title}`} secondary>
+            {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
+          </Dialog>
+          <button type="button" className="ll-button-secondary" aria-label={`Remove ${track.work.title} from album`} disabled={pending} onClick={async () => {
+            setPending(true); setError("");
+            try { await window.leaflogue.works.deleteLink({ id: track.link.id, expectedRevision: track.link.revision }); reload(); }
+            catch { setError("The track couldn't be removed. Reload the tracklist and try again."); }
+            finally { setPending(false); }
+          }}>Remove</button>
+        </div>}
+      </li>)}
+    </ol>
+  </section>;
+}
+
+function TrackForm({ album, track, next, tracks, onSaved }: {
+  readonly album: Work; readonly track?: Track; readonly next: { disc: number; position: number };
+  readonly tracks: readonly Track[]; readonly onSaved: () => void;
+}) {
+  const [mode, setMode] = useState("new");
+  const [songs, setSongs] = useState<Work[]>();
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (mode !== "existing") return;
+    let active = true;
+    void listAllWorks().then(items => { if (active) setSongs(items.filter(work => work.medium === "recording" && !tracks.some(row => row.work.id === work.id))); }, () => { if (active) setError("Songs couldn't be loaded. Choose New song or reopen this dialog to retry."); });
+    return () => { active = false; };
+  }, [mode, tracks]);
+  return <form className={styles.form} onSubmit={async event => {
+    event.preventDefault();
+    if (pending) return;
+    const data = new FormData(event.currentTarget);
+    const disc = Number(data.get("disc"));
+    const position = Number(data.get("position"));
+    if (![disc, position].every(value => Number.isSafeInteger(value) && value >= 1 && value <= 100000)) { setError("Disc and track must be whole numbers from 1 to 100000."); return; }
+    setPending(true); setError("");
+    try {
+      if (track) await window.leaflogue.works.updateLink({ kind: "contains", fromWorkId: album.id, toWorkId: track.work.id, id: track.link.id, expectedRevision: track.link.revision, disc, position });
+      else if (mode === "existing") {
+        const song = songs?.find(item => item.id === data.get("song"));
+        if (!song) throw new Error("Select a song");
+        await window.leaflogue.works.createLink({ kind: "contains", fromWorkId: album.id, toWorkId: song.id, disc, position });
+      } else {
+        const work = normalizeWorkMetadata({ medium: "recording", title: String(data.get("title") ?? ""), authors: album.authors, ...(album.coverUrl ? { coverUrl: album.coverUrl } : {}) });
+        await window.leaflogue.works.createContained({ parentId: album.id, work, disc, position });
+      }
+      onSaved();
+    } catch { setError("The track couldn't be saved. Check the title or selection, then reload if the album changed elsewhere."); setPending(false); }
+  }}>
+    <fieldset disabled={pending} className={styles.fields}>
+      {!track && <>
+        <label className="ll-label">Song source<Select className="ll-field" aria-label="Song source" value={mode} onValueChange={value => { setMode(value); setError(""); }}><SelectItem value="new">New song</SelectItem><SelectItem value="existing">From library</SelectItem></Select></label>
+        {mode === "new" ? <label className="ll-label">Title<input className="ll-field" name="title" required maxLength={1000} /></label> : <label className="ll-label">Song<Select className="ll-field" aria-label="Song" name="song" required disabled={!songs?.length} placeholder={songs === undefined ? "Loading songs…" : songs.length ? "Choose a song" : "No other songs in your library"}>{songs?.map(song => <SelectItem key={song.id} value={song.id}>{song.title} · {song.authors.join(", ")}</SelectItem>)}</Select></label>}
+      </>}
+      <div className={styles.formColumns}>
+        <label className="ll-label">Disc<input className="ll-field" name="disc" type="number" min="1" max="100000" required defaultValue={track?.link.disc ?? next.disc} /></label>
+        <label className="ll-label">Track<input className="ll-field" name="position" type="number" min="1" max="100000" required defaultValue={track?.link.position ?? next.position} /></label>
+      </div>
+    </fieldset>
+    <InlineError>{error}</InlineError>
+    <button className="ll-button" disabled={pending || (!track && mode === "existing" && !songs?.length)}>{pending ? "Saving…" : track ? "Save track" : "Add song"}</button>
+  </form>;
+}

@@ -4,21 +4,16 @@ import { normalizeWorkMetadata } from "@leaflogue/domain";
 import { href } from "../router";
 import { Plus } from "./icons";
 import { Dialog, InlineError } from "./shared";
+import { listAllWorkLinks } from "./work-links";
 import { parseDuration } from "./WorkForm";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
 
-const PAGE = 200;
 type Episode = { readonly link: WorkLink; readonly work: Work };
 
 /** Every "contains" link from the show and every episode, each read once in pages. */
 async function readEpisodes(show: Work): Promise<Episode[]> {
-  const links: WorkLink[] = [];
-  for (let offset = 0; ; offset += PAGE) {
-    const page = await window.leaflogue.works.listLinks(show.id, { limit: PAGE, offset });
-    links.push(...page.items.filter((link) => link.kind === "contains" && link.fromWorkId === show.id));
-    if (!page.hasMore || page.items.length === 0) break;
-  }
+  const links = (await listAllWorkLinks(show.id)).filter((link) => link.kind === "contains" && link.fromWorkId === show.id);
   const episodes = await Promise.all(links.map(async (link) => {
     const work = await window.leaflogue.works.get(link.toWorkId);
     return work ? [{ link, work }] : [];

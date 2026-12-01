@@ -91,3 +91,15 @@ Once your library has more than one kind of work, tabs along the top of the
 library narrow it to **Books**, **Films** and so on. The status tabs then use
 that kind's own words. **Covers** shows the shelf as a wall of covers; **Cards**
 adds each work's details. Your choice is remembered.
+
+## Album tracks
+
+Open an album and use **Tracks → Add song**. Choose **New song**, or
+**From library** to attach a song you already saved. Set its disc and track
+number; the list sorts by those numbers. New songs inherit the album’s artist
+and cover, which you can change on the song’s own page.
+
+Use **Edit track** to change its disc or position. **Remove** takes it off the album but
+keeps the song: it stays in your library with its quotes and reflections.
+A song’s **Related works** section links back to its albums. The same
+song can belong to more than one album.

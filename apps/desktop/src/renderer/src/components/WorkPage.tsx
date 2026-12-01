@@ -7,6 +7,7 @@ import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { Pencil, Plus, StickyNote } from "./icons";
 import { NoteCard, NoteForm } from "./PassageForms";
 import { ChangeMedium } from "./ChangeMedium";
+import { AlbumTracks } from "./AlbumTracks";
 import { Episodes } from "./Episodes";
 import { WorkForm } from "./WorkForm";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
@@ -125,6 +126,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
               />
             </section>
             {adapter.childMedium === "episode" && <Episodes show={work} />}
+            {work.medium === "album" && <AlbumTracks album={work} />}
           </div>
           <aside className={sheet.side}>
             <WorkDetails work={work} onWorkChanged={onWorkChanged} />
