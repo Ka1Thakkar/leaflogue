@@ -28,11 +28,11 @@ test("keeps a work's header where it is in a smaller desktop window too", async 
   }
 });
 
-test("shows awkward content calmly: long quote folded and opened, long titles, many credits", async ({ page }) => {
+test("shows awkward content calmly: a long quote at its start and scrolled to its end, long titles, many credits", async ({ page }) => {
   await open(page, `/?edge${FILM}`);
   await expect(page).toHaveScreenshot("edge-film.png", { fullPage: true });
-  await page.getByRole("figure", { name: "Pinned quote" }).getByRole("button", { name: "Show all" }).click();
-  await expect(page).toHaveScreenshot("edge-film-opened.png");
+  await page.getByRole("figure", { name: "Pinned quote" }).locator("blockquote").evaluate((quote) => { quote.scrollTop = quote.scrollHeight; quote.dispatchEvent(new Event("scroll")); });
+  await expect(page).toHaveScreenshot("edge-film-scrolled.png");
   await open(page, `/?edge${BOOK}`);
   await expect(page).toHaveScreenshot("edge-book.png");
   await open(page, "/?edge#/library");
@@ -47,13 +47,22 @@ test("keeps a work's header where it is, however long its pinned quote", async (
   const pull = page.getByRole("figure", { name: "Pinned quote" });
   await expect(pull.locator("blockquote")).toContainText("thousand times");
   expect(await coverTop(page)).toBe(steady);
-  // Beside the cover, the card never outgrows it, folded or opened.
+  // Beside the cover, the card never outgrows it; the rest of the quote scrolls inside, reachable by keyboard.
   const cover = await page.locator('[class*="heroCover"]').first().boundingBox();
-  const folded = await pull.boundingBox();
-  if (folded!.y < cover!.y + cover!.height) expect(folded!.height).toBeLessThanOrEqual(cover!.height + 24);
-  await pull.getByRole("button", { name: "Show all" }).click();
-  await expect(pull.getByRole("button", { name: "Show less" })).toBeVisible();
-  expect((await pull.boundingBox())!.height).toBeLessThanOrEqual(folded!.height + 1);
+  const card = await pull.boundingBox();
+  if (card!.y < cover!.y + cover!.height) expect(card!.height).toBeLessThanOrEqual(cover!.height + 24);
+  // The pin that unpins hides until the card is pointed at or tabbed into.
+  const unpin = pull.getByRole("button", { name: "Unpin" });
+  await page.mouse.move(0, 0);
+  await expect(unpin).toHaveCSS("opacity", "0");
+  await pull.hover();
+  await expect(unpin).toHaveCSS("opacity", "1");
+  const quote = pull.locator("blockquote");
+  await expect(quote).toHaveAttribute("tabindex", "0");
+  await quote.focus();
+  await page.keyboard.press("End");
+  await expect.poll(() => quote.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  expect((await pull.boundingBox())!.height).toBeLessThanOrEqual(card!.height + 1);
   expect(await coverTop(page)).toBe(steady);
 });
 

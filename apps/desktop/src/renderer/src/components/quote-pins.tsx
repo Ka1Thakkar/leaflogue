@@ -86,15 +86,20 @@ export function PinnedQuote({ work, pins, emptyHint, className }: {
 }) {
   const { quote } = pins;
   const [pending, setPending] = useState(false);
-  // A long quote shows its first lines; opened, it scrolls inside the same box, so the page never moves.
+  // A long quote scrolls inside a box of a few lines, so the page never moves.
+  // Only then is it a tab stop, so the keyboard can scroll it too.
   const text = useRef<HTMLQuoteElement>(null);
-  const [long, setLong] = useState(false);
-  const [opened, setOpened] = useState(false);
+  const [scrolls, setScrolls] = useState(false);
+  const [atEnd, setAtEnd] = useState(false);
   useLayoutEffect(() => {
-    setOpened(false);
     const element = text.current;
-    setLong(element ? element.scrollHeight > element.clientHeight + 1 : false);
+    setScrolls(element ? element.scrollHeight > element.clientHeight + 1 : false);
+    setAtEnd(false);
   }, [quote?.text]);
+  const onScroll = () => {
+    const element = text.current;
+    if (element) setAtEnd(element.scrollTop + element.clientHeight >= element.scrollHeight - 1);
+  };
   if (!quote && emptyHint === undefined && !pins.error) return null;
   const unpin = async () => { setPending(true); await pins.pin(null); setPending(false); };
   const classes = [styles.pull, className].filter(Boolean).join(" ");
@@ -102,12 +107,11 @@ export function PinnedQuote({ work, pins, emptyHint, className }: {
     <figure className={classes} aria-label="Pinned quote" {...(quote ? {} : { "data-empty": "" })}>
       {quote ? (
         <>
-          <div className={styles.head}>
-            <Pin size={12} aria-hidden="true" />Pinned quote
-            {long && <button type="button" className="ll-text-button" aria-expanded={opened} onClick={() => setOpened((value) => !value)}>{opened ? "Show less" : "Show all"}</button>}
-            <button type="button" className="ll-text-button" disabled={pending} onClick={() => void unpin()}>Unpin</button>
-          </div>
-          <blockquote ref={text} className="font-reader" {...(opened ? { "data-opened": "", tabIndex: 0 } : {})}>{quote.text}</blockquote>
+          {/* The card itself is named "Pinned quote"; its pin, shown on hover or focus, takes it down. */}
+          <button type="button" className={`ll-icon-button ${styles.unpin}`} aria-label="Unpin" title="Unpin" disabled={pending} onClick={() => void unpin()}>
+            <Pin size={14} aria-hidden="true" />
+          </button>
+          <blockquote ref={text} className="font-reader" {...(scrolls ? { "data-scrolls": atEnd ? "end" : "", tabIndex: 0, onScroll } : {})}>{quote.text}</blockquote>
           {work.authors.length > 0 && <figcaption>{authorsLabel(work.authors)}</figcaption>}
         </>
       ) : (
