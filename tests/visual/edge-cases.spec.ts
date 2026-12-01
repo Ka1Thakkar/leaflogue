@@ -125,7 +125,8 @@ test("reflows the book page when the reader narrows the workspace", async ({ pag
       box(actions), box(quote), box(writing), box(details), box(page.locator("#content")),
     ]);
     expect(pull.y).toBeGreaterThanOrEqual(action.y + action.height);
-    expect(detailsPanel.y).toBeGreaterThanOrEqual(writingPanel.y + writingPanel.height);
+    // One column: the details come first, so they never scroll away below a long list.
+    expect(writingPanel.y).toBeGreaterThanOrEqual(detailsPanel.y + detailsPanel.height);
     expect(pull.x + pull.width).toBeLessThanOrEqual(pane.x + pane.width);
   }
 });

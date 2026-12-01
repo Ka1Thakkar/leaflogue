@@ -401,7 +401,7 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
     }
   }
   return (
-    <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-details-heading">
+    <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-details-heading" data-details>
       <div className={sheet.panelHead}>
         <h2 id="work-details-heading" className="ui-label">{workLabel(work)} details</h2>
         {work.medium !== "book" && (

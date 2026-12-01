@@ -427,7 +427,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           />
         </section>
         <div className={layout.side} data-side>
-        <aside className={`ui-panel ${sheet.details}`} aria-label="Book details">
+        <aside className={`ui-panel ${sheet.details}`} aria-label="Book details" data-details>
           <div className="ui-panel-head">
             <h2 className="ui-label">Details</h2>
             {!readOnly && metadataSource && resettableFields(book, metadataSource).length > 0 && (

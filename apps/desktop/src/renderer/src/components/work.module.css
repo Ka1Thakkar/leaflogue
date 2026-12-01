@@ -101,6 +101,10 @@
 }
 @container workspace (max-width: 880px) {
   .body { grid-template-columns: minmax(0, 1fr); }
+  /* One column: the details (status and facts) come before the quotes so they don't scroll away
+     below a long list; credits and related works stay after them. */
+  .side { display: contents; }
+  .side > [data-details] { order: -1; }
 }
 @container workspace (max-width: 640px) {
   /* On a phone a long title would sink the cover beside it: it stays at the top instead. */
