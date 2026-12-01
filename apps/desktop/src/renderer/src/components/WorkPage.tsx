@@ -77,7 +77,6 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
   readonly onWorkChanged: (work: Work) => void;
 }) {
   const adapter = getWorkAdapter(work.medium);
-  const noteCount = standaloneNotes.length + highlights.reduce((sum, highlight) => sum + highlight.notes.length, 0);
   const statusWord = adapter.statuses.find(({ value }) => value === work.status)?.label;
   const [quotesVersion, setQuotesVersion] = useState(0);
   const pins = useWorkPins(work, highlights, onWorkChanged);
@@ -102,15 +101,13 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
                 {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
               </Dialog>
             </div>
-            <Counts items={[["Quote", "Quotes", highlights.length], ["Reflection", "Reflections", noteCount]]} />
           </div>
-          {pins && <PinnedQuote className={sheet.pull} work={work} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
+          {pins && <PinnedQuote className={sheet.pull} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
-            <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-quotes-heading">
+            <section className={`ui-panel ${sheet.panel}`} aria-label="Quotes and reflections">
               <WritingPanel
-                headingId="work-quotes-heading"
                 quoteCount={highlights.length}
                 noteCount={standaloneNotes.length}
                 notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={work.archived} onSaved={() => undefined} />)}
@@ -143,24 +140,21 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
 type WritingTab = "all" | "quotes" | "notes";
 
 /**
- * "Your writing": a work's quotes and its notes on the whole, together or apart.
- * The head carries the tabs; only the chosen part is mounted.
+ * A work's quotes and its notes on the whole, together or apart. The tabs
+ * name each part and count it; only the chosen part is mounted.
  */
-export function WritingPanel({ headingId, quoteCount, noteCount, quotes, notes, label = "Your writing" }: {
-  readonly headingId: string;
+export function WritingPanel({ quoteCount, noteCount, quotes, notes }: {
   readonly quoteCount: number;
   readonly noteCount: number;
   readonly quotes: ReactNode;
   readonly notes: ReactNode;
-  readonly label?: string;
 }) {
   const [tab, setTab] = useState<WritingTab>("all");
   const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Reflections", noteCount]];
   return (
     <>
       <div className={sheet.panelHead}>
-        <h2 id={headingId} className="ui-label">{label}</h2>
-        <div className="ui-tabs" role="tablist" aria-label="Your writing">
+        <div className="ui-tabs" role="tablist" aria-label="Show">
           {tabs.map(([value, name, count]) => (
             <button key={value} type="button" role="tab" className="ui-tab" aria-selected={tab === value} onClick={() => setTab(value)}>{name} {count}</button>
           ))}
@@ -188,17 +182,6 @@ function Byline({ work }: { readonly work: Work }) {
     <p className={sheet.byline} data-byline>
       {shown.map(([label, names]) => <span key={label}>{label} <b>{authorsLabel(names)}</b></span>)}
     </p>
-  );
-}
-
-/** A work's few big numbers under its title: "292 passages · 1 reflection". */
-export function Counts({ items }: { readonly items: readonly (readonly [one: string, many: string, value: number])[] }) {
-  return (
-    <dl className={sheet.counts} aria-label="Counts">
-      {items.map(([one, many, value]) => (
-        <div key={many}><dt>{value === 1 ? one : many}</dt><dd>{value.toLocaleString()}</dd></div>
-      ))}
-    </dl>
   );
 }
 

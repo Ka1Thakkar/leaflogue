@@ -73,7 +73,7 @@ test("keeps long titles, names and credits inside the window", async ({ page }) 
     // Every heading and byline stays within the window's width.
     const outside = await page.evaluate(() => {
       const width = document.documentElement.clientWidth;
-      return [...document.querySelectorAll("h1, [data-byline], figure, [aria-label='Counts']")]
+      return [...document.querySelectorAll("h1, [data-byline], figure, [role='tablist']")]
         .filter((element) => element.getBoundingClientRect().right > width + 1)
         .map((element) => element.tagName);
     });

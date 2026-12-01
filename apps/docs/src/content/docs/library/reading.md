@@ -53,8 +53,8 @@ search result, is marked so your eye lands on it.
 
 Some thoughts aren't about one passage: what stayed with you, what you'd tell a
 friend, or how the book changed your mind. On a book's page, choose **Write
-reflection** at the top. Your reflections appear under **Your writing**, with
-the book's quotes; the **Reflections** tab shows them on their own, and you can
+reflection** at the top. Your reflections appear under **All**, with the
+book's quotes; the **Reflections** tab shows them on their own, and you can
 edit or delete them there.
 
 ## Reading stats

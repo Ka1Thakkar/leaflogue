@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Highlight, HighlightId, Work } from "@leaflogue/contracts";
 import { Pin } from "./icons";
-import { authorsLabel, InlineError } from "./shared";
+import { InlineError } from "./shared";
 import styles from "./quote-pins.module.css";
 
 /**
@@ -78,8 +78,7 @@ export function useWorkPins(work: Work | undefined, highlights: readonly Highlig
  * The quote the reader keeps at the top of a work. Pass `emptyHint` to keep
  * its place visible, with that invitation, while nothing is pinned.
  */
-export function PinnedQuote({ work, pins, emptyHint, className }: {
-  readonly work: Pick<Work, "authors">;
+export function PinnedQuote({ pins, emptyHint, className }: {
   readonly pins: WorkPins;
   readonly emptyHint?: string;
   readonly className?: string;
@@ -111,9 +110,7 @@ export function PinnedQuote({ work, pins, emptyHint, className }: {
           <button type="button" className={`ll-icon-button ${styles.unpin}`} aria-label="Unpin" title="Unpin" disabled={pending} onClick={() => void unpin()}>
             <Pin size={14} aria-hidden="true" />
           </button>
-          <blockquote ref={text} className="font-reader" {...(scrolls ? { "data-scrolls": atEnd ? "end" : "", tabIndex: 0, onScroll } : {})}>{quote.text}</blockquote>
-          {work.authors.length > 0 && <figcaption>{authorsLabel(work.authors)}</figcaption>}
-        </>
+          <blockquote ref={text} className="font-reader" {...(scrolls ? { "data-scrolls": atEnd ? "end" : "", tabIndex: 0, onScroll } : {})}>{quote.text}</blockquote>        </>
       ) : (
         <>
           <div className={styles.head}><Pin size={12} aria-hidden="true" />No pinned quote</div>

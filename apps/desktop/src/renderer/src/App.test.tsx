@@ -1120,13 +1120,31 @@ describe("library", () => {
     const hero = document.querySelector("section[aria-label='About this book']");
     expect(hero?.querySelector("h1")?.textContent).toBe("Piranesi");
     expect(hero?.querySelector("figure[aria-label='Pinned quote']")).not.toBeNull();
-    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Passages", "Reflections"]);
     // Rankings and charts are there when wanted, not in the way.
     expect(hero?.textContent).not.toContain("Avg length");
     const stats = document.querySelector<HTMLDetailsElement>("details[aria-label='Reading stats']");
     expect(stats?.open).toBe(false);
     expect(stats?.textContent).toContain("Avg length");
     expect(stats?.closest("[data-side]")).not.toBeNull();
+  });
+
+  it("says each thing once at the top of a book's page", async () => {
+    installLibrary();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    const finished = { ...books[0]!, status: "finished" as const, completedOn: "2026-09-24" };
+    override({
+      works: { get: vi.fn().mockResolvedValue(piranesi) },
+      library: { getBookContents: vi.fn().mockResolvedValue({ book: finished, highlights: [], standaloneNotes: [] }) },
+    });
+    await render(`#/library/${firstBookId}`);
+    const hero = document.querySelector("section[aria-label='About this book']");
+    // The finish date lives in Details, the quote count in the tabs, the author in the byline.
+    expect(hero?.querySelector("[data-eyebrow]")?.textContent).toBe("Finished");
+    expect(hero?.querySelector("[aria-label='Counts']")).toBeNull();
+    expect(hero?.querySelector("figure[aria-label='Pinned quote'] figcaption")).toBeNull();
+    // The tabs say what's below; no heading repeats it.
+    const writing = document.querySelector("section[aria-label='Book highlights']");
+    expect(writing?.querySelector("[role='tablist']")?.previousElementSibling).toBeNull();
   });
 
   it("washes the book's page in its cover's art, as a film's page is", async () => {
@@ -1395,7 +1413,7 @@ describe("work page", () => {
     return { getContents, setStatus };
   }
 
-  it("heads a film's page as the mockup does: who made it, what to add, and its counts", async () => {
+  it("heads a film's page as the mockup does: who made it and what to add", async () => {
     installWork(film({ highlightCount: 2, details: { credits: [
       { role: "Writer", name: "Takuma Takasaki" },
       { role: "Cast", name: "Koji Yakusho", character: "Hirayama" },
@@ -1406,14 +1424,6 @@ describe("work page", () => {
     const hero = document.querySelector("[data-work-page] section");
     expect(Array.from(hero?.querySelectorAll("[data-byline] > span") ?? []).map((part) => part.textContent)).toEqual(["Directed by Wim Wenders", "Written by Takuma Takasaki", "Starring Koji Yakusho, Tokio Emoto"]);
     expect(button("Add quote", hero ?? document)).toBeDefined();
-    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Quotes", "Reflections"]);
-  });
-
-  it("counts one quote as one quote, not one quotes", async () => {
-    installWork(film({ highlightCount: 1 }), [entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film" })]);
-    await render(`#/works/${filmId}`);
-    const counts = Array.from(document.querySelectorAll("[aria-label='Counts'] div")).map((count) => count.textContent);
-    expect(counts).toEqual(["Quote1", "Reflections0"]);
   });
 
   it("sorts a film's writing into all, its quotes, and its notes", async () => {
@@ -1422,8 +1432,8 @@ describe("work page", () => {
     const getContents = vi.fn().mockResolvedValue({ work: film({ highlightCount: 1 }), highlights: [quote], standaloneNotes: [note] });
     override({ works: { getContents }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
     await render(`#/works/${filmId}`);
-    const writing = document.querySelector("section[aria-labelledby='work-quotes-heading']");
-    const tabs = () => Array.from(writing?.querySelectorAll("[role='tablist'][aria-label='Your writing'] [role='tab']") ?? []);
+    const writing = document.querySelector("section[aria-label='Quotes and reflections']");
+    const tabs = () => Array.from(writing?.querySelectorAll("[role='tablist'] [role='tab']") ?? []);
     expect(tabs().map((tab) => tab.textContent)).toEqual(["All 2", "Quotes 1", "Reflections 1"]);
     expect(writing?.textContent).toContain("quiet joke about care");
     expect(writing?.textContent).toContain("Now is now.");
@@ -1590,7 +1600,7 @@ describe("work page", () => {
   it("invites the first quote from a film without speaking of books or readers", async () => {
     installWork();
     await render(`#/works/${filmId}`);
-    const quotes = document.querySelector("section[aria-labelledby='work-quotes-heading']");
+    const quotes = document.querySelector("section[aria-label='Quotes and reflections']");
     expect(quotes?.textContent).toContain("No quotes yet");
     expect(quotes?.textContent).not.toMatch(/book|reader/iu);
   });

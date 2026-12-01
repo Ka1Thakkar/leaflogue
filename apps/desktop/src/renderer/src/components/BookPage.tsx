@@ -19,7 +19,7 @@ import { formatDay } from "./reading-summary";
 import styles from "./knowledge.module.css";
 import sheet from "./book.module.css";
 import layout from "./work.module.css";
-import { Counts, RelatedWorks, WritingPanel } from "./WorkPage";
+import { RelatedWorks, WritingPanel } from "./WorkPage";
 import { ChangeMedium } from "./ChangeMedium";
 import { useAction } from "./useAction";
 import { useCommands } from "../palette/commands";
@@ -327,7 +327,6 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const readOnly = book.archived;
   const applyBook = (updated: Book) => setContents((current) => current ? { ...current, book: updated } : current);
   const standaloneNotes = contents.standaloneNotes;
-  const noteCount = standaloneNotes.length + contents.highlights.reduce((sum, highlight) => sum + highlight.notes.length, 0);
   const series = book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : undefined;
   return (
     <QuotePinsProvider value={pins}>
@@ -341,9 +340,9 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       <section className={layout.hero} aria-label="About this book">
         <div className={layout.heroCover}><Cover book={book} onArt={showArt} /></div>
         <div className={layout.heroText}>
-          <p className={layout.eyebrow}>
-            <span className={layout.chip}>{book.archived ? "Archived" : statusLabel(book.status)}{book.status === "finished" && book.completedOn ? ` · ${formatDate(book.completedOn)}` : ""}</span>
-            <span>{["Book", series].filter(Boolean).join(" · ")}</span>
+          <p className={layout.eyebrow} data-eyebrow>
+            <span className={layout.chip}>{book.archived ? "Archived" : statusLabel(book.status)}</span>
+            {series && <span>{series}</span>}
           </p>
           <h1 className={`font-reader ${layout.title}`}>{book.title}</h1>
           {book.authors.length > 0 && <p className={layout.byline}><span>by <b>{authorsLabel(book.authors)}</b></span></p>}
@@ -378,9 +377,8 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
 
             </Menu>
           </div>
-          <Counts items={[["Passage", "Passages", contents.highlights.length], ["Reflection", "Reflections", noteCount]]} />
         </div>
-        {pins && <PinnedQuote className={layout.pull} work={book} pins={pins} emptyHint={`Pin one of your passages and it stays here, at the top of ${book.title}.`} />}
+        {pins && <PinnedQuote className={layout.pull} pins={pins} emptyHint={`Pin one of your passages and it stays here, at the top of ${book.title}.`} />}
       </section>
 
       {refreshFailed && (
@@ -396,7 +394,6 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
             <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and reflections.</p>
           )}
           <WritingPanel
-            headingId="book-writing-heading"
             quoteCount={contents.highlights.length}
             noteCount={standaloneNotes.length}
             notes={(!readOnly || standaloneNotes.length > 0) && (

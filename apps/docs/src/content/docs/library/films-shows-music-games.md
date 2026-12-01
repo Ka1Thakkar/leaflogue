@@ -46,8 +46,8 @@ Artwork** sets how strongly.
   **Playing** or **Finished**. Change it in the details panel.
 - The top of the page names who made it: who directed and wrote a film and
   who stars in it, from the credits you added.
-- **Your writing** holds the lines you kept and your reflections, together or
-  on their own tabs. Choose **Add quote** at the top to keep a new line, and
+- Below, the lines you kept and your reflections sit together under **All**,
+  or on their own under **Quotes** and **Reflections**, each tab with its count. Choose **Add quote** at the top to keep a new line, and
   mark where it comes from if you like:
   - For a film or an episode, choose **Time** and enter the moment it's said,
     like `2:15` or `1:02:15`, and who says it. Or choose **Scene** and name the
