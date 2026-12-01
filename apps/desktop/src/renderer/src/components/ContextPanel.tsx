@@ -2,9 +2,9 @@ import { createContext, useContext, useEffect, useRef, useState, type CSSPropert
 import { Icon } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
-import type { AiConfigurationSummary, BookId, HighlightId, HighlightListEntry, ResolvedCoverImage, Work } from "@leaflogue/contracts";
+import type { AiConfigurationSummary, BookId, HighlightId, HighlightListEntry, Work } from "@leaflogue/contracts";
 import { BookOpen, Sparkles, X } from "./icons";
-import { artStyle, Cover } from "./shared";
+import { Cover } from "./shared";
 import { Reader } from "./Reader";
 import { ExplainPassage, PassageContext } from "./PassageActions";
 import styles from "./context-panel.module.css";
@@ -97,7 +97,6 @@ export function ContextPanel() {
   const [width, setWidth] = useState(initialWidth);
   const [ai, setAi] = useState<AiConfigurationSummary>();
   const work = useOpenWork(context?.book?.id);
-  const [art, setArt] = useState<ResolvedCoverImage>();
   useEffect(() => {
     if (!context?.open) return;
     let active = true;
@@ -118,9 +117,7 @@ export function ContextPanel() {
   // Remain mounted when collapsed so tab changes and reopening preserve work.
   const { open, tab, book, passage, readerTarget, expanded } = context;
   const resize = (value: number) => setWidth(Math.min(640, Math.max(300, value)));
-  return <aside ref={panel} id="reading-context" aria-label="Reading context" data-reading-context data-expanded={expanded} hidden={!open} className={styles.panel} style={{ "--context-width": `${width}px`, ...(work ? artStyle(art) : {}) } as CSSProperties}>
-    {/* Reading stays calm: the art shows only as a faded wash behind the panel's head. */}
-    <div className={styles.wash} aria-hidden="true" />
+  return <aside ref={panel} id="reading-context" aria-label="Reading context" data-reading-context data-expanded={expanded} hidden={!open} className={styles.panel} style={{ "--context-width": `${width}px` } as CSSProperties}>
     <div role="separator" aria-label="Resize context panel" aria-orientation="vertical" aria-valuemin={300} aria-valuemax={640} aria-valuenow={width} tabIndex={expanded ? -1 : 0} className={styles.resize}
       onKeyDown={(event) => {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
@@ -140,10 +137,9 @@ export function ContextPanel() {
         <button role="tab" id="context-reader-tab" aria-controls="context-reader" aria-selected={tab === "reader"} tabIndex={tab === "reader" ? 0 : -1} onClick={(event) => { context.selectTab("reader"); if (event.detail > 0) requestAnimationFrame(() => panel.current?.querySelector<HTMLIFrameElement>("iframe")?.contentWindow?.focus()); }}><BookOpen size={15} aria-hidden="true" />Reader</button>
         <button role="tab" id="context-assistant-tab" aria-controls="context-assistant" aria-selected={tab === "assistant"} tabIndex={tab === "assistant" ? 0 : -1} onClick={() => context.selectTab("assistant")}><Sparkles size={15} aria-hidden="true" />Assistant</button>
       </div>
-      {/* Beside the work's own page a title would repeat it, so only the expanded view shows it.
-          It stays laid out (not display: none) so its cover still loads the art for the wash. */}
+      {/* The work title appears when the panel expands over the work page. */}
       {work && <span className={styles.contextTitle} data-context-title {...(expanded ? {} : { "aria-hidden": true })}>
-        <Cover book={work} onArt={setArt} />
+        <Cover book={work} />
         <b>{work.title}</b>
       </span>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>

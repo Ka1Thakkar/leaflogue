@@ -2041,7 +2041,7 @@ describe("explaining a passage with AI", () => {
     expect(button("Explain this passage")).toBeUndefined();
   });
 
-  it("washes the reading panel in the open book's art, and names the book once expanded", async () => {
+  it("keeps the reading panel neutral, and names the book once expanded", async () => {
     const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], coverUrl: "https://covers.example/piranesi.jpg", status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
     override({
       library: { getBookContents: vi.fn().mockResolvedValue({ book: { ...piranesi, medium: undefined, details: undefined }, highlights: [], standaloneNotes: [] }) },
@@ -2053,8 +2053,8 @@ describe("explaining a passage with AI", () => {
     // The work is read, then its cover resolved: let both settle.
     await act(async () => { await tick(); await tick(); await tick(); });
     const panel = document.querySelector<HTMLElement>("#reading-context");
-    expect(panel?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
-    expect(panel?.style.getPropertyValue("--tint")).toBe("#7a4b2c");
+    expect(panel?.style.getPropertyValue("--art")).toBe("");
+    expect(panel?.style.getPropertyValue("--tint")).toBe("");
     // Beside the book's own page a title would repeat it; expanded, the panel says what is open.
     const title = () => panel?.querySelector<HTMLElement>("[data-context-title]");
     expect(title()?.getAttribute("aria-hidden")).toBe("true");
