@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
  */
 
 const DESTINATIONS = [
-  { name: "library", hash: "#/library", settled: "Latest quote" },
+  { name: "library", hash: "#/library", settled: "Today's quote" },
   { name: "highlights", hash: "#/highlights", settled: "Writing" },
   { name: "threads", hash: "#/threads", settled: "Your threads" },
   { name: "statistics", hash: "#/statistics", settled: "Most highlighted authors" },
@@ -45,7 +45,7 @@ test.describe("appearance regression", () => {
 
   test("keeps the navigation rail usable at a compact width", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "compact", "Compact-width behavior only");
-    await open(page, "#/library", "Latest quote");
+    await open(page, "#/library", "Today's quote");
     // Compact widths turn the rail into a labelled tab bar along the bottom.
     await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Writing" })).toBeVisible();
     await expect(page).toHaveScreenshot("library-navigation.png");

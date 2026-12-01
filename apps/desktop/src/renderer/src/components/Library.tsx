@@ -13,7 +13,7 @@ import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
 import sheet from "./library.module.css";
 import { AddToLibrary } from "./AddToLibrary";
-import { LatestQuote } from "./LatestQuote";
+import { DailyQuote } from "./DailyQuote";
 import { listAllWorks } from "./works-list";
 import { listAllWorkLinks } from "./work-links";
 import { orderShelf, shelfPlacements, type ShelfPlacement, type ShelfSort } from "./shelf-order";
@@ -361,7 +361,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           </>
         )}
       />
-      {shelf === "active" && books && <LatestQuote works={books} version={version} />}
+      {shelf === "active" && books && <DailyQuote works={books} version={version} />}
       {shelfSection}
       <ExportLibrary />
       </div>

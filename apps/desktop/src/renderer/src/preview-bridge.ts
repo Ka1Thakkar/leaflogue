@@ -608,7 +608,8 @@ export function installPreviewBridge(): void {
         createContained: async () => { throw new Error("The preview cannot add episodes"); },
         updateLink: async () => { throw new Error("The preview cannot link works"); },
         deleteLink: async () => { throw new Error("The preview cannot link works"); },
-        getDailyMedia: async () => ({ media: ["book"], revision: 0 }),
+        // Every medium, as a new library starts.
+        getDailyMedia: async () => ({ media: ["book", "film", "show", "episode", "album", "recording", "game"], revision: 0 }),
         setDailyMedia: async () => { throw new Error("The preview cannot change daily media"); },
       }),
       remote: Object.freeze({

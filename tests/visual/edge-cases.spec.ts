@@ -55,7 +55,7 @@ test("shows awkward content calmly: a long quote at its start and scrolled to it
   await open(page, `/?edge${BOOK}`);
   await expect(page).toHaveScreenshot("edge-book.png");
   await open(page, "/?edge#/library");
-  await expect(page.getByText("Latest quote").first()).toBeVisible();
+  await expect(page.getByText("Today's quote").first()).toBeVisible();
   await expect(page).toHaveScreenshot("edge-library.png");
 });
 

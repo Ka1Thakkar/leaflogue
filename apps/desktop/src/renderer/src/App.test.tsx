@@ -998,7 +998,7 @@ describe("library", () => {
     expect(titles()).toEqual(["Piranesi"]);
   });
 
-  it("opens on its counts, the latest quote and the shelf, leaving the dashboard to Statistics", async () => {
+  it("opens on its counts, today's quote and the shelf, leaving the dashboard to Statistics", async () => {
     installLibrary();
     await render();
     expect(Array.from(document.querySelectorAll("[aria-label='Library counts'] dt")).map((term) => term.textContent)).toEqual(["Works", "Quotes", "Threads"]);
@@ -1046,30 +1046,47 @@ describe("library", () => {
     expect(card?.textContent).toContain("Watched");
   });
 
-  it("spotlights the newest quote above the shelf and switches between recently quoted works", async () => {
+  it("spotlights today's quote above the shelf, with a quote of the day for each medium behind its cover", async () => {
     installLibrary();
     const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
-    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 1 } as const;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 3 } as const;
     const filmQuote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], medium: "film", text: "Next time is next time. Now is now.", location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: 9 });
     const listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) =>
-      query.sort === "newest" && !query.bookId ? { entries: [filmQuote, entry({ createdAt: 5 })], hasMore: false } : { entries: [], hasMore: false });
+      query.medium === "film" ? { entries: [filmQuote], hasMore: true } : { entries: [], hasMore: false });
     override({
       library: { listHighlights },
-      works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), film], hasMore: false }) },
+      works: {
+        list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {}, highlightCount: 2 })), film], hasMore: false }),
+        getDailyMedia: vi.fn().mockResolvedValue({ media: ["book", "film"], revision: 1 }),
+      },
     });
     await render();
-    const spotlight = document.querySelector("section[aria-label='Latest quote']");
+    const spotlight = document.querySelector("section[aria-label=\"Today's quote\"]");
+    // The day's quote leads, the same one Statistics shows.
+    expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
+    expect(spotlight?.querySelector("a[aria-label='Open this quote in Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
+    // Each other medium picks its own quote for the day: one quote, at a place fixed by the day.
+    const filmRead = listHighlights.mock.calls.map(([query]) => query as HighlightQuery).find((query) => query.medium === "film");
+    expect(filmRead).toMatchObject({ medium: "film", sort: "oldest", limit: 1 });
+    expect(filmRead!.offset).toBeGreaterThanOrEqual(0);
+    expect(filmRead!.offset).toBeLessThan(3);
+    const media = spotlight?.querySelector("[role='group'][aria-label='Quote of the day by medium']");
+    expect(Array.from(media?.querySelectorAll("button") ?? []).map((choice) => choice.getAttribute("aria-label"))).toEqual(["Book: Piranesi", "Film: Perfect Days"]);
+    await click(media?.querySelector("button[aria-label='Film: Perfect Days']"));
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
     expect(spotlight?.querySelector("a[aria-label='Open Perfect Days']")?.getAttribute("href")).toBe(`#/works/${filmId}`);
     // Where the line comes from, and what to do with it, as in the mockup.
     expect(spotlight?.querySelector("figcaption")?.textContent).toBe("1:02:15 · Hirayama");
     expect(Array.from(spotlight?.querySelectorAll("[data-spot-actions] > a, [data-spot-actions] > button") ?? []).map((action) => action.textContent)).toEqual(["Open film", "Add quote", "Add to thread"]);
-    const recent = spotlight?.querySelector("[role='group'][aria-label='Recently quoted']");
-    expect(Array.from(recent?.querySelectorAll("button") ?? []).map((choice) => choice.getAttribute("aria-label"))).toEqual(["Perfect Days", "Piranesi"]);
-    await click(recent?.querySelector("button[aria-label='Piranesi']"));
+  });
+
+  it("keeps a single medium's quote of the day without covers to switch between", async () => {
+    installLibrary();
+    override({ works: { getDailyMedia: vi.fn().mockResolvedValue({ media: ["book", "film"], revision: 1 }) } });
+    await render();
+    const spotlight = document.querySelector("section[aria-label=\"Today's quote\"]");
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
-    // It opens the book at this quote, unlike the shelf's own "Open Piranesi", so it says so.
-    expect(spotlight?.querySelector("a[aria-label='Open this quote in Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
+    expect(spotlight?.querySelector("[role='group']")).toBeNull();
   });
 
   it("washes the spotlight in its cover's art and colour once the cover resolves", async () => {
@@ -1079,7 +1096,7 @@ describe("library", () => {
       covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://piranesi", accent: "#7a4b2c" }) },
     });
     await render();
-    const spotlight = document.querySelector<HTMLElement>("section[aria-label='Latest quote']");
+    const spotlight = document.querySelector<HTMLElement>("section[aria-label=\"Today's quote\"]");
     expect(spotlight?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
     expect(spotlight?.style.getPropertyValue("--tint")).toBe("#7a4b2c");
   });
