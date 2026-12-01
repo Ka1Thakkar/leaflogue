@@ -55,6 +55,8 @@
 @media (prefers-reduced-motion: reduce) { .poster > div:first-child { transition: none; } }
 
 @media (max-width: 640px) {
+  /* Six media and three statuses: tighter tabs fit more before the row scrolls. */
+  .tabsRow :global(.ui-tab) { padding: 0 9px; }
   .books { grid-template-columns: 1fr; }
   .posters { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 14px; }
 }

@@ -39,10 +39,12 @@ export function LatestQuote({ works, version }: { readonly works: readonly Work[
   const current = recent.find(({ work }) => work.id === chosen) ?? recent[0];
   if (!current) return null;
   const { work, quote } = current;
-  const open = work.medium === "book" ? href.book(work.id, quote.id) : href.work(work.id);
+  // A book opens at this quote; other works open their page, as the shelf's poster does.
+  const atQuote = work.medium === "book";
+  const open = atQuote ? href.book(work.id, quote.id) : href.work(work.id);
   return (
     <section className={styles.spot} aria-label="Latest quote" style={artStyle(art)}>
-      <a className={styles.cover} href={open} aria-label={`Open ${work.title}`}><Cover book={work} onArt={setArt} /></a>
+      <a className={styles.cover} href={open} aria-label={atQuote ? `Open this quote in ${work.title}` : `Open ${work.title}`}><Cover book={work} onArt={setArt} /></a>
       <div className={styles.body}>
         <p className={styles.eyebrow}>
           <span className={styles.chip}>Latest quote</span>

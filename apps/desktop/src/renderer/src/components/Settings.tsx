@@ -289,7 +289,7 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
                 <label key={value} className={styles.artworkOption} data-option={value} data-current={appearance.artwork === value ? "" : undefined}>
                   <input type="radio" name="Artwork" value={value} checked={appearance.artwork === value} onChange={() => void save(appearance.themeId, appearance.mode, value)} />
                   <span className={styles.artworkPreview} aria-hidden="true"><span /><span /><span /></span>
-                  <span><strong>{title}</strong>{value === "subtle" && <span className={styles.default}>Default</span>}<small>{body}</small></span>
+                  <span><span><strong>{title}</strong>{value === "subtle" && <span className={styles.default}>Default</span>}</span><small>{body}</small></span>
                 </label>
               ))}
             </div>

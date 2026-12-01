@@ -18,6 +18,8 @@ const DESTINATIONS = [
   { name: "threads", hash: "#/threads", settled: "Your threads" },
   { name: "statistics", hash: "#/statistics", settled: "Most highlighted authors" },
   { name: "settings", hash: "#/settings", settled: "Storage locations" },
+  // A film's page: poster, details, a quote marked at a moment, related works.
+  { name: "work-film", hash: "#/works/5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", settled: "Next time is next time." },
 ] as const;
 
 async function open(page: Page, hash: string, settled: string): Promise<void> {

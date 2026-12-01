@@ -323,10 +323,10 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             })}
           </div>
           {lastPage > 0 && (
-            <nav className={sheet.pagination} aria-label="Book pages">
-              <button type="button" className="ll-button-secondary" disabled={page === 0} onClick={() => changePage(page - 1)}>Previous books</button>
-              <p className="ll-muted" role="status">Books {pageStart + 1}–{Math.min(pageStart + SHELF_PAGE_SIZE, filtered?.length ?? 0)} of {filtered?.length} · Page {page + 1} of {lastPage + 1}</p>
-              <button type="button" className="ll-button-secondary" disabled={page === lastPage} onClick={() => changePage(page + 1)}>Next books</button>
+            <nav className={sheet.pagination} aria-label="Library pages">
+              <button type="button" className="ll-button-secondary" disabled={page === 0} onClick={() => changePage(page - 1)}>Previous page</button>
+              <p className="ll-muted" role="status">{pageStart + 1}–{Math.min(pageStart + SHELF_PAGE_SIZE, filtered?.length ?? 0)} of {filtered?.length} · Page {page + 1} of {lastPage + 1}</p>
+              <button type="button" className="ll-button-secondary" disabled={page === lastPage} onClick={() => changePage(page + 1)}>Next page</button>
             </nav>
           )}
         </>

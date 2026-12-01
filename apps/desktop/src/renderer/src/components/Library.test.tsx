@@ -37,33 +37,34 @@ afterEach(() => { act(() => root.unmount()); container.remove(); delete (window 
 it('bounds rendered cards while keeping every book reachable in order', async () => {
   expect(cards()).toHaveLength(60);
   expect(cards()[0]?.textContent).toContain('Book 000');
-  expect(container.textContent).toContain('Books 1–60 of 125');
-  await click('Next books');
+  // A shelf may mix books with films and albums, so the pager names no medium.
+  expect(container.querySelector('nav[aria-label="Library pages"] [role="status"]')?.textContent).toBe('1–60 of 125 · Page 1 of 3');
+  await click('Next page');
   expect(cards()).toHaveLength(60);
   expect(cards()[0]?.textContent).toContain('Book 060');
   expect(document.activeElement).toBe(cards()[0]);
-  await click('Next books');
+  await click('Next page');
   expect(cards()).toHaveLength(5);
   expect(cards()[4]?.textContent).toContain('Book 124');
-  const next = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Next books');
+  const next = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Next page');
   expect(next?.disabled).toBe(true);
-  await click('Previous books');
+  await click('Previous page');
   expect(cards()[0]?.textContent).toContain('Book 060');
 });
 
 it('filters the whole shelf and resets to the first page rather than filtering only visible cards', async () => {
-  await click('Next books');
+  await click('Next page');
   await click('Reading 1');
   expect(cards()).toHaveLength(1);
   expect(cards()[0]?.textContent).toContain('Book 124');
-  expect(container.querySelector('nav[aria-label="Book pages"]')).toBeNull();
+  expect(container.querySelector('nav[aria-label="Library pages"]')).toBeNull();
   await click('All 125');
   expect(cards()).toHaveLength(60);
   expect(cards()[0]?.textContent).toContain('Book 000');
 });
 
 it('searches books beyond the displayed page and restores the first page when cleared', async () => {
-  await click('Next books');
+  await click('Next page');
   const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
   const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
   async function search(value: string) {

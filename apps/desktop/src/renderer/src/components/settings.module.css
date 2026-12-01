@@ -20,7 +20,8 @@
 .artwork { margin: 0; padding: 12px 14px 14px; border: 0; border-bottom: 1px solid var(--ui-line); min-width: 0; }
 .artwork > legend { float: left; width: 100%; margin-bottom: 10px; padding: 0; }
 .artwork > :global(.ui-sub) { margin-top: 10px; }
-.artworkOptions { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px; }
+/* A grid avoids floats, so it would squeeze in beside the full-width legend: start below it. */
+.artworkOptions { clear: both; display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 10px; }
 .artworkOption { position: relative; display: grid; gap: 10px; padding: 10px; border: 1px solid var(--ui-line-strong); border-radius: 8px; cursor: pointer; }
 .artworkOption:hover { border-color: var(--ui-control); }
 .artworkOption[data-current] { border-color: var(--ui-accent); box-shadow: inset 0 0 0 1px var(--ui-accent); }

@@ -979,7 +979,8 @@ describe("library", () => {
     expect(Array.from(recent?.querySelectorAll("button") ?? []).map((choice) => choice.getAttribute("aria-label"))).toEqual(["Perfect Days", "Piranesi"]);
     await click(recent?.querySelector("button[aria-label='Piranesi']"));
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
-    expect(spotlight?.querySelector("a[aria-label='Open Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
+    // It opens the book at this quote, unlike the shelf's own "Open Piranesi", so it says so.
+    expect(spotlight?.querySelector("a[aria-label='Open this quote in Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
   });
 
   it("washes the spotlight in its cover's art and colour once the cover resolves", async () => {
