@@ -121,6 +121,17 @@ function LoadedWork({ work, highlights, onWorkChanged }: {
   );
 }
 
+/** A work's few big numbers under its title: "292 passages · 17 notes". */
+export function Counts({ items }: { readonly items: readonly (readonly [label: string, value: number])[] }) {
+  return (
+    <dl className={sheet.counts} aria-label="Counts">
+      {items.map(([label, value]) => (
+        <div key={label}><dt>{label}</dt><dd>{value.toLocaleString()}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
 /** "Koji Yakusho" → "KY": a face for a name until credits carry pictures. */
 const initials = (name: string) => name.split(/\s+/u).filter(Boolean).map((part) => [...part][0]).slice(0, 2).join("").toLocaleUpperCase();
 
@@ -168,7 +179,7 @@ function linkWords(link: WorkLink, fromHere: boolean, other: Work): string {
 const RELATED_LIMIT = 50;
 
 /** Works linked to this one. Each keeps its own writing; the list only points across. */
-function RelatedWorks({ work }: { readonly work: Work }) {
+export function RelatedWorks({ work }: { readonly work: Work }) {
   const [related, setRelated] = useState<readonly { readonly link: WorkLink; readonly words: string; readonly other: Work }[]>([]);
   const [version, setVersion] = useState(0);
   useEffect(() => {

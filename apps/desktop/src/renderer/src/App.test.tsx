@@ -1088,6 +1088,23 @@ describe("library", () => {
     expect(document.querySelector<HTMLElement>('[style*="--book-accent"]')?.style.getPropertyValue("--book-accent")).toBe("rgb(235 111 146)");
   });
 
+  it("lays a book out as a film's page is: its pinned quote and counts in the hero, its reading stats folded into the side", async () => {
+    installLibrary();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    override({ works: { get: vi.fn().mockResolvedValue(piranesi) } });
+    await render(`#/library/${firstBookId}`);
+    const hero = document.querySelector("section[aria-label='About this book']");
+    expect(hero?.querySelector("h1")?.textContent).toBe("Piranesi");
+    expect(hero?.querySelector("figure[aria-label='Pinned quote']")).not.toBeNull();
+    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Passages", "Notes"]);
+    // Rankings and charts are there when wanted, not in the way.
+    expect(hero?.textContent).not.toContain("Avg length");
+    const stats = document.querySelector<HTMLDetailsElement>("details[aria-label='Reading stats']");
+    expect(stats?.open).toBe(false);
+    expect(stats?.textContent).toContain("Avg length");
+    expect(stats?.closest("[data-side]")).not.toBeNull();
+  });
+
   it("washes the book's page in its cover's art, as a film's page is", async () => {
     installLibrary();
     override({
@@ -1100,7 +1117,7 @@ describe("library", () => {
     expect(page?.querySelector("[data-art-stage]")).not.toBeNull();
   });
 
-  it("pins one of a book's passages above its passages", async () => {
+  it("pins one of a book's passages beside its title", async () => {
     installLibrary();
     const quote = entry();
     const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
@@ -1114,7 +1131,7 @@ describe("library", () => {
       },
     });
     await render(`#/library/${firstBookId}`);
-    expect(document.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
+    expect(document.querySelector("figure[aria-label='Pinned quote']")?.textContent).toContain("No pinned quote");
     await click(button("Pin to the top of this page"));
     expect(pinQuote).toHaveBeenCalledWith({ workId: firstBookId, highlightId: quote.id, expectedRevision: 1 });
     expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Every room of the House keeps its weather.");

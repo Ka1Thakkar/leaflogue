@@ -6,7 +6,7 @@ import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Archive, ArchiveRestore, Trash2, GitMerge, MoreHorizontal, Pencil, RotateCcw, StickyNote } from "../components/icons";
 import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, Highlight, HighlightId, LibraryBookStatistics, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, TagId, Work } from "@leaflogue/contracts";
-import { Bars, Panel, StatTile } from "@leaflogue/ui";
+import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
 import { href, navigate } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
@@ -18,6 +18,8 @@ import { bookPositions, bookTimeline } from "./book-charts";
 import { formatDay } from "./reading-summary";
 import styles from "./knowledge.module.css";
 import sheet from "./book.module.css";
+import layout from "./work.module.css";
+import { Counts, RelatedWorks } from "./WorkPage";
 import { useAction } from "./useAction";
 import { useCommands } from "../palette/commands";
 import { MetadataForm, ResetMetadata, resettableFields } from "./BookForms";
@@ -324,22 +326,27 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const readOnly = book.archived;
   const applyBook = (updated: Book) => setContents((current) => current ? { ...current, book: updated } : current);
   const standaloneNotes = contents.standaloneNotes;
+  const noteCount = standaloneNotes.length + contents.highlights.reduce((sum, highlight) => sum + highlight.notes.length, 0);
+  const series = book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : undefined;
   return (
     <QuotePinsProvider value={pins}>
     <div
-      className={`${styles.knowledgePage} ${styles.bookWorkspace} ${sheet.page}`}
+      className={`${styles.knowledgePage} ${styles.bookWorkspace} ${layout.page}`}
       data-book-page
       style={{ ...artStyle(art), ...(bookAccent ? { "--book-accent": bookAccent } : {}) } as CSSProperties}
     >
       <ArtStage />
-      <section className={`ui-panel ${sheet.hero}`} aria-label="About this book">
-        <div className={sheet.heroCover}><Cover book={book} onArt={showArt} /></div>
-        <div className={sheet.heroText}>
-          <span className="ui-label" data-tone={book.status === "finished" && !book.archived ? "good" : undefined}>{book.archived ? "Archived" : statusLabel(book.status)}{book.status === "finished" && book.completedOn ? ` · ${formatDate(book.completedOn)}` : ""}</span>
-          <h1 className={sheet.title}>{book.title}</h1>
-          <p className={sheet.authors}>{authorsLabel(book.authors)}{book.series ? ` · ${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : ""}</p>
-          <div className={styles.actions}>
-            {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
+      {/* The same page a film gets: the cover leads, the title stands over its art. */}
+      <section className={layout.hero} aria-label="About this book">
+        <div className={layout.heroCover}><Cover book={book} onArt={showArt} /></div>
+        <div className={layout.heroText}>
+          <p className={layout.eyebrow}>
+            <span className={layout.chip}>{book.archived ? "Archived" : statusLabel(book.status)}{book.status === "finished" && book.completedOn ? ` · ${formatDate(book.completedOn)}` : ""}</span>
+            <span>{["Book", series].filter(Boolean).join(" · ")}</span>
+          </p>
+          <h1 className={`font-reader ${layout.title}`}>{book.title}</h1>
+          {book.authors.length > 0 && <p className={layout.byline}>by <b>{authorsLabel(book.authors)}</b></p>}
+          <div className={layout.actions}>
             {!readOnly && (
               <>
                 {/* Saving announces leaflogue:annotations-changed, which refreshes this page once. */}
@@ -349,16 +356,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
                 </Dialog>
               </>
             )}
-            {!readOnly && (
-              <Dialog label="Edit metadata" title="Edit book metadata" icon={Pencil} secondary triggerRef={metadataTrigger}>
-                {(close) => <MetadataForm book={book} onClose={close} onSaved={applyBook} />}
-              </Dialog>
-            )}
-            {!readOnly && metadataSource && resettableFields(book, metadataSource).length > 0 && (
-              <Dialog label="Reset metadata field" title="Reset metadata" icon={RotateCcw} iconOnly>
-                {(close) => <ResetMetadata book={book} source={metadataSource} onClose={close} onSaved={applyBook} />}
-              </Dialog>
-            )}
+            {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
             <Menu trigger={<button type="button" className="ll-icon-button" aria-label="More book actions" title="More book actions"><MoreHorizontal size={18} aria-hidden="true" /></button>}>
 
 
@@ -379,10 +377,9 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
 
             </Menu>
           </div>
+          <Counts items={[["Passages", contents.highlights.length], ["Notes", noteCount]]} />
         </div>
-        <div className={sheet.heroTiles}>
-          <BookTiles book={book} contents={contents} statistics={statistics} activeDays={timeline?.activeDays} firstDay={timeline?.firstDay} lastDay={timeline?.lastDay} />
-        </div>
+        {pins && <PinnedQuote className={layout.pull} work={book} pins={pins} emptyHint={`Pin one of your passages and it stays here, at the top of ${book.title}.`} />}
       </section>
 
       {refreshFailed && (
@@ -392,25 +389,12 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
         </p>
       )}
 
-      {timeline && (
-        <div className={sheet.charts} data-columns={positions ? 3 : 2}>
-          <Panel title="When you highlighted" actions={<span className="ui-sub">passages per {timeline.unit}</span>} padded>
-            <Bars title={`Passages per ${timeline.unit}`} bars={timeline.bars} height={110} showValues={timeline.bars.length <= 16} unit="passage" />
-          </Panel>
-          {positions && (
-            <Panel title="Where in the book" actions={<span className="ui-sub">{positions.placed === contents.highlights.length ? "by position" : `${positions.placed} of ${contents.highlights.length} placed`}</span>} padded>
-              <Bars title="Passages by position in the book" bars={positions.bars} height={110} showValues={false} unit="passage" share />
-            </Panel>
-          )}
-          <Revisit contents={contents} />
-        </div>
-      )}
-      <div className={sheet.body}>
-        <section aria-label="Book highlights" className={sheet.passages}>
+      <div className={layout.body}>
+        <section aria-label="Book highlights" className={`ui-panel ${layout.panel} ${sheet.passages}`}>
+          <h2 className="ui-label">Your writing</h2>
           {readOnly && (
             <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and notes.</p>
           )}
-          {pins && <PinnedQuote work={book} pins={pins} />}
           {(!readOnly || standaloneNotes.length > 0) && (
             <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
               <h2 id="book-notes-title">Book notes</h2>
@@ -431,8 +415,21 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
             version={passagesVersion}
           />
         </section>
+        <div className={layout.side} data-side>
         <aside className={`ui-panel ${sheet.details}`} aria-label="Book details">
-          <div className="ui-panel-head"><h2 className="ui-label">Details</h2></div>
+          <div className="ui-panel-head">
+            <h2 className="ui-label">Details</h2>
+            {!readOnly && metadataSource && resettableFields(book, metadataSource).length > 0 && (
+              <Dialog label="Reset metadata field" title="Reset metadata" icon={RotateCcw} iconOnly>
+                {(close) => <ResetMetadata book={book} source={metadataSource} onClose={close} onSaved={applyBook} />}
+              </Dialog>
+            )}
+            {!readOnly && (
+              <Dialog label="Edit metadata" title="Edit book metadata" icon={Pencil} iconOnly triggerRef={metadataTrigger}>
+                {(close) => <MetadataForm book={book} onClose={close} onSaved={applyBook} />}
+              </Dialog>
+            )}
+          </div>
           <div className={sheet.detailsBody}>
           <dl>
             <dt>Reading status</dt>
@@ -592,6 +589,9 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
           )}
           </div>
         </aside>
+        <ReadingStats book={book} contents={contents} statistics={statistics} timeline={timeline} positions={positions} />
+        {bookWork && <RelatedWorks work={bookWork} />}
+        </div>
       </div>
       {confirmDialog}
     </div>
@@ -639,15 +639,45 @@ function BookTiles({ book, contents, statistics, activeDays, firstDay, lastDay }
   );
 }
 
-/** The first passage kept from this book, as a way back in. */
-function Revisit({ contents }: { readonly contents: BookContents }) {
+/**
+ * How this book stands in the library, folded away in the side: rankings, when
+ * and where the passages came from, and the first one kept, as a way back in.
+ */
+function ReadingStats({ book, contents, statistics, timeline, positions }: {
+  readonly book: Book;
+  readonly contents: BookContents;
+  readonly statistics?: LibraryStatistics;
+  readonly timeline?: ReturnType<typeof bookTimeline>;
+  readonly positions?: ReturnType<typeof bookPositions>;
+}) {
   const first = [...contents.highlights].sort((a, b) => (a.sourceCreatedAt ?? a.createdAt) - (b.sourceCreatedAt ?? b.createdAt))[0];
-  if (!first) return null;
-  const at = first.sourceCreatedAt ?? first.createdAt;
   return (
-    <Panel title="Revisit" padded>
-      <blockquote className={sheet.revisit}>{first.text.length > 280 ? `${first.text.slice(0, 280).trimEnd()}…` : first.text}</blockquote>
-      <a className="ui-sub" href={href.book(contents.book.id, first.id)}>{formatDate(at)} · the first passage you kept</a>
-    </Panel>
+    <details className={`ui-panel ${sheet.stats}`} aria-label="Reading stats">
+      <summary className="ui-label">Reading stats</summary>
+      <div className={sheet.statsBody}>
+        <div className={sheet.statTiles}>
+          <BookTiles book={book} contents={contents} statistics={statistics} activeDays={timeline?.activeDays} firstDay={timeline?.firstDay} lastDay={timeline?.lastDay} />
+        </div>
+        {timeline && (
+          <section aria-label="When you highlighted">
+            <h3 className="ui-label">When you highlighted <span className="ui-sub">per {timeline.unit}</span></h3>
+            <Bars title={`Passages per ${timeline.unit}`} bars={timeline.bars} height={90} showValues={timeline.bars.length <= 8} unit="passage" />
+          </section>
+        )}
+        {positions && (
+          <section aria-label="Where in the book">
+            <h3 className="ui-label">Where in the book <span className="ui-sub">{positions.placed === contents.highlights.length ? "by position" : `${positions.placed} of ${contents.highlights.length} placed`}</span></h3>
+            <Bars title="Passages by position in the book" bars={positions.bars} height={90} showValues={false} unit="passage" share />
+          </section>
+        )}
+        {first && (
+          <section aria-label="Revisit">
+            <h3 className="ui-label">Revisit</h3>
+            <blockquote className={sheet.revisit}>{first.text.length > 280 ? `${first.text.slice(0, 280).trimEnd()}…` : first.text}</blockquote>
+            <a className="ui-sub" href={href.book(contents.book.id, first.id)}>{formatDate(first.sourceCreatedAt ?? first.createdAt)} · the first passage you kept</a>
+          </section>
+        )}
+      </div>
+    </details>
   );
 }

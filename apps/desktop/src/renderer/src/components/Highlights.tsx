@@ -588,7 +588,7 @@ export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: {
 export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null> }) {
   const book = medium === "book";
   return (
-    <Dialog label={book ? "Add highlight" : "Add quote"} title={book ? "Keep a passage" : "Keep a quote"} icon={Plus} secondary {...(triggerRef ? { triggerRef } : {})}>
+    <Dialog label={book ? "Add highlight" : "Add quote"} title={book ? "Keep a passage" : "Keep a quote"} icon={Plus} {...(triggerRef ? { triggerRef } : {})}>
       {(close) => <HighlightForm bookId={bookId} medium={medium} onClose={close} onSaved={onSaved} />}
     </Dialog>
   );

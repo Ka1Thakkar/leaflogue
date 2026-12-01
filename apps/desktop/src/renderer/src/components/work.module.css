@@ -18,7 +18,18 @@
 .title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
 .byline { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
 .byline b { color: var(--ui-text); font-weight: 500; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The first action leads in the work's own colour, mixed toward the text so its label always reads. */
+.actions > :global(.ll-button) {
+  background: color-mix(in oklab, var(--work-tint) 45%, var(--ui-text));
+  border-color: transparent;
+  color: var(--ui-bg);
+}
+.actions > :global(.ll-button:hover) { background: color-mix(in oklab, var(--work-tint) 30%, var(--ui-text)); }
+.counts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 4px 0 0; }
+.counts > div { display: grid; gap: 2px; }
+.counts dd { order: -1; margin: 0; font: 600 26px/1 var(--ui-font-condensed); }
+.counts dt { color: var(--ui-dim); font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; }
 
 /* Where the pinned quote sits: beside the title, under it on narrow windows. */
 .pull { margin-bottom: 4px; }

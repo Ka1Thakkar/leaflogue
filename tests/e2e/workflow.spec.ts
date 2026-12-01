@@ -182,7 +182,8 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await confirmDialog(page, /^Merge these books\?$/u, "Merge books");
     await expect(page.getByRole("button", { name: "Merging books..." })).toHaveCount(0);
     await expect(passage(page, PORTABLE_PASSAGES.orchard)).toBeVisible();
-    await expect(page.getByRole("region", { name: "About this book" }).locator(".ui-tile").filter({ has: page.locator(".ui-label", { hasText: /^Passages$/u }) }).locator(".ui-figure")).toHaveText("3");
+    // The hero's counts: "Passages" over its number.
+    await expect(page.getByRole("region", { name: "About this book" }).getByLabel("Counts").locator("div", { hasText: /^Passages/u }).locator("dd")).toHaveText("3");
 
     await openRail(page, "Library");
     await expect(page.getByText("4 books", { exact: true })).toBeVisible();
