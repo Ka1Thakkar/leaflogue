@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
-import type { Highlight, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import type { Highlight, Note, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { href } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
-import { Pencil, Plus } from "./icons";
+import { Pencil, Plus, StickyNote } from "./icons";
+import { NoteCard, NoteForm } from "./PassageForms";
 import { WorkForm } from "./WorkForm";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
@@ -29,6 +30,15 @@ export function WorkPage({ workId }: { readonly workId: WorkId }) {
     // Leaving the page retires the request: no reply may land after that.
     return () => { active = false; };
   }, [workId, attempt]);
+  // A new quote or note anywhere re-reads the work, so its counts and notes stay true.
+  useEffect(() => {
+    let active = true;
+    const changed = () => {
+      void Promise.resolve().then(() => window.leaflogue.works.getContents(workId)).then((next) => { if (active && next) setContents(next); }, () => undefined);
+    };
+    window.addEventListener("leaflogue:annotations-changed", changed);
+    return () => { active = false; window.removeEventListener("leaflogue:annotations-changed", changed); };
+  }, [workId]);
   const work = contents?.work;
   useCrumb(work?.title);
 
@@ -55,15 +65,17 @@ export function WorkPage({ workId }: { readonly workId: WorkId }) {
     );
   }
   const replaceWork = (next: Work) => setContents((current) => current ? { ...current, work: next } : current);
-  return <LoadedWork work={work} highlights={contents.highlights} onWorkChanged={replaceWork} />;
+  return <LoadedWork work={work} highlights={contents.highlights} standaloneNotes={contents.standaloneNotes} onWorkChanged={replaceWork} />;
 }
 
-function LoadedWork({ work, highlights, onWorkChanged }: {
+function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
   readonly work: Work;
   readonly highlights: readonly Highlight[];
+  readonly standaloneNotes: readonly Note[];
   readonly onWorkChanged: (work: Work) => void;
 }) {
   const adapter = getWorkAdapter(work.medium);
+  const noteCount = standaloneNotes.length + highlights.reduce((sum, highlight) => sum + highlight.notes.length, 0);
   const statusWord = adapter.statuses.find(({ value }) => value === work.status)?.label;
   const [quotesVersion, setQuotesVersion] = useState(0);
   const pins = useWorkPins(work, highlights, onWorkChanged);
@@ -81,31 +93,35 @@ function LoadedWork({ work, highlights, onWorkChanged }: {
               <span>{[adapter.label, work.releaseYear].filter(Boolean).join(" · ")}</span>
             </p>
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
-            {work.authors.length > 0 && <p className={sheet.byline}>{adapter.creatorLabel} <b>{authorsLabel(work.authors)}</b></p>}
-            {work.medium !== "book" && (
-              <div className={sheet.actions}>
-                <Dialog label="Edit details" title={`Edit ${adapter.label.toLocaleLowerCase()} details`} icon={Pencil} secondary>
-                  {(close) => <WorkForm medium={work.medium} work={work} onClose={close} onSaved={onWorkChanged} />}
-                </Dialog>
-              </div>
-            )}
+            <Byline work={work} />
+            <div className={sheet.actions}>
+              <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => setQuotesVersion((value) => value + 1)} />
+              <Dialog label="Write a note" title={`A note on ${work.title}`} icon={StickyNote} secondary>
+                {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
+              </Dialog>
+            </div>
+            <Counts items={[["Quotes", highlights.length], ["Notes", noteCount]]} />
           </div>
           {pins && <PinnedQuote className={sheet.pull} work={work} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
             <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-quotes-heading">
-              <div className={sheet.panelHead}>
-                <h2 id="work-quotes-heading" className="ui-label">Your quotes</h2>
-                <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => setQuotesVersion((value) => value + 1)} />
-              </div>
-              <HighlightBrowser
-                bookId={work.id}
-                version={quotesVersion}
-                empty={(
-                  <Empty title="No quotes yet" level="h3">
-                    <p className="ll-muted">Keep a line from {work.title} you want to remember. Pin your favourite to the top of this page.</p>
-                  </Empty>
+              <WritingPanel
+                headingId="work-quotes-heading"
+                quoteCount={highlights.length}
+                noteCount={standaloneNotes.length}
+                notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={work.archived} onSaved={() => undefined} />)}
+                quotes={(
+                  <HighlightBrowser
+                    bookId={work.id}
+                    version={quotesVersion}
+                    empty={(
+                      <Empty title="No quotes yet" level="h3">
+                        <p className="ll-muted">Keep a line from {work.title} you want to remember. Pin your favourite to the top of this page.</p>
+                      </Empty>
+                    )}
+                  />
                 )}
               />
             </section>
@@ -118,6 +134,57 @@ function LoadedWork({ work, highlights, onWorkChanged }: {
         </div>
       </div>
     </QuotePinsProvider>
+  );
+}
+
+type WritingTab = "all" | "quotes" | "notes";
+
+/**
+ * "Your writing": a work's quotes and its notes on the whole, together or apart.
+ * The head carries the tabs; only the chosen part is mounted.
+ */
+export function WritingPanel({ headingId, quoteCount, noteCount, quotes, notes, label = "Your writing" }: {
+  readonly headingId: string;
+  readonly quoteCount: number;
+  readonly noteCount: number;
+  readonly quotes: ReactNode;
+  readonly notes: ReactNode;
+  readonly label?: string;
+}) {
+  const [tab, setTab] = useState<WritingTab>("all");
+  const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Notes", noteCount]];
+  return (
+    <>
+      <div className={sheet.panelHead}>
+        <h2 id={headingId} className="ui-label">{label}</h2>
+        <div className="ui-tabs" role="tablist" aria-label="Your writing">
+          {tabs.map(([value, name, count]) => (
+            <button key={value} type="button" role="tab" className="ui-tab" aria-selected={tab === value} onClick={() => setTab(value)}>{name} {count}</button>
+          ))}
+        </div>
+      </div>
+      {tab !== "quotes" && notes}
+      {tab !== "notes" && quotes}
+    </>
+  );
+}
+
+/** Who made the work, in its own words: "Directed by …", "Written by …", "Starring …" (the first two). */
+function Byline({ work }: { readonly work: Work }) {
+  const credits = "credits" in work.details ? work.details.credits ?? [] : [];
+  const named = (roles: RegExp, limit = 3) => credits.filter((credit) => roles.test(credit.role)).slice(0, limit).map((credit) => credit.name);
+  const lead = work.medium === "film" || work.medium === "episode" ? "Directed by" : work.medium === "show" ? "Created by" : "by";
+  const parts: (readonly [string, readonly string[]])[] = [
+    [lead, work.authors],
+    ...(work.medium === "film" || work.medium === "episode" ? [["Written by", named(/^writer$/iu)] as const] : []),
+    ...(work.medium === "film" || work.medium === "episode" || work.medium === "show" ? [["Starring", named(/cast/iu, 2)] as const] : []),
+  ];
+  const shown = parts.filter(([, names]) => names.length > 0);
+  if (shown.length === 0) return null;
+  return (
+    <p className={sheet.byline} data-byline>
+      {shown.map(([label, names]) => <span key={label}>{label} <b>{authorsLabel(names)}</b></span>)}
+    </p>
   );
 }
 
@@ -338,7 +405,14 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
   }
   return (
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-details-heading">
-      <h2 id="work-details-heading" className="ui-label">{adapter.label} details</h2>
+      <div className={sheet.panelHead}>
+        <h2 id="work-details-heading" className="ui-label">{adapter.label} details</h2>
+        {work.medium !== "book" && (
+          <Dialog label="Edit details" title={`Edit ${adapter.label.toLocaleLowerCase()} details`} icon={Pencil} iconOnly>
+            {(close) => <WorkForm medium={work.medium} work={work} onClose={close} onSaved={onWorkChanged} />}
+          </Dialog>
+        )}
+      </div>
       <dl className={sheet.details}>
         {adapter.statuses.length > 0 && work.status && (
           <>

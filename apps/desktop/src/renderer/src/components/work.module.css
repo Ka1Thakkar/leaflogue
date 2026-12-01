@@ -16,7 +16,8 @@
   letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
 }
 .title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
-.byline { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.byline { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.panelHead > :global(.ui-tabs) { border: 0; }
 .byline b { color: var(--ui-text); font-weight: 500; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* The first action leads in the work's own colour, mixed toward the text so its label always reads. */

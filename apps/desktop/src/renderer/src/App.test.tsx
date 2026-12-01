@@ -1033,8 +1033,7 @@ describe("library", () => {
     await render(`#/works/${filmId}`);
     expect(getContents).toHaveBeenCalledWith(filmId);
     expect(document.querySelector("h1")?.textContent).toBe("Perfect Days");
-    expect(document.querySelector("main")?.textContent).toContain("Director");
-    expect(document.querySelector("main")?.textContent).toContain("Wim Wenders");
+    expect(document.querySelector("main")?.textContent).toContain("Directed by Wim Wenders");
     expect(document.querySelector("nav a[aria-current='page']")?.textContent).toContain("Library");
   });
 
@@ -1358,6 +1357,39 @@ describe("work page", () => {
     override({ works: { getContents, setStatus } });
     return { getContents, setStatus };
   }
+
+  it("heads a film's page as the mockup does: who made it, what to add, and its counts", async () => {
+    installWork(film({ highlightCount: 2, details: { credits: [
+      { role: "Writer", name: "Takuma Takasaki" },
+      { role: "Cast", name: "Koji Yakusho", character: "Hirayama" },
+      { role: "Cast", name: "Tokio Emoto" },
+      { role: "Cast", name: "Arisa Nakano" },
+    ] } }));
+    await render(`#/works/${filmId}`);
+    const hero = document.querySelector("[data-work-page] section");
+    expect(Array.from(hero?.querySelectorAll("[data-byline] > span") ?? []).map((part) => part.textContent)).toEqual(["Directed by Wim Wenders", "Written by Takuma Takasaki", "Starring Koji Yakusho, Tokio Emoto"]);
+    expect(button("Add quote", hero ?? document)).toBeDefined();
+    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Quotes", "Notes"]);
+  });
+
+  it("sorts a film's writing into all, its quotes, and its notes", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
+    const note = { id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d" as NoteId, bookId: filmId, markdown: "The toilets are a quiet joke about care.", origin: "reader" as const, createdAt: 2, updatedAt: 2, revision: 1 };
+    const getContents = vi.fn().mockResolvedValue({ work: film({ highlightCount: 1 }), highlights: [quote], standaloneNotes: [note] });
+    override({ works: { getContents }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
+    await render(`#/works/${filmId}`);
+    const writing = document.querySelector("section[aria-labelledby='work-quotes-heading']");
+    const tabs = () => Array.from(writing?.querySelectorAll("[role='tablist'][aria-label='Your writing'] [role='tab']") ?? []);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 2", "Quotes 1", "Notes 1"]);
+    expect(writing?.textContent).toContain("quiet joke about care");
+    expect(writing?.textContent).toContain("Now is now.");
+    await click(tabs()[2]);
+    expect(writing?.textContent).toContain("quiet joke about care");
+    expect(writing?.textContent).not.toContain("Now is now.");
+    await click(tabs()[1]);
+    expect(writing?.textContent).not.toContain("quiet joke about care");
+    expect(writing?.textContent).toContain("Now is now.");
+  });
 
   it("changes a film's status in the film's own words", async () => {
     const { setStatus } = installWork();

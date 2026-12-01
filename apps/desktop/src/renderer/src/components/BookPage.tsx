@@ -19,7 +19,7 @@ import { formatDay } from "./reading-summary";
 import styles from "./knowledge.module.css";
 import sheet from "./book.module.css";
 import layout from "./work.module.css";
-import { Counts, RelatedWorks } from "./WorkPage";
+import { Counts, RelatedWorks, WritingPanel } from "./WorkPage";
 import { useAction } from "./useAction";
 import { useCommands } from "../palette/commands";
 import { MetadataForm, ResetMetadata, resettableFields } from "./BookForms";
@@ -345,7 +345,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
             <span>{["Book", series].filter(Boolean).join(" · ")}</span>
           </p>
           <h1 className={`font-reader ${layout.title}`}>{book.title}</h1>
-          {book.authors.length > 0 && <p className={layout.byline}>by <b>{authorsLabel(book.authors)}</b></p>}
+          {book.authors.length > 0 && <p className={layout.byline}><span>by <b>{authorsLabel(book.authors)}</b></span></p>}
           <div className={layout.actions}>
             {!readOnly && (
               <>
@@ -391,28 +391,34 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
 
       <div className={layout.body}>
         <section aria-label="Book highlights" className={`ui-panel ${layout.panel} ${sheet.passages}`}>
-          <h2 className="ui-label">Your writing</h2>
           {readOnly && (
             <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and notes.</p>
           )}
-          {(!readOnly || standaloneNotes.length > 0) && (
-            <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
-              <h2 id="book-notes-title">Book notes</h2>
-              {standaloneNotes.length === 0 ? (
-                <div className={sheet.bookNotesEmpty}>
-                  <p>Thoughts about the whole book belong here: what stayed with you, what you'd tell a friend, or how it changed your mind. They don't need a passage.</p>
-                  <button type="button" className="ll-text-button" onClick={() => addNoteTrigger.current?.click()}>
-                    <StickyNote size={16} aria-hidden="true" />Write your first book note
-                  </button>
-                </div>
-              ) : standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} />)}
-            </section>
-          )}
-          <HighlightBrowser
-            bookId={book.id}
-            focusHighlightId={focusHighlightId}
-            readOnly={readOnly}
-            version={passagesVersion}
+          <WritingPanel
+            headingId="book-writing-heading"
+            quoteCount={contents.highlights.length}
+            noteCount={standaloneNotes.length}
+            notes={(!readOnly || standaloneNotes.length > 0) && (
+              <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
+                <h2 id="book-notes-title">Book notes</h2>
+                {standaloneNotes.length === 0 ? (
+                  <div className={sheet.bookNotesEmpty}>
+                    <p>Thoughts about the whole book belong here: what stayed with you, what you'd tell a friend, or how it changed your mind. They don't need a passage.</p>
+                    <button type="button" className="ll-text-button" onClick={() => addNoteTrigger.current?.click()}>
+                      <StickyNote size={16} aria-hidden="true" />Write your first book note
+                    </button>
+                  </div>
+                ) : standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} />)}
+              </section>
+            )}
+            quotes={(
+              <HighlightBrowser
+                bookId={book.id}
+                focusHighlightId={focusHighlightId}
+                readOnly={readOnly}
+                version={passagesVersion}
+              />
+            )}
           />
         </section>
         <div className={layout.side} data-side>
