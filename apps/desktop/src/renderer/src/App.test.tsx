@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work } from "@leaflogue/contracts";
+import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { App } from "./App";
 
@@ -1391,6 +1391,44 @@ describe("work page", () => {
     expect(quotes?.textContent).not.toMatch(/book|reader/iu);
   });
 
+  it("keeps a film quote at the moment it is said, and shows when and by whom", async () => {
+    installWork();
+    let saved: HighlightListEntry[] = [];
+    const createHighlight = vi.fn().mockImplementation(async (input: NewHighlight) => {
+      saved = [entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: input.text, ...(input.location ? { location: input.location } : {}) })];
+      return saved[0];
+    });
+    override({ library: { createHighlight, listHighlights: vi.fn().mockImplementation(async () => ({ entries: saved, hasMore: false })) } });
+    await render(`#/works/${filmId}`);
+    await click(button("Add quote"));
+    const form = document.querySelector<HTMLFormElement>("dialog[open] form");
+    // The quote box is uncontrolled: set it as the browser would.
+    form!.querySelector<HTMLTextAreaElement>("[name='text']")!.value = "Next time is next time. Now is now.";
+    await type(form?.querySelector<HTMLInputElement>("[name='at']"), "1:02:15");
+    await type(form?.querySelector<HTMLInputElement>("[name='speaker']"), "Hirayama");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(createHighlight).toHaveBeenCalledWith({
+      bookId: filmId, text: "Next time is next time. Now is now.",
+      location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" },
+    });
+    expect(document.querySelector("article[aria-label='Quote from Perfect Days']")?.textContent).toContain("1:02:15 · Hirayama");
+  });
+
+  it("edits a film quote's mark from the moment it showed, and clears it when emptied", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now.", location: { version: 1, kind: "time", at: 135, speaker: "Hirayama" } });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    const updateHighlight = vi.fn().mockResolvedValue(quote);
+    override({ library: { updateHighlight, listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
+    await render(`#/works/${filmId}`);
+    await click(button("Edit quote"));
+    const form = document.querySelector<HTMLFormElement>("article[aria-label='Quote from Perfect Days'] form");
+    expect(form?.querySelector<HTMLInputElement>("[name='at']")?.value).toBe("2:15");
+    await type(form?.querySelector<HTMLInputElement>("[name='at']"), "");
+    await type(form?.querySelector<HTMLInputElement>("[name='speaker']"), "");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(updateHighlight).toHaveBeenCalledWith({ id: quote.id, bookId: filmId, text: quote.text, location: null, expectedRevision: quote.revision });
+  });
+
   it("offers no reader for a film's quotes, which have no book to open", async () => {
     const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
     installWork(film({ highlightCount: 1 }), [quote]);
@@ -1402,7 +1440,7 @@ describe("work page", () => {
       },
     });
     await render(`#/works/${filmId}`);
-    expect(document.querySelector("article[aria-label='Highlight from Perfect Days']")).not.toBeNull();
+    expect(document.querySelector("article[aria-label='Quote from Perfect Days']")).not.toBeNull();
     expect(button("Read in context")).toBeUndefined();
     await render(`#/library/${firstBookId}`);
     expect(button("Read in context")).toBeDefined();

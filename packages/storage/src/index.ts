@@ -1432,7 +1432,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     return this.readSnapshot(() => {
       const rows = this.#database.prepare(
         `SELECT highlights.id, highlights.book_id, highlights.text, highlights.colour, highlights.source_location,
-                highlights.source_created_at, highlights.created_at, highlights.updated_at,
+                highlights.location_json, highlights.source_created_at, highlights.created_at, highlights.updated_at,
                 highlights.revision, books.title AS book_title, books.authors_json, books.medium,
                 ${imported} AS imported
          FROM highlights JOIN books ON books.id = highlights.book_id
@@ -1479,7 +1479,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
           bookId: row.book_id as BookId,
           text: row.text,
           ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
+          ...(row.location_json ? { location: normalizeQuoteLocation(row.medium, JSON.parse(row.location_json)) } : {}),
+          ...(row.colour ? { colour: row.colour } : {}),
           ...(row.source_created_at !== null ? { sourceCreatedAt: row.source_created_at } : {}),
           createdAt: row.created_at,
           updatedAt: row.updated_at,

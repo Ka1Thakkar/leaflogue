@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
-import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
@@ -205,6 +205,18 @@ describe("main-process IPC security", () => {
     expect(validateAiChoice({ connectionId: "claude-local", model: "opus" })).toEqual({ connectionId: "claude-local", model: "opus" });
     for (const invalid of [null, { connectionId: "claude-local" }, { connectionId: "x y", model: "m" }, { connectionId: "a", model: "m", more: 1 }]) {
       expect(() => validateAiChoice(invalid)).toThrow(/AI choice is invalid/);
+    }
+  });
+
+  it("passes a quote's mark on as plain data, refusing anything shaped to smuggle more", () => {
+    const mark = { version: 1, kind: "time", at: 3735, speaker: "Louise" };
+    const passed = validateQuoteLocationInput(mark, false);
+    expect(passed).toEqual(mark);
+    expect(passed).not.toBe(mark);
+    expect(validateQuoteLocationInput(undefined, false)).toBeUndefined();
+    expect(validateQuoteLocationInput(null, true)).toBeNull();
+    for (const refused of [null, [], "1:02:15", { ...mark, extra: 1 }, { ...mark, speaker: { name: "Louise" } }, { ...mark, speaker: "x".repeat(1001) }, Object.create({ kind: "time" })]) {
+      expect(() => validateQuoteLocationInput(refused, false)).toThrow(/Quote location is invalid/);
     }
   });
 

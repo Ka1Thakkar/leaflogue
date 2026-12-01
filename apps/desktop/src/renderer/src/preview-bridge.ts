@@ -29,11 +29,16 @@ export function installPreviewBridge(): void {
   };
   // One work of each other medium, so the shelf shows its tabs, statuses and frames.
   const previewWorks: readonly Work[] = Object.freeze([
-    { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: {} },
+    { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: {}, highlightCount: 1 },
     { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], releaseYear: 2005, status: "reading", details: {} },
     { id: "7e6d5c4b-3a29-4180-8f7e-6d5c4b3a2918", medium: "album", title: "In a Silent Way", authors: ["Miles Davis"], releaseYear: 1969, status: "finished", details: {} },
     { id: "3c2b1a09-8f7e-4d6c-a5b4-c3d2e1f0a9b8", medium: "game", title: "Outer Wilds", authors: ["Mobius Digital"], releaseYear: 2019, status: "reading", details: {} },
-  ].map((work) => ({ ...work, archived: false, createdAt: now, updatedAt: now, revision: 1, highlightCount: 0 }) as unknown as Work));
+  ].map((work) => ({ archived: false, createdAt: now, updatedAt: now, revision: 1, highlightCount: 0, ...work }) as unknown as Work));
+  // One quote marked at the moment it is said, so the film's page shows a mark.
+  const previewWorkQuotes: readonly Highlight[] = Object.freeze([{
+    id: "1e2d3c4b-5a69-4788-9a6b-5c4d3e2f1a0b" as Highlight["id"], bookId: previewWorks[0]!.id, text: "Next time is next time. Now is now.",
+    location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: now, updatedAt: now, revision: 1, notes: [],
+  }]);
   let targetBook: Book = {
     id: "ad97b895-7fd8-46af-8de1-c12b1ca284af" as never,
     title: "Jonathan Strange & Mr Norrell",
@@ -233,6 +238,12 @@ export function installPreviewBridge(): void {
           : undefined,
         getBookContents: async (id: Book["id"]) => deletedBooks.has(id) ? undefined : id === previewBook.id ? previewContents : id === targetBook.id ? { book: targetBook, highlights: [], standaloneNotes: [] } : undefined,
         listHighlights: async (query: HighlightQuery) => {
+          const work = previewWorks.find(({ id }) => id === query.bookId);
+          if (work) {
+            const entries = previewWorkQuotes.filter(({ bookId }) => bookId === work.id)
+              .map((quote) => ({ ...quote, bookTitle: work.title, authors: work.authors, medium: work.medium, imported: false, tagIds: [] }));
+            return { entries, hasMore: false };
+          }
           const needle = query.search?.toLocaleLowerCase() ?? "";
           const entries = [previewContents]
             .filter(({ book }) => !book.archived && (!query.bookId || query.bookId === book.id))
@@ -563,7 +574,7 @@ export function installPreviewBridge(): void {
         getContents: async (id: string) => {
           if (id === previewBook.id) return { ...previewContents, work: { ...previewBook, medium: "book", details: {} } };
           const work = previewWorks.find((candidate) => candidate.id === id);
-          return work ? { work, highlights: [], standaloneNotes: [] } : undefined;
+          return work ? { work, highlights: previewWorkQuotes.filter(({ bookId }) => bookId === work.id), standaloneNotes: [] } : undefined;
         },
         create: async () => { throw new Error("The preview cannot add works"); },
         updateMetadata: async () => { throw new Error("The preview cannot edit works"); },

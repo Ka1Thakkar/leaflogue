@@ -97,7 +97,7 @@ function LoadedWork({ work, highlights, onWorkChanged }: {
             <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-quotes-heading">
               <div className={sheet.panelHead}>
                 <h2 id="work-quotes-heading" className="ui-label">Your quotes</h2>
-                <AddHighlight bookId={work.id} onSaved={() => setQuotesVersion((value) => value + 1)} />
+                <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => setQuotesVersion((value) => value + 1)} />
               </div>
               <HighlightBrowser
                 bookId={work.id}

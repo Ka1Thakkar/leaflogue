@@ -28,6 +28,16 @@ describe("local works", () => {
     expect(shared.map(({ bookTitle }) => bookTitle)).toEqual(["Story of Your Life"]);
     expect("medium" in shared[0]!).toBe(false);
   });
+
+  it("lists each quote with the moment or scene it was marked at", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const location = { version: 1, kind: "time", at: 3735, speaker: "Louise" } as const;
+    library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilisation.", location });
+    library.createHighlight({ bookId: film.id, text: "Unmarked." });
+    const marks = Object.fromEntries(library.listHighlights({ bookId: film.id }).entries.map((quote) => [quote.text, quote.location]));
+    expect(marks).toEqual({ "Language is the foundation of civilisation.": location, "Unmarked.": undefined });
+  });
 });
 
 it("stores symmetric links once and enforces episode containment without merging writing", () => {

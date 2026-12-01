@@ -1,5 +1,5 @@
 import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
-import type { AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
+import type { AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
@@ -296,6 +296,30 @@ export function validateAiConnectionId(value: unknown): string {
 export function validateNoteOrigin(value: unknown): "reader" | "ai" {
   if (value !== "reader" && value !== "ai") throw new Error("Note origin is invalid");
   return value;
+}
+
+const QUOTE_LOCATION_KEYS = new Set(["version", "kind", "at", "page", "speaker", "scene", "chapter", "character"]);
+
+/**
+ * A quote's mark crosses as a fresh, flat copy of known keys holding short
+ * strings or finite numbers. Storage checks it against the work's medium,
+ * which only it knows. Null (clear the mark) is allowed only on an edit.
+ */
+export function validateQuoteLocationInput(value: unknown, clearable: true): QuoteLocation | null | undefined;
+export function validateQuoteLocationInput(value: unknown, clearable: false): QuoteLocation | undefined;
+export function validateQuoteLocationInput(value: unknown, clearable: boolean): QuoteLocation | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null && clearable) return null;
+  if (typeof value !== "object" || value === null || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) {
+    throw new Error("Quote location is invalid");
+  }
+  const copy: Record<string, string | number> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const fits = typeof entry === "number" ? Number.isFinite(entry) : typeof entry === "string" && entry.length <= 1_000;
+    if (!QUOTE_LOCATION_KEYS.has(key) || !fits) throw new Error("Quote location is invalid");
+    copy[key] = entry as string | number;
+  }
+  return copy as unknown as QuoteLocation;
 }
 
 function threadRecord(value: unknown): Record<string, unknown> {

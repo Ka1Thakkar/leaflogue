@@ -8,7 +8,8 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useContext, useDeferredValue, useEffect, useId, useRef, useState, type RefObject, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
-import type { Book, BookId, HighlightId, HighlightListEntry, HighlightQuery, LibraryStatistics, Tag, TagId } from "@leaflogue/contracts";
+import type { Book, BookId, HighlightId, HighlightListEntry, HighlightQuery, LibraryStatistics, Tag, TagId, WorkMedium } from "@leaflogue/contracts";
+import { describeQuoteLocation } from "./quote-location";
 import { Bars, Facet, Panel, StatTile, TitleRow } from "@leaflogue/ui";
 import { href } from "../router";
 import { aiAvailable } from "../palette/actions";
@@ -81,7 +82,7 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
       id={`highlight-${highlight.id}`}
       className={styles.annotation}
       style={{ "--passage-colour": highlightInk } as CSSProperties}
-      aria-label={`Highlight from ${highlight.bookTitle}`}
+      aria-label={`${highlight.medium ? "Quote" : "Highlight"} from ${highlight.bookTitle}`}
       onFocus={() => setActiveId?.(highlight.id)}
       // The passage a link opened, e.g. from Today's highlight: marked so the eye lands on it.
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
@@ -91,11 +92,12 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
         <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
           {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
+        {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
         <span>{highlight.text.length.toLocaleString()} chars</span>
       </div>
-      {deleted && !error && <p role="status" className="ll-muted">Highlight deleted.</p>}
+      {deleted && !error && <p role="status" className="ll-muted">{highlight.medium ? "Quote" : "Highlight"} deleted.</p>}
       {editing ? (
-        <HighlightForm bookId={highlight.bookId} highlight={highlight} onClose={() => setEditing(false)} onSaved={refreshList} />
+        <HighlightForm bookId={highlight.bookId} {...(highlight.medium ? { medium: highlight.medium } : {})} highlight={highlight} onClose={() => setEditing(false)} onSaved={refreshList} />
       ) : (
         <div className={styles.record}>
           <div className={styles.passage}>
@@ -583,10 +585,11 @@ export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: {
   );
 }
 
-export function AddHighlight({ bookId, onSaved, triggerRef }: { readonly bookId: BookId; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null> }) {
+export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null> }) {
+  const book = medium === "book";
   return (
-    <Dialog label="Add highlight" title="Keep a passage" icon={Plus} secondary {...(triggerRef ? { triggerRef } : {})}>
-      {(close) => <HighlightForm bookId={bookId} onClose={close} onSaved={onSaved} />}
+    <Dialog label={book ? "Add highlight" : "Add quote"} title={book ? "Keep a passage" : "Keep a quote"} icon={Plus} secondary {...(triggerRef ? { triggerRef } : {})}>
+      {(close) => <HighlightForm bookId={bookId} medium={medium} onClose={close} onSaved={onSaved} />}
     </Dialog>
   );
 }

@@ -214,7 +214,7 @@ import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
 import { explainPassageDisclosure, explainPassageRequest, generateAiText, type CompanionInput, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, parseCompanionAnswer, validateCompanionInput, parseExplanation } from "@leaflogue/ai";
-import { readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
@@ -1226,10 +1226,12 @@ function validateNewHighlight(value: unknown): NewHighlight {
   const input = annotationRecord(value);
   const sourceLocation = optionalTextField(input, "sourceLocation", 2_000);
   const noteMarkdown = optionalNoteField(input, "noteMarkdown");
+  const location = validateQuoteLocationInput(input.location, false);
   return {
     bookId: uuidField(input, "bookId") as BookId,
     text: textField(input, "text", 100_000),
     ...(sourceLocation ? { sourceLocation } : {}),
+    ...(location ? { location } : {}),
     ...(input.colour !== undefined ? { colour: normalizeHighlightColour(input.colour) } : {}),
     ...(noteMarkdown ? { noteMarkdown } : {}),
   };
@@ -1238,11 +1240,13 @@ function validateNewHighlight(value: unknown): NewHighlight {
 function validateUpdateHighlight(value: unknown): UpdateHighlight {
   const input = annotationRecord(value);
   const sourceLocation = optionalTextField(input, "sourceLocation", 2_000);
+  const location = validateQuoteLocationInput(input.location, true);
   return {
     id: uuidField(input, "id") as HighlightId,
     bookId: uuidField(input, "bookId") as BookId,
     text: textField(input, "text", 100_000),
     ...(sourceLocation ? { sourceLocation } : {}),
+    ...(location !== undefined ? { location } : {}),
     ...(input.colour !== undefined ? { colour: normalizeHighlightColour(input.colour) } : {}),
     expectedRevision: revisionField(input),
   };

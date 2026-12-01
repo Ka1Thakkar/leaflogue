@@ -37,8 +37,17 @@ Artwork** sets how strongly.
 - **Status** uses the words that fit: a film is **Want to watch** or
   **Watched**, an album is **Listening** or **Listened**, and a game is
   **Playing** or **Finished**. Change it in the details panel.
-- **Your quotes** holds the lines you kept. Choose **Add highlight** to keep a
-  new one.
+- **Your quotes** holds the lines you kept. Choose **Add quote** to keep a
+  new one, and mark where it comes from if you like:
+  - For a film or an episode, choose **Time** and enter the moment it's said,
+    like `2:15` or `1:02:15`, and who says it. Or choose **Scene** and name the
+    scene and the character.
+  - For a song, enter the moment and who sings it.
+  - For a show, enter the scene. For an album, enter the track. For a game,
+    enter the scene or level.
+
+  The mark shows next to the quote. To change or remove it, edit the quote and
+  change or empty the fields.
 - **Pinned quote.** Choose the pin on any quote to keep it at the top of the
   page. Choose the pin again, or **Unpin**, to take it down. Books can have a
   pinned quote too.

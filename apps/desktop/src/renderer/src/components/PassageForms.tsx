@@ -1,17 +1,21 @@
 import { useState } from "react";
 import { Pencil, Trash2 } from "../components/icons";
-import type { BookId, HighlightId, HighlightListEntry, Note } from "@leaflogue/contracts";
+import type { BookId, HighlightId, HighlightListEntry, Note, WorkMedium } from "@leaflogue/contracts";
 import { useConfirm } from "./Confirm";
+import { markKinds, QuoteLocationFields, readQuoteLocation } from "./quote-location";
 import { InlineError, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
 
 export function HighlightForm({
   bookId,
+  medium = "book",
   highlight,
   onClose,
   onSaved,
 }: {
   readonly bookId: BookId;
+  /** Films, songs and games mark where a quote comes from; books keep their own page text. */
+  readonly medium?: WorkMedium;
   readonly highlight?: HighlightListEntry;
   readonly onClose: () => void;
   readonly onSaved: () => Promise<void> | void;
@@ -19,6 +23,8 @@ export function HighlightForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [committed, setCommitted] = useState(false);
+  const marked = markKinds(medium).length > 0;
+  const noun = medium === "book" ? "passage" : "quote";
   return (
     <form
       className={styles.form}
@@ -28,6 +34,11 @@ export function HighlightForm({
         const form = new FormData(event.currentTarget);
         const text = String(form.get("text") ?? "");
         const note = String(form.get("note") ?? "").trim();
+        const mark = marked ? readQuoteLocation(form, medium) : {};
+        if (mark.error) {
+          setError(mark.error);
+          return;
+        }
         setPending(true);
         setError("");
         try {
@@ -37,19 +48,22 @@ export function HighlightForm({
               bookId,
               text,
               ...(highlight.sourceLocation ? { sourceLocation: highlight.sourceLocation } : {}),
+              // Null clears a mark the person emptied; books leave theirs untouched.
+              ...(marked ? { location: mark.location ?? null } : {}),
               expectedRevision: highlight.revision,
             });
           } else {
             await window.leaflogue.library.createHighlight({
               bookId,
               text,
+              ...(mark.location ? { location: mark.location } : {}),
               ...(note ? { noteMarkdown: note } : {}),
             });
           }
         } catch {
           setError(highlight
-            ? "This passage changed before it could be saved. Close this form and try again."
-            : "The passage could not be saved. Check its text, then try again.");
+            ? `This ${noun} changed before it could be saved. Close this form and try again.`
+            : `The ${noun} could not be saved. Check its text, then try again.`);
           setPending(false);
           return;
         }
@@ -59,7 +73,7 @@ export function HighlightForm({
           await onSaved();
           onClose();
         } catch {
-          setError("The passage was saved, but this view could not refresh. Close and reopen it to see the committed change.");
+          setError(`The ${noun} was saved, but this view could not refresh. Close and reopen it to see the committed change.`);
         } finally {
           setPending(false);
         }
@@ -70,6 +84,7 @@ export function HighlightForm({
           Quote
           <textarea autoFocus className="ll-field font-reader" name="text" rows={7} required maxLength={100_000} defaultValue={highlight?.text} />
         </label>
+        <QuoteLocationFields medium={medium} location={highlight?.location} />
         {!highlight && (
           <label className="ll-label">
             Note
@@ -79,7 +94,7 @@ export function HighlightForm({
       </fieldset>
       <InlineError>{error}</InlineError>
       <div className={styles.actions}>
-        <button className="ll-button" disabled={pending || committed}>{pending ? "Saving…" : committed ? "Saved" : highlight ? "Save changes" : "Add highlight"}</button>
+        <button className="ll-button" disabled={pending || committed}>{pending ? "Saving…" : committed ? "Saved" : highlight ? "Save changes" : medium === "book" ? "Add highlight" : "Add quote"}</button>
         <button type="button" className="ll-button-secondary" disabled={pending} onClick={onClose}>{committed ? "Close" : "Cancel"}</button>
       </div>
     </form>
