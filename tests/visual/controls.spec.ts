@@ -37,7 +37,7 @@ test("custom selects support keyboard dismissal, typeahead, and empty filter val
 });
 
 test("select options stay in the native dialog's top layer", async ({ page }) => {
-  await page.goto("/#/library");
+  await page.goto("/#/statistics");
   await page.getByRole("button", { name: "Customise", exact: true }).click();
   await page.getByRole("button", { name: "New widget", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New widget" });

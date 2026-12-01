@@ -2,7 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { HighlightListEntry, ResolvedCoverImage, Work, WorkId } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { href } from "../router";
-import { artStyle, authorsLabel, Cover } from "./shared";
+import { artStyle, authorsLabel, Cover, Dialog } from "./shared";
+import { AddHighlight } from "./Highlights";
+import { HighlightThreads } from "./PassageActions";
+import { describeQuoteLocation } from "./quote-location";
+import { Network } from "./icons";
 import styles from "./latest-quote.module.css";
 
 /** How far back to look for distinct works, and how many of them to offer. */
@@ -50,8 +54,18 @@ export function LatestQuote({ works, version }: { readonly works: readonly Work[
           <span className={styles.chip}>Latest quote</span>
           <span>{work.title} · {getWorkAdapter(work.medium).label}</span>
         </p>
-        <blockquote className={`font-reader ${styles.quote}`}>{quote.text}</blockquote>
-        <p className={styles.cite}>{authorsLabel(work.authors)}</p>
+        <figure className={styles.figure}>
+          <blockquote className={`font-reader ${styles.quote}`}>{quote.text}</blockquote>
+          {/* Where the line comes from when it was marked; who made the work otherwise. */}
+          <figcaption className={styles.cite}>{quote.location ? describeQuoteLocation(quote.location) : authorsLabel(work.authors)}</figcaption>
+        </figure>
+        <div className={styles.actions} data-spot-actions>
+          <a className="ll-button" href={work.medium === "book" ? href.book(work.id) : href.work(work.id)}>Open {getWorkAdapter(work.medium).label.toLocaleLowerCase()}</a>
+          <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
+          <Dialog label="Add to thread" title="Thematic threads" icon={Network} secondary>
+            {(close) => <HighlightThreads highlight={quote} onClose={close} />}
+          </Dialog>
+        </div>
       </div>
       {recent.length > 1 && (
         <div className={styles.recent} role="group" aria-label="Recently quoted">

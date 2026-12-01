@@ -28,7 +28,7 @@ Windows and Linux), and start typing. One list finds:
 
 The page you're on adds its own actions too. On a book's page you can mark it
 finished, add a highlight, edit its details, or add it to a collection; on the
-library and Statistics pages, **Customise this page**. If you've turned on
+Statistics page, **Customise this page**. If you've turned on
 [AI](/ai/gemini/), a passage you've selected offers **Explain this passage**.
 
 Before you type anything, the list starts with what you opened or ran lately.
@@ -66,7 +66,8 @@ controls are listed in [Read an EPUB](/library/epub/#turn-pages-and-change-the-d
 
 ## Edit book details
 
-Open a book and choose **Edit metadata**. The **Series** field suggests names already in your library as you type. Choose a suggestion, enter a new name, or clear the field to remove the series.
+Open a book and choose **Edit metadata**, the pencil at the top of its
+**Details** panel. The **Series** field suggests names already in your library as you type. Choose a suggestion, enter a new name, or clear the field to remove the series.
 
 ## Keyboard shortcuts
 

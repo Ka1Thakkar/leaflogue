@@ -59,8 +59,8 @@ your library; it does not contain your saved keys or settings.
 ## Make the space yours
 
 - Choose a theme and light, dark, or system appearance in **Settings**.
-- Choose **Customise** on Library or Statistics to
-  [arrange your dashboards](/library/dashboards/).
+- Choose **Customise** on Statistics to
+  [arrange your statistics](/library/dashboards/).
 - Add optional [AI explanations](/ai/gemini/) or [sync](/sync/overview/)
   when you want them. Both require your own provider or service configuration.
 
@@ -70,4 +70,4 @@ For the full navigation guide, see [Search and keyboard shortcuts](/start/naviga
 
 <div id="arrange-your-overview"></div>
 
-For layout controls, see [Arrange your dashboards](/library/dashboards/).
+For layout controls, see [Arrange your statistics](/library/dashboards/).

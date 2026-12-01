@@ -52,6 +52,11 @@ it('bounds rendered cards while keeping every book reachable in order', async ()
   expect(cards()[0]?.textContent).toContain('Book 060');
 });
 
+it('names a books-only shelf\'s statuses in a book\'s own words, as its covers do', async () => {
+  const tabs = Array.from(container.querySelectorAll('[role="tablist"][aria-label="Status"] [role="tab"]')).map((tab) => tab.textContent);
+  expect(tabs).toEqual(['All 125', 'Reading 1', 'Want to read 124']);
+});
+
 it('filters the whole shelf and resets to the first page rather than filtering only visible cards', async () => {
   await click('Next page');
   await click('Reading 1');

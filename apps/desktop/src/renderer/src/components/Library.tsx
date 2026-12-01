@@ -7,9 +7,7 @@ import { getWorkAdapter } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
-import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
 import { authorsLabel, countOf, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, statusLabel } from "./shared";
-import { readingSummary } from "./reading-summary";
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
@@ -161,18 +159,17 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const mediumCounts = WORK_MEDIA
     .map((medium) => [medium, matching?.filter((work) => work.medium === medium).length ?? 0] as const)
     .filter(([medium, count]) => count > 0 || medium === mediumTab);
-  const showMediumTabs = new Set(books?.map(({ medium }) => medium)).size > 1 || mediumTab !== "all";
+  const media = new Set(books?.map(({ medium }) => medium));
+  const showMediumTabs = media.size > 1 || mediumTab !== "all";
+  // A shelf of one medium speaks its words ("Want to read"), as its covers do.
+  const wordsFor: MediumTab = mediumTab !== "all" ? mediumTab : media.size === 1 ? [...media][0]! : "all";
   const chooseMedium = (medium: MediumTab) => { setMediumTab(medium); setStatusTab("all"); };
   const perBook = useMemo(() => new Map<BookId, LibraryBookStatistics>(statistics?.books.map((entry) => [entry.bookId, entry]) ?? []), [statistics]);
-  const summary = statistics && shelf === "active" && statistics.totals.highlights > 0 ? readingSummary(statistics) : undefined;
-  const dashboard = useDashboard("library");
-  const showDashboard = shelf === "active" && statistics !== undefined && statistics.totals.highlights > 0;
   const addTrigger = useRef<HTMLButtonElement>(null);
   const collectionsTrigger = useRef<HTMLButtonElement>(null);
   const tagsTrigger = useRef<HTMLButtonElement>(null);
   addToLibraryRequests.useReceiver(() => addTrigger.current?.click());
-  useCommands(dashboard.editing ? [] : [
-    ...(showDashboard && dashboard.layout ? [{ id: "page.customise", title: "Customise this page", subtitle: "Arrange the library's widgets", keywords: "dashboard widgets layout", icon: "layout" as const, run: dashboard.start }] : []),
+  useCommands([
     { id: "library.collections", title: "Manage collections", icon: "folder", run: () => collectionsTrigger.current?.click() },
     { id: "library.tags", title: "Manage tags", icon: "tag", run: () => tagsTrigger.current?.click() },
     { id: "library.archived", title: shelf === "archived" ? "Show active books" : "Show archived books", icon: "archive", run: () => setShelf(shelf === "archived" ? "active" : "archived") },
@@ -194,8 +191,9 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           </ul>
         </div>
       )}
-      {showMediumTabs && (
-        <div className={sheet.tabsRow}>
+      {/* One row: a mixed shelf's medium tabs with its status beside the layout, or a single medium's status tabs. */}
+      <div className={sheet.tabsRow}>
+        {showMediumTabs ? (
           <div className="ui-tabs" role="tablist" aria-label="Medium">
             {([["all", matching?.length ?? 0] as const, ...mediumCounts]).map(([medium, count]) => (
               <button key={medium} type="button" role="tab" className="ui-tab" aria-selected={mediumTab === medium} onClick={() => chooseMedium(medium)}>
@@ -203,16 +201,22 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
               </button>
             ))}
           </div>
-        </div>
-      )}
-      <div className={sheet.tabsRow}>
-        <div className="ui-tabs" role="tablist" aria-label="Status">
-          {([["all", inMedium?.length ?? 0] as const, ...statusCounts]).map(([status, count]) => (
-            <button key={status} type="button" role="tab" className="ui-tab" aria-selected={statusTab === status} onClick={() => setStatusTab(status)}>
-              {status === "all" ? "All" : statusWord(status, mediumTab)} {count}
-            </button>
-          ))}
-        </div>
+        ) : (
+          <div className="ui-tabs" role="tablist" aria-label="Status">
+            {([["all", inMedium?.length ?? 0] as const, ...statusCounts]).map(([status, count]) => (
+              <button key={status} type="button" role="tab" className="ui-tab" aria-selected={statusTab === status} onClick={() => setStatusTab(status)}>
+                {status === "all" ? "All" : statusWord(status, wordsFor)} {count}
+              </button>
+            ))}
+          </div>
+        )}
+        {showMediumTabs && (
+          <Select className={`ll-field ${sheet.statusSelect}`} aria-label="Status" value={statusTab} onValueChange={(value) => setStatusTab(value as StatusTab)}>
+            {([["all", inMedium?.length ?? 0] as const, ...statusCounts]).map(([status, count]) => (
+              <SelectItem key={status} value={status}>{status === "all" ? "All" : statusWord(status, mediumTab)} {count}</SelectItem>
+            ))}
+          </Select>
+        )}
         <div className={sheet.layout} role="group" aria-label="Layout">
           {(["covers", "cards"] as const).map((option) => (
             <button key={option} type="button" aria-pressed={layout === option} onClick={() => setLayout(option)}>
@@ -301,7 +305,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                   <div>
                     <h2>{book.title}</h2>
                     <p className="ui-sub">{authorsLabel(book.authors)}</p>
-                    <p className={sheet.status}>{workCaption(book)}</p>
+                    <p className={sheet.status}>{[workCaption(book), book.highlightCount > 0 ? countOf(book.highlightCount, "quote") : undefined].filter(Boolean).join(" · ")}</p>
                   </div>
                 </a>
               );
@@ -339,29 +343,30 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       <div className={sheet.page}>
       <TitleRow
         title={shelf === "archived" ? "Archived books" : "Your library"}
-        meta={summary ? `${summary.range} · ${countOf(statistics!.totals.books, "book")}` : books ? countOf(books.length, "book") : undefined}
+        meta={books && (
+          <dl className={sheet.counts} aria-label="Library counts">
+            <div><dt>Works</dt><dd>{books.length.toLocaleString()}</dd></div>
+            <div><dt>Quotes</dt><dd>{books.reduce((sum, work) => sum + work.highlightCount, 0).toLocaleString()}</dd></div>
+            {statistics && <div><dt>Threads</dt><dd>{statistics.totals.threads.toLocaleString()}</dd></div>}
+          </dl>
+        )}
         actions={(
           <>
-            {!dashboard.editing && (
-              <>
-                <Dialog label="Add to library" title="Add to your library" icon={Plus} triggerRef={addTrigger}>
-                  {(close) => <AddToLibrary onClose={close} />}
-                </Dialog>
-                <Dialog label="Collections" title="Manage collections" icon={Folder} secondary triggerRef={collectionsTrigger}>
-                  {(close) => <CollectionManager onClose={close} onChanged={refresh} />}
-                </Dialog>
-                <Dialog label="Tags" title="Manage tags" icon={Tags} secondary triggerRef={tagsTrigger}>
-                  {(close) => <TagManager onClose={close} onChanged={refresh} />}
-                </Dialog>
-                <ImportTrigger className="ll-button-secondary">Import</ImportTrigger>
-              </>
-            )}
-            {showDashboard && <DashboardControls state={dashboard} />}
+            <Dialog label="Add to library" title="Add to your library" icon={Plus} triggerRef={addTrigger}>
+              {(close) => <AddToLibrary onClose={close} />}
+            </Dialog>
+            <Dialog label="Collections" title="Manage collections" icon={Folder} secondary triggerRef={collectionsTrigger}>
+              {(close) => <CollectionManager onClose={close} onChanged={refresh} />}
+            </Dialog>
+            <Dialog label="Tags" title="Manage tags" icon={Tags} secondary triggerRef={tagsTrigger}>
+              {(close) => <TagManager onClose={close} onChanged={refresh} />}
+            </Dialog>
+            <ImportTrigger className="ll-button-secondary">Import</ImportTrigger>
           </>
         )}
       />
       {shelf === "active" && books && <LatestQuote works={books} version={version} />}
-      {showDashboard && statistics ? <Dashboard state={dashboard} statistics={statistics} {...(summary ? { summary } : {})} shelf={shelfSection} /> : shelfSection}
+      {shelfSection}
       <ExportLibrary />
       </div>
     </div>

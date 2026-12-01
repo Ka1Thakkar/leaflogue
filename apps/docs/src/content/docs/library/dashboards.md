@@ -1,24 +1,21 @@
 ---
-title: Arrange your dashboards
-description: Choose, move, and resize the widgets on Library and Statistics.
+title: Arrange your statistics
+description: Choose, move, and resize the widgets on the Statistics page.
 ---
 
 ## Arrange your overview
 
-The overview on the library page and the Statistics page are both made of
-widgets: the small number cards along the top and the panels below them. To
-change what you see, choose **Customise** at the top of the page. Then:
+Your library opens on its covers: a few counts beside its title, your latest
+quote, then your shelf. The numbers and charts live on the **Statistics**
+page, made of widgets: the small number cards along the top and the panels
+below them, including **Today's highlight**. To change what you see, choose
+**Customise** at the top of the page. Then:
 
 - **Drag** a widget to move it, or use its arrows.
 - **Choose a width** for a panel: a third, half, two thirds, or the whole row.
 - **Tall** makes a panel two rows high, so two shorter panels stack beside it.
-- **Your books** (library only) is a bar standing for your list of books.
-  Move it like a widget: anything placed after it shows below your books
-  rather than above them.
 - **×** takes a widget off the page. Anything not on the page is listed at the
-  top; choose it to add it back. Any widget can go on either page, so you
-  could put Today's highlight on Statistics, or the weekday chart in your
-  library.
+  top; choose it to add it back.
 
 To count something none of these widgets show, choose **New widget** and
 [build your own](/widgets/custom-widgets/), or add a ready-made one from the
@@ -27,11 +24,11 @@ feature.)
 
 Choose **Done** to keep your changes, or **Cancel** (or <kbd>Esc</kbd>) to
 leave the page as it was. **Default layout** puts back the original
-arrangement. Each page keeps its own layout. In the desktop app it's kept in
+arrangement. In the desktop app the layout is kept in
 your settings file on this computer; in the [web app](/web/overview/) it's
 kept with your account, so it follows you to any browser.
 
-Some widgets aren't on either page to begin with. You can add them whenever you like:
+Some widgets aren't on the page to begin with. You can add them whenever you like:
 
 - **On this day**: passages you highlighted on today's date in earlier years.
 - **Currently reading**: the books you're reading, and when you last

@@ -55,6 +55,11 @@
   -webkit-line-clamp: 5;
 }
 .cite { margin: 0; padding-left: 21px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.figure { display: grid; gap: 12px; margin: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 21px; }
+/* Open leads in the cover's colour, mixed toward the text so its label always reads. */
+.actions > :global(.ll-button):first-child { background: color-mix(in oklab, var(--spot-tint) 45%, var(--ui-text)); border-color: transparent; color: var(--ui-bg); }
+.actions > :global(.ll-button):not(:first-child) { background: transparent; border-color: var(--ui-control); color: var(--ui-text); }
 .recent { display: grid; gap: 10px; align-self: stretch; align-content: center; }
 .recent button { width: 40px; padding: 0; border: 0; background: none; opacity: 0.55; cursor: pointer; transition: opacity 0.2s, transform 0.2s; }
 .recent button:hover { opacity: 0.9; }

@@ -944,6 +944,14 @@ describe("library", () => {
     expect(titles()).toEqual(["Piranesi"]);
   });
 
+  it("opens on its counts, the latest quote and the shelf, leaving the dashboard to Statistics", async () => {
+    installLibrary();
+    await render();
+    expect(Array.from(document.querySelectorAll("[aria-label='Library counts'] dt")).map((term) => term.textContent)).toEqual(["Works", "Quotes", "Threads"]);
+    expect(button("Customise")).toBeUndefined();
+    expect(document.querySelector("main")?.textContent).not.toContain("Today's highlight");
+  });
+
   it("shelves every medium together, with medium tabs and each medium's own status words", async () => {
     installLibrary();
     const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
@@ -954,7 +962,11 @@ describe("library", () => {
     expect(tabs("Medium").map((tab) => tab.textContent)).toEqual(["All 3", "Books 2", "Films 1"]);
     await click(tabs("Medium").find((tab) => tab.textContent === "Films 1"));
     expect(Array.from(document.querySelectorAll("a[aria-label^='Open '] h2")).map((heading) => heading.textContent)).toEqual(["Perfect Days"]);
-    expect(tabs("Status").map((tab) => tab.textContent)).toEqual(["All 1", "Watched 1"]);
+    // One row: the medium tabs, then the status in this medium's words beside the layout.
+    expect(tabs("Status")).toEqual([]);
+    await act(async () => { labelledSelect("Status")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await tick(); await tick(); });
+    expect(Array.from(document.querySelectorAll("[role='option']")).map((option) => option.textContent?.replace("✓", ""))).toEqual(["All 1", "Watched 1"]);
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await tick(); });
     const card = document.querySelector("a[aria-label='Open Perfect Days']");
     expect(card?.getAttribute("href")).toBe(`#/works/${filmId}`);
     expect(card?.textContent).toContain("Watched");
@@ -964,7 +976,7 @@ describe("library", () => {
     installLibrary();
     const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
     const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 1 } as const;
-    const filmQuote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], text: "Next time is next time. Now is now.", createdAt: 9 });
+    const filmQuote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], medium: "film", text: "Next time is next time. Now is now.", location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: 9 });
     const listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) =>
       query.sort === "newest" && !query.bookId ? { entries: [filmQuote, entry({ createdAt: 5 })], hasMore: false } : { entries: [], hasMore: false });
     override({
@@ -975,6 +987,9 @@ describe("library", () => {
     const spotlight = document.querySelector("section[aria-label='Latest quote']");
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
     expect(spotlight?.querySelector("a[aria-label='Open Perfect Days']")?.getAttribute("href")).toBe(`#/works/${filmId}`);
+    // Where the line comes from, and what to do with it, as in the mockup.
+    expect(spotlight?.querySelector("figcaption")?.textContent).toBe("1:02:15 · Hirayama");
+    expect(Array.from(spotlight?.querySelectorAll("[data-spot-actions] > a, [data-spot-actions] > button") ?? []).map((action) => action.textContent)).toEqual(["Open film", "Add quote", "Add to thread"]);
     const recent = spotlight?.querySelector("[role='group'][aria-label='Recently quoted']");
     expect(Array.from(recent?.querySelectorAll("button") ?? []).map((choice) => choice.getAttribute("aria-label"))).toEqual(["Perfect Days", "Piranesi"]);
     await click(recent?.querySelector("button[aria-label='Piranesi']"));
@@ -1023,9 +1038,9 @@ describe("library", () => {
     expect(document.querySelector("nav a[aria-current='page']")?.textContent).toContain("Library");
   });
 
-  it("pins today's highlight inside the library and asks for another only on request", async () => {
+  it("keeps today's highlight on Statistics and asks for another only on request", async () => {
     const { ensure } = installLibrary();
-    await render();
+    await render("#/statistics");
     const daily = document.querySelector("[aria-labelledby='daily-heading']");
     expect(daily?.textContent).toContain("Every room of the House keeps its weather.");
     expect(daily?.querySelector("a[aria-label='Open book']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
@@ -2112,7 +2127,7 @@ describe("threads", () => {
     await render("#/threads");
     expect(document.body.textContent).toContain("could not open your threads");
     expect(document.body.textContent).not.toContain("Opening your threads");
-    await visit("#/library");
+    await visit("#/statistics");
     expect(document.body.textContent).toContain("Today's highlight could not be chosen");
     expect(document.body.textContent).not.toContain("Preparing today's passage");
   });
@@ -2171,13 +2186,13 @@ describe("customising a dashboard", () => {
     await click(button("Customise"));
     await click(button("Remove By weekday"));
     expect(document.body.textContent).not.toContain("Passages by weekday");
-    await click(button("Notes"));
+    await click(button("Recently kept"));
     await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Highlights by month width']"), "full");
     await click(button("Done"));
     const [dashboard, layout] = save.mock.calls[0] as [string, { widget: string; width?: string }[]];
     expect(dashboard).toBe("statistics");
     expect(layout.map(({ widget }) => widget)).not.toContain("weekdays");
-    expect(layout.findIndex(({ widget }) => widget === "notes")).toBe(6);
+    expect(layout.at(-1)?.widget).toBe("recent");
     expect(layout.find(({ widget }) => widget === "months")).toEqual({ widget: "months", width: "full" });
     expect(button("Customise")).toBeDefined();
   });
@@ -2215,20 +2230,6 @@ describe("customising a dashboard", () => {
     for (const title of ["Currently reading", "Time of day", "Recently kept", "Pick back up", "On this day"]) {
       expect(button(title)).toBeDefined();
     }
-  });
-
-  it("shows widgets placed after the books below them on the library page", async () => {
-    const save = vi.fn().mockImplementation(async (dashboard: string, layout: unknown) => ({ [dashboard]: layout }));
-    override({ dashboards: { describe: vi.fn().mockResolvedValue({ library: [{ widget: "passages" }, { widget: "shelf" }, { widget: "lengths" }] }), save } });
-    await render("#/library");
-    const shelf = [...document.querySelectorAll("h2")].find((heading) => heading.textContent === "A place for what stays with you.")!;
-    const lengths = [...document.querySelectorAll("h2")].find((heading) => heading.textContent === "Passage length")!;
-    expect(shelf.compareDocumentPosition(lengths) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await click(button("Customise"));
-    expect(document.body.textContent).not.toContain("A place for what stays with you.");
-    await click(button("Move your books later"));
-    await click(button("Done"));
-    expect(save).toHaveBeenCalledWith("library", [{ widget: "passages" }, { widget: "lengths" }, { widget: "shelf" }]);
   });
 
   it("puts the edit back with Cancel", async () => {

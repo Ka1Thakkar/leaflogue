@@ -25,10 +25,12 @@ export const DEFAULT_LAYOUTS: Readonly<Record<DashboardId, Layout>> = {
     { widget: "series", width: "half" }, { widget: "daily", width: "half" },
     { widget: DASHBOARD_SHELF },
   ],
+  // Statistics also holds what the library's front page used to: notes, series and today's highlight.
   statistics: [
-    { widget: "passages" }, { widget: "books" }, { widget: "finished" },
+    { widget: "passages" }, { widget: "notes" }, { widget: "books" }, { widget: "finished" },
     { widget: "active-days" }, { widget: "longest-run" }, { widget: "busiest-day" },
     { widget: "activity", width: "full" },
+    { widget: "daily", width: "half" }, { widget: "series", width: "half" },
     { widget: "months" }, { widget: "weekdays" }, { widget: "coverage" },
     { widget: "top-authors", tall: true }, { widget: "top-books", tall: true },
     { widget: "lengths" }, { widget: "finished-years" },
