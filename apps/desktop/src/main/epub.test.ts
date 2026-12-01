@@ -57,6 +57,12 @@ describe("local EPUB reader", () => {
     expect(result.chapters[0]!.text).toBe("First chapter\n\nOne & two.\n\nThree.");
     expect(JSON.stringify(result)).not.toMatch(/evil|tracker|onclick/u);
   });
+  it("opens a book whose manifest names a file with a stray percent sign", async () => {
+    const opf = files["OPS/book.opf"] as string;
+    const odd = opf.replace("<manifest>", '<manifest><item id="art" href="images/100%.jpg" media-type="image/jpeg"/>');
+    const result = await parseEpub(zip({ ...files, "OPS/book.opf": odd }));
+    expect(result.chapters).toHaveLength(2);
+  });
   it("rejects entities, malformed XML, encryption, traversal and oversized content", async () => {
     expect(() => epubText('<!DOCTYPE html [<!ENTITY x SYSTEM "file:///etc/passwd">]><html><body>&x;</body></html>')).toThrow();
     expect(() => epubText("<html><body><p>Broken</html>")).toThrow();

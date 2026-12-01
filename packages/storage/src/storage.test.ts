@@ -3204,6 +3204,50 @@ describe("importing on a second synced installation", () => {
   };
   const source = { id: "11111111-1111-4111-8111-111111111111", name: "My Kobo" };
   const laptopSource = { id: "22222222-2222-4222-8222-222222222222", name: "My Kobo on laptop" };
+  it("calls a match confident only on shared passages, an earlier import or the ISBN, never on title and author alone", () => {
+    using library = new LocalLibrary(":memory:");
+    library.createBook({ title: "The Glass Orchard", authors: ["Imogen Vale"] });
+    expect(library.reviewImportBooks(document, "kobo")).toMatchObject([{ confident: false }]);
+    using withIsbn = new LocalLibrary(":memory:");
+    withIsbn.createBook({ title: "The Glass Orchard", authors: ["Imogen Vale"], isbn13: "9780306406157" });
+    const isbnDocument = { ...document, books: [{ ...document.books[0]!, isbn13: "9780306406157" }] };
+    expect(withIsbn.reviewImportBooks(isbnDocument, "kobo")).toMatchObject([{ confident: true }]);
+  });
+
+  it("keeps a reflection the reader deleted or rewrote on the first computer when the laptop imports the same file", () => {
+    const twoMarks = { ...document, annotations: [
+      document.annotations[0]!,
+      { providerRecordId: "kobo-mark-2", bookProviderRecordId: document.books[0]!.providerRecordId, text: "The glass remembered the frost.", location: "/chapter/2", createdAt: 1700000001000, note: "Second Kobo note." },
+    ] };
+    const first = new LocalLibrary(":memory:"), laptop = new LocalLibrary(":memory:");
+    try {
+      first.importDocument({ document: twoMarks, source, provider: "kobo", fileName: "KoboReader.sqlite", warnings: [] });
+      laptop.bootstrapSync({ generation: 1, afterSequence: 0 });
+      let sequence = 0;
+      const syncToLaptop = () => {
+        const pending = first.resolvePendingSyncChanges().changes;
+        for (const { change } of pending) {
+          laptop.applyIncomingSyncedChange({ change, sequence: sequence + 1, expectedCursor: { generation: 1, afterSequence: sequence }, nextCursor: { generation: 1, afterSequence: ++sequence } });
+        }
+        const entries = pending.flatMap((resolved) => resolved.entries);
+        first.acknowledgeSyncChanges(entries, { operationIds: entries.map((entry) => `${entry.deviceId}:${entry.sequence}`) });
+      };
+      // The laptop learns of the import, then of the reader's later changes.
+      syncToLaptop();
+      const book = first.listBooks()[0]!;
+      const [deleted, rewritten] = first.getBookContents(book.id)!.highlights.map((highlight) => highlight.notes[0]!);
+      first.deleteNote({ id: deleted!.id, bookId: book.id, expectedRevision: deleted!.revision });
+      first.updateNote({ id: rewritten!.id, bookId: book.id, expectedRevision: rewritten!.revision, markdown: "My own words now." });
+      syncToLaptop();
+      const before = laptop.getBookContents(book.id)!;
+      const receipt = laptop.importDocument({ document: twoMarks, source: laptopSource, provider: "kobo", fileName: "KoboReader.sqlite", warnings: [], bookSelections: [{ providerRecordId: document.books[0]!.providerRecordId, bookId: book.id }] });
+      expect(receipt).toMatchObject({ highlightsCreated: 0, notesCreated: 0 });
+      const after = laptop.getBookContents(book.id)!;
+      expect(after.highlights.flatMap((highlight) => highlight.notes.map((note) => note.markdown)).sort()).toEqual(["My own words now."]);
+      expect(after).toEqual(before);
+    } finally { first.close(); laptop.close(); }
+  });
+
   it("reattaches reviewed synced books and exact annotations without changing their IDs or notes", () => {
     const first = new LocalLibrary(":memory:"), laptop = new LocalLibrary(":memory:");
     try {
@@ -3219,7 +3263,7 @@ describe("importing on a second synced installation", () => {
       const book = laptop.listBooks()[0]!;
       const original = laptop.getBookContents(book.id)!;
       const review = laptop.reviewImportBooks(document, "kobo");
-      expect(review).toMatchObject([{ providerRecordId: document.books[0]!.providerRecordId, candidates: [{ bookId: book.id }], links: [] }]);
+      expect(review).toMatchObject([{ providerRecordId: document.books[0]!.providerRecordId, candidates: [{ bookId: book.id }], links: [], confident: true }]);
       const input = { document, source: laptopSource, provider: "kobo" as const, fileName: "KoboReader.sqlite", warnings: [], bookSelections: [{ providerRecordId: document.books[0]!.providerRecordId, bookId: book.id }] };
       expect(laptop.importDocument(input)).toMatchObject({ booksCreated: 0, booksReused: 1, highlightsCreated: 0, notesCreated: 0 });
       expect(laptop.listBooks()).toHaveLength(1);

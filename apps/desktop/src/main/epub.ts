@@ -162,14 +162,19 @@ export async function parseEpub(bytes: Buffer): Promise<ReaderDocument> {
   });
   if (files.has("META-INF/encryption.xml")) unmaskFonts(files, get("META-INF/encryption.xml"), identifiers.get(uniqueIdentifier) ?? [...identifiers.values()][0] ?? "");
   if (!spine.length || spine.length > 1000) throw new Error("EPUB has no supported reading order.");
-  const media = new Map([...manifest.values()].map((item) => [posix.normalize(posix.join(posix.dirname(packagePath), decodeURIComponent(item.href.split("#")[0]!))), item.media]));
-  const budget: EpubFormatBudget = { bytes: 0, embedded: new Map(), sheets: new Set() };
+  // A manifest href that isn't valid percent-encoding names no file we can read;
+  // it is skipped rather than failing the whole book over one unused image.
+  const pathOf = (href: string): string | undefined => {
+    try { return posix.normalize(posix.join(posix.dirname(packagePath), decodeURIComponent(href.split("#")[0]!))); } catch { return undefined; }
+  };
+  const media = new Map([...manifest.values()].flatMap((item) => { const path = pathOf(item.href); return path ? [[path, item.media] as const] : []; }));
+  const budget: EpubFormatBudget = { bytes: 0, embedded: new Map(), sheets: new Set(), linked: new Set() };
   const chapters = spine.map((id, index) => {
     const item = manifest.get(id);
     if (!item || item.media !== "application/xhtml+xml") throw new Error("Only text EPUB chapters are supported yet.");
-    const path = posix.normalize(posix.join(posix.dirname(packagePath), decodeURIComponent(item.href.split("#")[0]!)));
-    if (path.startsWith("../") || path.startsWith("/") || item.href.includes(":")) throw new Error("EPUB chapter path is invalid.");
-    const formatted = formatEpubChapter(get(path), path, files, media, budget);
+    const path = pathOf(item.href);
+    if (!path || path.startsWith("../") || path.startsWith("/") || item.href.includes(":")) throw new Error("EPUB chapter path is invalid.");
+    const formatted = formatEpubChapter(get(path), path, files, media, budget, `article[data-chapter="${index}"]`);
     return { id: path, title: formatted.text.split("\n")[0]?.slice(0, 120) || `Chapter ${index + 1}`, ...formatted };
   });
   return { format: "epub", sha256: createHash("sha256").update(bytes).digest("hex"), chapters, position: { chapter: 0, paragraph: 0 } };

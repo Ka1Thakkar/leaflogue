@@ -2224,6 +2224,24 @@ describe("imports", () => {
     expect(dialog?.querySelector("a[href='#/import/conflicts']")?.textContent).toContain("1 conflicting version saved for review");
     expect(document.querySelector("section[aria-label='Import notifications']")?.textContent).toContain("KoboReader.sqlite");
   });
+
+  it("asks before merging into a book that matches on title and author alone, but chooses one that shares passages", async () => {
+    const pending = (confident: boolean) => ({
+      token: "0f7b7f76-5ba7-4b59-8f0d-4c1a5f8c2c1b", fileName: "KoboReader.sqlite", provider: "kobo", sourceProfiles: [],
+      newSourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c", suggestedSourceName: "Kobo — KoboReader",
+      preview: { document: { formatVersion: 1, books: [{ providerRecordId: "book", title: "Piranesi", authors: ["Susanna Clarke"] }], annotations: [] }, warnings: [] },
+      bookMatches: [{ providerRecordId: "book", candidates: [{ bookId: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], archived: false }], links: [], confident }],
+    });
+    const chooseFile = vi.fn().mockResolvedValueOnce(pending(false)).mockResolvedValueOnce(pending(true));
+    override({ imports: { chooseFile, commit: vi.fn() } });
+    await render("#/import");
+    const main = document.querySelector("main")!;
+    await click(button("Choose file", main));
+    // Another edition or a translation can share a title and an author.
+    expect(button("Import highlights and reflections", main)?.disabled).toBe(true);
+    await click(button("Choose a different file", main));
+    expect(button("Import highlights and reflections", main)?.disabled).toBe(false);
+  });
 });
 
 describe("statistics", () => {

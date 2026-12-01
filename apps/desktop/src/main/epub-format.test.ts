@@ -19,6 +19,34 @@ describe("formatted EPUB chapters", () => {
     expect(result.styles).toContain("data:font/woff2;base64,");
     expect(result.text).toBe("Title\n\nA quiet book.\n\nOne");
   });
+  it("counts text in nested divs once, as the innermost blocks that hold it", () => {
+    const result = formatEpubChapter("<html><body><div><div>First words.</div><div>Second words.</div></div></body></html>", "OPS/chapter.xhtml", new Map(), new Map(), { bytes: 0 });
+    // Each quote must have one place in the edition, or imported highlights cannot be matched.
+    expect(result.paragraphs).toEqual(["First words.", "Second words."]);
+    expect(result.text).toBe("First words.\n\nSecond words.");
+    // A chapter of bare text in its body is still one paragraph.
+    expect(formatEpubChapter("<html><body>Only words.</body></html>", "OPS/c.xhtml", new Map(), new Map(), { bytes: 0 }).paragraphs).toEqual(["Only words."]);
+  });
+  it("keeps a chapter's own style rules to that chapter, so a title page can't restyle the book", () => {
+    const result = formatEpubChapter('<html><head><style>p { text-align: center } body, html { margin: 2em } @font-face { font-family: T; src: url(data:,) }</style></head><body><p>Title</p></body></html>', "OPS/title.xhtml", new Map(), new Map(), { bytes: 0 }, 'article[data-chapter="0"]');
+    expect(result.styles).toContain('article[data-chapter="0"] p');
+    expect(result.styles).toMatch(/article\[data-chapter="0"\], article\[data-chapter="0"\] \{|article\[data-chapter="0"\],\s*article\[data-chapter="0"\]/u);
+    expect(result.styles).toContain("@font-face");
+    expect(result.styles).not.toMatch(/(^|\})\s*p \{/u);
+  });
+  it("counts a shared stylesheet's fonts once across many chapters", () => {
+    const files = new Map([
+      ["OPS/book.css", Buffer.from("@font-face { font-family: Book; src: url(book.woff2) } p { color: black }")],
+      ["OPS/book.woff2", Buffer.alloc(600 * 1024, 1)],
+    ]);
+    const media = new Map([["OPS/book.woff2", "font/woff2"], ["OPS/book.css", "text/css"]]);
+    const budget = { bytes: 0, embedded: new Map<string, string>(), sheets: new Set<string>(), linked: new Set<string>() };
+    const chapter = '<html><head><link rel="stylesheet" href="book.css"/></head><body><p>Words.</p></body></html>';
+    const outputs = Array.from({ length: 60 }, (_, index) => formatEpubChapter(chapter, `OPS/c${index}.xhtml`, files, media, budget));
+    expect(budget.bytes).toBeLessThan(1024 * 1024);
+    // The stylesheet is emitted with the first chapter only.
+    expect(outputs.filter(({ styles }) => styles.includes("font-family")).length).toBe(1);
+  });
   it("removes active markup and blocks external and escaping resource references", () => {
     const result = formatEpubChapter('<html><head><style>p{background:url(https://example.com/track)}</style></head><body><p onclick="evil()">Safe<script>evil()</script></p><iframe src="https://example.com"/><img src="../../outside" onerror="evil()"/><a href="javascript:evil()">link</a></body></html>', "OPS/chapter.xhtml", new Map(), new Map(), { bytes: 0 });
     expect(result.html).not.toMatch(/script|iframe|onclick|onerror|evil/u);

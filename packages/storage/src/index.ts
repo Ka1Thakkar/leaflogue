@@ -2004,9 +2004,12 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       const authors = new Set(incoming.authors.map(normalizeBookText));
       const isbn = incoming.isbn13 ? normalizeIsbn13(incoming.isbn13) : undefined;
       const candidates = new Map<BookId, Book>();
+      let isbnMatch = false;
       for (const book of [...(isbn ? byIsbn.get(isbn) ?? [] : []), ...(byTitle.get(normalizeBookText(incoming.title)) ?? [])]) {
         if (isbn && book.isbn13 && isbn !== book.isbn13) continue;
-        if (!(isbn && isbn === book.isbn13) && (!authors.size || !book.authors.some((author) => authors.has(normalizeBookText(author))))) continue;
+        const sameIsbn = Boolean(isbn && isbn === book.isbn13);
+        if (!sameIsbn && (!authors.size || !book.authors.some((author) => authors.has(normalizeBookText(author))))) continue;
+        isbnMatch ||= sameIsbn;
         candidates.set(book.id, book);
       }
       const passageMatches = new Set<BookId>();
@@ -2016,7 +2019,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         for (const id of passageMatches) candidates.set(id, all.get(id)!);
       }
       for (const link of links) candidates.set(link.bookId, all.get(link.bookId)!);
-      return candidates.size ? [{ providerRecordId: incoming.providerRecordId, links, candidates: [...candidates.values()].slice(0, 20).map(({ id, title, authors, archived }) => ({ bookId: id, title, authors, archived })) }] : [];
+      const confident = passageMatches.size > 0 || links.length > 0 || isbnMatch;
+      return candidates.size ? [{ providerRecordId: incoming.providerRecordId, links, confident, candidates: [...candidates.values()].slice(0, 20).map(({ id, title, authors, archived }) => ({ bookId: id, title, authors, archived })) }] : [];
     });
   }
 
@@ -2196,7 +2200,12 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
             const notes = importedNoteBody(incoming.note) ? this.#database.prepare(
               "SELECT id FROM notes WHERE book_id=? AND highlight_id=? AND markdown=? AND origin='import' AND deleted=0 LIMIT 2",
             ).all(bookId, match.id, importedNoteBody(incoming.note)!) as { id: string }[] : [];
-            const attachedNoteId = notes.length === 1 && !adoptedNotes.has(notes[0]!.id) ? notes[0]!.id : match.deleted ? null : this.#reconcileImportedNote(bookId, match.id, null, incoming.note, now, receipt);
+            // A highlight that has ever had a reflection here (kept, rewritten, which
+            // makes it the reader's own, or deleted) has the reader's answer already:
+            // the import must not bring the source's text back as a new one.
+            const handled = this.#database.prepare("SELECT 1 FROM notes WHERE book_id=? AND highlight_id=? LIMIT 1").get(bookId, match.id) !== undefined;
+            const attachedNoteId = notes.length === 1 && !adoptedNotes.has(notes[0]!.id) ? notes[0]!.id
+              : match.deleted || handled ? null : this.#reconcileImportedNote(bookId, match.id, null, incoming.note, now, receipt);
             if (attachedNoteId) adoptedNotes.add(attachedNoteId);
             this.#insertSourceAnnotation(sourceId, incoming.providerRecordId, match.id, null, attachedNoteId, incomingFingerprint, incoming, now);
             if (match.source_location !== (incoming.location ?? null)) this.#database.prepare("UPDATE source_annotations SET detached=1 WHERE source_id=? AND provider_record_id=?").run(sourceId, incoming.providerRecordId);

@@ -69,11 +69,14 @@ export function ContextPanelToggle() {
   </button>;
 }
 
+/** The panel's width until the reader drags it; the same whether or not storage is available. */
+const DEFAULT_WIDTH = 360;
+
 function initialWidth() {
   try {
     const saved = Number(localStorage.getItem("leaflogue.context-width.v2"));
-    return Number.isFinite(saved) && saved >= 300 && saved <= 640 ? saved : 360;
-  } catch { return 440; }
+    return Number.isFinite(saved) && saved >= 300 && saved <= 640 ? saved : DEFAULT_WIDTH;
+  } catch { return DEFAULT_WIDTH; }
 }
 
 /** The open work, for its cover and art; undefined until read or when it cannot be. */

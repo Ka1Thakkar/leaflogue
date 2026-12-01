@@ -70,6 +70,15 @@ describe("desktop PostgreSQL sync service", () => {
     library.close();
   });
 
+  it("carries on when only the progress count fails", async () => {
+    const library = new LocalLibrary(":memory:");
+    // The outbox count is for the status line; a busy or closing database there must not fail the run.
+    vi.spyOn(library, "countPendingSyncChanges").mockImplementation(() => { throw new Error("database is locked"); });
+    const service = createDesktopSyncService({ getLibrary: () => library, readConfig: () => undefined, createPostgresClient: vi.fn(), onProgress: vi.fn() });
+    await expect(service.run()).resolves.toMatchObject({ status: "failed", problem: { phase: "connect", kind: "configuration" } });
+    library.close();
+  });
+
   it.each([
     ["older", "DELETE FROM leaflogue.schema_migrations WHERE version = (SELECT max(version) FROM leaflogue.schema_migrations)"],
     ["newer", "INSERT INTO leaflogue.schema_migrations (version) VALUES (99)"],

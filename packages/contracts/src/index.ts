@@ -1222,6 +1222,12 @@ export interface ImportBookMatch {
   readonly providerRecordId: string;
   readonly candidates: readonly { readonly bookId: BookId; readonly title: string; readonly authors: readonly string[]; readonly archived: boolean }[];
   readonly links: readonly { readonly sourceId: string; readonly bookId: BookId }[];
+  /**
+   * The match rests on shared passages, an earlier import of this book, or its
+   * ISBN. Title and author alone are not enough: an edition or translation can
+   * share both, so such a match is only offered, never chosen for the reader.
+   */
+  readonly confident: boolean;
 }
 export interface ImportBookSelection { readonly providerRecordId: string; readonly bookId: BookId | null }
 

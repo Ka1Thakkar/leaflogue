@@ -95,7 +95,7 @@ export function ImportTool({ history, onImported }: {
           : await window.leaflogue.imports.chooseReader(from.id);
       if (next) {
         setPending(next);
-        setBookSelections(Object.fromEntries((next.bookMatches ?? []).map((match) => [match.providerRecordId, match.candidates.length === 1 ? match.candidates[0]!.bookId : "review"])));
+        setBookSelections(Object.fromEntries((next.bookMatches ?? []).map((match) => [match.providerRecordId, match.candidates.length === 1 && match.confident ? match.candidates[0]!.bookId : "review"])));
         setSourceId(next.suggestedSourceId ?? (next.sourceProfiles.length === 1 ? next.sourceProfiles[0]!.id : next.sourceProfiles.length > 1 ? "review" : ""));
         setSourceName(next.suggestedSourceName);
         setStage("");

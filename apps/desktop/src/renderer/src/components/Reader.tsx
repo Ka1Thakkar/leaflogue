@@ -86,6 +86,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [error, setError] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const readerSection = useRef<HTMLElement>(null);
   const anchor = useRef<Position>({ chapter: 0, paragraph: 0 });
   const pageRef = useRef(0);
   const countRef = useRef(1);
@@ -509,7 +510,11 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       else if (action === "last") { if (pdf) showPdf(countRef.current - 1); else showPage(book.chapters.length - 1, Infinity); }
       else turnBy(action === "next" ? 1 : -1);
     };
-    window.addEventListener("keydown", key, true); doc.addEventListener("keydown", key, true);
+    // Keys pressed in the page beside the reader (scrolling Highlights with
+    // PageDown, say) are that page's; in the app window the reader takes only
+    // keys pressed on its own controls. Inside its pages, every key is its own.
+    const appKey = (event: KeyboardEvent) => { if (readerSection.current?.contains(event.target as Node)) key(event); };
+    window.addEventListener("keydown", appKey, true); doc.addEventListener("keydown", key, true);
     let accumulated = 0; let lastTurn = 0; let lastEvent = 0;
     const wheel = (event: WheelEvent) => {
       if (!visible() || event.ctrlKey || event.metaKey || (pdf && geometry.current.pdfZoom !== "page")) return;
@@ -571,7 +576,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     };
     doc.addEventListener("selectionchange", selectionChanged);
     doc.addEventListener("wheel", wheel, { passive: false }); doc.addEventListener("click", click); doc.addEventListener("mouseup", selection); doc.addEventListener("keyup", selection);
-    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); observer.disconnect(); window.removeEventListener("keydown", key, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
+    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); observer.disconnect(); window.removeEventListener("keydown", appKey, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
   }, [book, opened, loaded]);
 
   // Typography first, then layout: each runs only for the preferences it uses.
@@ -687,7 +692,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     catch (failure) { setError(describeOpenFailure(failure).detail || "The book file could not be linked."); } finally { setBusy(false); }
   }
   if (!window.leaflogue.reader) return null;
-  return <section className={styles.reader} aria-label={book?.format === "article" ? "Local article reader" : book?.format === "pdf" ? "Local PDF reader" : "Local EPUB reader"}>
+  return <section ref={readerSection} className={styles.reader} aria-label={book?.format === "article" ? "Local article reader" : book?.format === "pdf" ? "Local PDF reader" : "Local EPUB reader"}>
     {confirmDialog}
     {!book && openFailure && <div role="group" aria-label="Book file problem" className={styles.failure}>
       <InlineError>{openFailure.kind === "unknown" ? "This book file could not be opened." : FAILURES[openFailure.kind]}</InlineError>

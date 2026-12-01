@@ -173,6 +173,19 @@ describe("one chapter on the page at a time", () => {
     expect(shownChapters()).toEqual([0]);
     expect(progress().page).toBe(1);
   });
+  it("leaves keys pressed in the page beside it alone, turning only for keys pressed in the reader", async () => {
+    await renderPaged(long);
+    // Someone scrolling the Highlights page beside the reader with PageDown or Space.
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    for (const key of ["PageDown", " ", "ArrowRight", "End"]) {
+      await act(async () => { outside.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); await tick(); });
+    }
+    expect(progress().page).toBe(1);
+    outside.remove();
+    await press("ArrowRight");
+    expect(progress().page).toBe(2);
+  });
   it("moves the book-wide page forward one page at a time while the total settles", async () => {
     await renderPaged(long);
     const seen = [progress()];
