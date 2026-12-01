@@ -42,6 +42,8 @@
 .panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .panelHead > h2 { white-space: nowrap; }
 
+/* A rare action at the foot of a panel: present, never loud. */
+.quietAction { justify-self: start; color: var(--ui-dim); font-size: var(--ui-text-sm); }
 .details { display: grid; gap: 4px; margin: 0; font-size: var(--ui-text-sm); }
 .details dt { margin-top: 10px; font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
 .details dt:first-child { margin-top: 0; }

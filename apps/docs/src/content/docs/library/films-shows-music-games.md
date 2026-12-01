@@ -59,6 +59,10 @@ Artwork** sets how strongly.
 - **Credits** lists everyone you added, grouped by role.
 - **Edit details**, the pencil in the details panel, changes anything you
   entered when you added it.
+- **Change medium**, at the foot of the details panel, fixes something added
+  as the wrong kind of thing, such as a film entered as a book. It keeps the
+  title, creators, quotes and reflections, and tells you first what the new
+  medium can't keep (a running time, a quote's time mark, a book file's link).
 
 ## Related works
 

@@ -20,6 +20,7 @@ import styles from "./knowledge.module.css";
 import sheet from "./book.module.css";
 import layout from "./work.module.css";
 import { Counts, RelatedWorks, WritingPanel } from "./WorkPage";
+import { ChangeMedium } from "./ChangeMedium";
 import { useAction } from "./useAction";
 import { useCommands } from "../palette/commands";
 import { MetadataForm, ResetMetadata, resettableFields } from "./BookForms";
@@ -592,6 +593,11 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
                 </form>
               )}
             </details>
+          )}
+          {bookWork && !readOnly && (
+            <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${layout.quietAction}`}>
+              {(close) => <ChangeMedium work={bookWork} onClose={close} />}
+            </Dialog>
           )}
           </div>
         </aside>

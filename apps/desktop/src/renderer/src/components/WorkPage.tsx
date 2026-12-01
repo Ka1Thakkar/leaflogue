@@ -6,6 +6,7 @@ import { href } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { Pencil, Plus, StickyNote } from "./icons";
 import { NoteCard, NoteForm } from "./PassageForms";
+import { ChangeMedium } from "./ChangeMedium";
 import { WorkForm } from "./WorkForm";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
@@ -426,6 +427,9 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
         )}
       </dl>
       <InlineError>{error}</InlineError>
+      <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${sheet.quietAction}`}>
+        {(close) => <ChangeMedium work={work} onClose={close} onChanged={onWorkChanged} />}
+      </Dialog>
     </section>
   );
 }

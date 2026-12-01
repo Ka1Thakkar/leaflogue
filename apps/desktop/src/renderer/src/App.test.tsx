@@ -1421,6 +1421,30 @@ describe("work page", () => {
     expect(createNote).toHaveBeenCalledWith({ bookId: filmId, markdown: "A film about the gift of routine." });
   });
 
+  it("changes a film into a show after saying what that clears, and opens it", async () => {
+    installWork(film({ details: { durationSeconds: 7440 } }));
+    const quoteId = "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId;
+    const previewMediumChange = vi.fn().mockResolvedValue({
+      work: film({ details: { durationSeconds: 7440 } }), medium: "show", clearedFields: ["durationSeconds"], clearedQuoteLocations: [quoteId],
+      removedLinkIds: [], resetsStatus: true, requiresReaderDetach: false, detachedImportSourceIds: [], confirmationToken: "token-1",
+    });
+    const show = { ...film(), medium: "show", status: "unread", revision: 2 } as unknown as Work;
+    const changeMedium = vi.fn().mockResolvedValue({ work: show, requiresReaderDetach: false });
+    override({ works: { previewMediumChange, changeMedium } });
+    await render(`#/works/${filmId}`);
+    await click(button("Change medium"));
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    await choose(labelledSelect("New medium"), "show");
+    expect(previewMediumChange).toHaveBeenCalledWith(filmId, "show");
+    expect(dialog?.textContent).toContain("Its running time is cleared");
+    expect(dialog?.textContent).toContain("1 quote loses its mark");
+    expect(dialog?.textContent).toContain("Its status goes back to");
+    await click(button("Change to show", dialog ?? document));
+    expect(changeMedium).toHaveBeenCalledWith({ id: filmId, medium: "show", expectedRevision: 1, confirmationToken: "token-1" });
+    expect(window.location.hash).toBe(`#/works/${filmId}`);
+    expect(document.querySelector("[data-work-page] p")?.textContent).toContain("Show");
+  });
+
   it("changes a film's status in the film's own words", async () => {
     const { setStatus } = installWork();
     await render(`#/works/${filmId}`);
