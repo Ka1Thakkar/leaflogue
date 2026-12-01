@@ -15,9 +15,10 @@ import sheet from "./library.module.css";
 import { AddToLibrary } from "./AddToLibrary";
 import { LatestQuote } from "./LatestQuote";
 import { listAllWorks } from "./works-list";
+import { listAllWorkLinks } from "./work-links";
+import { orderShelf, shelfPlacements, type ShelfPlacement, type ShelfSort } from "./shelf-order";
 import { CollectionManager, TagManager } from "./Organization";
 
-type Sort = "series" | "recent" | "title" | "author" | "highlights";
 type StatusTab = "all" | ReadingStatus;
 type MediumTab = "all" | WorkMedium;
 const SHELF_PAGE_SIZE = 60;
@@ -51,22 +52,6 @@ function workCaption(work: Work): string {
 }
 
 
-function sortBooks(books: readonly Work[], sort: Sort): Work[] {
-  return [...books].sort((a, b) =>
-    sort === "series"
-      ? (a.series?.trim() ? 1 : 0) - (b.series?.trim() ? 1 : 0) ||
-        (a.series ?? "").localeCompare(b.series ?? "", undefined, { numeric: true }) ||
-        (a.seriesNumber ?? "").localeCompare(b.seriesNumber ?? "", undefined, { numeric: true }) ||
-        a.title.localeCompare(b.title)
-      : sort === "title"
-        ? a.title.localeCompare(b.title)
-        : sort === "author"
-          ? a.authors.join(", ").localeCompare(b.authors.join(", "))
-          : sort === "highlights"
-            ? b.highlightCount - a.highlightCount
-            : b.updatedAt - a.updatedAt);
-}
-
 export function LibraryPage({ initialCollectionId, initialTagId }: { readonly initialCollectionId?: CollectionId; readonly initialTagId?: TagId } = {}) {
   const [shelf, setShelf] = useState<"active" | "archived">("active");
   const [books, setBooks] = useState<readonly Work[]>();
@@ -74,7 +59,8 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [organizations, setOrganizations] = useState<ReadonlyMap<BookId, BookOrganization>>(new Map());
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<Sort>("series");
+  const [sort, setSort] = useState<ShelfSort>("grouped");
+  const [placements, setPlacements] = useState<ReadonlyMap<BookId, ShelfPlacement>>(new Map());
   const [collection, setCollection] = useState<CollectionId | "">(initialCollectionId ?? "");
   const [tag, setTag] = useState<TagId | "">(initialTagId ?? "");
   const [error, setError] = useState("");
@@ -112,7 +98,11 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         const entries = await Promise.all(result.map(async (book) => [book.id, await window.leaflogue.organization.getBook(book.id)] as const));
         if (!active) return;
         // Episodes live on their show's page; the shelf holds the show.
-        setBooks(result.filter((book) => book.archived === (shelf === "archived") && book.medium !== "episode"));
+        const shelved = result.filter((book) => book.archived === (shelf === "archived") && book.medium !== "episode");
+        setBooks(shelved);
+        // Songs group under their album. Only albums are asked, and a failure just leaves songs ungrouped.
+        void Promise.all(shelved.filter(({ medium }) => medium === "album").map(({ id }) => listAllWorkLinks(id)))
+          .then((links) => { if (active) setPlacements(shelfPlacements(shelved, links.flat())); }, () => undefined);
         setCollections(nextCollections);
         setTags(nextTags);
         setCollection((current) => current && !nextCollections.some(({ id }) => id === current) ? "" : current);
@@ -139,7 +129,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       (!tag || organization?.tagIds.includes(tag));
   }), [books, organizations, needle, collection, tag]);
   const inMedium = useMemo(() => matching?.filter((work) => mediumTab === "all" || work.medium === mediumTab), [matching, mediumTab]);
-  const filtered = useMemo(() => inMedium && sortBooks(inMedium.filter((book) => statusTab === "all" || book.status === statusTab), sort), [inMedium, statusTab, sort]);
+  const filtered = useMemo(() => inMedium && orderShelf(inMedium.filter((book) => statusTab === "all" || book.status === statusTab), sort, placements), [inMedium, statusTab, sort, placements]);
   const pageKey = JSON.stringify([shelf, needle, collection, tag, mediumTab, statusTab, sort]);
   const [paging, setPaging] = useState({ key: pageKey, page: 0 });
   useEffect(() => { setPaging({ key: pageKey, page: 0 }); }, [pageKey]);
@@ -164,6 +154,11 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const showMediumTabs = media.size > 1 || mediumTab !== "all";
   // A shelf of one medium speaks its words ("Want to read"), as its covers do.
   const wordsFor: MediumTab = mediumTab !== "all" ? mediumTab : media.size === 1 ? [...media][0]! : "all";
+  // The sort and search speak the shelf's medium: "Author" for books, "Artist" for albums, "Creator" for a mix.
+  const creatorWord = wordsFor === "all" ? "Creator" : getWorkAdapter(wordsFor).creatorLabel;
+  const groupedLabel = wordsFor === "book" ? "Series" : wordsFor === "recording" || wordsFor === "album" ? "Album and track" : wordsFor === "all" ? "Series and albums" : undefined;
+  // Films, shows and games have no groups on the shelf, so their grouped order is simply by title.
+  const shownSort: ShelfSort = !groupedLabel && sort === "grouped" ? "title" : sort;
   const chooseMedium = (medium: MediumTab) => { setMediumTab(medium); setStatusTab("all"); };
   const perBook = useMemo(() => new Map<BookId, LibraryBookStatistics>(statistics?.books.map((entry) => [entry.bookId, entry]) ?? []), [statistics]);
   const addTrigger = useRef<HTMLButtonElement>(null);
@@ -230,17 +225,17 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
           <span className={styles.srOnly}>Search your library</span>
-          <input className="ll-field" type="search" placeholder="Title or author" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input className="ll-field" type="search" placeholder={`Title or ${creatorWord.toLocaleLowerCase()}`} value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
         <label className={styles.iconField}>
           <ArrowDownWideNarrow size={18} aria-hidden="true" />
           <span className={styles.srOnly}>Sort by</span>
-          <Select className="ll-field" value={sort} onValueChange={(value) => setSort(value as Sort)}>
-            <SelectItem value="series">Series name</SelectItem>
+          <Select className="ll-field" value={shownSort} onValueChange={(value) => setSort(value as ShelfSort)}>
+            {groupedLabel && <SelectItem value="grouped">{groupedLabel}</SelectItem>}
             <SelectItem value="recent">Recently updated</SelectItem>
             <SelectItem value="title">Title</SelectItem>
-            <SelectItem value="author">Author</SelectItem>
-            <SelectItem value="highlights">Most highlights</SelectItem>
+            <SelectItem value="creator">{creatorWord}</SelectItem>
+            <SelectItem value="quotes">Most quotes</SelectItem>
           </Select>
         </label>
         <FilterToggle open={filtersOpen} count={activeFilters} controls={panelId} onToggle={() => setFiltersOpen((open) => !open)} />
