@@ -125,8 +125,3 @@
   text-transform: uppercase;
   color: var(--ui-dim);
 }
-
-/* The library's books, while the widgets are arranged around them */
-.grid[data-editing] .shelf { border-style: solid; border-color: var(--ui-tone-chart, var(--ui-line-strong)); background: var(--ui-panel); }
-.shelfLabel { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 8px; color: var(--ui-text); }
-.shelfLabel b { font-weight: 600; }

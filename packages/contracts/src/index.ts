@@ -1367,6 +1367,10 @@ export type DashboardWidth = (typeof DASHBOARD_WIDTHS)[number];
  * Where the library page's own list of books sits among its widgets: those
  * placed after it show below the books. Only the library layout has it.
  */
+/**
+ * The library page's books, from when the library had a dashboard. No page
+ * shows it now; settings files may still hold it, so it is still read and kept.
+ */
 export const DASHBOARD_SHELF = "shelf";
 
 /** A reader-built widget placed on a dashboard: `custom:` and its definition's ID. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { DashboardId, DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics } from "@leaflogue/contracts";
+import type { DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics } from "@leaflogue/contracts";
 import { Bars, FillHeatmap, Meter, Panel, Ranked, StatTile, type Bar } from "@leaflogue/ui";
 import { href } from "../../router";
 import { DailyHighlight } from "../DailyHighlight";
@@ -9,7 +9,6 @@ import { sub, hourName } from "./helpers";
 import styles from "./dashboard.module.css";
 
 export interface WidgetContext {
-  readonly dashboard: DashboardId;
   readonly statistics: LibraryStatistics;
   readonly summary?: ReadingSummary;
   readonly width: DashboardWidth;
@@ -199,8 +198,8 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   "top-books": {
     title: "Most highlighted books",
     description: "The books you have highlighted most",
-    render: ({ statistics, dashboard, tall }) => (
-      <Panel title="Most highlighted" actions={dashboard === "library" ? <a className="ui-sub" href={href.statistics()}>All statistics</a> : undefined} padded>
+    render: ({ statistics, tall }) => (
+      <Panel title="Most highlighted" padded>
         {statistics.books.length === 0 ? <p className="ll-muted">No highlights yet.</p> : (
           <Ranked numbered entries={statistics.books.slice(0, tall ? 10 : 6).map((book) => ({ key: book.bookId, label: book.title, value: book.highlights, href: href.book(book.bookId) }))} />
         )}

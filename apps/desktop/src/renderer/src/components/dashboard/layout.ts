@@ -1,6 +1,15 @@
-import { customWidgetSlot, DASHBOARD_SHELF, DASHBOARD_TILE_IDS, DASHBOARD_WIDGET_IDS, DASHBOARD_WIDTHS, isCustomWidgetSlot, type CustomWidget, type CustomWidgetSlot, type DashboardId, type DashboardItemId, type DashboardPlacement, type DashboardSlotId, type DashboardWidth } from "@leaflogue/contracts";
+import { customWidgetSlot, DASHBOARD_TILE_IDS, DASHBOARD_WIDGET_IDS, DASHBOARD_WIDTHS, isCustomWidgetSlot, type CustomWidget, type CustomWidgetSlot, type DashboardId, type DashboardItemId, type DashboardPlacement, type DashboardSlotId, type DashboardWidth } from "@leaflogue/contracts";
 
-export type Layout = readonly DashboardPlacement[];
+/** A placement on a page: always a widget, never the old library's "shelf" slot. */
+export type Placement = DashboardPlacement & { readonly widget: DashboardItemId };
+export type Layout = readonly Placement[];
+
+/**
+ * The pages that arrange widgets. Settings files may still hold a "library"
+ * layout from before the library opened on its shelf; it is read and kept, but
+ * no page shows it.
+ */
+export type DashboardPage = Extract<DashboardId, "statistics">;
 
 /** The reader's own widgets, by the slot a layout places them in. */
 export type CustomWidgets = ReadonlyMap<CustomWidgetSlot, CustomWidget>;
@@ -14,17 +23,9 @@ const TILES: ReadonlySet<DashboardSlotId> = new Set(DASHBOARD_TILE_IDS);
 /** A tile is a small numbered card: the built-in ones, and custom widgets that show a number. */
 export const isTile = (widget: DashboardSlotId, custom: CustomWidgets = NO_CUSTOM_WIDGETS): boolean =>
   isCustomWidgetSlot(widget) ? custom.get(widget)?.show === "number" : TILES.has(widget);
-export const isShelf = (widget: DashboardSlotId): widget is typeof DASHBOARD_SHELF => widget === DASHBOARD_SHELF;
 
 /** What each page shows until the reader rearranges it. */
-export const DEFAULT_LAYOUTS: Readonly<Record<DashboardId, Layout>> = {
-  library: [
-    { widget: "passages" }, { widget: "notes" }, { widget: "finished" },
-    { widget: "active-days" }, { widget: "longest-run" }, { widget: "busiest-day" },
-    { widget: "activity", width: "half" }, { widget: "top-books", width: "half" },
-    { widget: "series", width: "half" }, { widget: "daily", width: "half" },
-    { widget: DASHBOARD_SHELF },
-  ],
+export const DEFAULT_LAYOUTS: Readonly<Record<DashboardPage, Layout>> = {
   // Statistics also holds what the library's front page used to: notes, series and today's highlight.
   statistics: [
     // Six tiles fill one row; Busiest day waits in Customise.
@@ -46,27 +47,25 @@ export const WIDTH_LABELS: Readonly<Record<DashboardWidth, string>> = {
 };
 
 export function widthOf(placement: DashboardPlacement): DashboardWidth {
-  return isShelf(placement.widget) ? "full" : placement.width ?? "third";
+  return placement.width ?? "third";
 }
 
 /**
  * Keep only one entry per known widget, in order, so a stale layout never
- * breaks a page: a custom widget that was deleted simply goes. The library
- * always has its books somewhere, after every widget unless the reader moved
- * them; no other page has them.
+ * breaks a page: a custom widget that was deleted simply goes, and so does the
+ * old library's "shelf" slot.
  */
-export function normalize(layout: Layout, dashboard: DashboardId, custom: CustomWidgets = NO_CUSTOM_WIDGETS): Layout {
+export function normalize(layout: readonly DashboardPlacement[], custom: CustomWidgets = NO_CUSTOM_WIDGETS): Layout {
   const seen = new Set<DashboardSlotId>();
-  const known = new Set<string>([...(dashboard === "library" ? [...DASHBOARD_WIDGET_IDS, DASHBOARD_SHELF] : DASHBOARD_WIDGET_IDS), ...custom.keys()]);
-  const kept = layout.filter(({ widget }) => {
-    if (!known.has(widget) || seen.has(widget)) return false;
-    seen.add(widget);
+  const known = new Set<string>([...DASHBOARD_WIDGET_IDS, ...custom.keys()]);
+  return layout.filter((placement): placement is Placement => {
+    if (!known.has(placement.widget) || seen.has(placement.widget)) return false;
+    seen.add(placement.widget);
     return true;
   });
-  return dashboard === "library" && !seen.has(DASHBOARD_SHELF) ? [...kept, { widget: DASHBOARD_SHELF }] : kept;
 }
 
-export function move(layout: Layout, widget: DashboardSlotId, to: number): Layout {
+export function move(layout: Layout, widget: DashboardItemId, to: number): Layout {
   const from = layout.findIndex((entry) => entry.widget === widget);
   if (from < 0) return layout;
   const target = Math.max(0, Math.min(layout.length - 1, to));
@@ -90,7 +89,7 @@ export function remove(layout: Layout, widget: DashboardItemId): Layout {
   return layout.filter((entry) => entry.widget !== widget);
 }
 
-/** Tiles join the end of the tiles already shown; panels go after the other widgets, above the books. */
+/** Tiles join the end of the tiles already shown; panels go after the other widgets. */
 export function add(layout: Layout, widget: DashboardItemId, custom: CustomWidgets = NO_CUSTOM_WIDGETS): Layout {
   if (layout.some((entry) => entry.widget === widget)) return layout;
   const next = [...layout];
@@ -99,9 +98,7 @@ export function add(layout: Layout, widget: DashboardItemId, custom: CustomWidge
     next.splice(lastTile + 1, 0, { widget });
     return next;
   }
-  const shelf = layout.findIndex((entry) => isShelf(entry.widget));
-  next.splice(shelf < 0 ? next.length : shelf, 0, { widget });
-  return next;
+  return [...next, { widget }];
 }
 
 export function sameLayout(a: Layout, b: Layout): boolean {
