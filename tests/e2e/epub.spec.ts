@@ -20,7 +20,7 @@ test("attaches an inert local EPUB and resumes the same edition after restart", 
     await page.getByRole("button", { name: "Attach book file", exact: true }).click();
     await expect(page.frameLocator('iframe[title="EPUB pages"]').getByRole("article", { name: "A quiet beginning" })).toContainText("We read deliberately.");
     await expect(page.getByRole("article").locator("script, img, iframe")).toHaveCount(0);
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } });
+    await page.getByRole("region", { name: "Local EPUB reader" }).focus();
     await page.keyboard.press("PageDown");
     await expect(page.frameLocator('iframe[title="EPUB pages"]').getByRole("article", { name: "A second chapter" })).toBeInViewport();
     await expect(page.getByRole("status").filter({ hasText: "Position saved" })).toContainText("Position saved");
@@ -75,7 +75,8 @@ test("turns pages inside a long chapter and restores the exact text after restar
     await session.chooseFile(resolve(__dirname, "../fixtures/paged-reader.epub"));
     await page.getByRole("button", { name: "Attach book file", exact: true }).click();
     let reading = page.getByRole("region", { name: "Book pages", exact: true });
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } });
+    await expect(reading).toBeVisible();
+    await page.getByRole("region", { name: "Local EPUB reader" }).focus();
     await page.keyboard.press("PageDown");
     await expect(page.getByRole("status").filter({ hasText: "Position saved" })).toContainText("Position saved");
     const position = await page.evaluate(async (bookId) => (await window.leaflogue.reader!.open(bookId))?.position, id);
@@ -96,7 +97,7 @@ test("turns pages inside a long chapter and restores the exact text after restar
       return character.left >= bounds.left - 1 && character.right <= bounds.right + 1;
     }, position);
     expect(anchoredCharacterVisible).toBe(true);
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } });
+    await page.getByRole("region", { name: "Local EPUB reader" }).focus();
     await page.keyboard.press("End");
     await expect(page.frameLocator('iframe[title="EPUB pages"]').getByRole("article", { name: "A second chapter" })).toBeInViewport();
     await page.keyboard.press("Home");
@@ -228,7 +229,7 @@ test("keeps line ends inside each page with publisher padding and fractional wid
     // reaching this fixture's short final chapter before the six-page check.
     await page.locator('iframe[title="EPUB pages"]').evaluate((frame) => { (frame as HTMLIFrameElement).style.width = "311.375px"; });
     await session.resize(1319, 901);
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } });
+    await page.getByRole("region", { name: "Local EPUB reader" }).focus();
     await expect.poll(() => page.locator('iframe[title="EPUB pages"]').evaluate((frame) => {
       const doc = (frame as HTMLIFrameElement).contentDocument!;
       return Number(doc.defaultView!.getComputedStyle(doc.getElementById("reader-pages")!).columnCount);
@@ -259,26 +260,29 @@ test("navigates both ways between a highlight and its reader entity, including n
       return { bookId: book.id, highlightId: highlight.id };
     });
     await page.evaluate(({ bookId }) => { location.hash = `#/library/${bookId}`; }, saved);
+    // A passage's actions show while it is hovered.
+    await page.locator(`#highlight-${saved.highlightId}`).hover();
     await page.getByRole("button", { name: "Read in context", exact: true }).click();
     await session.chooseFile(resolve(__dirname, "../fixtures/local-reader.epub"));
     await page.getByRole("button", { name: "Attach book file", exact: true }).click();
     const reader = page.frameLocator('iframe[title="EPUB pages"]');
     await expect(reader.getByRole("article", { name: "A second chapter" })).toBeInViewport();
-    const marker = page.getByRole("button", { name: "1 note: Return to this paragraph.", exact: true });
+    const marker = page.getByRole("button", { name: "1 reflection: Return to this paragraph.", exact: true });
     await expect(marker).toBeVisible();
     await reader.getByText("Return to this paragraph.", { exact: true }).click();
     const actions = page.getByRole("dialog", { name: "Saved highlight actions", exact: true });
     await expect(actions).toBeVisible(); await expect(actions).toContainText("A note in context.");
     await actions.getByRole("button", { name: "Open in book", exact: true }).click();
     await expect(page.locator(`#highlight-${saved.highlightId}`)).toHaveAttribute("data-focused", "");
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } }); await page.keyboard.press("Home");
+    await page.getByRole("region", { name: "Local EPUB reader" }).focus(); await page.keyboard.press("Home");
     await expect(reader.getByRole("article", { name: "A quiet beginning" })).toBeInViewport();
+    await page.locator(`#highlight-${saved.highlightId}`).hover();
     await page.getByRole("button", { name: "Read in context", exact: true }).click();
     await expect(reader.getByRole("article", { name: "A second chapter" })).toBeInViewport();
     await marker.click(); await expect(actions).toBeVisible();
     await actions.getByRole("button", { name: "Remove highlight", exact: true }).click();
     const confirmation = page.getByRole("dialog", { name: "Remove highlight?", exact: true });
-    await expect(confirmation).toContainText("1 attached note");
+    await expect(confirmation).toContainText("1 attached reflection");
     await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
     expect((await page.evaluate(async (id) => (await window.leaflogue.library.getBookContents(id))!.highlights.length, saved.bookId))).toBe(1);
     await actions.getByRole("button", { name: "Remove highlight", exact: true }).click();
@@ -321,7 +325,7 @@ test("searches across the book and keeps bookmarks after restart", async () => {
     await page.getByText("Bookmarks (1)", { exact: true }).click();
     await page.getByRole("dialog", { name: "Reader options", exact: true }).getByRole("button", { name: /A second chapter/ }).click();
     await expect(reopened.getByRole("article", { name: "A second chapter" })).toBeInViewport();
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } }); await page.keyboard.press("Home");
+    await page.getByRole("region", { name: "Local EPUB reader" }).focus(); await page.keyboard.press("Home");
     await expect(reopened.getByRole("article", { name: "A quiet beginning" })).toBeInViewport();
     await reopened.locator("body").click({ button: "right" });
     await page.getByText("Bookmarks (1)", { exact: true }).click();
@@ -341,8 +345,11 @@ test("confirms saving a reader selection before opening the existing AI disclosu
   try {
     const session = await launch(profile); const { page, app } = session;
     await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler("ai:describe"); ipcMain.handle("ai:describe", () => ({ enabled: true, providers: [{ id: "test", credential: "saved", consented: false }] }));
-      ipcMain.removeHandler("ai:describe-explain-task"); ipcMain.handle("ai:describe-explain-task", () => ({ disclosureId: "test", providerId: "test", providerName: "Test provider", model: "test", consented: false, trainsOnFreeTier: false, bookTitle: "AI reader fixture", authors: [], passage: "We read deliberately.", notes: [] }));
+      ipcMain.removeHandler("ai:describe"); ipcMain.handle("ai:describe", () => ({ enabled: true, selectedConnection: "test", providers: [], connections: [{
+        id: "test", label: "Test provider", provider: "test", credential: "saved", consented: false,
+        models: ["test"], defaultModel: "test", selectedModel: "test", capabilities: ["explain"], removable: false,
+      }] }));
+      ipcMain.removeHandler("ai:describe-explain-task"); ipcMain.handle("ai:describe-explain-task", () => ({ disclosureId: "test", connectionId: "test", connectionLabel: "Test provider", providerId: "test", providerName: "Test provider", model: "test", consented: false, trainsOnFreeTier: false, bookTitle: "AI reader fixture", authors: [], passage: "We read deliberately.", notes: [] }));
       ipcMain.removeHandler("ai:explain-passage"); ipcMain.handle("ai:explain-passage", () => { throw new Error("Explanation must not run before consent"); });
     });
     await page.getByRole("button", { name: "Set up later" }).click();
@@ -350,6 +357,7 @@ test("confirms saving a reader selection before opening the existing AI disclosu
     await page.evaluate((bookId) => { location.hash = `#/library/${bookId}`; }, id);
     await page.getByRole("button", { name: "Read", exact: true }).click();
     await session.chooseFile(resolve(__dirname, "../fixtures/local-reader.epub"));
+    await expect(page.getByRole("button", { name: "Attach book file", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Attach book file", exact: true }).click();
     const reader = page.frameLocator('iframe[title="EPUB pages"]');
     await reader.locator("p").first().evaluate((element) => {
@@ -365,7 +373,7 @@ test("confirms saving a reader selection before opening the existing AI disclosu
     await actions.getByRole("button", { name: "Save & explain", exact: true }).click();
     await confirm.getByRole("button", { name: "Save & explain", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Assistant", exact: true })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByText("Leaflogue has not sent anything to Test provider yet.", { exact: false })).toBeVisible();
+    await expect(page.getByText("Leaflogue has not sent anything to Test provider · test yet.", { exact: false })).toBeVisible();
     expect(await page.evaluate(async (bookId) => (await window.leaflogue.library.getBookContents(bookId))!.highlights.length, id)).toBe(1);
     await session.close();
   } finally { await removeProfile(profile); }
@@ -386,7 +394,7 @@ test("reviews ambiguous highlights locally without changing imported records", a
     await page.getByRole("button", { name: "Attach book file", exact: true }).click();
     const reader = page.frameLocator('iframe[title="EPUB pages"]');
     await expect(reader.getByRole("article", { name: "A quiet beginning" })).toBeVisible();
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } }); await page.keyboard.press("Shift+F10");
+    await page.getByRole("region", { name: "Local EPUB reader" }).focus(); await page.keyboard.press("Shift+F10");
     let options = page.getByRole("dialog", { name: "Reader options", exact: true });
     await options.getByText("Keyboard shortcuts", { exact: true }).focus(); await page.keyboard.press("Tab");
     await expect(options.getByRole("button", { name: "Close reader options", exact: true })).toBeFocused();

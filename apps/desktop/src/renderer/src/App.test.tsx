@@ -1660,6 +1660,23 @@ describe("work page", () => {
     expect(button("Read in context")).toBeDefined();
   });
 
+  it("keeps Read in context with a passage's other actions, not repeated under every quote", async () => {
+    const passage = entry();
+    const open = vi.fn().mockResolvedValue(undefined);
+    override({
+      reader: { open },
+      library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) },
+    });
+    await render("#/highlights");
+    const card = document.querySelector<HTMLElement>(`#highlight-${passage.id}`);
+    // No visible words under the quote: an icon among the actions shown on hover or focus.
+    expect(card?.querySelector("blockquote")?.parentElement?.textContent).not.toContain("Read in context");
+    const action = button("Read in context", card ?? document);
+    expect(action?.closest("[class*='actions']")).not.toBeNull();
+    await click(action);
+    expect(open).toHaveBeenCalledWith(passage.bookId);
+  });
+
   it("lists the film's credits by role, directors before cast, with who each actor plays", async () => {
     installWork(film({ details: { credits: [
       { role: "Cast", name: "Koji Yakusho", character: "Hirayama" },

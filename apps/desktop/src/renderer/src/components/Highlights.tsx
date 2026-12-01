@@ -77,6 +77,8 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
   }
 
   const tagNames = highlight.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => tag !== undefined);
+  // Only a book has pages to open at a passage.
+  const canReadInContext = !highlight.medium && Boolean(window.leaflogue.reader) && Boolean(contextWorkspace);
   return (
     <article
       id={`highlight-${highlight.id}`}
@@ -104,13 +106,17 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
             <blockquote className={styles.quote}>
               <PassageText text={highlight.text} />
             </blockquote>
-            {/* Only a book has pages to open at a passage. */}
-            {!highlight.medium && window.leaflogue.reader && contextWorkspace && <button className={styles.contextLink} onClick={() => contextWorkspace.showPassage(highlight)}><BookOpen size={15} aria-hidden="true" />Read in context</button>}
             {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={refreshList} />)}
             {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
           </div>
-          {!readOnly && !deleted && (
+          {(canReadInContext || (!readOnly && !deleted)) && (
             <div className={styles.actions}>
+              {canReadInContext && (
+                <button type="button" className="ll-icon-button" aria-label="Read in context" title="Read in context" onClick={() => contextWorkspace?.showPassage(highlight)}>
+                  <BookOpen size={18} aria-hidden="true" />
+                </button>
+              )}
+              {!readOnly && !deleted && <>
               <PinQuoteButton quote={highlight} />
               <HighlightColourPicker highlight={highlight} onSaved={refreshList} />
               {aiEnabled && (
@@ -143,6 +149,7 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
 
               </Menu>
               {pending && <span role="status" className="ll-muted">Saving…</span>}
+              </>}
             </div>
           )}
         </div>

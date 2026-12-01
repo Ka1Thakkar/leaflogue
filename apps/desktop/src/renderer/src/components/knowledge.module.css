@@ -840,5 +840,3 @@
 .catalogResults button { display: grid; gap: 3px; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-bg); cursor: pointer; }
 .catalogResults button:hover, .catalogResults button[aria-pressed="true"] { background: var(--ui-raised); }
 .catalogResults span, .catalogResults small { color: var(--ui-dim); }
-.contextLink { display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-block: 6px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-dim); font: 500 12px var(--ui-font); cursor: pointer; }
-.contextLink:hover { color: var(--ui-text); text-decoration: underline; text-underline-offset: 3px; }
