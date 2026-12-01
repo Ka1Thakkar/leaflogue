@@ -189,7 +189,7 @@ import {
   WIDGETS_IMPORT_CHANNEL,
   WIDGETS_SAVE_CHANNEL,
 } from "@leaflogue/contracts";
-import { evaluateWidget, findLibraryDuplicates, libraryStatistics, parseCustomWidget, widgetDataset } from "@leaflogue/domain";
+import { evaluateWidget, findLibraryDuplicates, libraryStatistics, parseCustomWidget, widgetDataset, workLabel } from "@leaflogue/domain";
 import { assertSafeExportDestination, createLibraryExport, writeLibraryExport } from "./library-export";
 import { exportableThemeManifest } from "@leaflogue/appearance";
 import { applyNativeAppearance, nativeAppearanceBackground } from "./native-appearance";
@@ -2054,8 +2054,22 @@ function validateExplainRequest(value: unknown): ExplainPassageRequest {
 function explainMaterial(request: ExplainTarget): ExplainPassageDisclosure {
   if (!library) throw new Error("Local library unavailable");
   const contents = library.getBookContents(request.bookId);
-  const highlight = contents?.highlights.find(({ id }) => id === request.highlightId);
-  if (!contents || !highlight) throw new Error("That passage is no longer in your library");
+  if (!contents) {
+    // A quote from a film, show, song or game: its work names the medium and who made it.
+    const work = library.getWorkContents(request.bookId as WorkId);
+    const quote = work?.highlights.find(({ id }) => id === request.highlightId);
+    if (!work || !quote) throw new Error("That passage is no longer in your library");
+    return explainPassageDisclosure({
+      kind: workLabel(work.work).toLocaleLowerCase(),
+      passage: quote.text,
+      bookTitle: work.work.title,
+      authors: work.work.authors,
+      ...(work.work.description ? { description: work.work.description } : {}),
+      ...(request.includeNotes ? { notes: quote.notes.map(({ markdown }) => markdown) } : {}),
+    });
+  }
+  const highlight = contents.highlights.find(({ id }) => id === request.highlightId);
+  if (!highlight) throw new Error("That passage is no longer in your library");
   return explainPassageDisclosure({
     passage: highlight.text,
     bookTitle: contents.book.title,
@@ -2114,9 +2128,9 @@ async function explainPassage(request: ExplainPassageRequest): Promise<PassageEx
     }
     // Follow-ups reuse the web companion's bounded prompts, so both apps hold
     // the same conversation. Only the disclosed passage and book details go out.
-    const { passage, bookTitle, authors, series, seriesNumber, publisher, description } = bound.material;
+    const { kind, passage, bookTitle, authors, series, seriesNumber, publisher, description } = bound.material;
     const input: CompanionInput = {
-      primary: { passage, bookTitle, authors, ...(series ? { series } : {}), ...(seriesNumber ? { seriesNumber } : {}), ...(publisher ? { publisher } : {}), ...(description ? { description } : {}) },
+      primary: { ...(kind ? { kind } : {}), passage, bookTitle, authors, ...(series ? { series } : {}), ...(seriesNumber ? { seriesNumber } : {}), ...(publisher ? { publisher } : {}), ...(description ? { description } : {}) },
       prompt: request.followUp.question,
       history: request.followUp.history,
     };

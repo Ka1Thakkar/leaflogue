@@ -1,3 +1,4 @@
+import { getWorkAdapter } from "@leaflogue/domain";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiChoice, AiConnectionSummary, AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
 import { useDesktop } from "../host";
@@ -153,6 +154,8 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
   const request = useRef<string | undefined>(undefined);
   const started = useRef(false);
   const end = useRef<HTMLDivElement>(null);
+  // What the quote came from, in the words the reader sees: "book", "film", "song"…
+  const source = highlight.medium ? getWorkAdapter(highlight.medium).label.toLocaleLowerCase() : "book";
 
   useEffect(() => {
     if (!desktop) return;
@@ -279,7 +282,7 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
         </p>
         {disclosure.description && (
           <details className={styles.sentDescription}>
-            <summary>The book&apos;s description is sent too</summary>
+            <summary>The {source}&apos;s description is sent too</summary>
             <PassageText text={disclosure.description} />
           </details>
         )}
@@ -328,7 +331,7 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
       {!disclosure.consented && (
         // Switched mid-conversation to a connection never used before: ask first, as at the start.
         <div className={styles.companionError} role="status">
-          <p className="ll-muted">Your next question goes to {answeredBy} for the first time. It receives this passage, its book details and this conversation.</p>
+          <p className="ll-muted">Your next question goes to {answeredBy} for the first time. It receives this passage, its {source} details and this conversation.</p>
           <button className="ll-button-secondary" onClick={() => void accept().catch(() => setError("Leaflogue could not record your choice. Try again."))}>Use {answeredBy}</button>
         </div>
       )}
@@ -339,7 +342,7 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
         <button className="ll-button" disabled={pending} aria-label="Send question"><ArrowRight size={16} aria-hidden="true" /></button>
       </form>
       {picker}
-      <p className={styles.companionFooter}>Conversation is not saved · Written by {answeredBy} ({disclosure.model}); check it against the book.</p>
+      <p className={styles.companionFooter}>Conversation is not saved · Written by {answeredBy} ({disclosure.model}); check it against the {source}.</p>
     </div>
   );
 }

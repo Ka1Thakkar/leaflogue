@@ -80,3 +80,11 @@ describe("passage companion", () => {
     expect(request.system).toMatch(/draw on what you reliably know about it/u);
   });
 });
+
+describe("companion on another medium", () => {
+  it("names a film's kind and makers instead of a book and its author", () => {
+    const request = companionRequest({ primary: { kind: "film", bookTitle: "Perfect Days", authors: ["Wim Wenders"], passage: "Next time is next time." }, prompt: "What does he mean?", history: [] });
+    expect(request.prompt).toContain("Film: Perfect Days\nMade by: Wim Wenders");
+    expect(request.prompt).not.toContain("Book:");
+  });
+});
