@@ -4,7 +4,11 @@
 /* Beside the tabs, as wide as its words: stronger than the field's full width. */
 .tabsRow .statusSelect { flex: 0 0 auto; width: auto; min-width: 9rem; height: 30px; align-self: center; margin-bottom: 6px; }
 /* The library's few numbers beside its title: a label over each. */
-.counts { display: flex; gap: 22px; margin: 0; }
+/* The numbers, not their small labels, sit on the title's baseline. Chromium
+   doesn't baseline-align this stacked block, so both rest on the row's bottom
+   and the numbers rise by the difference between the two fonts' descents. */
+:global(.ui-title-row):has(> :global(.ui-sub) > .counts) { align-items: flex-end; }
+.counts { display: flex; gap: 22px; margin: 0 0 3px; }
 .counts > div { display: grid; gap: 2px; }
 .counts dt { color: var(--ui-dim); font: 600 10px/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; }
 .counts dd { order: 1; margin: 0; color: var(--ui-text); font: 600 20px/1 var(--ui-font-condensed); }

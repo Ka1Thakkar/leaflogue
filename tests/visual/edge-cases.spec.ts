@@ -28,6 +28,25 @@ test("keeps a work's header where it is in a smaller desktop window too", async 
   }
 });
 
+test("sets the library's counts on the title's baseline", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "wide", "The counts sit beside the title on desktop widths");
+  await open(page, "/#/library");
+  const baselines = await page.evaluate(() => {
+    // A zero-size inline block sits exactly on its line's baseline.
+    const baseline = (element: Element | null) => {
+      if (!element) return Number.NaN;
+      const marker = document.createElement("span");
+      marker.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+      element.append(marker);
+      const top = marker.getBoundingClientRect().top;
+      marker.remove();
+      return top;
+    };
+    return { title: baseline(document.querySelector("h1")), count: baseline(document.querySelector("[aria-label='Library counts'] dd")) };
+  });
+  expect(Math.abs(baselines.title - baselines.count)).toBeLessThanOrEqual(1);
+});
+
 test("shows awkward content calmly: a long quote at its start and scrolled to its end, long titles, many credits", async ({ page }) => {
   await open(page, `/?edge${FILM}`);
   await expect(page).toHaveScreenshot("edge-film.png", { fullPage: true });
