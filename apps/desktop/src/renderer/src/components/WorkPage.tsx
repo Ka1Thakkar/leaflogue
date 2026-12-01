@@ -7,7 +7,7 @@ import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { Pencil, Plus } from "./icons";
 import { WorkForm } from "./WorkForm";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
-import { artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
@@ -72,7 +72,7 @@ function LoadedWork({ work, highlights, onWorkChanged }: {
   return (
     <QuotePinsProvider value={pins}>
       <div className={`${styles.knowledgePage} ${sheet.page}`} data-work-page="" style={artStyle(art)}>
-        <div className={sheet.stage} aria-hidden="true" />
+        <ArtStage />
         <section className={sheet.hero}>
           <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
           <div className={sheet.heroText}>

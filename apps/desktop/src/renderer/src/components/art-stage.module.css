@@ -1,0 +1,20 @@
+/*
+ * The art stage: a work's cover blurred behind the top of its page, fading
+ * into the page. The page sets --art and --tint (see artStyle) and must be
+ * position: relative with isolation: isolate, so the stage sits behind it.
+ */
+.stage { position: absolute; inset: -24px -24px auto; height: 520px; z-index: -1; overflow: hidden; pointer-events: none; }
+:root[data-artwork="immersive"] .stage { height: 720px; }
+.stage::before {
+  content: ""; position: absolute; inset: -120px;
+  background: var(--art, none) center / cover;
+  filter: blur(80px) saturate(1.35);
+  opacity: var(--art-strength);
+  transform: scale(1.15);
+  transition: opacity 0.4s;
+}
+.stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, var(--ui-bg)); }
+@media (prefers-reduced-transparency: reduce) {
+  .stage::before { display: none; }
+  .stage { background: linear-gradient(180deg, color-mix(in srgb, var(--tint, var(--ui-mark)) 14%, var(--ui-bg)), var(--ui-bg)); }
+}

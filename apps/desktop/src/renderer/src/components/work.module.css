@@ -1,23 +1,6 @@
 /* A work's page: the cover leads, its art washes the top of the page. */
 .page { --work-tint: var(--tint, var(--ui-mark)); position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 16px; }
 
-/* The art stage: the cover blurred behind the hero, fading into the page. */
-.stage { position: absolute; inset: -24px -24px auto; height: 520px; z-index: -1; overflow: hidden; pointer-events: none; }
-:root[data-artwork="immersive"] .stage { height: 720px; }
-.stage::before {
-  content: ""; position: absolute; inset: -120px;
-  background: var(--art, none) center / cover;
-  filter: blur(80px) saturate(1.35);
-  opacity: var(--art-strength);
-  transform: scale(1.15);
-  transition: opacity 0.4s;
-}
-.stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, var(--ui-bg)); }
-@media (prefers-reduced-transparency: reduce) {
-  .stage::before { display: none; }
-  .stage { background: linear-gradient(180deg, color-mix(in srgb, var(--work-tint) 14%, var(--ui-bg)), var(--ui-bg)); }
-}
-
 .hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: end; padding: 16px 0 8px; }
 .heroCover { filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.45)); }
 .heroCover > * { max-width: none; }

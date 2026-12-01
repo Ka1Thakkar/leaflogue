@@ -13,7 +13,7 @@ import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { NoteCard, NoteForm } from "./PassageForms";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
-import { authorsLabel, Cover, Dialog, InlineError, Loading, SearchableMultiSelect, statusLabel, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, InlineError, Loading, SearchableMultiSelect, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
 import { formatDay } from "./reading-summary";
 import styles from "./knowledge.module.css";
@@ -88,8 +88,9 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const [mergeSearch, setMergeSearch] = useState("");
   const [passagesVersion, setPassagesVersion] = useState(0);
   const [metadataSource, setMetadataSource] = useState<BookMetadataSource>();
-  const [bookAccent, setBookAccent] = useState<string>();
-  const showArt = useCallback((art: ResolvedCoverImage | undefined) => setBookAccent(art?.accent), []);
+  const [art, setArt] = useState<ResolvedCoverImage>();
+  const showArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
+  const bookAccent = art?.accent;
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   useEffect(() => {
     let active = true;
@@ -327,8 +328,10 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
     <QuotePinsProvider value={pins}>
     <div
       className={`${styles.knowledgePage} ${styles.bookWorkspace} ${sheet.page}`}
-      style={bookAccent ? { "--book-accent": bookAccent } as CSSProperties : undefined}
+      data-book-page
+      style={{ ...artStyle(art), ...(bookAccent ? { "--book-accent": bookAccent } : {}) } as CSSProperties}
     >
+      <ArtStage />
       <section className={`ui-panel ${sheet.hero}`} aria-label="About this book">
         <div className={sheet.heroCover}><Cover book={book} onArt={showArt} /></div>
         <div className={sheet.heroText}>

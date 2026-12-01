@@ -1,4 +1,7 @@
-.page { display: flex; flex-direction: column; gap: 12px; }
+.page { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 12px; }
+/* The cover's art shows through the hero, as on a film's page. */
+.hero { background: color-mix(in srgb, var(--ui-panel) 70%, transparent); backdrop-filter: blur(12px); }
+@media (prefers-reduced-transparency: reduce) { .hero { background: var(--ui-panel); backdrop-filter: none; } }
 .hero {
   display: grid;
   grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1.6fr);

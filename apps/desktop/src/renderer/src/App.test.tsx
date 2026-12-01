@@ -1088,6 +1088,18 @@ describe("library", () => {
     expect(document.querySelector<HTMLElement>('[style*="--book-accent"]')?.style.getPropertyValue("--book-accent")).toBe("rgb(235 111 146)");
   });
 
+  it("washes the book's page in its cover's art, as a film's page is", async () => {
+    installLibrary();
+    override({
+      library: { getBookContents: vi.fn().mockResolvedValue({ book: { ...books[0], coverUrl: "https://covers.example/piranesi.jpg" }, highlights: [], standaloneNotes: [] }) },
+      covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://piranesi", accent: "#7a4b2c" }), cancel: vi.fn().mockResolvedValue(undefined) },
+    });
+    await render(`#/library/${firstBookId}`);
+    const page = document.querySelector<HTMLElement>("[data-book-page]");
+    expect(page?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(page?.querySelector("[data-art-stage]")).not.toBeNull();
+  });
+
   it("pins one of a book's passages above its passages", async () => {
     installLibrary();
     const quote = entry();

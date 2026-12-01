@@ -5,6 +5,7 @@ import type { Book, ReadingStatus, ResolvedCoverImage, WorkMedium } from "@leafl
 import { MarkdownText, PlainText } from "./MarkdownText";
 import { useModalDialog } from "./dismiss";
 import styles from "./knowledge.module.css";
+import stageSheet from "./art-stage.module.css";
 
 export const authorsLabel = (authors: readonly string[]) => authors.join(", ") || "Author unknown";
 
@@ -203,6 +204,11 @@ export function Dialog({
 export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | undefined {
   if (!art) return undefined;
   return { "--art": `url(${JSON.stringify(art.url)})`, ...(art.accent ? { "--tint": art.accent } : {}) } as CSSProperties;
+}
+
+/** The cover's art blurred behind the top of a page that carries artStyle and is relative and isolated. */
+export function ArtStage() {
+  return <div className={stageSheet.stage} data-art-stage aria-hidden="true" />;
 }
 
 /** A work's cover, framed by its medium: a print for films, a sleeve and record for albums, a case for games. */
