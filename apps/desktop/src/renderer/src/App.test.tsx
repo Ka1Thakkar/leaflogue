@@ -1857,7 +1857,7 @@ describe("work page", () => {
   });
 
   it("shows a film's facts and description, files it in collections, and archives then deletes it", async () => {
-    const work = film({ description: "A toilet cleaner in Tokyo.", details: { durationSeconds: 124 * 60, version: "Director's cut" } } as Partial<Work>);
+    const work = film({ description: "A toilet cleaner in Tokyo.", details: { durationSeconds: 124 * 60, version: "Director's cut" } } as never);
     installWork(work);
     const collection = { id: collectionId, name: "Quiet wonders", bookCount: 0, createdAt: 1, updatedAt: 1, revision: 1 };
     const setBookCollection = vi.fn().mockResolvedValue({ bookId: filmId, collectionIds: [collectionId], tagIds: [], highlightTags: [] });
@@ -3004,7 +3004,7 @@ describe("command palette", () => {
       ? [entry(), entry({ id: "0d5f8b6e-1f7a-4c3e-9b2d-6a1e4f2c8b90" as HighlightId, text: "Statues stand in every hall.", notes: [{ id: "f1c2d3e4-5a6b-4c7d-8e9f-a0b1c2d3e4f5" as NoteId, bookId: firstBookId, highlightId: "0d5f8b6e-1f7a-4c3e-9b2d-6a1e4f2c8b90" as HighlightId, markdown: "The weather of the soul, again.", origin: "reader", createdAt: 1, updatedAt: 1, revision: 1 }] })]
       : query.bookId === firstBookId ? [entry()] : [],
     hasMore: false,
-  }))) {
+  })), extraWorks: readonly Work[] = []) {
     override({
       library: {
         listBooks: vi.fn().mockResolvedValue(books),
@@ -3017,6 +3017,7 @@ describe("command palette", () => {
         getBook: vi.fn().mockImplementation(async (id: BookId) => ({ bookId: id, collectionIds: [], tagIds: [], highlightTags: [] })),
       },
       threads: { list: vi.fn().mockResolvedValue([thread]) },
+      works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book", details: {} })), ...extraWorks], hasMore: false }) },
     });
     return { listHighlights };
   }
@@ -3152,7 +3153,7 @@ describe("command palette", () => {
 
     await openPalette();
     await type("@le guin");
-    expect(groupNames()).toEqual(["Books"]);
+    expect(groupNames()).toEqual(["Library"]);
     expect(titles()).toEqual(["The Left Hand of Darkness"]);
 
     await type("/statistics");
@@ -3160,6 +3161,22 @@ describe("command palette", () => {
     await type("/backup");
     expect(groupNames()).toEqual(["Settings"]);
     expect(titles().slice(0, 2)).toEqual(["Create a backup", "Restore a backup"]);
+  });
+
+  it("finds films and their quotes too, opening each on the film's page", async () => {
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 } as unknown as Work;
+    const quote = entry({ id: "0d5f8b6e-1f7a-4c3e-9b2d-6a1e4f2c8b91" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
+    installPaletteLibrary(vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.search ? [quote] : [], hasMore: false })), [film]);
+    await render();
+    await openPalette();
+    await type("perfect");
+    expect(titles()).toContain("Perfect Days");
+    await type("next time");
+    await settle();
+    expect(titles()).toContain("Next time is next time. Now is now.");
+    await press("Enter");
+    expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
   });
 
   it("finds books, threads, collections, passages, and notes together, ending with a search of all highlights", async () => {
@@ -3170,8 +3187,8 @@ describe("command palette", () => {
     // Passages wait for a pause in typing.
     expect(listHighlights).not.toHaveBeenCalledWith(expect.objectContaining({ search: "weather" }));
     await settle();
-    expect(listHighlights).toHaveBeenCalledWith({ search: "weather", sort: "relevance", limit: 8 });
-    expect(groupNames()).toEqual(expect.arrayContaining(["Passages", "Reflections"]));
+    expect(listHighlights).toHaveBeenCalledWith({ search: "weather", sort: "relevance", medium: "any", limit: 8 });
+    expect(groupNames()).toEqual(expect.arrayContaining(["Quotes", "Reflections"]));
     expect(titles()).toContain("Every room of the House keeps its weather.");
     expect(titles()).toContain("The weather of the soul, again.");
     expect(groupNames().at(-1)).toBe("Search");

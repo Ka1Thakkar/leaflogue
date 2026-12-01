@@ -5,9 +5,10 @@ import { Icon } from "@leaflogue/ui";
 import { aiAvailable } from "./actions";
 import { usePageCommands } from "./commands";
 import { fuzzyScore } from "./fuzzy";
-import { actionItems, bookItems, EMPTY_SOURCES, GROUPS, organizationItems, pageItems, passageItems, recentItem, searchAllItem, settingItems, type GroupName, type PaletteItem, type PaletteSources, type ShellState } from "./items";
+import { actionItems, workItems, EMPTY_SOURCES, GROUPS, organizationItems, pageItems, passageItems, recentItem, searchAllItem, settingItems, type GroupName, type PaletteItem, type PaletteSources, type ShellState } from "./items";
 import { readMemory, remember, usageBoost } from "./recent";
 import { useBackdropDismiss } from "../components/dismiss";
+import { listAllWorks } from "../components/works-list";
 import styles from "./palette.module.css";
 
 /** Typed first, these narrow the palette to one kind of thing. */
@@ -28,12 +29,12 @@ function parse(input: string): { readonly prefix?: Prefix; readonly text: string
 const PREFIX_GROUPS: Readonly<Record<Prefix, readonly GroupName[]>> = {
   ">": ["This page", "Actions"],
   "#": ["Tags"],
-  "@": ["Books"],
+  "@": ["Library"],
   "/": ["Pages", "Settings"],
 };
 
 /** How many of each group show while searching everything; a prefix shows them all. */
-const CAPS: Partial<Record<GroupName, number>> = { Books: 6, Tags: 4, Threads: 4, Collections: 4, Pages: 5, Settings: 6, Actions: 8, "This page": 8 };
+const CAPS: Partial<Record<GroupName, number>> = { Library: 6, Tags: 4, Threads: 4, Collections: 4, Pages: 5, Settings: 6, Actions: 8, "This page": 8 };
 /** Where the library's own search results sit among the fuzzy matches. */
 const PASSAGE_SCORE = 52;
 const DEBOUNCE_MS = 140;
@@ -46,8 +47,8 @@ interface Group {
 }
 
 async function loadSources(): Promise<PaletteSources> {
-  const [books, tags, collections, threads, readers, ai, appearance] = await Promise.allSettled([
-    window.leaflogue.library.listBooks({ includeArchived: true }),
+  const [works, tags, collections, threads, readers, ai, appearance] = await Promise.allSettled([
+    listAllWorks(true),
     window.leaflogue.organization.listTags(),
     window.leaflogue.organization.listCollections(),
     window.leaflogue.threads.list(),
@@ -57,7 +58,7 @@ async function loadSources(): Promise<PaletteSources> {
   ]);
   const value = <T,>(result: PromiseSettledResult<T>, fallback: T): T => result.status === "fulfilled" ? result.value ?? fallback : fallback;
   return {
-    books: value(books, []),
+    works: value(works, []),
     tags: value(tags, []),
     collections: value(collections, []),
     threads: value(threads, []),
@@ -152,7 +153,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     const ticket = ++search.current;
     const words = text.slice(0, MAX_HIGHLIGHT_SEARCH_LENGTH);
     const timer = setTimeout(() => {
-      window.leaflogue.library.listHighlights({ search: words, sort: "relevance", limit: PASSAGE_LIMIT }).then(
+      window.leaflogue.library.listHighlights({ search: words, sort: "relevance", medium: "any", limit: PASSAGE_LIMIT }).then(
         (page) => { if (ticket === search.current) setFound({ text: words, entries: page.entries }); },
         () => { if (ticket === search.current) setFound({ text: words, entries: [] }); },
       );
@@ -164,7 +165,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
   const shellState: ShellState = useMemo(() => ({ ...shell, mod }), [shell, mod]);
   const everything = useMemo(() => [
     ...actionItems(sources, shellState, pageCommands),
-    ...bookItems(sources.books),
+    ...workItems(sources.works),
     ...organizationItems(sources),
     ...pageItems(shellState.host),
     ...settingItems(shellState.host),
@@ -198,7 +199,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     }
     if (passagesFor) {
       const { passages, notes } = passageItems(text, passagesFor);
-      if (passages.length > 0) result.push({ name: "Passages", items: passages, best: PASSAGE_SCORE });
+      if (passages.length > 0) result.push({ name: "Quotes", items: passages, best: PASSAGE_SCORE });
       if (notes.length > 0) result.push({ name: "Reflections", items: notes, best: PASSAGE_SCORE - 1 });
     }
     result.sort((left, right) => right.best - left.best || GROUPS.indexOf(left.name) - GROUPS.indexOf(right.name));

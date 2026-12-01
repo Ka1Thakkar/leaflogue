@@ -1,6 +1,8 @@
 import { IMPORT_PROVIDER_NAMES } from "@leaflogue/contracts";
-import type { AppearanceConfiguration, Book, Collection, ConnectedReader, HighlightListEntry, SystemHost, Tag, Thread } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, Collection, ConnectedReader, HighlightListEntry, SystemHost, Tag, Thread } from "@leaflogue/contracts";
 import type { IconName } from "@leaflogue/ui";
+import type { Work } from "@leaflogue/contracts";
+import { workLabel } from "@leaflogue/domain";
 import { href, navigate } from "../router";
 import type { PageCommand } from "./commands";
 import { normalize } from "./fuzzy";
@@ -9,7 +11,7 @@ import { onHost, openSetting, sectionLabel, settingsFor } from "./settings-index
 import { addToLibrary, saveAppearance, shownMode, startImport } from "./actions";
 
 /** The palette's groups, in the order they appear when nothing outranks them. */
-export const GROUPS = ["Recent", "This page", "Books", "Passages", "Reflections", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
+export const GROUPS = ["Recent", "This page", "Library", "Quotes", "Reflections", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
 export type GroupName = (typeof GROUPS)[number];
 
 /** One row the palette can show and run. */
@@ -36,7 +38,8 @@ export interface PaletteItem {
 
 /** What the palette reads from the library each time it opens. */
 export interface PaletteSources {
-  readonly books: readonly Book[];
+  /** Every work in the library, archived ones included. */
+  readonly works: readonly Work[];
   readonly tags: readonly Tag[];
   readonly collections: readonly Collection[];
   readonly threads: readonly Thread[];
@@ -45,7 +48,7 @@ export interface PaletteSources {
   readonly appearance?: AppearanceConfiguration;
 }
 
-export const EMPTY_SOURCES: PaletteSources = { books: [], tags: [], collections: [], threads: [], readers: [], ai: false };
+export const EMPTY_SOURCES: PaletteSources = { works: [], tags: [], collections: [], threads: [], readers: [], ai: false };
 
 export interface ShellState {
   readonly mod: string;
@@ -67,19 +70,23 @@ function go(target: string): () => void {
   return () => navigate(target);
 }
 
-export function bookItems(books: readonly Book[]): PaletteItem[] {
-  return books.map((book) => {
-    const subtitle = [book.authors.join(", ") || "Author unknown", book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : "", book.archived ? "Archived" : ""].filter(Boolean).join(" · ");
+/** Every work, found by title, creator or series, opening on its own page. */
+export function workItems(works: readonly Work[]): PaletteItem[] {
+  return works.map((work) => {
+    const series = work.medium === "book" && work.series ? `${work.series}${work.seriesNumber ? ` ${work.seriesNumber}` : ""}` : "";
+    const subtitle = [work.medium === "book" ? "" : workLabel(work), work.authors.join(", ") || (work.medium === "book" ? "Author unknown" : ""), series, work.archived ? "Archived" : ""]
+      .filter(Boolean).join(" · ");
+    const page = href.page(work);
     return {
-      key: `book:${book.id}`,
-      group: "Books",
-      title: book.title,
+      key: `book:${work.id}`,
+      group: "Library",
+      title: work.title,
       subtitle,
-      keywords: book.series,
-      icon: "book",
-      run: go(href.book(book.id)),
-      secondary: { label: "Show its passages", run: go(href.highlights(undefined, { bookId: book.id })) },
-      remember: { key: `book:${book.id}`, title: book.title, subtitle, href: href.book(book.id) },
+      keywords: [series, work.medium === "book" ? "" : workLabel(work)].filter(Boolean).join(" "),
+      icon: work.medium === "book" ? "book" : "library",
+      run: go(page),
+      secondary: { label: "Show its quotes in Writing", run: go(href.highlights(undefined, { bookId: work.id })) },
+      remember: { key: `book:${work.id}`, title: work.title, subtitle, href: page },
     };
   });
 }
@@ -220,8 +227,8 @@ export function passageItems(query: string, entries: readonly HighlightListEntry
   const passages: PaletteItem[] = [];
   const notes: PaletteItem[] = [];
   for (const entry of entries) {
-    const target = href.book(entry.bookId, entry.id);
-    const copy = { label: "Copy the passage", run: () => { void navigator.clipboard?.writeText(entry.text).catch(() => undefined); } };
+    const target = href.page({ id: entry.bookId, medium: entry.medium ?? "book" }, { highlightId: entry.id });
+    const copy = { label: entry.medium ? "Copy the quote" : "Copy the passage", run: () => { void navigator.clipboard?.writeText(entry.text).catch(() => undefined); } };
     const note = normalize(entry.text).includes(needle) ? undefined : entry.notes.find(({ markdown }) => normalize(markdown).includes(needle));
     if (note) {
       notes.push({
@@ -237,7 +244,7 @@ export function passageItems(query: string, entries: readonly HighlightListEntry
     } else {
       passages.push({
         key: `passage:${entry.id}`,
-        group: "Passages",
+        group: "Quotes",
         title: excerpt(entry.text, 160),
         subtitle: [entry.bookTitle, entry.authors.join(", ")].filter(Boolean).join(" · "),
         icon: "passages",

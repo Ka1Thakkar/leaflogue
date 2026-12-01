@@ -98,8 +98,9 @@ away. If a word has no entry, try its singular or base form. Press
 ## Get passages back
 
 - **Search** sits at the top of every page. Press <kbd>⌘</kbd>+<kbd>K</kbd>
-  (<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux) and type a word you remember: the
-  best passages and reflections show as you type, and the last row opens Writing
+  (<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux) and type a word you remember: books,
+  films, shows, music and games in your library, and the best quotes and
+  reflections from any of them, show as you type. The last row opens Writing
   with every one that contains it.
 - **Writing** gathers every quote you've kept, from books, films, shows, music
   and games, newest first, as cards you can read through. Your reflections on a
