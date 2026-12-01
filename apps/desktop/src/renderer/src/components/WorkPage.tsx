@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Highlight, Note, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
+import type { Highlight, HighlightId, Note, NoteId, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { href } from "../router";
@@ -17,7 +17,12 @@ import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
 
 /** The page of a film, show, album, song or game. Books keep their reader-backed BookPage. */
-export function WorkPage({ workId }: { readonly workId: WorkId }) {
+export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
+  readonly workId: WorkId;
+  /** The quote or reflection a link opened, brought into view and lit for a moment. */
+  readonly focusHighlightId?: HighlightId;
+  readonly focusNoteId?: NoteId;
+}) {
   // undefined while loading, null when the work is not in the library.
   const [contents, setContents] = useState<WorkContents | null>();
   const [loadFailed, setLoadFailed] = useState(false);
@@ -68,11 +73,13 @@ export function WorkPage({ workId }: { readonly workId: WorkId }) {
     );
   }
   const replaceWork = (next: Work) => setContents((current) => current ? { ...current, work: next } : current);
-  return <LoadedWork work={work} highlights={contents.highlights} standaloneNotes={contents.standaloneNotes} onWorkChanged={replaceWork} />;
+  return <LoadedWork work={work} highlights={contents.highlights} standaloneNotes={contents.standaloneNotes} onWorkChanged={replaceWork} {...(focusHighlightId ? { focusHighlightId } : {})} {...(focusNoteId ? { focusNoteId } : {})} />;
 }
 
-function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
+function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHighlightId, focusNoteId }: {
   readonly work: Work;
+  readonly focusHighlightId?: HighlightId;
+  readonly focusNoteId?: NoteId;
   readonly highlights: readonly Highlight[];
   readonly standaloneNotes: readonly Note[];
   readonly onWorkChanged: (work: Work) => void;
@@ -111,11 +118,12 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
               <WritingPanel
                 quoteCount={highlights.length}
                 noteCount={standaloneNotes.length}
-                notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={work.archived} onSaved={() => undefined} />)}
+                notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={work.archived} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
                 quotes={(
                   <HighlightBrowser
                     bookId={work.id}
                     version={quotesVersion}
+                    {...(focusHighlightId ? { focusHighlightId } : {})}
                     empty={(
                       <Empty title="No quotes yet" level="h3">
                         <p className="ll-muted">Keep a line from {work.title} you want to remember. Pin your favourite to the top of this page.</p>

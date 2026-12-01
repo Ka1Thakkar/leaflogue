@@ -151,7 +151,7 @@ function Application() {
 
   useEffect(() => {
     if (previousHash.current !== hash) {
-      if (route.name !== "book" || !route.highlightId) window.scrollTo?.({ top: 0 });
+      if (!((route.name === "book" || route.name === "work") && (route.highlightId || route.noteId))) window.scrollTo?.({ top: 0 });
     }
     previousHash.current = hash;
     document.querySelectorAll("details[open]").forEach((details) => details.removeAttribute("open"));
@@ -243,8 +243,8 @@ function Application() {
             <Page key={pageKey}>
               {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
               {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
-              {route.name === "book" && <BookPage key={route.bookId} bookId={route.bookId} focusHighlightId={route.highlightId} mergeWith={route.mergeWith} />}
-              {route.name === "work" && <WorkPage key={route.workId} workId={route.workId} />}
+              {route.name === "book" && <BookPage key={route.bookId} bookId={route.bookId} focusHighlightId={route.highlightId} focusNoteId={route.noteId} mergeWith={route.mergeWith} />}
+              {route.name === "work" && <WorkPage key={route.workId} workId={route.workId} focusHighlightId={route.highlightId} focusNoteId={route.noteId} />}
               {route.name === "highlights" && <HighlightsPage {...(route.search ? { initialSearch: route.search } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} {...(route.bookId ? { initialBookId: route.bookId } : {})} />}
               {(route.name === "threads" || route.name === "thread") && <ThreadsPage {...(route.name === "thread" ? { selectedId: route.threadId } : {})} />}
               {route.name === "statistics" && <StatisticsPage />}

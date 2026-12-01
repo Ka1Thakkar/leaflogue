@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { BookId, CollectionId, HighlightId, TagId, ThreadId, WorkId, WorkMedium } from "@leaflogue/contracts";
+import type { BookId, CollectionId, HighlightId, NoteId, TagId, ThreadId, WorkId, WorkMedium } from "@leaflogue/contracts";
 
 /**
  * In-document routes. Hash navigation never leaves the packaged page, so the
@@ -8,8 +8,8 @@ import type { BookId, CollectionId, HighlightId, TagId, ThreadId, WorkId, WorkMe
  */
 export type Route =
   | { readonly name: "library"; readonly collectionId?: CollectionId; readonly tagId?: TagId }
-  | { readonly name: "book"; readonly bookId: BookId; readonly highlightId?: HighlightId; readonly mergeWith?: BookId }
-  | { readonly name: "work"; readonly workId: WorkId }
+  | { readonly name: "book"; readonly bookId: BookId; readonly highlightId?: HighlightId; readonly noteId?: NoteId; readonly mergeWith?: BookId }
+  | { readonly name: "work"; readonly workId: WorkId; readonly highlightId?: HighlightId; readonly noteId?: NoteId }
   | { readonly name: "highlights"; readonly search?: string; readonly tagId?: TagId; readonly bookId?: BookId }
   | { readonly name: "threads" }
   | { readonly name: "thread"; readonly threadId: ThreadId }
@@ -21,21 +21,32 @@ export type Route =
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** The quote or reflection a link asks a page to bring into view: one at most, the quote first. */
+export type PageFocus = { readonly highlightId: HighlightId } | { readonly noteId: NoteId };
+
+function focusFrom(params: URLSearchParams): { readonly highlightId?: HighlightId; readonly noteId?: NoteId } {
+  const highlightId = params.get("highlight");
+  if (highlightId && UUID.test(highlightId)) return { highlightId: highlightId as HighlightId };
+  const noteId = params.get("note");
+  return noteId && UUID.test(noteId) ? { noteId: noteId as NoteId } : {};
+}
+
+const focusQuery = (focus?: PageFocus) => !focus ? "" : "highlightId" in focus ? `?highlight=${focus.highlightId}` : `?note=${focus.noteId}`;
+
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#/u, "").split("?");
   const parts = path.split("/").filter(Boolean);
   if (parts[0] === "library" && parts[1] && UUID.test(parts[1])) {
     const params = new URLSearchParams(query);
-    const highlightId = params.get("highlight");
     const mergeWith = params.get("merge");
     return {
       name: "book",
       bookId: parts[1] as BookId,
-      ...(highlightId && UUID.test(highlightId) ? { highlightId: highlightId as HighlightId } : {}),
+      ...focusFrom(params),
       ...(mergeWith && UUID.test(mergeWith) && mergeWith !== parts[1] ? { mergeWith: mergeWith as BookId } : {}),
     };
   }
-  if (parts[0] === "works" && parts[1] && UUID.test(parts[1])) return { name: "work", workId: parts[1] as WorkId };
+  if (parts[0] === "works" && parts[1] && UUID.test(parts[1])) return { name: "work", workId: parts[1] as WorkId, ...focusFrom(new URLSearchParams(query)) };
   if (parts[0] === "highlights") {
     const params = new URLSearchParams(query);
     const search = params.get("q")?.trim().slice(0, 200);
@@ -79,9 +90,10 @@ export const href = {
   },
   book: (bookId: BookId, highlightId?: HighlightId) => `#/library/${bookId}${highlightId ? `?highlight=${highlightId}` : ""}`,
   /** The page of a film, show, album, song or game. Books keep their own page. */
-  work: (workId: WorkId) => `#/works/${workId}`,
+  work: (workId: WorkId, focus?: PageFocus) => `#/works/${workId}${focusQuery(focus)}`,
   /** Wherever a work lives: a book's page, or the work page for every other medium. */
-  page: (work: { readonly id: WorkId; readonly medium: WorkMedium }) => work.medium === "book" ? `#/library/${work.id}` : `#/works/${work.id}`,
+  page: (work: { readonly id: WorkId; readonly medium: WorkMedium }, focus?: PageFocus) =>
+    `${work.medium === "book" ? "#/library" : "#/works"}/${work.id}${focusQuery(focus)}`,
   /** A book page with its merge panel open on another copy. */
   mergeBooks: (bookId: BookId, otherId: BookId) => `#/library/${bookId}?merge=${otherId}`,
   /** Highlights, optionally opened on a search for these words, or narrowed to a tag or a book. */

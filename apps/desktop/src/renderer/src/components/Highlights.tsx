@@ -6,13 +6,13 @@ import { useContextWorkspace } from "./ContextPanel";
 import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
-import { href } from "../router";
+import { href, navigate } from "../router";
 import { aiAvailable } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import { useConfirm } from "./Confirm";
@@ -24,6 +24,23 @@ import { HighlightForm, NoteCard, NoteForm } from "./PassageForms";
 import { HighlightTags, HighlightThreads, ImportedOriginal, PassageContext } from "./PassageActions";
 
 const PAGE_SIZE = 20;
+
+/** A click on a Writing card opens it, unless it selected text or hit a control inside the card. */
+function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
+  if (event.defaultPrevented || event.button !== 0 || !window.getSelection()?.isCollapsed) return false;
+  return !(event.target as Element).closest("a, button, input, select, textarea, summary, [role='button'], [role='menuitem']");
+}
+
+/** A book whose file is linked opens beside its page at the passage; anything else leaves the panel shut. */
+async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType<typeof useContextWorkspace>): Promise<void> {
+  if (passage.medium || !workspace || !window.leaflogue.reader) return;
+  try {
+    if (await window.leaflogue.reader.open(passage.bookId)) workspace.showPassage(passage);
+  } catch {
+    // A link that no longer resolves: the panel says what's wrong and how to relink.
+    workspace.showPassage(passage);
+  }
+}
 
 /**
  * `refreshList` re-reads this list only. Forms and note cards announce their own
@@ -97,10 +114,17 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
     }
   };
   const canReadInContext = !highlight.medium && Boolean(window.leaflogue.reader) && Boolean(contextWorkspace);
+  // On Writing a card is a way in, not a place to edit: it opens the work's page at the quote.
+  const page = href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" }, { highlightId: highlight.id });
+  const openFromWriting = () => {
+    navigate(page);
+    void openLinkedBook(highlight, contextWorkspace);
+  };
   return (
     <article
       id={`highlight-${highlight.id}`}
       className={styles.annotation}
+      {...(showBook ? { "data-opens": "", onClick: (event: ReactMouseEvent<HTMLElement>) => { if (opensFromCard(event)) openFromWriting(); } } : {})}
       style={{ "--passage-colour": highlightInk, ...(art?.accent ? { "--tint": art.accent } : {}) } as CSSProperties}
       {...(art?.accent ? { "data-tinted": "" } : {})}
       aria-label={`${highlight.medium ? "Quote" : "Highlight"} from ${highlight.bookTitle}`}
@@ -110,7 +134,7 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
     >
       <div className={styles.passageMeta} data-meta="">
         {showBook && work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
-        {showBook && <a href={href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" })}>{highlight.bookTitle}</a>}
+        {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
         <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
           {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
@@ -123,13 +147,13 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
       ) : (
         <div className={styles.record}>
           <div className={styles.passage}>
-            <blockquote className={styles.quote} onClick={() => void openQuote()}>
+            <blockquote className={styles.quote} {...(showBook ? {} : { onClick: () => void openQuote() })}>
               <PassageText text={highlight.text} />
             </blockquote>
-            {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={refreshList} />)}
+            {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly || showBook} onSaved={refreshList} />)}
             {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
           </div>
-          {(canReadInContext || (!readOnly && !deleted)) && (
+          {!showBook && (canReadInContext || (!readOnly && !deleted)) && (
             <div className={styles.actions}>
               {canReadInContext && (
                 <button type="button" className="ll-icon-button" aria-label="Read in context" title="Read in context" onClick={() => contextWorkspace?.showPassage(highlight)}>
@@ -212,24 +236,26 @@ function localDayBounds(date: string): { readonly dateFrom: number; readonly dat
 const MAX_REFLECTIONS = 1_000;
 
 /** A reflection on a whole work, as a card among the quotes it sits with on Writing. */
-function ReflectionCard({ reflection, work, readOnly, onSaved }: {
+function ReflectionCard({ reflection, work, onSaved }: {
   readonly reflection: ReflectionListEntry;
   readonly work?: Work;
-  readonly readOnly: boolean;
   readonly onSaved: () => Promise<void>;
 }) {
   const [art, setArt] = useState<ResolvedCoverImage>();
+  const page = href.page({ id: reflection.bookId, medium: reflection.medium ?? "book" }, { noteId: reflection.id });
   return (
-    <article id={`reflection-${reflection.id}`} className={styles.annotation} aria-label={`Reflection on ${reflection.bookTitle}`} data-reflection=""
+    <article id={`reflection-${reflection.id}`} className={styles.annotation} aria-label={`Reflection on ${reflection.bookTitle}`} data-reflection="" data-opens=""
+      onClick={(event) => { if (opensFromCard(event)) navigate(page); }}
       {...(art?.accent ? { "data-tinted": "", style: { "--tint": art.accent } as CSSProperties } : {})}>
       <div className={styles.passageMeta} data-meta="">
         {work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
-        <a href={href.page({ id: reflection.bookId, medium: reflection.medium ?? "book" })}>{reflection.bookTitle}</a>
+        <a href={page}>{reflection.bookTitle}</a>
         <time dateTime={new Date(reflection.createdAt).toISOString()}>
           {new Date(reflection.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
       </div>
-      <NoteCard note={reflection} readOnly={readOnly} onSaved={onSaved} />
+      {/* Edited on its work's page, where it opens. */}
+      <NoteCard note={reflection} readOnly onSaved={onSaved} />
     </article>
   );
 }
@@ -450,7 +476,7 @@ export function HighlightList({
               <div className={`ui-panel ${styles.passageList}`} data-passages="">
                 {items.map((item) => item.kind === "quote"
                   ? <Annotation key={item.quote.id} highlight={item.quote} showBook={!bookId} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} refreshList={refreshList} />
-                  : <ReflectionCard key={item.reflection.id} reflection={item.reflection} {...(works?.get(item.reflection.bookId) ? { work: works.get(item.reflection.bookId)! } : {})} readOnly={readOnly} onSaved={loadReflections} />)}
+                  : <ReflectionCard key={item.reflection.id} reflection={item.reflection} {...(works?.get(item.reflection.bookId) ? { work: works.get(item.reflection.bookId)! } : {})} onSaved={loadReflections} />)}
               </div>
             )}
             {hasMore && (

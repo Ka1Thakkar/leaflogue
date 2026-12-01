@@ -106,6 +106,10 @@ away. If a word has no entry, try its singular or base form. Press
   whole work sit among them by date; a search or filter shows quotes only. The tabs along the top
   show one kind at a time, with how many quotes each holds. **Filters** narrows
   them by work, tag, whether they have reflections, where they came from, and date.
+  Choose a card to open its work's page, where that quote or reflection lights
+  up for a moment; edit, pin or tag it there. For a book whose file is linked,
+  the book also opens beside the page at that passage. Selecting text in a
+  card doesn't open it, so you can still copy.
 - **Statistics** shows a year of highlighting day by day, which months and
   weekdays you highlight most, how long your passages are, which books and
   authors you've highlighted most, and how many books you finished each year.

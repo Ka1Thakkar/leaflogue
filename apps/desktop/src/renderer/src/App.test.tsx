@@ -36,6 +36,17 @@ function override(patch: { readonly [K in keyof LeaflogueBridge]?: Partial<Leafl
   Object.defineProperty(window, "leaflogue", { configurable: true, value: next });
 }
 
+/** A book's own page, where a quote's actions live; its list comes from the test's listHighlights. */
+async function renderBookPage(): Promise<void> {
+  {
+    override({ library: { getBookContents: vi.fn().mockResolvedValue({
+      book: { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 },
+      highlights: [], standaloneNotes: [],
+    }) } });
+  }
+  await render(`#/library/${firstBookId}`);
+}
+
 async function render(hash = "#/library"): Promise<void> {
   window.history.replaceState(null, "", hash);
   await act(async () => {
@@ -1834,7 +1845,8 @@ describe("work page", () => {
       reader: { open },
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     const card = document.querySelector<HTMLElement>(`#highlight-${passage.id}`);
     // No visible words under the quote: an icon among the actions shown on hover or focus.
     expect(card?.querySelector("blockquote")?.parentElement?.textContent).not.toContain("Read in context");
@@ -1844,22 +1856,68 @@ describe("work page", () => {
     expect(open).toHaveBeenCalledWith(passage.bookId);
   });
 
-  it("opens linked quote text on click and preserves text selection", async () => {
+  it("opens a Writing card at its quote on the book's page, beside the linked book, and leaves a selection alone", async () => {
     const passage = entry();
+    // Linked: the first open answers with a file; the panel's own read then finds none, which is enough here.
     const open = vi.fn().mockResolvedValueOnce({ format: "epub" }).mockResolvedValue(undefined);
     override({ reader: { open }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) } });
     await render("#/highlights");
-    const quote = document.querySelector<HTMLElement>(`#highlight-${passage.id} blockquote`)!;
+    const card = document.querySelector<HTMLElement>(`#highlight-${passage.id}`)!;
+    // Writing cards carry no editing toolbar; that lives on the work's page.
+    expect(card.querySelector("[class*='actions']")).toBeNull();
+    expect(button("Edit quote", card)).toBeUndefined();
+    const quote = card.querySelector<HTMLElement>("blockquote")!;
     const selection = window.getSelection()!;
     const range = document.createRange();
     range.selectNodeContents(quote);
     selection.removeAllRanges(); selection.addRange(range);
     await click(quote);
     expect(open).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("#/highlights");
     selection.removeAllRanges();
     await click(quote);
+    expect(window.location.hash).toBe(`#/library/${firstBookId}?highlight=${passage.id}`);
     expect(open).toHaveBeenCalledWith(passage.bookId);
     expect(document.querySelector("[aria-label='Reading context']")?.hasAttribute("hidden")).toBe(false);
+  });
+
+  it("opens an unlinked book's quote on its page without the side panel", async () => {
+    const passage = entry();
+    const open = vi.fn().mockResolvedValue(undefined);
+    override({ reader: { open }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) } });
+    await render("#/highlights");
+    await click(document.querySelector<HTMLElement>(`#highlight-${passage.id} blockquote`));
+    expect(window.location.hash).toBe(`#/library/${firstBookId}?highlight=${passage.id}`);
+    expect(open).toHaveBeenCalledWith(passage.bookId);
+    expect(document.querySelector("[aria-label='Reading context']")?.hasAttribute("hidden") ?? true).toBe(true);
+  });
+
+  it("opens a film's quote on the film's page, lit for a moment, with no reader", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film" });
+    const open = vi.fn();
+    installWork(film());
+    override({ reader: { open }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
+    await render("#/highlights");
+    await click(document.querySelector<HTMLElement>(`#highlight-${quote.id} blockquote`));
+    expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
+    expect(open).not.toHaveBeenCalled();
+    await render(window.location.hash);
+    expect(document.querySelector(`#highlight-${quote.id}`)?.hasAttribute("data-focused")).toBe(true);
+  });
+
+  it("opens a reflection from Writing on its work's page, lit for a moment", async () => {
+    const reflection = { id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d" as NoteId, bookId: filmId, bookTitle: "Perfect Days", authors: [], medium: "film" as const,
+      markdown: "Second watch, knowing the ending.", origin: "reader" as const, createdAt: 2_000, updatedAt: 2_000, revision: 1 };
+    override({ works: { getContents: vi.fn().mockResolvedValue({ work: film(), highlights: [], standaloneNotes: [reflection] }) },
+      library: { listHighlights: vi.fn().mockResolvedValue({ entries: [], hasMore: false }), listReflections: vi.fn().mockResolvedValue({ entries: [reflection], hasMore: false }) } });
+    await render("#/highlights");
+    const card = document.querySelector<HTMLElement>(`#reflection-${reflection.id}`)!;
+    // Edited on its work's page, not here.
+    expect(button("Edit reflection", card)).toBeUndefined();
+    await click(card.querySelector<HTMLElement>("p") ?? card);
+    expect(window.location.hash).toBe(`#/works/${filmId}?note=${reflection.id}`);
+    await render(window.location.hash);
+    expect(document.querySelector(`#note-${reflection.id}`)?.hasAttribute("data-focused")).toBe(true);
   });
 
   it("lists the film's credits by role, directors before cast, with who each actor plays", async () => {
@@ -1988,7 +2046,8 @@ describe("highlights", () => {
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]) } });
     await render("#/highlights");
     expect(listHighlights).toHaveBeenCalledWith({ medium: "any", sort: "newest", offset: 0, limit: 20 });
-    expect(document.querySelector("article a")?.getAttribute("href")).toBe(`#/library/${firstBookId}`);
+    // A card's title opens its work's page at that quote.
+    expect(document.querySelector("article a")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${firstPage[0]!.id}`);
     await click(button("Load more highlights"));
     // Only the next page is read; what is already shown is not fetched again.
     expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 20, limit: 20 });
@@ -2028,7 +2087,8 @@ describe("highlights", () => {
     });
     const updateHighlight = vi.fn().mockResolvedValue(entry({ sourceLocation, imported: true, revision: 4 }));
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), updateHighlight } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
     expect(document.body.textContent).not.toContain(sourceLocation);
     await click(button("Edit quote"));
@@ -2048,14 +2108,15 @@ describe("highlights", () => {
 
   it("deletes a passage or note with its current revision only after confirmation", async () => {
     const note = { id: "10000000-0000-4000-8000-000000000001" as never, bookId: firstBookId, highlightId, markdown: "Keep this", origin: "reader" as const, createdAt: 1, updatedAt: 1, revision: 2 };
-    const listHighlights = vi.fn()
-      .mockResolvedValueOnce({ entries: [entry({ notes: [note] })], hasMore: false })
-      .mockResolvedValueOnce({ entries: [entry()], hasMore: false })
-      .mockResolvedValue({ entries: [], hasMore: false });
-    const deleteHighlight = vi.fn().mockResolvedValue({ bookId: firstBookId, bookRevision: 9, revision: 4, notesDeleted: 0 });
-    const deleteNote = vi.fn().mockResolvedValue({ bookId: firstBookId, bookRevision: 8, revision: 3, notesDeleted: 1 });
+    // The page may re-read after each change, so the list answers from what is left.
+    let notes = [note];
+    let kept = true;
+    const listHighlights = vi.fn().mockImplementation(async () => ({ entries: kept ? [entry({ notes })] : [], hasMore: false }));
+    const deleteHighlight = vi.fn().mockImplementation(async () => { kept = false; return { bookId: firstBookId, bookRevision: 9, revision: 4, notesDeleted: 0 }; });
+    const deleteNote = vi.fn().mockImplementation(async () => { notes = []; return { bookId: firstBookId, bookRevision: 8, revision: 3, notesDeleted: 1 }; });
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), deleteHighlight, deleteNote } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
     await click(button("Delete reflection"));
     expect(confirmation()?.textContent).toContain("This cannot be undone.");
@@ -2089,7 +2150,8 @@ describe("highlights", () => {
     });
     const resetHighlightToSource = vi.fn().mockResolvedValue(entry({ text: "The original passage", revision: 4 }));
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), getHighlightSource, resetHighlightToSource } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
     await click(button("View imported original"));
     expect(getHighlightSource).toHaveBeenCalledWith(firstBookId, highlightId);
@@ -2112,7 +2174,8 @@ describe("highlights", () => {
       .mockRejectedValueOnce(new Error("refresh unavailable"));
     const updateHighlight = vi.fn().mockResolvedValue(entry({ text: "A changed passage", revision: 4 }));
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), updateHighlight } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
     await click(button("Edit quote"));
     const form = document.querySelector<HTMLFormElement>("main form")!;
@@ -2135,7 +2198,8 @@ describe("highlights", () => {
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       threads: { list: vi.fn().mockResolvedValue([thread]), getHighlightMembership: vi.fn().mockResolvedValue([]), setHighlightMembership },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Add to thematic thread"));
     await click(button("Threads"));
     const option = () => Array.from(document.querySelectorAll<HTMLInputElement>("dialog input[type='checkbox']"))
@@ -2255,7 +2319,8 @@ describe("explaining a passage with AI", () => {
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), describeExplainTask: vi.fn().mockResolvedValue(disclosure), acceptTerms, explainPassage, cancel: vi.fn() },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
@@ -2282,7 +2347,8 @@ describe("explaining a passage with AI", () => {
         acceptTerms: vi.fn(), explainPassage: vi.fn(), cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("Asking about this passage transmits");
@@ -2302,7 +2368,8 @@ describe("explaining a passage with AI", () => {
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), describeExplainTask, acceptTerms: vi.fn(), explainPassage, cancel: vi.fn() },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(explainPassage).toHaveBeenCalledTimes(1);
@@ -2342,7 +2409,8 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
@@ -2363,7 +2431,8 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("I can only help discuss this saved passage.");
@@ -2385,7 +2454,8 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     await click(button("Save as reflection", dialog));
@@ -2409,7 +2479,8 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.querySelector("[role='alert']")?.textContent)

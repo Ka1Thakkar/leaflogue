@@ -5,7 +5,7 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Archive, ArchiveRestore, Trash2, GitMerge, MoreHorizontal, Pencil, RotateCcw, StickyNote } from "../components/icons";
-import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, Highlight, HighlightId, LibraryBookStatistics, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, TagId, Work } from "@leaflogue/contracts";
+import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, TagId, Work } from "@leaflogue/contracts";
 import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
 import { href, navigate } from "../router";
@@ -64,7 +64,7 @@ function auxiliaryProblem(failed: ReadonlySet<AuxiliaryPart>): string {
   return `Leaflogue couldn't load ${parts.join(" or ")} just now.`;
 }
 
-export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly bookId: BookId; readonly focusHighlightId?: HighlightId; readonly mergeWith?: BookId }) {
+export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: { readonly bookId: BookId; readonly focusHighlightId?: HighlightId; readonly focusNoteId?: NoteId; readonly mergeWith?: BookId }) {
   const contextWorkspace = useContextWorkspace();
   const [confirm, confirmDialog] = useConfirm();
   const [contents, setContents] = useState<BookContents | null>();
@@ -413,7 +413,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
                       <StickyNote size={16} aria-hidden="true" />Write your first reflection
                     </button>
                   </div>
-                ) : standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} />)}
+                ) : standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
               </section>
             )}
             quotes={(

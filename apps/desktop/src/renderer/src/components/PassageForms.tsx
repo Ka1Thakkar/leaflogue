@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "../components/icons";
 import type { BookId, HighlightId, HighlightListEntry, Note, WorkMedium } from "@leaflogue/contracts";
 import { useConfirm } from "./Confirm";
@@ -161,7 +161,19 @@ export function NoteForm({
   );
 }
 
-export function NoteCard({ note, readOnly, onSaved }: { readonly note: Note; readonly readOnly: boolean; readonly onSaved: () => Promise<void> | void }) {
+export function NoteCard({ note, readOnly, onSaved, focused = false }: {
+  readonly note: Note;
+  readonly readOnly: boolean;
+  readonly onSaved: () => Promise<void> | void;
+  /** The reflection a link opened: brought into view and lit for a moment. */
+  readonly focused?: boolean;
+}) {
+  const record = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focused) return;
+    record.current?.scrollIntoView?.({ block: "center" });
+    record.current?.focus({ preventScroll: true });
+  }, [focused]);
   const [confirm, confirmDialog] = useConfirm();
   const [editing, setEditing] = useState(false);
   const [pending, setPending] = useState(false);
@@ -175,7 +187,8 @@ export function NoteCard({ note, readOnly, onSaved }: { readonly note: Note; rea
     );
   }
   return (
-    <aside className={styles.localNoteRecord} aria-label={note.origin === "import" ? "Imported reflection" : "Your reflection"}>
+    <aside ref={record} id={`note-${note.id}`} className={styles.localNoteRecord} aria-label={note.origin === "import" ? "Imported reflection" : "Your reflection"}
+      {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}>
       <PassageText text={note.markdown} note generated={note.origin === "ai"} />
       {!readOnly && !deleted && (
         <div className={styles.localNoteActions}>

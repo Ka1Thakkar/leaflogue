@@ -490,18 +490,19 @@
   border-bottom: 1px solid var(--ui-line);
   min-width: 0;
 }
+/* A Writing card opens its work; selecting its text still works as usual. */
+.annotation[data-opens] { cursor: pointer; }
 .annotation:hover { background: color-mix(in srgb, var(--muted) 40%, transparent); box-shadow: inset 2px 0 var(--passage-colour, var(--ui-chart)); }
-.annotation[data-focused] {
-  background: color-mix(in srgb, var(--ui-tone-mark) 14%, transparent);
-  box-shadow: inset 3px 0 var(--ui-tone-mark);
-  outline: none;
-  animation: focused-passage 1.6s ease-out 1;
-}
-.annotation[data-focused]:focus-visible { outline: 2px solid var(--ui-tone-mark); outline-offset: -2px; }
+/* The quote or reflection a link opened: lit, then fading back so the page settles. */
+.annotation[data-focused], .localNoteRecord[data-focused] { outline: none; animation: focused-passage 2.4s ease-out 1; }
+.annotation[data-focused]:focus-visible, .localNoteRecord[data-focused]:focus-visible { outline: 2px solid var(--ui-tone-mark); outline-offset: -2px; }
 @keyframes focused-passage {
-  0%, 35% { background: color-mix(in srgb, var(--ui-tone-mark) 34%, transparent); }
+  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 3px 0 var(--ui-tone-mark); }
+  100% { background: transparent; box-shadow: inset 3px 0 transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .annotation[data-focused] { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .annotation[data-focused], .localNoteRecord[data-focused] { animation: none; box-shadow: inset 3px 0 var(--ui-tone-mark); }
+}
 .passageList { overflow: hidden; }
 .passageMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .passageMeta a { color: var(--foreground); font-weight: 600; text-decoration: none; }
