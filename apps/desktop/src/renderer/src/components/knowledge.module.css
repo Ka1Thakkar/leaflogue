@@ -146,8 +146,9 @@
     radial-gradient(circle, var(--kraft) 0 13%, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 14% 15%, transparent 16%),
     repeating-radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 70%, var(--ui-bg)) 0 2px, color-mix(in srgb, var(--kraft-ink) 58%, var(--ui-bg)) 2px 3px);
 }
-/* Game: a case with its band across the top. */
+/* Game: a case whose band across the top is a darker shade of the artwork's own colour. */
 .cover[data-medium="game"] .coverFace { padding-top: 13%; border-radius: 5px; background: color-mix(in srgb, var(--kraft-ink) 28%, var(--kraft)); }
+.cover[data-medium="game"][data-accent] .coverFace { background: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* No cover art: bound in kraft, with the spine darker where it is creased. */
 .cloth {
   height: 100%;

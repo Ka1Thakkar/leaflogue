@@ -258,7 +258,7 @@ export function Cover({ book, onArt }: {
     };
   }, [book.coverUrl, onArt, visible]);
   return (
-    <div ref={coverElement} className={`ll-book-cover ${styles.cover}`} data-medium={book.medium ?? "book"}>
+    <div ref={coverElement} className={`ll-book-cover ${styles.cover}`} data-medium={book.medium ?? "book"} data-accent={resolved?.accent ? "" : undefined} style={resolved?.accent ? { "--cover-accent": resolved.accent } as CSSProperties : undefined}>
       <div className={styles.coverFace}>
         {resolved ? (
           <img src={resolved.url} alt={`Cover of ${book.title}`} onError={() => {
