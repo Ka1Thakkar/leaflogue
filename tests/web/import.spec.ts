@@ -24,7 +24,7 @@ test("imports a Kobo database from the browser", async ({ page }) => {
 
     await expect(main.getByRole("table", { name: "Books in this file" }).getByText(KOBO_BOOK.title, { exact: true })).toBeVisible();
     await main.getByLabel("Name this source").fill("Kobo Clara");
-    await main.getByRole("button", { name: "Import highlights and notes" }).click();
+    await main.getByRole("button", { name: "Import highlights and reflections" }).click();
     await expect(main.getByRole("status")).toContainText("Import complete:");
 
     await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Library/u }).click();

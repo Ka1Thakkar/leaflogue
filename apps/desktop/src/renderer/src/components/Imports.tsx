@@ -159,7 +159,7 @@ export function ImportTool({ history, onImported }: {
   const rows = [...books].sort((a, b) => (perBook.get(b.providerRecordId)?.passages ?? 0) - (perBook.get(a.providerRecordId)?.passages ?? 0));
   return (
     <div className={sheet.page}>
-      <TitleRow title="Import" meta={desktop ? "Bring books, highlights and notes in from your e-reader or Goodreads. Files are read on this computer and never changed." : "Bring books, highlights and notes in from your e-reader or Goodreads. Files are read in this browser and never changed."} />
+      <TitleRow title="Import" meta={desktop ? "Bring books, highlights and reflections in from your e-reader or Goodreads. Files are read on this computer and never changed." : "Bring books, highlights and reflections in from your e-reader or Goodreads. Files are read in this browser and never changed."} />
       <form className={sheet.form} onSubmit={(event) => { event.preventDefault(); void commit(); }}>
         <fieldset disabled={busy} className={sheet.fieldset}>
           <legend className="sr-only">Import</legend>
@@ -204,14 +204,14 @@ export function ImportTool({ history, onImported }: {
               <div className={sheet.tiles}>
                 <StatTile label="Books in this file" value={books.length.toLocaleString()} />
                 <StatTile label="Passages" tone="chart" value={passages.toLocaleString()} />
-                <StatTile label="Notes" tone="mark" value={notes.toLocaleString()} />
+                <StatTile label="Reflections" tone="mark" value={notes.toLocaleString()} />
                 <StatTile label="With a highlight date" tone="good" value={`${dated.toLocaleString()}`} sub={`of ${countOf(annotations.length, "annotation")}`} />
               </div>
               <Panel title={<h2 className="ui-label">2 · Check what is in it <span className={sheet.caption}>{pending.fileName} ({providerLabel(pending.provider)}) · nothing is saved until you import</span></h2>}>
                 <table className={sheet.table}>
                   <caption className="sr-only">Books in this file</caption>
                   <thead>
-                    <tr><th scope="col" className="ui-label">Book</th><th scope="col" className="ui-label">Passages</th><th scope="col" className="ui-label">Notes</th>{bookMatches.size > 0 && <th scope="col" className="ui-label">Import into</th>}</tr>
+                    <tr><th scope="col" className="ui-label">Book</th><th scope="col" className="ui-label">Passages</th><th scope="col" className="ui-label">Reflections</th>{bookMatches.size > 0 && <th scope="col" className="ui-label">Import into</th>}</tr>
                   </thead>
                   <tbody>
                     {rows.map((book) => (
@@ -238,7 +238,7 @@ export function ImportTool({ history, onImported }: {
                     {pending.preview.warnings.map((warning, index) => <li key={`${warning.code}-${index}`}>{warning.message}</li>)}
                   </ul>
                 )}
-                {bookMatches.size > 0 && <p className="ui-sub">Matching books are already in this library. Review where to import them. Keeping an existing book preserves its details and reuses exact matching highlights and notes.</p>}
+                {bookMatches.size > 0 && <p className="ui-sub">Matching books are already in this library. Review where to import them. Keeping an existing book preserves its details and reuses exact matching highlights and reflections.</p>}
                 <div className={sheet.source}>
                   <div>
                     <label className="ll-label" htmlFor="import-source">Import source</label>
@@ -269,7 +269,7 @@ export function ImportTool({ history, onImported }: {
                 <div className={sheet.footer}>
                   <span className="ui-sub">Edits you made here are always kept. Anything that changed in both places waits for you to review.</span>
                   <button type="button" className="ll-button-secondary" disabled={busy} onClick={() => { setPending(undefined); setError(""); }}>Cancel import</button>
-                  <button type="submit" className="ll-button" disabled={busy || sourceId === "review" || Boolean(reviewNeeded) || (!sourceId && !sourceName.trim())}>{PROVIDERS[pending.provider].actionLabel ?? "Import highlights and notes"}</button>
+                  <button type="submit" className="ll-button" disabled={busy || sourceId === "review" || Boolean(reviewNeeded) || (!sourceId && !sourceName.trim())}>{PROVIDERS[pending.provider].actionLabel ?? "Import highlights and reflections"}</button>
                 </div>
               </Panel>
             </>
@@ -283,7 +283,7 @@ export function ImportTool({ history, onImported }: {
             <>
               <p>Import complete: {receiptSummary(receipt)}.</p>
               <div className={sheet.tiles}>
-                <StatTile label="New passages and notes" tone="chart" value={(receipt.highlightsCreated + receipt.notesCreated).toLocaleString()} />
+                <StatTile label="New passages and reflections" tone="chart" value={(receipt.highlightsCreated + receipt.notesCreated).toLocaleString()} />
                 <StatTile label="Updated" value={receipt.annotationsUpdated.toLocaleString()} />
                 <StatTile label="New books" tone="good" value={receipt.booksCreated.toLocaleString()} sub={`${receipt.booksReused.toLocaleString()} already here`} />
                 <StatTile label="Need review" tone="mark" value={receipt.conflictsCreated.toLocaleString()} sub={receipt.conflictsCreated > 0 ? "edited here and on the reader" : "nothing to review"} />
@@ -404,7 +404,7 @@ function Version({ title, data }: { readonly title: string; readonly data: Impor
       {data.location && <p className="ll-muted ll-conflict-note">{data.location}</p>}
       {data.note && (
         <div>
-          <p className="ll-muted">Note</p>
+          <p className="ll-muted">Reflection</p>
           <p>{data.note}</p>
         </div>
       )}
@@ -433,7 +433,7 @@ function Review({ conflict, onResolved }: { readonly conflict: ImportConflict; r
       <div className="ll-conflict-heading">
         <div>
           <h2>{conflict.bookTitle}</h2>
-          <p className="ll-muted">{conflict.kind === "note" ? "Note" : "Highlight"} from {conflict.sourceName}</p>
+          <p className="ll-muted">{conflict.kind === "note" ? "Reflection" : "Highlight"} from {conflict.sourceName}</p>
         </div>
         <button className="ll-button-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close review" : "Compare versions"}</button>
       </div>

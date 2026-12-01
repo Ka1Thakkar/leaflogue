@@ -13,7 +13,7 @@ function Body({ title, text, missing = "" }: { readonly title: string; readonly 
 }
 
 function consequence(conflict: SyncConflict): string {
-  const noun = conflict.kind === "note" ? "note" : "passage";
+  const noun = conflict.kind === "note" ? "reflection" : "passage";
   if (conflict.restore === "copy") return `Restoring adds this version as a new ${noun}. The version already in your library stays untouched.`;
   return conflict.bookTitle === undefined
     ? `Its book is no longer in your library, so this ${noun} cannot be restored. You can still select and copy the text.`
@@ -25,7 +25,7 @@ function Review({ conflict, onResolved }: { readonly conflict: SyncConflict; rea
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const noun = conflict.kind === "note" ? "note" : "passage";
+  const noun = conflict.kind === "note" ? "reflection" : "passage";
   async function choose(resolution: "restore" | "discard") {
     if (pending) return;
     if (resolution === "discard" && !await confirm({
@@ -51,7 +51,7 @@ function Review({ conflict, onResolved }: { readonly conflict: SyncConflict; rea
         <div>
           <h2>{conflict.bookTitle ?? "A book no longer in your library"}</h2>
           <p className="ll-muted">
-            {conflict.kind === "note" ? "Note" : "Passage"} {conflict.preservedOnThisDevice ? "written on this device" : "written on another device"}
+            {conflict.kind === "note" ? "Reflection" : "Passage"} {conflict.preservedOnThisDevice ? "written on this device" : "written on another device"}
           </p>
         </div>
         <button className="ll-button-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close review" : "Compare versions"}</button>

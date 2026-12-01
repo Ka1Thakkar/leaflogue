@@ -9,7 +9,7 @@ import { CustomWidgetView, useWidgetResults } from "./custom";
 import { keepEscapeInside } from "./helpers";
 import styles from "./builder.module.css";
 
-const COUNT_LABELS: Readonly<Record<WidgetCount, string>> = { passages: "Passages", books: "Books on your shelf", notes: "Notes" };
+const COUNT_LABELS: Readonly<Record<WidgetCount, string>> = { passages: "Passages", books: "Books on your shelf", notes: "Reflections" };
 const CHART_LABELS: Readonly<Record<WidgetChart, string>> = {
   number: "A number",
   bars: "Columns",

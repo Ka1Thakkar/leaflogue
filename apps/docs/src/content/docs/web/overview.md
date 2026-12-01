@@ -1,10 +1,10 @@
 ---
 title: Use Leaflogue in a browser
-description: Open your library from any browser, with the same books, passages, and notes as your computers.
+description: Open your library from any browser, with the same books, passages, and reflections as your computers.
 ---
 
 The web app is Leaflogue in a browser. It shows the same library your
-computers sync: read and edit passages and notes, organise books and
+computers sync: read and edit passages and reflections, organise books and
 threads, see the day's highlight and your statistics, ask the AI about a
 passage, and import from your e-reader. A change made in the browser reaches
 your computers the next time they sync.
@@ -31,7 +31,7 @@ Statistics.
 
 - **Search and commands.** Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd>
   <kbd>K</kbd>) or click the search bar at the top to find books, passages,
-  notes, tags, threads, pages, and settings, and to run actions such as adding
+  reflections, tags, threads, pages, and settings, and to run actions such as adding
   a book, importing a file, switching theme, or signing out. Only what works
   in a browser is offered. See [getting around](/start/navigation/).
 - **Customise.** Arrange the library and Statistics pages, including
@@ -58,7 +58,7 @@ the desktop app:
 | In the desktop app only | In the browser instead |
 | --- | --- |
 | Choosing a folder, or a plugged-in e-reader, to import from | Choose the file itself, such as `KoboReader.sqlite` or `My Clippings.txt`. For KOReader or Boox, choose all their files at once. |
-| [Local EPUB reader](/library/epub/), [PDF reader](/library/pdf/), and [Calibre library links](/library/calibre/) | Read linked files in the desktop app; saved library highlights and notes remain available in the browser. |
+| [Local EPUB reader](/library/epub/), [PDF reader](/library/pdf/), and [Calibre library links](/library/calibre/) | Read linked files in the desktop app; saved library highlights and reflections remain available in the browser. |
 | Backups and restores | Your library lives on your server or deployment; back that up. |
 | Exporting to Markdown or JSON | Export from the desktop app. |
 | Checking for and installing updates | Whoever hosts it updates the web app. |

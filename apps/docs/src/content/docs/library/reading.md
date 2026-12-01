@@ -1,6 +1,6 @@
 ---
 title: Read and organise
-description: Work with passages and notes, follow threads, and explore your reading activity.
+description: Work with passages and reflections, follow threads, and explore your reading activity.
 ---
 
 ## Add to your library
@@ -18,7 +18,7 @@ Open **Filters → Shelf → Archived**, open the book or saved article, then ch
 Cancel leaves the item archived. Only archived items can be deleted; restore an
 item instead if you want to keep working on it.
 
-Deletion removes the item and its passages and notes from the library, including
+Deletion removes the item and its passages and reflections from the library, including
 synced copies. It cannot be undone in the app. Original EPUB/PDF files remain on
 disk. Sync tombstones and import history remain for reconciliation. Collections,
 tags and threads already have their own delete actions.
@@ -28,7 +28,7 @@ tags and threads already have their own delete actions.
 In 0.1.1, choose **Read** on a desktop book page to link a
 DRM-free EPUB or a Calibre-managed file. See [Read an EPUB](/library/epub/)
 and [Link your Calibre library](/library/calibre/) for page controls,
-highlights, notes, and local-file limits. These features require 0.1.1 or later.
+highlights, reflections, and local-file limits. These features require 0.1.1 or later.
 
 ## Work with a passage
 
@@ -39,7 +39,7 @@ buttons appears at its right:
 - **Add to thematic thread**, to follow its idea alongside passages from
   other books.
 - **Manage tags**, to tag this passage on its own.
-- **Add another note** beside it.
+- **Add a reflection** beside it.
 - **Edit quote**, to correct the text.
 - **More passage actions** (…): see the imported original, or delete the
   passage.
@@ -52,9 +52,17 @@ search result, is marked so your eye lands on it.
 ## Write about the whole book
 
 Some thoughts aren't about one passage: what stayed with you, what you'd tell a
-friend, or how the book changed your mind. On a book's page, choose **Write a
-book note** at the top. Your book notes appear under **Book notes**, above the
-book's passages, and you can edit or delete them there.
+friend, or how the book changed your mind. On a book's page, choose **Write
+reflection** at the top. Your reflections appear under **Your writing**, with
+the book's quotes; the **Reflections** tab shows them on their own, and you can
+edit or delete them there.
+
+## Reading stats
+
+A book's page keeps how it compares with the rest of your library in
+**Reading stats**, folded in the side column: where it ranks for passages and
+reflections, when you highlighted it, where in the book your passages fall,
+and the first passage you kept from it.
 
 ## Organise
 
@@ -91,11 +99,11 @@ away. If a word has no entry, try its singular or base form. Press
 
 - **Search** sits at the top of every page. Press <kbd>⌘</kbd>+<kbd>K</kbd>
   (<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux) and type a word you remember: the
-  best passages and notes show as you type, and the last row opens Highlights
+  best passages and reflections show as you type, and the last row opens Highlights
   with every one that contains it.
-- **Highlights** lists every passage and note, with filters.
+- **Highlights** lists every passage and reflection, with filters.
 - **The library page** opens with an overview of your reading: how many
-  passages and notes you've kept, your busiest day and longest run of days,
+  passages and reflections you've kept, your busiest day and longest run of days,
   a calendar of when you highlighted, and the books you highlighted most.
 - **Today's highlight** on the library page shows one passage each day and
   gives every book a fair turn. **Another passage** picks a different one.

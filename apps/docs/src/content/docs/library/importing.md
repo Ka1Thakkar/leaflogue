@@ -1,6 +1,6 @@
 ---
 title: Import highlights
-description: Bring highlights and notes in from a Kobo, Kindle, KOReader, PocketBook, Tolino, or Boox reader, from Goodreads, or from another Leaflogue library.
+description: Bring highlights and reflections in from a Kobo, Kindle, KOReader, PocketBook, Tolino, or Boox reader, from Goodreads, or from another Leaflogue library.
 ---
 
 Leaflogue reads your reader's own highlights file. It only reads the file you
@@ -31,7 +31,7 @@ In Leaflogue, choose **Import → Choose file** and select that CSV. Review the
 book matches and source name before importing, as with an e-reader export.
 
 Titles, primary authors, valid ISBN-13 values and reviews are supported. A review
-becomes a book note without a quotation. Books without reviews can be imported too.
+becomes a reflection on the book, without a quotation. Books without reviews can be imported too.
 For new books, **read**, **currently-reading** and **to-read** map to **Finished**,
 **Reading** and **Unread**. Existing linked books keep their local metadata/status.
 Use the same import source when importing an updated export: unchanged reviews
@@ -95,13 +95,13 @@ On a Mac, copy the files to your computer first.
    button on the library page). The page lists each reader and the file to
    choose for it.
 2. Choose the file (or the folder, for KOReader or Boox). Leaflogue reads it on
-   this computer and shows how many books, passages, and notes it found, with
+   this computer and shows how many books, passages, and reflections it found, with
    each book's counts. Nothing is saved yet.
 3. Choose an **import source**: the device or account the file came from, such
    as "My Kobo Clara". The first time, create one and give it a name. Using the
    same source each time is how Leaflogue recognises passages it has already
    imported.
-4. Choose **Import highlights and notes**. Everything is saved in one step, so
+4. Choose **Import highlights and reflections**. Everything is saved in one step, so
    if anything goes wrong the import is rolled back and your library is
    unchanged. Afterwards the page shows what was added, what was updated, and
    anything that needs your review.
@@ -135,7 +135,7 @@ again.
 
 Import-source profiles and their record mappings currently stay on the computer
 that performed the import. A second computer can have synced books, highlights,
-and notes without that local import history.
+and reflections without that local import history.
 
 Starting in **0.1.1-beta.4**, the desktop adds a review of matching books before a desktop import.
 Under **Import into**, choose **Keep existing** to reuse a book already in your
@@ -143,7 +143,7 @@ library, or **Create a separate book** when you intend another copy. A unique
 source quotation/date match, ISBN, or title/author candidate is suggested; when several copies match, choose
 one explicitly before importing. Existing source links take precedence.
 
-Keeping an existing book preserves its metadata, notes, and identity. Exact,
+Keeping an existing book preserves its metadata, reflections, and identity. Exact,
 unique source highlight matches are linked back to the local import history;
 new annotations are added. Ambiguous or edited passages are not guessed.
 Later imports from the same source reconcile normally. When multiple source

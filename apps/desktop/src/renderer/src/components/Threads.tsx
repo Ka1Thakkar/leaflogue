@@ -316,7 +316,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
                 </p>
                 <blockquote><PlainText text={passage.text} /></blockquote>
                 {passage.notes.map((note) => (
-                  <div key={note.id} className={styles.note}><span>Note</span><MarkdownText text={note.markdown} /></div>
+                  <div key={note.id} className={styles.note}><span>Reflection</span><MarkdownText text={note.markdown} /></div>
                 ))}
               </div>
               <div className={styles.passageActions}>

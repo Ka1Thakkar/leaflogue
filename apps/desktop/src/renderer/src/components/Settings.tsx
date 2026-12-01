@@ -358,7 +358,7 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
 // Checked against the backup code: a backup is a copy of the library database.
 // Reader state lives beside it (<library>.epubs/, <library>.calibre.json), and
 // reader display settings and app settings live outside the database.
-const BACKUP_KEEPS = "your books, passages, notes, tags, collections, threads, and reading history";
+const BACKUP_KEEPS = "your books, passages, reflections, tags, collections, threads, and reading history";
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
 
 function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => void }) {
@@ -373,7 +373,7 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
         <h2>Backups</h2>
         <dl className={styles.backupScope} aria-label="What a backup holds">
           <dt>Included</dt>
-          <dd>Books, passages, notes, tags, collections, threads, and reading history, which your statistics are built from.</dd>
+          <dd>Books, passages, reflections, tags, collections, threads, and reading history, which your statistics are built from.</dd>
           <dt>Not included</dt>
           <dd>The book files themselves, links to book files and your Calibre library, reading positions, bookmarks, reader display settings, and app settings or saved keys. Keep your book files safe separately.</dd>
         </dl>
@@ -847,9 +847,9 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
               let result = await window.leaflogue.sync.run();
               if (result.status === "migration-review-required") {
                 const reason = result.migration.reviewReason === "oversized"
-                  ? "This legacy attached note is larger than Leaflogue's current sync limit."
-                  : "This passage has more attached notes than Leaflogue can safely sync.";
-                if (await confirm({ title: "Keep as a standalone note?", message: `${reason} Keep its complete text as a standalone note and continue?`, confirmLabel: "Keep and continue" })) {
+                  ? "This older attached reflection is larger than Leaflogue's current sync limit."
+                  : "This passage has more attached reflections than Leaflogue can safely sync.";
+                if (await confirm({ title: "Keep as a reflection on the book?", message: `${reason} Keep its complete text as a reflection on the whole book and continue?`, confirmLabel: "Keep and continue" })) {
                   result = await window.leaflogue.sync.run({ confirmDetachNoteId: result.migration.reviewNoteId });
                 }
               }
@@ -883,8 +883,8 @@ function McpPanel() {
     <summary className={styles.sectionHeading}><Network size={18} aria-hidden="true" /><span>Local MCP · Agent access</span></summary>
     <div className={styles.sectionBody}>
       <h2>Connect an agent to your reading</h2>
-      <p>Allow local MCP clients to search your passages and read books, notes, and threads. Access is read-only and off by default.</p>
-      <p>A cloud-based agent may send returned passages and notes to its provider. Enable this only for clients you trust. Disabling blocks further reads, but cannot retract information already returned.</p>
+      <p>Allow local MCP clients to search your passages and read books, reflections, and threads. Access is read-only and off by default.</p>
+      <p>A cloud-based agent may send returned passages and reflections to its provider. Enable this only for clients you trust. Disabling blocks further reads, but cannot retract information already returned.</p>
       <label><input type="checkbox" role="switch" {...settingAnchor("mcp-enabled")} aria-label="Enable local MCP access" checked={configuration?.enabled ?? false} disabled={pending || !configuration} onChange={event => {
         const enabled = event.target.checked;
         const previous = configuration;

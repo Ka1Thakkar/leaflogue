@@ -237,14 +237,14 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
     try {
       await window.leaflogue.library.createNote({ bookId: highlight.bookId, highlightId: highlight.id, markdown: message.text, origin: "ai" });
     } catch {
-      setError("That answer could not be saved as a note. The passage may have changed; close this and try again.");
+      setError("That answer could not be saved as a reflection. The passage may have changed; close this and try again.");
       return;
     }
     setMessages((existing) => existing.map((candidate) => candidate.id === message.id ? { ...candidate, saved: true } : candidate));
     try {
       await reload();
     } catch {
-      setError("The answer was saved as a note, but this view could not refresh yet.");
+      setError("The answer was saved as a reflection, but this view could not refresh yet.");
     }
   }
 
@@ -311,7 +311,7 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
             {message.role === "companion" && message.saveable && !readOnly && (
               <button className={styles.companionSave} disabled={message.saved} onClick={() => void save(message)}>
                 {message.saved ? <Check size={16} aria-hidden="true" /> : <StickyNote size={16} aria-hidden="true" />}
-                {message.saved ? "Saved to this highlight" : "Save as note"}
+                {message.saved ? "Saved to this highlight" : "Save as reflection"}
               </button>
             )}
           </article>
@@ -371,13 +371,13 @@ export function ImportedOriginal({ highlight, onClose }: {
       <p className="ll-muted">Latest version from {source.sourceName}</p>
       <blockquote><PassageText text={source.text} /></blockquote>
       {source.location && <p className={styles.location}>{source.location}</p>}
-      {source.note && <aside><strong>Imported note</strong><PassageText text={source.note} note /></aside>}
+      {source.note && <aside><strong>Imported reflection</strong><PassageText text={source.note} note /></aside>}
       <p className="ll-muted">{source.differs ? "Your current passage differs from this imported version." : "Your current passage matches this imported version."}</p>
       <InlineError>{error}</InlineError>
       <div className={styles.actions}>
         {source.differs && (
           <button className="ll-button" onClick={async () => {
-            if (!await confirm({ title: "Reset to imported original?", message: "This replaces the passage and its imported note with the latest imported original. Your edits will be overwritten.", confirmLabel: "Reset passage", destructive: true })) return;
+            if (!await confirm({ title: "Reset to imported original?", message: "This replaces the passage and its imported reflection with the latest imported original. Your edits will be overwritten.", confirmLabel: "Reset passage", destructive: true })) return;
             setPending(true);
             setError("");
             try {

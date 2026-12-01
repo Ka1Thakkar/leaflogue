@@ -56,7 +56,7 @@ test("the packaged app imports, backs up, restores, and exports through system f
       await throughDialog(() => dialog.getByRole("button", { name: /^Choose (file|a different file)$/u }).click(), "Choose reading annotations", kobo, "open");
       await expect(dialog.getByRole("table", { name: "Books in this file" }).getByText(KOBO_BOOK.title, { exact: true })).toBeVisible();
       await dialog.getByLabel("Name this source").fill("Packaged Kobo");
-      await dialog.getByRole("button", { name: "Import highlights and notes" }).click();
+      await dialog.getByRole("button", { name: "Import highlights and reflections" }).click();
       await expect(dialog.getByRole("status")).toContainText("Import complete:");
       await openRail(page, "Library");
       await (await bookLink(page, KOBO_BOOK.title)).click();

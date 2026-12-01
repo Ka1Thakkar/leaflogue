@@ -9,7 +9,7 @@ settings, and disposable caches each live in their own folder:
 | What | Where | Contains |
 | --- | --- | --- |
 | Settings | `~/.config/leaflogue/config.json` | Appearance, AI, and sync settings, including saved keys |
-| Library | `~/.local/share/leaflogue/` | `library.sqlite`, the file that holds your books, passages, and notes |
+| Library | `~/.local/share/leaflogue/` | `library.sqlite`, the file that holds your books, passages, and reflections |
 | Cache | `~/.cache/leaflogue/` | Disposable browser-engine data; safe to delete |
 | Logs | `~/.local/state/leaflogue/` | Logs and crash diagnostics |
 

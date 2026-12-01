@@ -302,7 +302,7 @@ export function PassageText({
       {note && (
         <p className={styles.noteLabel}>
           <StickyNote size={13} aria-hidden="true" />
-          {generated ? "AI note" : "Note"}
+          {generated ? "AI reflection" : "Reflection"}
         </p>
       )}
       <Text
@@ -315,7 +315,7 @@ export function PassageText({
         <button
           type="button"
           className={styles.expand}
-          aria-label={`Show ${expanded ? "less" : "more"} of this ${note ? "note" : "passage"}`}
+          aria-label={`Show ${expanded ? "less" : "more"} of this ${note ? "reflection" : "passage"}`}
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded(!expanded)}

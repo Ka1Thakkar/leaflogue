@@ -1,6 +1,6 @@
 ---
 title: The optional reading companion
-description: Choose a provider, review what is sent, and keep an explanation as a note.
+description: Choose a provider, review what is sent, and keep an explanation as a reflection.
 ---
 
 The desktop companion explains a passage you choose. It is off by default.
@@ -60,7 +60,7 @@ before anything leaves your computer. Review it and choose **Send to** the
 named connection. You won't be asked again for that connection.
 
 The request includes the passage, title and authors, and any available book
-series, publisher, and description. Your notes aren't sent. The prompt asks the
+series, publisher, and description. Your reflections aren't sent. The prompt asks the
 provider to avoid later-book spoilers, but an AI answer can still be wrong or
 reveal more than you wanted.
 
@@ -70,8 +70,8 @@ Answers scroll inside the companion. Type a question in the box at the bottom
 to keep talking about the same passage. Questions that aren't about the
 passage get a short refusal instead of an answer.
 
-Choose **Save as note** under any answer to keep it beside the passage. The
-note is labelled as AI-generated and becomes part of your library. Nothing
+Choose **Save as reflection** under any answer to keep it beside the passage. The
+reflection is labelled as AI-generated and becomes part of your library. Nothing
 else from the conversation is saved. In 0.1.1, switching tabs or collapsing
 the context panel preserves the session; conversations do not survive an app
 restart. In 0.1.0, closing the side sheet stops a request still running.
@@ -94,5 +94,5 @@ The open-source web client uses the same explanation workflow.
 ## Turn it off
 
 Disable **AI features** in Settings and save. Passage AI actions disappear,
-and Leaflogue makes no AI requests while disabled. Notes you previously kept
+and Leaflogue makes no AI requests while disabled. Reflections you previously kept
 remain in the library until you delete them.

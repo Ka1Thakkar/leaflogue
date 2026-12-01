@@ -9,7 +9,7 @@ import { onHost, openSetting, sectionLabel, settingsFor } from "./settings-index
 import { addToLibrary, saveAppearance, shownMode, startImport } from "./actions";
 
 /** The palette's groups, in the order they appear when nothing outranks them. */
-export const GROUPS = ["Recent", "This page", "Books", "Passages", "Notes", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
+export const GROUPS = ["Recent", "This page", "Books", "Passages", "Reflections", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
 export type GroupName = (typeof GROUPS)[number];
 
 /** One row the palette can show and run. */
@@ -119,7 +119,7 @@ export function organizationItems({ tags, threads, collections }: PaletteSources
 
 const PAGES: readonly { readonly id: string; readonly title: string; readonly href: string; readonly icon: IconName; readonly keywords: string; readonly host?: SystemHost["kind"] }[] = [
   { id: "library", title: "Library", href: href.library(), icon: "library", keywords: "books shelf home" },
-  { id: "highlights", title: "Highlights", href: href.highlights(), icon: "passages", keywords: "passages quotes notes" },
+  { id: "highlights", title: "Highlights", href: href.highlights(), icon: "passages", keywords: "passages quotes notes reflections" },
   { id: "threads", title: "Threads", href: href.threads(), icon: "threads", keywords: "themes thematic" },
   { id: "statistics", title: "Statistics", href: href.statistics(), icon: "statistics", keywords: "reading numbers charts stats" },
   { id: "import", title: "Import", href: href.import(), icon: "import", keywords: "kobo kindle koreader reader file" },
@@ -226,13 +226,13 @@ export function passageItems(query: string, entries: readonly HighlightListEntry
     if (note) {
       notes.push({
         key: `note:${note.id}`,
-        group: "Notes",
+        group: "Reflections",
         title: excerpt(note.markdown, 140),
         subtitle: `On “${excerpt(entry.text, 50)}” · ${entry.bookTitle}`,
         icon: "note-paper",
         run: go(target),
         secondary: copy,
-        remember: { key: `passage:${entry.id}`, title: excerpt(note.markdown, 70), subtitle: `Note · ${entry.bookTitle}`, href: target },
+        remember: { key: `passage:${entry.id}`, title: excerpt(note.markdown, 70), subtitle: `Reflection · ${entry.bookTitle}`, href: target },
       });
     } else {
       passages.push({

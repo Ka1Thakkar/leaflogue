@@ -276,7 +276,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       ) : books.length === 0 ? (
         shelf === "archived" ? (
           <Empty title="No archived books">
-            <p className="ll-muted">Books you archive from their page wait here, with their passages and notes intact.</p>
+            <p className="ll-muted">Books you archive from their page wait here, with their passages and reflections intact.</p>
           </Empty>
         ) : (
           <div className="ll-empty">
@@ -318,7 +318,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                     {book.medium !== "book" && <p className={sheet.status}>{workCaption(book)}</p>}
                     <dl>
                       <div><dt className="ui-label">Passages</dt><dd className="ui-number">{book.highlightCount.toLocaleString()}</dd></div>
-                      <div><dt className="ui-label">Notes</dt><dd className="ui-number">{(counted?.notes ?? 0).toLocaleString()}</dd></div>
+                      <div><dt className="ui-label">Reflections</dt><dd className="ui-number">{(counted?.notes ?? 0).toLocaleString()}</dd></div>
                       <div><dt className="ui-label">Days</dt><dd className="ui-number">{(counted?.activeDays ?? 0).toLocaleString()}</dd></div>
                     </dl>
                   </div>
@@ -402,7 +402,7 @@ function ExportLibraryForm() {
       } else {
         const result = await window.leaflogue.exports.create();
         setStatus(result
-          ? `Exported ${countOf(result.booksExported, "book")}, ${countOf(result.highlightsExported, "highlight")}, and ${countOf(result.notesExported, "note")} to ${result.fileName}.`
+          ? `Exported ${countOf(result.booksExported, "book")}, ${countOf(result.highlightsExported, "highlight")}, and ${countOf(result.notesExported, "reflection")} to ${result.fileName}.`
           : "Export cancelled. No file was written.");
       }
     } catch {

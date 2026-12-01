@@ -94,7 +94,7 @@ const WEEKDAYS: readonly WidgetValue[] = [
 const MONTHS: readonly WidgetValue[] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
   .map((label) => ({ key: label.toLowerCase(), label }));
 const HOURS: readonly WidgetValue[] = Array.from({ length: 24 }, (_, hour) => ({ key: String(hour), label: String(hour) }));
-const HAS_NOTE: readonly WidgetValue[] = [{ key: "yes", label: "With a note" }, { key: "no", label: "Without a note" }];
+const HAS_NOTE: readonly WidgetValue[] = [{ key: "yes", label: "With a reflection" }, { key: "no", label: "Without a reflection" }];
 const STATUSES: readonly WidgetValue[] = [
   { key: "unread", label: "Unread" }, { key: "reading", label: "Reading" }, { key: "finished", label: "Finished" }, { key: "paused", label: "Paused" },
 ];
@@ -115,7 +115,7 @@ export const WIDGET_FIELD_INFO: Readonly<Record<WidgetField, WidgetFieldInfo>> =
   weekday: { label: "Weekday", values: WEEKDAYS },
   month: { label: "Month", values: MONTHS },
   year: { label: "Year", year: true },
-  "has-note": { label: "Has a note", values: HAS_NOTE },
+  "has-note": { label: "Has a reflection", values: HAS_NOTE },
   tag: { label: "Tag" },
   thread: { label: "Thread" },
   book: { label: "Book" },

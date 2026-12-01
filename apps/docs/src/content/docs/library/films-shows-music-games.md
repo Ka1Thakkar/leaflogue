@@ -37,8 +37,11 @@ Artwork** sets how strongly.
 - **Status** uses the words that fit: a film is **Want to watch** or
   **Watched**, an album is **Listening** or **Listened**, and a game is
   **Playing** or **Finished**. Change it in the details panel.
-- **Your quotes** holds the lines you kept. Choose **Add quote** to keep a
-  new one, and mark where it comes from if you like:
+- The top of the page names who made it: who directed and wrote a film and
+  who stars in it, from the credits you added.
+- **Your writing** holds the lines you kept and your reflections, together or
+  on their own tabs. Choose **Add quote** at the top to keep a new line, and
+  mark where it comes from if you like:
   - For a film or an episode, choose **Time** and enter the moment it's said,
     like `2:15` or `1:02:15`, and who says it. Or choose **Scene** and name the
     scene and the character.
@@ -51,8 +54,10 @@ Artwork** sets how strongly.
 - **Pinned quote.** Choose the pin on any quote to keep it at the top of the
   page. Choose the pin again, or **Unpin**, to take it down. Books can have a
   pinned quote too.
+- **Write reflection** keeps your thoughts on the whole work.
 - **Credits** lists everyone you added, grouped by role.
-- **Edit details** changes anything you entered when you added it.
+- **Edit details**, the pencil in the details panel, changes anything you
+  entered when you added it.
 
 ## Related works
 

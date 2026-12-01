@@ -127,7 +127,7 @@ function bookFile(contents: BookContents, found: Lookups, exportedAt: string): s
     ...(book.authors.length ? [`*${book.authors.join(", ")}*`, ""] : []),
   ];
   if (contents.highlights.length) lines.push("## Passages", "", ...passageSection(contents, found, true));
-  if (contents.standaloneNotes.length) lines.push("## Notes", "", ...notesSection(contents, true));
+  if (contents.standaloneNotes.length) lines.push("## Reflections", "", ...notesSection(contents, true));
   return `${lines.join("\n").replace(/\n{3,}/gu, "\n\n").trimEnd()}\n`;
 }
 
@@ -137,7 +137,7 @@ function libraryFile(document: LibraryExportDocument, found: Lookups): string {
     const { book } = contents;
     lines.push(`## ${book.title}${book.authors.length ? ` — ${book.authors.join(", ")}` : ""}`, "");
     lines.push(...passageSection(contents, found, false));
-    if (contents.standaloneNotes.length) lines.push("### Notes", "", ...notesSection(contents, false));
+    if (contents.standaloneNotes.length) lines.push("### Reflections", "", ...notesSection(contents, false));
   }
   return `${lines.join("\n").replace(/\n{3,}/gu, "\n\n").trimEnd()}\n`;
 }

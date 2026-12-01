@@ -15,11 +15,11 @@ test("keeps a first book and passage in the hosted library", async ({ page }) =>
   await form.getByRole("button", { name: "Add book" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "The Quiet Room" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Add highlight" }).click();
-  const keep = page.getByRole("dialog", { name: "Keep a passage" });
+  await page.getByRole("button", { name: "Add quote" }).click();
+  const keep = page.getByRole("dialog", { name: "Keep a quote" });
   await keep.getByRole("textbox", { name: "Quote" }).fill("A quiet room is a promise kept by its walls.");
-  await keep.getByLabel("Note").fill("Rooms as promises.");
-  await keep.getByRole("button", { name: "Add highlight" }).click();
+  await keep.getByLabel("Reflection").fill("Rooms as promises.");
+  await keep.getByRole("button", { name: "Add quote" }).click();
   await expect(keep).toBeHidden();
   const passage = page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." });
   await expect(passage).toContainText("Rooms as promises.");
@@ -54,10 +54,10 @@ test("customises a dashboard and keeps it across a reload", async ({ page }) => 
   const form = page.getByRole("dialog", { name: "Add to your library" });
   await form.getByLabel("Title").fill("Harbour of Small Lights");
   await form.getByRole("button", { name: "Add book" }).click();
-  await page.getByRole("button", { name: "Add highlight" }).click();
-  const keep = page.getByRole("dialog", { name: "Keep a passage" });
+  await page.getByRole("button", { name: "Add quote" }).click();
+  const keep = page.getByRole("dialog", { name: "Keep a quote" });
   await keep.getByRole("textbox", { name: "Quote" }).fill("Every lamp in the harbour kept its own small hour.");
-  await keep.getByRole("button", { name: "Add highlight" }).click();
+  await keep.getByRole("button", { name: "Add quote" }).click();
   await expect(keep).toBeHidden();
 
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Statistics/u }).click();

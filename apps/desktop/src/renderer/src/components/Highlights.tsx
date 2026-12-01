@@ -45,7 +45,7 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
   // The passage in hand offers its actions in the palette.
   useCommands(activeId === highlight.id && !readOnly && !deleted && !editing ? [
     ...(aiEnabled ? [{ id: "passage.explain", title: "Explain this passage", subtitle: excerpt, icon: "explain" as const, keywords: "ai companion reading", ai: true, run: () => explainTrigger.current?.click() }] : []),
-    { id: "passage.add-note", title: "Add a note to this passage", subtitle: excerpt, icon: "note-paper" as const, run: () => noteTrigger.current?.click() },
+    { id: "passage.add-note", title: "Add a reflection to this passage", subtitle: excerpt, icon: "note-paper" as const, run: () => noteTrigger.current?.click() },
     { id: "passage.edit", title: "Edit this passage", subtitle: excerpt, icon: "edit" as const, run: () => setEditing(true) },
   ] : []);
 
@@ -53,7 +53,7 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
     const notes = highlight.notes.length;
     if (!await confirm({
       title: "Delete highlight?",
-      message: `This deletes the highlight${notes ? ` and its ${notes === 1 ? "note" : `${notes} notes`}` : ""}. This cannot be undone.`,
+      message: `This deletes the highlight${notes ? ` and its ${notes === 1 ? "reflection" : `${notes} reflections`}` : ""}. This cannot be undone.`,
       confirmLabel: "Delete highlight",
       destructive: true,
     })) return;
@@ -122,7 +122,7 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
               <Dialog label="Manage tags" title="Tags for this highlight" icon={Tags} iconOnly>
                 {(close) => <HighlightTags highlight={highlight} onClose={close} />}
               </Dialog>
-              <Dialog label="Add another note" title="Add a note" icon={StickyNote} iconOnly triggerRef={noteTrigger}>
+              <Dialog label="Add a reflection" title="Add a reflection" icon={StickyNote} iconOnly triggerRef={noteTrigger}>
                 {(close) => <NoteForm bookId={highlight.bookId} highlightId={highlight.id} onClose={close} onSaved={refreshList} />}
               </Dialog>
               <button className="ll-icon-button" aria-label="Edit quote" title="Edit quote" disabled={pending} onClick={() => setEditing(true)}>
@@ -342,9 +342,9 @@ export function HighlightList({
               <Empty title={filtered ? "No matching passages" : "No highlights yet"} level="h3">
                 <p className="ll-muted">
                   {filtered
-                    ? "Try another word from a quote or note, or clear your filters."
+                    ? "Try another word from a quote or reflection, or clear your filters."
                     : bookId
-                      ? "Keep a passage from this book with Add highlight, or import annotations from your reader."
+                      ? "Keep a passage from this book with Add quote, or import annotations from your reader."
                       : "Open a book to add your first passage, or import annotations from your reader."}
                 </p>
                 {!filtered && (bookId
@@ -423,7 +423,7 @@ export function HighlightBrowser({
       <div className={styles.toolbar}>
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
-          <span className={styles.srOnly}>{fixedBookId ? "Search quotes and notes on this page" : "Search quotes and notes"}</span>
+          <span className={styles.srOnly}>{fixedBookId ? "Search quotes and reflections on this page" : "Search quotes and reflections"}</span>
           <input className="ll-field" type="search" maxLength={200} placeholder="Find a word you kept…" value={filters.search} onChange={(event) => change("search", event.target.value)} />
         </label>
         <label className={styles.iconField}>
@@ -471,11 +471,11 @@ export function HighlightBrowser({
           </label>
           <label className={styles.iconField}>
             <StickyNote size={16} aria-hidden="true" />
-            <span className={styles.srOnly}>Notes</span>
+            <span className={styles.srOnly}>Reflections</span>
             <Select className="ll-field" value={filters.notes ?? ""} onValueChange={(value) => change("notes", (value || undefined) as HighlightFilters["notes"])}>
-              <SelectItem value="">All notes</SelectItem>
-              <SelectItem value="with">With notes</SelectItem>
-              <SelectItem value="without">Without notes</SelectItem>
+              <SelectItem value="">With or without reflections</SelectItem>
+              <SelectItem value="with">With reflections</SelectItem>
+              <SelectItem value="without">Without reflections</SelectItem>
             </Select>
           </label>
           <label className={styles.iconField}>
@@ -518,11 +518,11 @@ export function HighlightBrowser({
   return (
     <div className={sheet.browse}>
       <aside className={`ui-panel ${sheet.facets}`} aria-label="Narrow passages">
-        <h2 className="ui-label">Notes</h2>
+        <h2 className="ui-label">Reflections</h2>
         <div className="ui-facets">
           <Facet label="All passages" pressed={!filters.notes} onSelect={() => change("notes", undefined)} />
-          <Facet label="With notes" pressed={filters.notes === "with"} onSelect={() => change("notes", filters.notes === "with" ? undefined : "with")} />
-          <Facet label="Without notes" pressed={filters.notes === "without"} onSelect={() => change("notes", filters.notes === "without" ? undefined : "without")} />
+          <Facet label="With reflections" pressed={filters.notes === "with"} onSelect={() => change("notes", filters.notes === "with" ? undefined : "with")} />
+          <Facet label="Without reflections" pressed={filters.notes === "without"} onSelect={() => change("notes", filters.notes === "without" ? undefined : "without")} />
         </div>
         <h2 className="ui-label">Books</h2>
         <div className="ui-facets">
@@ -561,7 +561,7 @@ function HighlightsOverview() {
   return (
     <div className={sheet.tiles}>
       <StatTile label="Passages" value={statistics.totals.highlights.toLocaleString()} sub={`across ${countOf(booksWithPassages, "book")}`} />
-      <StatTile label="With notes" tone="mark" value={statistics.highlightsWithNotes.toLocaleString()} sub={`${((statistics.highlightsWithNotes / statistics.totals.highlights) * 100).toFixed(1)}% of passages · ${countOf(statistics.totals.notes, "note")}`} />
+      <StatTile label="With reflections" tone="mark" value={statistics.highlightsWithNotes.toLocaleString()} sub={`${((statistics.highlightsWithNotes / statistics.totals.highlights) * 100).toFixed(1)}% of passages · ${countOf(statistics.totals.notes, "reflection")}`} />
       <StatTile label="Average length" value={statistics.averageLength.toLocaleString()} sub={`characters · longest ${statistics.longestLength.toLocaleString()}`} />
       {busiest && busiest.highlights > 0 && <StatTile label="Busiest month" value={busiest.highlights.toLocaleString()} sub={`${monthName(busiest.month, "long")} ${busiest.month.slice(0, 4)}`} />}
       <Panel className={sheet.miniChart} title="Last three months" padded>
@@ -576,7 +576,7 @@ export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: {
     <div className={`${styles.knowledgePage} ${sheet.page}`}>
       <TitleRow
         title="Your highlights"
-        meta="Every passage and note across your library"
+        meta="Every passage and reflection across your library"
         actions={<><ImportTrigger className="ll-button-secondary">Import</ImportTrigger><a className="ll-button-secondary" href={href.library()}>Browse books</a></>}
       />
       <HighlightsOverview />
@@ -586,9 +586,8 @@ export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: {
 }
 
 export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null> }) {
-  const book = medium === "book";
   return (
-    <Dialog label={book ? "Add highlight" : "Add quote"} title={book ? "Keep a passage" : "Keep a quote"} icon={Plus} {...(triggerRef ? { triggerRef } : {})}>
+    <Dialog label="Add quote" title="Keep a quote" icon={Plus} {...(triggerRef ? { triggerRef } : {})}>
       {(close) => <HighlightForm bookId={bookId} medium={medium} onClose={close} onSaved={onSaved} />}
     </Dialog>
   );

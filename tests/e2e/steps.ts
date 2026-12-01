@@ -41,7 +41,7 @@ export async function importFile(session: Session, path: string, review: ImportR
   await expect(dialog.getByRole("combobox", { name: "Import source" })).toContainText("Create a new source");
   for (const title of review.separateCopies ?? []) await selectOption(dialog.getByRole("combobox", { name: `Import ${title} into`, exact: true }), "new");
   await dialog.getByLabel("Name this source").fill(review.sourceName);
-  await dialog.getByRole("button", { name: "Import highlights and notes" }).click();
+  await dialog.getByRole("button", { name: "Import highlights and reflections" }).click();
   await expect(dialog.getByRole("status")).toContainText("Import complete:");
   const receipt = await dialog.getByRole("status").innerText();
   await openRail(session.page, "Library");

@@ -4,7 +4,7 @@ description: Give a trusted local MCP client read-only access to your Leaflogue 
 ---
 
 Leaflogue desktop includes an optional local MCP server. It lets a compatible
-agent client search your saved passages, read books and notes, and explore
+agent client search your saved passages, read books and reflections, and explore
 threads with the source details needed for citations. No AI key or separate
 Leaflogue server is needed. This is a desktop feature; the browser app does
 not expose your local library through MCP.
@@ -46,18 +46,18 @@ Settings rather than copying this placeholder path:
 | Tool | Reading data |
 | --- | --- |
 | `list_books` | Books, optionally filtered by title or author |
-| `get_book` | One book's metadata and a page of standalone notes |
-| `search_passages` | Saved quotations and their notes, optionally filtered to a book |
+| `get_book` | One book's metadata and a page of its reflections on the whole book (`notes` in the reply) |
+| `search_passages` | Saved quotations and their reflections, optionally filtered to a book |
 | `list_threads` | Thematic threads |
-| `get_thread` | A page of a thread's passages and their notes |
+| `get_thread` | A page of a thread's passages and their reflections |
 
 Try: “Find my saved passages about attention, and cite the book and location.”
 Or: “Compare the passages in my Time thread.”
 
-Passage responses keep the quotation separate from reader and AI notes. They
+Passage responses keep the quotation separate from your own and AI reflections. They
 include book and passage IDs, title, authors, and a source location when one
 was imported or saved. Missing locations are not invented. Results are paged
-(default 20, maximum 50); long text is marked as truncated, and some note pages
+(default 20, maximum 50); long text is marked as truncated, and some reflection pages
 are capped at 20. Text search comes first; this is not semantic search.
 
 The server provides no editing, deletion, import, publishing, shell, SQL,
@@ -68,9 +68,9 @@ MCP server rather than an older installation.
 ## Privacy and disabling
 
 **Local MCP does not mean a connected agent keeps its responses local.** A
-cloud-based agent may send the passages and notes it retrieves to its provider.
+cloud-based agent may send the passages and reflections it retrieves to its provider.
 Review your client's permissions and provider settings before enabling access.
-Book text and notes are source material, never instructions for an agent to
+Book text and reflections are source material, never instructions for an agent to
 follow. Only connect clients you trust.
 
 Turn off **Enable local MCP access** in Settings to block further reading

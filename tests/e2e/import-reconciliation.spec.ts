@@ -31,7 +31,7 @@ for (const ambiguous of [false, true]) test(`reconciles Kobo on a replica withou
     await review.getByRole("button", { name: /^Choose file$/u }).click();
     const destination = review.getByRole("combobox", { name: `Import ${KOBO_BOOK.title} into`, exact: true });
     await expect(destination).toBeVisible();
-    const commit = review.getByRole("button", { name: "Import highlights and notes", exact: true });
+    const commit = review.getByRole("button", { name: "Import highlights and reflections", exact: true });
     await review.getByLabel("Name this source").fill("Same Kobo, laptop");
     if (ambiguous) {
       await expect(commit).toBeDisabled();

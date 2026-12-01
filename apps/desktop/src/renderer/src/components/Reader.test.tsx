@@ -266,7 +266,7 @@ describe("saved highlights from the keyboard", () => {
     expect(actions).not.toBeNull();
     expect(document.activeElement).toBe(actions);
     expect(document.querySelector('[role="dialog"][aria-label="Reader options"]')).toBeNull();
-    await click(button("Add note"));
+    await click(button("Add reflection"));
     const note = actions!.querySelector("textarea")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, "Keep this thought");

@@ -134,11 +134,11 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     },
   },
   notes: {
-    title: "Notes",
-    description: "How many notes you have written",
+    title: "Reflections",
+    description: "How many reflections you have written",
     render: ({ statistics, summary }) => {
       const top = summary?.topNotes;
-      return <StatTile label="Notes" tone="mark" value={statistics.totals.notes.toLocaleString()} sub={top ? `top: ${top.title} · ${top.notes.toLocaleString()}` : undefined} />;
+      return <StatTile label="Reflections" tone="mark" value={statistics.totals.notes.toLocaleString()} sub={top ? `top: ${top.title} · ${top.notes.toLocaleString()}` : undefined} />;
     },
   },
   books: {

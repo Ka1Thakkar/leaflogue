@@ -199,7 +199,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     if (passagesFor) {
       const { passages, notes } = passageItems(text, passagesFor);
       if (passages.length > 0) result.push({ name: "Passages", items: passages, best: PASSAGE_SCORE });
-      if (notes.length > 0) result.push({ name: "Notes", items: notes, best: PASSAGE_SCORE - 1 });
+      if (notes.length > 0) result.push({ name: "Reflections", items: notes, best: PASSAGE_SCORE - 1 });
     }
     result.sort((left, right) => right.best - left.best || GROUPS.indexOf(left.name) - GROUPS.indexOf(right.name));
     if (!prefix && text) result.push({ name: "Search", items: [searchAllItem(text)], best: -Infinity });

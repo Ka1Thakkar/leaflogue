@@ -61,12 +61,12 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(page.getByRole("heading", { level: 1, name: MANUAL_BOOK })).toBeVisible();
     await expect(page.getByRole("heading", { name: "No highlights yet" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Add highlight" }).click();
-    const keep = page.getByRole("dialog", { name: "Keep a passage" });
+    await page.getByRole("button", { name: "Add quote" }).click();
+    const keep = page.getByRole("dialog", { name: "Keep a quote" });
     await keep.getByRole("textbox", { name: "Quote" }).fill(MANUAL_PASSAGE);
     await expect(keep.getByLabel("Location")).toHaveCount(0);
-    await keep.getByLabel("Note").fill(MANUAL_NOTE);
-    await keep.getByRole("button", { name: "Add highlight" }).click();
+    await keep.getByLabel("Reflection").fill(MANUAL_NOTE);
+    await keep.getByRole("button", { name: "Add quote" }).click();
     await expect(keep).toBeHidden();
     await expect(passage(page, MANUAL_PASSAGE)).toContainText(MANUAL_NOTE);
     const sourceLocation = await page.evaluate(async () => {
@@ -113,15 +113,15 @@ test("completes the v0.1.0 local workflow without network access", async () => {
   await test.step("create and revision-safely edit annotations", async () => {
     await openBook(page, MANUAL_BOOK);
     const record = passage(page, MANUAL_PASSAGE);
-    await record.getByRole("button", { name: "Add another note" }).click();
-    const note = page.getByRole("dialog", { name: "Add a note" });
-    await note.getByRole("textbox", { name: "Your note" }).fill("A second thought on walls.");
-    await note.getByRole("button", { name: "Add note" }).click();
+    await record.getByRole("button", { name: "Add a reflection" }).click();
+    const note = page.getByRole("dialog", { name: "Add a reflection" });
+    await note.getByRole("textbox", { name: "Your reflection" }).fill("A second thought on walls.");
+    await note.getByRole("button", { name: "Add reflection" }).click();
     await expect(record).toContainText("A second thought on walls.");
 
-    await record.getByRole("complementary", { name: "Your note" }).filter({ hasText: MANUAL_NOTE }).getByRole("button", { name: "Edit note" }).click();
-    await record.getByRole("textbox", { name: "Your note" }).fill("First note, revised by hand.");
-    await record.getByRole("button", { name: "Save note" }).click();
+    await record.getByRole("complementary", { name: "Your reflection" }).filter({ hasText: MANUAL_NOTE }).getByRole("button", { name: "Edit reflection" }).click();
+    await record.getByRole("textbox", { name: "Your reflection" }).fill("First note, revised by hand.");
+    await record.getByRole("button", { name: "Save reflection" }).click();
     await expect(record).toContainText("First note, revised by hand.");
 
     // Open the editor, then let the same passage change underneath it through
@@ -162,11 +162,11 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(page.getByRole("heading", { level: 1, name: "Archived books" })).toBeVisible();
     await page.getByRole("link", { name: `Open ${MANUAL_BOOK}` }).click();
     await expect(page.getByText("This book is archived.", { exact: false })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add highlight" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add quote" })).toHaveCount(0);
     await expect(passage(page, MANUAL_PASSAGE).getByRole("button", { name: "Edit quote" })).toHaveCount(0);
     await page.getByLabel("More book actions").click();
     await page.getByRole("menuitem", { name: "Restore to library" }).click();
-    await expect(page.getByRole("button", { name: "Add highlight" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add quote" })).toBeVisible();
 
     await openRail(page, "Library");
     await expect(page.getByRole("link", { name: `Open ${MANUAL_BOOK}` })).toBeVisible();
@@ -209,7 +209,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     const source = dialog.getByLabel("Import source");
     await expect(source).toContainText("Reading export (suggested)");
     await expect(dialog.getByLabel("Name this source")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Import highlights and notes" }).click();
+    await dialog.getByRole("button", { name: "Import highlights and reflections" }).click();
     await expect(dialog.getByRole("status")).toContainText("Import complete: 0 added, 0 updated, 2 existing books kept.");
     await dialog.getByRole("status").getByRole("link", { name: "1 conflicting version saved for review" }).click();
 

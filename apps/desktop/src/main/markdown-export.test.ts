@@ -70,7 +70,7 @@ describe("Markdown export", () => {
     expect(content).toContain("Return to this **image**.");
     expect(content).toContain("*Tags: Revisit · Threads: Patience · Added 2026-01-04*");
     expect(content).toContain(`<!-- leaflogue:passage ${PASSAGE} -->`);
-    expect(content).toContain(`## Notes\n\nThoughts on the whole book.\n\n<!-- leaflogue:note ${NOTE} -->`);
+    expect(content).toContain(`## Reflections\n\nThoughts on the whole book.\n\n<!-- leaflogue:note ${NOTE} -->`);
     expect(content.endsWith("\n")).toBe(true);
     expect(content).not.toMatch(/\n{3,}/u);
   });
@@ -79,7 +79,7 @@ describe("Markdown export", () => {
     const library = byPath.get("library.md")!;
     expect(library).toContain('## The Glass Orchard: "Seasons" — Imogen Vale');
     expect(library).toContain("> Every pane held a season.");
-    expect(library).toContain("### Notes");
+    expect(library).toContain("### Reflections");
     expect(library).not.toContain("leaflogue:");
   });
 

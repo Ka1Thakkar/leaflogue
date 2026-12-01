@@ -13,7 +13,7 @@ Click it, or press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on
 Windows and Linux), and start typing. One list finds:
 
 - **Books**, by title, author, or series.
-- **Passages and notes** that contain the words you type.
+- **Passages and reflections** that contain the words you type.
 - **Tags, threads, and collections.** A tag opens its passages; a collection
   opens its books.
 - **Pages**, such as Statistics or Import.

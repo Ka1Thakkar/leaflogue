@@ -168,12 +168,12 @@ test("completes setup and core navigation with the keyboard alone", async () => 
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Keyboard Almanac" })).toBeVisible();
 
-    await tabTo(page, "Add highlight");
+    await tabTo(page, "Add quote");
     await page.keyboard.press("Enter");
-    const keep = page.getByRole("dialog", { name: "Keep a passage" });
+    const keep = page.getByRole("dialog", { name: "Keep a quote" });
     await expect(keep.getByRole("textbox", { name: "Quote" })).toBeFocused();
     await page.keyboard.type("Typed without a pointer.");
-    await tabTo(page, "Add highlight");
+    await tabTo(page, "Add quote");
     await page.keyboard.press("Enter");
     await expect(keep).toBeHidden();
     await expect(passage(page, "Typed without a pointer.")).toBeVisible();
@@ -238,7 +238,7 @@ test("imports and edits in a compact window and switches light and dark", async 
     const box = await dialog.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390, "import dialog is wider than the window").toBe(true);
     await dialog.getByLabel("Name this source").fill("Compact export");
-    await dialog.getByRole("button", { name: "Import highlights and notes" }).click();
+    await dialog.getByRole("button", { name: "Import highlights and reflections" }).click();
     await expect(dialog.getByRole("status")).toContainText("2 new books");
     await openRail(page, "Library");
     await expectNoHorizontalOverflow(page, "library with books");

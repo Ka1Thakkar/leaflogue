@@ -439,11 +439,11 @@ describe("settings", () => {
     override({ backups: { create, restore } });
     await render("#/settings");
     const scope = document.querySelector("dl[aria-label='What a backup holds']");
-    expect(scope?.textContent).toContain("Books, passages, notes, tags, collections, threads, and reading history");
+    expect(scope?.textContent).toContain("Books, passages, reflections, tags, collections, threads, and reading history");
     for (const left of ["book files themselves", "Calibre", "reading positions", "bookmarks", "reader display settings"]) expect(scope?.textContent).toContain(left);
     await click(button("Create backup"));
     const status = () => document.querySelector("#settings-data [role='status']")?.textContent ?? "";
-    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, passages, notes");
+    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, passages, reflections");
     expect(status()).toContain("but not book files, links to files and Calibre, reading positions, bookmarks, and reader settings");
     await click(button("Restore backup"));
     expect(confirmation()?.textContent).toContain("reading positions, bookmarks, and reader settings aren't in backups");
@@ -700,7 +700,7 @@ describe("settings", () => {
     override({ sync: { run } });
     await render("#/settings");
     await click(button("Sync now"));
-    expect(confirmation()?.textContent).toContain("standalone note");
+    expect(confirmation()?.textContent).toContain("reflection on the whole book");
     expect(run).toHaveBeenCalledOnce();
     await click(button("Keep and continue", confirmation()));
     expect(run).toHaveBeenNthCalledWith(1);
@@ -715,7 +715,7 @@ describe("settings", () => {
     await click(button("Export", document.querySelector("dialog[open]") as HTMLElement));
     expect(createExport).toHaveBeenCalledOnce();
     expect(Array.from(document.querySelectorAll("[role='status']"))
-      .some((element) => element.textContent?.includes("Exported 2 books, 3 highlights, and 4 notes to Leaflogue-library.json.")))
+      .some((element) => element.textContent?.includes("Exported 2 books, 3 highlights, and 4 reflections to Leaflogue-library.json.")))
       .toBe(true);
   });
 
@@ -1110,7 +1110,7 @@ describe("library", () => {
     const hero = document.querySelector("section[aria-label='About this book']");
     expect(hero?.querySelector("h1")?.textContent).toBe("Piranesi");
     expect(hero?.querySelector("figure[aria-label='Pinned quote']")).not.toBeNull();
-    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Passages", "Notes"]);
+    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Passages", "Reflections"]);
     // Rankings and charts are there when wanted, not in the way.
     expect(hero?.textContent).not.toContain("Avg length");
     const stats = document.querySelector<HTMLDetailsElement>("details[aria-label='Reading stats']");
@@ -1236,7 +1236,7 @@ describe("library", () => {
     expect(panel.hidden).toBe(true);
     await click(toggle);
     expect(panel.hidden).toBe(false);
-    await choose(labelledSelect("Notes"), "with");
+    await choose(labelledSelect("Reflections"), "with");
     expect(toggle.textContent).toContain("1");
   });
 
@@ -1245,18 +1245,18 @@ describe("library", () => {
     await render(`#/library/${firstBookId}`);
     const passage = document.querySelector(`#highlight-${highlightId}`);
     expect(passage?.textContent).toContain("Every room of the House keeps its weather.");
-    for (const name of ["Add to thematic thread", "Manage tags", "Add another note", "Edit quote"]) {
+    for (const name of ["Add to thematic thread", "Manage tags", "Add a reflection", "Edit quote"]) {
       const control = button(name, passage ?? document);
       expect(control?.getAttribute("title")).toBe(name);
       expect(control?.textContent?.trim()).toBe("");
     }
-    expect(button("Add highlight")?.getAttribute("title")).toBe("Add highlight");
+    expect(button("Add quote")?.textContent).toContain("Add quote");
   });
 
   it("creates a passage and its first note through one atomic mutation", async () => {
     const { createHighlight } = installLibrary();
     await render(`#/library/${firstBookId}`);
-    await click(button("Add highlight"));
+    await click(button("Add quote"));
     const form = document.querySelector("textarea[name='text']")!.closest("form")!;
     form.querySelector<HTMLTextAreaElement>("textarea[name='text']")!.value = "A remembered passage";
     form.querySelector<HTMLTextAreaElement>("textarea[name='note']")!.value = "Why it matters";
@@ -1330,7 +1330,7 @@ describe("library", () => {
     await render(`#/library/${firstBookId}`);
     expect(document.body.textContent).toContain("No highlights yet");
 
-    await click(button("Add highlight"));
+    await click(button("Add quote"));
     const form = document.querySelector("textarea[name='text']")!.closest("form")!;
     form.querySelector<HTMLTextAreaElement>("textarea[name='text']")!.value = "The first passage kept here.";
     await act(async () => { form.requestSubmit(); await tick(); await tick(); });
@@ -1369,7 +1369,7 @@ describe("work page", () => {
     const hero = document.querySelector("[data-work-page] section");
     expect(Array.from(hero?.querySelectorAll("[data-byline] > span") ?? []).map((part) => part.textContent)).toEqual(["Directed by Wim Wenders", "Written by Takuma Takasaki", "Starring Koji Yakusho, Tokio Emoto"]);
     expect(button("Add quote", hero ?? document)).toBeDefined();
-    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Quotes", "Notes"]);
+    expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Quotes", "Reflections"]);
   });
 
   it("sorts a film's writing into all, its quotes, and its notes", async () => {
@@ -1380,7 +1380,7 @@ describe("work page", () => {
     await render(`#/works/${filmId}`);
     const writing = document.querySelector("section[aria-labelledby='work-quotes-heading']");
     const tabs = () => Array.from(writing?.querySelectorAll("[role='tablist'][aria-label='Your writing'] [role='tab']") ?? []);
-    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 2", "Quotes 1", "Notes 1"]);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 2", "Quotes 1", "Reflections 1"]);
     expect(writing?.textContent).toContain("quiet joke about care");
     expect(writing?.textContent).toContain("Now is now.");
     await click(tabs()[2]);
@@ -1657,7 +1657,7 @@ describe("highlights", () => {
     expect(document.querySelectorAll("article[id^='highlight-']")).toHaveLength(21);
     expect(button("Load more highlights")).toBeUndefined();
 
-    await choose(labelledSelect("Notes"), "with");
+    await choose(labelledSelect("Reflections"), "with");
     expect(listHighlights).toHaveBeenLastCalledWith({ notes: "with", sort: "oldest", offset: 0, limit: 20 });
     expect(document.body.textContent).toContain("No matching passages");
     await click(button("Clear filters"));
@@ -1718,10 +1718,10 @@ describe("highlights", () => {
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), deleteHighlight, deleteNote } });
     await render("#/highlights");
 
-    await click(button("Delete note"));
+    await click(button("Delete reflection"));
     expect(confirmation()?.textContent).toContain("This cannot be undone.");
     expect(deleteNote).not.toHaveBeenCalled();
-    await click(button("Delete note", confirmation()));
+    await click(button("Delete reflection", confirmation()));
     expect(deleteNote).toHaveBeenCalledWith({ id: note.id, bookId: firstBookId, expectedRevision: 2 });
     expect(document.body.textContent).not.toContain("Keep this");
 
@@ -2002,10 +2002,10 @@ describe("explaining a passage with AI", () => {
     await click(button("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
-    await click(button("Save as note", dialog));
+    await click(button("Save as reflection", dialog));
     expect(createNote).toHaveBeenCalledWith({ bookId: firstBookId, highlightId, markdown: "A house read as a presence.", origin: "ai" });
     expect(button("Saved to this highlight", dialog)?.disabled).toBe(true);
-    expect(document.body.textContent).toContain("AI note");
+    expect(document.body.textContent).toContain("AI reflection");
   });
 
   it("offers no save for an answer the companion declined", async () => {
@@ -2044,9 +2044,9 @@ describe("explaining a passage with AI", () => {
     await render("#/highlights");
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
-    await click(button("Save as note", dialog));
+    await click(button("Save as reflection", dialog));
     expect(button("Saved to this highlight", dialog)?.disabled).toBe(true);
-    expect(dialog.textContent).toContain("was saved as a note");
+    expect(dialog.textContent).toContain("was saved as a reflection");
     expect(dialog.textContent).not.toContain("could not be saved");
     expect(button("Try again", dialog)).toBeUndefined();
   });
@@ -2188,7 +2188,7 @@ describe("imports", () => {
     expect(dialog?.querySelector("h1")?.textContent).toBe("Import");
     await click(button("Choose file", dialog!));
     expect(dialog?.textContent).toContain("KoboReader.sqlite (Kobo database)");
-    await click(button("Import highlights and notes", dialog!));
+    await click(button("Import highlights and reflections", dialog!));
     expect(commit).toHaveBeenCalledWith({ token: "0f7b7f76-5ba7-4b59-8f0d-4c1a5f8c2c1b", sourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c", newSourceName: "Kobo — KoboReader" });
     expect(dialog?.textContent).toContain("Import complete: 3 added, 1 updated, 1 new book.");
     expect(dialog?.querySelector("a[href='#/import/conflicts']")?.textContent).toContain("1 conflicting version saved for review");
@@ -2464,13 +2464,13 @@ describe("synced change review", () => {
     await render("#/sync/conflicts");
     expect(document.title).toBe("Review synced changes | Leaflogue");
     expect(document.querySelector("h1")?.textContent).toBe("Review synced changes");
-    expect(document.body.textContent).toContain("Note written on this device");
+    expect(document.body.textContent).toContain("Reflection written on this device");
     await click(button("Compare versions"));
     const text = document.querySelector(".ll-conflicts")?.textContent ?? "";
     expect(text).toContain("On the passage");
     expect(text).toContain("Written on the laptop");
     expect(text).toContain("Written offline on the train");
-    expect(text).toContain("Restoring adds this version as a new note");
+    expect(text).toContain("Restoring adds this version as a new reflection");
     expect(text).toContain("already in your library stays untouched");
     await click(button("Restore this version"));
     expect(resolveConflict).toHaveBeenCalledWith({ id: conflictId, resolution: "restore", expectedRevision: 4 });
@@ -2485,7 +2485,7 @@ describe("synced change review", () => {
     await render("#/sync/conflicts");
     await click(button("Compare versions"));
     expect(button("Restore this version")).toBeUndefined();
-    expect(document.body.textContent).toContain("This note was deleted.");
+    expect(document.body.textContent).toContain("This reflection was deleted.");
     expect(document.body.textContent).toContain("Its book is archived.");
     await click(button("Discard this version"));
     expect(confirmation()?.textContent).toContain("cannot be recovered");
@@ -2699,7 +2699,7 @@ describe("command palette", () => {
     expect(listHighlights).not.toHaveBeenCalledWith(expect.objectContaining({ search: "weather" }));
     await settle();
     expect(listHighlights).toHaveBeenCalledWith({ search: "weather", sort: "relevance", limit: 8 });
-    expect(groupNames()).toEqual(expect.arrayContaining(["Passages", "Notes"]));
+    expect(groupNames()).toEqual(expect.arrayContaining(["Passages", "Reflections"]));
     expect(titles()).toContain("Every room of the House keeps its weather.");
     expect(titles()).toContain("The weather of the soul, again.");
     expect(groupNames().at(-1)).toBe("Search");

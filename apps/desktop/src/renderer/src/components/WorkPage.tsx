@@ -96,11 +96,11 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
             <Byline work={work} />
             <div className={sheet.actions}>
               <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => setQuotesVersion((value) => value + 1)} />
-              <Dialog label="Write a note" title={`A note on ${work.title}`} icon={StickyNote} secondary>
+              <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} secondary>
                 {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
               </Dialog>
             </div>
-            <Counts items={[["Quotes", highlights.length], ["Notes", noteCount]]} />
+            <Counts items={[["Quotes", highlights.length], ["Reflections", noteCount]]} />
           </div>
           {pins && <PinnedQuote className={sheet.pull} work={work} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
         </section>
@@ -152,7 +152,7 @@ export function WritingPanel({ headingId, quoteCount, noteCount, quotes, notes, 
   readonly label?: string;
 }) {
   const [tab, setTab] = useState<WritingTab>("all");
-  const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Notes", noteCount]];
+  const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Reflections", noteCount]];
   return (
     <>
       <div className={sheet.panelHead}>
@@ -188,7 +188,7 @@ function Byline({ work }: { readonly work: Work }) {
   );
 }
 
-/** A work's few big numbers under its title: "292 passages · 17 notes". */
+/** A work's few big numbers under its title: "292 passages · 17 reflections". */
 export function Counts({ items }: { readonly items: readonly (readonly [label: string, value: number])[] }) {
   return (
     <dl className={sheet.counts} aria-label="Counts">

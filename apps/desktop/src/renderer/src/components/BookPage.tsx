@@ -196,8 +196,8 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       icon: "check" as const,
       run: () => void setStatus(status),
     })),
-    { id: "book.add-highlight", title: "Add a highlight", keywords: "passage quote keep", icon: "plus", run: () => addHighlightTrigger.current?.click() },
-    { id: "book.add-note", title: "Write a book note", keywords: "note thoughts reflection whole book", icon: "note-paper", run: () => addNoteTrigger.current?.click() },
+    { id: "book.add-highlight", title: "Add a quote", keywords: "passage highlight keep", icon: "plus", run: () => addHighlightTrigger.current?.click() },
+    { id: "book.add-note", title: "Write a reflection", keywords: "note thoughts whole book", icon: "note-paper", run: () => addNoteTrigger.current?.click() },
     { id: "book.edit-metadata", title: "Edit book details", keywords: "metadata title author series isbn publisher", icon: "edit", run: () => metadataTrigger.current?.click() },
     ...(collections.length > 0 && !auxiliaryFailed.has("organization") ? [{ id: "book.collections", title: "Add to a collection", icon: "folder" as const, run: () => openPicker(collectionsDetails.current) }] : []),
     ...(tags.length > 0 && !auxiliaryFailed.has("organization") ? [{ id: "book.tags", title: "Tag this book", icon: "tag" as const, run: () => openPicker(tagsDetails.current) }] : []),
@@ -285,7 +285,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
     if (!book) return;
     if (archived && !await confirm({
       title: "Archive this book?",
-      message: `“${book.title}” and its passages and notes will be hidden from your active library until you restore it.`,
+      message: `“${book.title}” and its passages and reflections will be hidden from your active library until you restore it.`,
       confirmLabel: "Archive book",
     })) return;
     await run(async () => {
@@ -298,7 +298,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   async function deleteArchived() {
     if (!book?.archived || !await confirm({
       title: "Delete from your library?",
-      message: `“${book.title}” and its passages and notes will be removed from your library. This cannot be undone in Leaflogue. Original book files are not deleted.`,
+      message: `“${book.title}” and its passages and reflections will be removed from your library. This cannot be undone in Leaflogue. Original book files are not deleted.`,
       confirmLabel: "Delete permanently",
       destructive: true,
     })) return;
@@ -351,7 +351,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
               <>
                 {/* Saving announces leaflogue:annotations-changed, which refreshes this page once. */}
                 <AddHighlight bookId={book.id} triggerRef={addHighlightTrigger} onSaved={() => undefined} />
-                <Dialog label="Write a book note" title="Write a book note" icon={StickyNote} secondary triggerRef={addNoteTrigger}>
+                <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} secondary triggerRef={addNoteTrigger}>
                   {(close) => <NoteForm bookId={book.id} onClose={close} onSaved={() => undefined} />}
                 </Dialog>
               </>
@@ -377,7 +377,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
 
             </Menu>
           </div>
-          <Counts items={[["Passages", contents.highlights.length], ["Notes", noteCount]]} />
+          <Counts items={[["Passages", contents.highlights.length], ["Reflections", noteCount]]} />
         </div>
         {pins && <PinnedQuote className={layout.pull} work={book} pins={pins} emptyHint={`Pin one of your passages and it stays here, at the top of ${book.title}.`} />}
       </section>
@@ -392,7 +392,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       <div className={layout.body}>
         <section aria-label="Book highlights" className={`ui-panel ${layout.panel} ${sheet.passages}`}>
           {readOnly && (
-            <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and notes.</p>
+            <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and reflections.</p>
           )}
           <WritingPanel
             headingId="book-writing-heading"
@@ -400,12 +400,12 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
             noteCount={standaloneNotes.length}
             notes={(!readOnly || standaloneNotes.length > 0) && (
               <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
-                <h2 id="book-notes-title">Book notes</h2>
+                <h2 id="book-notes-title">Reflections</h2>
                 {standaloneNotes.length === 0 ? (
                   <div className={sheet.bookNotesEmpty}>
                     <p>Thoughts about the whole book belong here: what stayed with you, what you'd tell a friend, or how it changed your mind. They don't need a passage.</p>
                     <button type="button" className="ll-text-button" onClick={() => addNoteTrigger.current?.click()}>
-                      <StickyNote size={16} aria-hidden="true" />Write your first book note
+                      <StickyNote size={16} aria-hidden="true" />Write your first reflection
                     </button>
                   </div>
                 ) : standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} />)}
@@ -560,7 +560,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
                   const source = mergeTarget === "current" ? chosenCandidate : book;
                   if (!await confirm({
                     title: "Merge these books?",
-                    message: `Passages, notes, and import links move to “${target.title}”, and “${source.title}” moves to Archived.`,
+                    message: `Passages, reflections, and import links move to “${target.title}”, and “${source.title}” moves to Archived.`,
                     confirmLabel: "Merge books",
                   })) return;
                   setMergePending(true);
@@ -632,7 +632,7 @@ function BookTiles({ book, contents, statistics, activeDays, firstDay, lastDay }
   return (
     <>
       <StatTile label="Passages" value={passages.toLocaleString()} badge={rankOf(books, book.id, (entry) => entry.highlights)} size={26} />
-      <StatTile label="Notes" value={notes.toLocaleString()} badge={notes > 0 ? rankOf(books, book.id, (entry) => entry.notes) : undefined} size={26} />
+      <StatTile label="Reflections" value={notes.toLocaleString()} badge={notes > 0 ? rankOf(books, book.id, (entry) => entry.notes) : undefined} size={26} />
       <StatTile label="Avg length" value={averageLength.toLocaleString()} badge={passages ? rankOf(books, book.id, (entry) => entry.averageLength) : undefined} size={26} />
       {activeDays !== undefined && firstDay && lastDay && (
         <StatTile label="Highlighted over" value={`${activeDays.toLocaleString()} ${activeDays === 1 ? "day" : "days"}`} badge={firstDay === lastDay ? formatDay(firstDay) : `${formatDay(firstDay)} – ${formatDay(lastDay)}`} badgeTone="quiet" size={26} />
@@ -640,7 +640,7 @@ function BookTiles({ book, contents, statistics, activeDays, firstDay, lastDay }
       {activeDays !== undefined && activeDays > 0 && (
         <StatTile label="Per active day" value={perDay.toLocaleString()} badge={rankOf(books, book.id, (entry) => entry.activeDays ? entry.highlights / entry.activeDays : 0)} size={26} />
       )}
-      <StatTile label="Note rate" value={passages ? percent((withNotes / passages) * 100) : "–"} badge={libraryRate === undefined ? undefined : `Library ${percent(libraryRate)}`} badgeTone="quiet" size={26} />
+      <StatTile label="Reflection rate" value={passages ? percent((withNotes / passages) * 100) : "–"} badge={libraryRate === undefined ? undefined : `Library ${percent(libraryRate)}`} badgeTone="quiet" size={26} />
     </>
   );
 }

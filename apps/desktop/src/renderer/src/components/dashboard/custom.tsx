@@ -8,7 +8,7 @@ import { authorsLabel, countOf, statusLabel } from "../shared";
 import { sub, hourName } from "./helpers";
 import styles from "./dashboard.module.css";
 
-export const COUNT_NOUNS: Readonly<Record<WidgetCount, string>> = { passages: "passage", books: "book", notes: "note" };
+export const COUNT_NOUNS: Readonly<Record<WidgetCount, string>> = { passages: "passage", books: "book", notes: "reflection" };
 
 /** "tag is favourite", "year is this year". */
 export function describeFilter(filter: WidgetFilter): string {

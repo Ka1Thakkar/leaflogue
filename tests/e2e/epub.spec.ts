@@ -193,10 +193,10 @@ test("preserves publisher formatting and offers in-app reader options on right c
     expect(saved).toHaveLength(2);
     expect(saved!.find((highlight) => highlight.text === "deliberately")?.sourceLocation).toMatch(/^epub:/u);
     await selectWord();
-    await selectionTools.getByRole("button", { name: "Add note", exact: true }).click();
-    const note = page.getByRole("dialog", { name: "Note for selected text", exact: true });
-    await note.getByRole("textbox", { name: "Note", exact: true }).fill("A reader note.");
-    await note.getByRole("button", { name: "Save highlight and note", exact: true }).click();
+    await selectionTools.getByRole("button", { name: "Add reflection", exact: true }).click();
+    const note = page.getByRole("dialog", { name: "Reflection for selected text", exact: true });
+    await note.getByRole("textbox", { name: "Reflection", exact: true }).fill("A reader note.");
+    await note.getByRole("button", { name: "Save highlight and reflection", exact: true }).click();
     await expect(note).not.toBeVisible();
     const withNotes = await page.evaluate(async (bookId) => (await window.leaflogue.library.getBookContents(bookId))?.highlights, id);
     expect(withNotes).toHaveLength(2);

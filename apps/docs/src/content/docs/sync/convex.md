@@ -78,7 +78,7 @@ refused.
 3. Choose **Check connection**. It confirms the deployment runs a Leaflogue
    version this computer supports.
 4. Choose **Sync now**. The first sync creates your library on the deployment
-   and uploads this computer's books, passages, and notes.
+   and uploads this computer's books, passages, and reflections.
 
 ## Add another computer
 
