@@ -887,7 +887,7 @@ function McpPanel() {
     <summary className={styles.sectionHeading}><Network size={18} aria-hidden="true" /><span>Local MCP · Agent access</span></summary>
     <div className={styles.sectionBody}>
       <h2>Connect an agent to your reading</h2>
-      <p>Allow local MCP clients to search your passages and read books, reflections, and threads. Access is read-only and off by default.</p>
+      <p>Allow local MCP clients to search your quotes and read your books, films, shows, music and games, reflections, and threads. Access is read-only and off by default.</p>
       <p>A cloud-based agent may send returned passages and reflections to its provider. Enable this only for clients you trust. Disabling blocks further reads, but cannot retract information already returned.</p>
       <label><input type="checkbox" role="switch" {...settingAnchor("mcp-enabled")} aria-label="Enable local MCP access" checked={configuration?.enabled ?? false} disabled={pending || !configuration} onChange={event => {
         const enabled = event.target.checked;

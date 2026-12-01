@@ -4,7 +4,8 @@ description: Give a trusted local MCP client read-only access to your Leaflogue 
 ---
 
 Leaflogue desktop includes an optional local MCP server. It lets a compatible
-agent client search your saved passages, read books and reflections, and explore
+agent client search your saved quotes, read your books, films, shows, music and
+games with their reflections, and explore
 threads with the source details needed for citations. No AI key or separate
 Leaflogue server is needed. This is a desktop feature; the browser app does
 not expose your local library through MCP.
@@ -45,18 +46,22 @@ Settings rather than copying this placeholder path:
 
 | Tool | Reading data |
 | --- | --- |
-| `list_books` | Books, optionally filtered by title or author |
+| `list_works` | Everything in your library (books, films, shows, episodes, albums, songs, games), optionally one kind or filtered by title or who made it |
+| `get_work` | One work's details and credits, a page of its reflections on the whole work, and its episodes or songs |
+| `list_books` | Books only, optionally filtered by title or author |
 | `get_book` | One book's metadata and a page of its reflections on the whole book (`notes` in the reply) |
-| `search_passages` | Saved quotations and their reflections, optionally filtered to a book |
+| `search_passages` | Saved quotes from every kind of work and their reflections, optionally one kind or one work |
 | `list_threads` | Thematic threads |
 | `get_thread` | A page of a thread's passages and their reflections |
 
 Try: “Find my saved passages about attention, and cite the book and location.”
+Or: “What lines did I keep from films this year, and who said them?”
 Or: “Compare the passages in my Time thread.”
 
 Passage responses keep the quotation separate from your own and AI reflections. They
-include book and passage IDs, title, authors, and a source location when one
-was imported or saved. Missing locations are not invented. Results are paged
+include the work and passage IDs, title, who made it, and a location when one
+was imported or saved: a page or chapter for a book, a time and speaker for a
+film or song, a scene or level for a game. Missing locations are not invented. Results are paged
 (default 20, maximum 50); long text is marked as truncated, and some reflection pages
 are capped at 20. Text search comes first; this is not semantic search.
 
