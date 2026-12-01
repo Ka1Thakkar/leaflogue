@@ -6,6 +6,7 @@ import type {
   ReadingStatusEvent,
   Thread,
 } from "@leaflogue/contracts";
+import { WORK_MEDIA } from "@leaflogue/contracts";
 import { allPages, type LibraryClient } from "./client";
 import { toBook, toHighlight, toThread, type WireBook, type WireHighlightRow, type WireNoteRow, type WireThread } from "./wire";
 
@@ -79,8 +80,13 @@ export async function librarySnapshot(client: LibraryClient): Promise<LibraryExp
   const notesByBook = Map.groupBy(notes, (row) => row.bookId);
   return {
     format: "leaflogue-library",
-    formatVersion: 4,
+    formatVersion: 5,
     exportedAt: new Date().toISOString(),
+    // The web reads books only until the sync server carries other works.
+    works: [],
+    workLinks: [],
+    noteMemberships: [],
+    dailyMedia: { media: WORK_MEDIA },
     books: books
       .filter((book) => book.deletedAt === undefined)
       .map((book) => assembleContents(book, highlightsByBook.get(book.id) ?? [], notesByBook.get(book.id) ?? [])),

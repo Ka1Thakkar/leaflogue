@@ -163,7 +163,7 @@ beforeEach(() => {
   } satisfies Storage });
   describeRemote = vi.fn().mockResolvedValue({ configured: false });
   checkRemote = vi.fn().mockResolvedValue({ configured: false, reachable: false, initialized: false });
-  createExport = vi.fn().mockResolvedValue({ fileName: "Leaflogue-library.json", booksExported: 2, highlightsExported: 3, notesExported: 4 });
+  createExport = vi.fn().mockResolvedValue({ fileName: "Leaflogue-library.json", booksExported: 2, worksExported: 5, highlightsExported: 3, notesExported: 4 });
   describeAppearance = vi.fn().mockResolvedValue(appearanceConfiguration());
   saveAppearance = vi.fn().mockImplementation(async (input: AppearanceSettingsInput) => appearanceConfiguration(input));
   appearanceListeners = [];
@@ -715,21 +715,21 @@ describe("settings", () => {
     await click(button("Export", document.querySelector("dialog[open]") as HTMLElement));
     expect(createExport).toHaveBeenCalledOnce();
     expect(Array.from(document.querySelectorAll("[role='status']"))
-      .some((element) => element.textContent?.includes("Exported 2 books, 3 highlights, and 4 reflections to Leaflogue-library.json.")))
+      .some((element) => element.textContent?.includes("Exported 2 books, 5 films, shows, albums, songs or games, 3 quotes, and 4 reflections to Leaflogue-library.json.")))
       .toBe(true);
   });
 
   it("exports Markdown into a folder and names it", async () => {
-    const createMarkdown = vi.fn().mockResolvedValue({ folderName: "Leaflogue Markdown 2026-10-05", booksExported: 2, highlightsExported: 3, notesExported: 4 });
+    const createMarkdown = vi.fn().mockResolvedValue({ folderName: "Leaflogue Markdown 2026-10-05", booksExported: 2, worksExported: 1, highlightsExported: 3, notesExported: 4 });
     override({ exports: { createMarkdown } });
     await render("#/settings");
     await click(button("Export your library"));
-    const archived = Array.from(document.querySelectorAll("label")).find((label) => label.textContent?.includes("Include archived books"))?.querySelector("input");
+    const archived = Array.from(document.querySelectorAll("label")).find((label) => label.textContent?.includes("Include archived items"))?.querySelector("input");
     expect(archived?.checked).toBe(true);
     await click(archived);
     await click(button("Export", document.querySelector("dialog[open]") as HTMLElement));
     expect(createMarkdown).toHaveBeenCalledWith({ includeArchived: false });
-    expect(document.body.textContent).toContain("Saved 2 books as Markdown in “Leaflogue Markdown 2026-10-05”.");
+    expect(document.body.textContent).toContain("Saved 2 books and 1 film, show, album, song or game as Markdown in “Leaflogue Markdown 2026-10-05”.");
   });
 });
 

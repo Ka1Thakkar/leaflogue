@@ -1740,7 +1740,11 @@ async function exportMarkdown(includeArchived: boolean): Promise<MarkdownExportR
   if (!statSync(parent).isDirectory()) throw new Error("Choose a folder");
   if (normalize(parent) === normalize(dirname(libraryPath))) throw new Error("Choose a folder outside Leaflogue's data folder");
   const document = createLibraryExport(library);
-  return writeMarkdownExport(parent, includeArchived ? document : { ...document, books: document.books.filter(({ book }) => !book.archived) });
+  return writeMarkdownExport(parent, includeArchived ? document : {
+    ...document,
+    books: document.books.filter(({ book }) => !book.archived),
+    works: document.works.filter(({ work }) => !work.archived),
+  });
 }
 
 async function restoreBackup(): Promise<RestoreReceipt | undefined> {

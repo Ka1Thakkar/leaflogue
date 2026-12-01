@@ -569,8 +569,8 @@ export function installPreviewBridge(): void {
         onStatus: () => () => undefined,
       }),
       exports: Object.freeze({
-        create: async () => ({ fileName: "Leaflogue-library-preview.json", booksExported: 2, highlightsExported: 1, notesExported: 1 }),
-        createMarkdown: async () => ({ folderName: "Leaflogue Markdown preview", booksExported: 2, highlightsExported: 1, notesExported: 1 }),
+        create: async () => ({ fileName: "Leaflogue-library-preview.json", booksExported: 2, worksExported: 1, highlightsExported: 1, notesExported: 1 }),
+        createMarkdown: async () => ({ folderName: "Leaflogue Markdown preview", booksExported: 2, worksExported: 1, highlightsExported: 1, notesExported: 1 }),
       }),
       backups: Object.freeze({
         create: async () => ({ fileName: "Leaflogue-backup.sqlite" }),

@@ -1232,7 +1232,7 @@ import { isCanonicalUuid, isUuid, requiredNote, requiredText } from "./validatio
 export type { ImportProvider } from "./import-providers";
 import type { ImportProvider } from "./import-providers";
 import type {
-  ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, NewContainedWork, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
+  ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
   WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange,
 } from "./works";
 
@@ -1554,9 +1554,17 @@ export interface RestoreReceipt {
 
 export interface LibraryExportDocument {
   readonly format: "leaflogue-library";
-  readonly formatVersion: 4;
+  readonly formatVersion: 5;
   readonly exportedAt: string;
   readonly books: readonly BookContents[];
+  /** Films, shows, episodes, albums, songs and games, archived ones included. */
+  readonly works: readonly WorkContents[];
+  /** How works relate: an episode in its show, a film adapted from a book. Each link once. */
+  readonly workLinks: readonly WorkLink[];
+  /** Reflections tagged or added to threads; reflections with neither are left out. */
+  readonly noteMemberships: readonly NoteMembership[];
+  /** Which media the daily quote draws from. */
+  readonly dailyMedia: { readonly media: readonly WorkMedium[] };
   readonly collections: readonly Collection[];
   readonly tags: readonly Tag[];
   readonly organizations: readonly BookOrganization[];
@@ -1689,6 +1697,8 @@ export interface MarkdownExportOptions {
 export interface MarkdownExportReceipt {
   readonly folderName: string;
   readonly booksExported: number;
+  /** Films, shows, episodes, albums, songs and games. */
+  readonly worksExported: number;
   readonly highlightsExported: number;
   readonly notesExported: number;
 }
@@ -1696,6 +1706,8 @@ export interface MarkdownExportReceipt {
 export interface LibraryExportReceipt {
   readonly fileName: string;
   readonly booksExported: number;
+  /** Films, shows, episodes, albums, songs and games. */
+  readonly worksExported: number;
   readonly highlightsExported: number;
   readonly notesExported: number;
 }

@@ -383,6 +383,9 @@ export function ExportLibrary() {
   return <ExportLibraryForm />;
 }
 
+/** "1 film, show, album, song or game": everything an export holds besides books. */
+const otherWorks = (count: number) => `${count.toLocaleString()} ${count === 1 ? "film, show, album, song or game" : "films, shows, albums, songs or games"}`;
+
 function ExportLibraryForm() {
   const [format, setFormat] = useState<ExportFormat>("markdown");
   const [includeArchived, setIncludeArchived] = useState(true);
@@ -398,12 +401,12 @@ function ExportLibraryForm() {
       if (format === "markdown") {
         const result = await window.leaflogue.exports.createMarkdown({ includeArchived });
         setStatus(result
-          ? `Saved ${countOf(result.booksExported, "book")} as Markdown in “${result.folderName}”.`
+          ? `Saved ${countOf(result.booksExported, "book")}${result.worksExported > 0 ? ` and ${otherWorks(result.worksExported)}` : ""} as Markdown in “${result.folderName}”.`
           : "Export cancelled. No files were written.");
       } else {
         const result = await window.leaflogue.exports.create();
         setStatus(result
-          ? `Exported ${countOf(result.booksExported, "book")}, ${countOf(result.highlightsExported, "highlight")}, and ${countOf(result.notesExported, "reflection")} to ${result.fileName}.`
+          ? `Exported ${countOf(result.booksExported, "book")}, ${result.worksExported > 0 ? `${otherWorks(result.worksExported)}, ` : ""}${countOf(result.highlightsExported, "quote")}, and ${countOf(result.notesExported, "reflection")} to ${result.fileName}.`
           : "Export cancelled. No file was written.");
       }
     } catch {
@@ -432,7 +435,7 @@ function ExportLibraryForm() {
             {format === "markdown" && (
               <label className={styles.checkRow}>
                 <input type="checkbox" checked={includeArchived} onChange={(event) => setIncludeArchived(event.target.checked)} />
-                Include archived books
+                Include archived items
               </label>
             )}
             <p className="ll-muted">Leaflogue never uploads an export. Exports are not backups: they leave out settings, keys, and sync setup.</p>

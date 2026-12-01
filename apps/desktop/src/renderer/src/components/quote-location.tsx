@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { QuoteLocation, WorkMedium } from "@leaflogue/contracts";
-import { getWorkAdapter, normalizeQuoteLocation } from "@leaflogue/domain";
+import { formatTimestamp, getWorkAdapter, normalizeQuoteLocation } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { parseDuration } from "./WorkForm";
 import styles from "./knowledge.module.css";
@@ -19,19 +19,6 @@ const speakerLabel = (medium: WorkMedium) => medium === "recording" ? "Sung by" 
 /** An album's tracks have no characters to name. */
 const hasCharacters = (medium: WorkMedium) => medium !== "album";
 
-/** "1:02:15" past the hour, "2:15" before it, as players show it. */
-export function formatTimestamp(seconds: number): string {
-  const whole = Math.floor(seconds);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  const [hours, minutes, rest] = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(rest)}` : `${Math.floor(whole / 60)}:${pad(rest)}`;
-}
-
-export function describeQuoteLocation(location: QuoteLocation): string {
-  if (location.kind === "time") return [formatTimestamp(location.at), location.speaker].filter(Boolean).join(" · ");
-  if (location.kind === "page") return `Page ${location.page}`;
-  return [location.scene, location.chapter, location.character].filter(Boolean).join(" · ");
-}
 
 /**
  * Reads the fields `QuoteLocationFields` rendered. Blank fields mean no mark;

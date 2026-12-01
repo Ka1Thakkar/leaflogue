@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { HighlightListEntry, ResolvedCoverImage, Work, WorkId } from "@leaflogue/contracts";
-import { getWorkAdapter } from "@leaflogue/domain";
+import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { href } from "../router";
 import { artStyle, authorsLabel, Cover, Dialog } from "./shared";
 import { AddHighlight } from "./Highlights";
 import { HighlightThreads } from "./PassageActions";
-import { describeQuoteLocation } from "./quote-location";
 import { Network } from "./icons";
 import styles from "./latest-quote.module.css";
 
