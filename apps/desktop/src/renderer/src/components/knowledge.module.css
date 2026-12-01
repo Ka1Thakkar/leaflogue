@@ -138,18 +138,13 @@
   inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 16 / 10;
   border-bottom: 4px solid color-mix(in srgb, var(--kraft-ink) 30%, var(--kraft));
 }
-/* Album: a square sleeve with its record half out. */
-.cover[data-medium="album"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
-.cover[data-medium="album"]::before {
+/* Music: keep the full artwork on a square sleeve, with its record half out. */
+.cover[data-medium="album"] .coverFace, .cover[data-medium="recording"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
+.cover[data-medium="album"]::before, .cover[data-medium="recording"]::before {
   content: ""; position: absolute; z-index: -1; top: 50%; right: -2%; width: 78%; aspect-ratio: 1; translate: 0 -50%; border-radius: 50%;
   background:
     radial-gradient(circle, var(--kraft) 0 13%, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 14% 15%, transparent 16%),
     repeating-radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 70%, var(--ui-bg)) 0 2px, color-mix(in srgb, var(--kraft-ink) 58%, var(--ui-bg)) 2px 3px);
-}
-/* Song: the record itself, its art on the label. */
-.cover[data-medium="recording"] .coverFace { inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 1; border-radius: 50%; }
-.cover[data-medium="recording"]::after {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 9%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--ui-bg);
 }
 /* Game: a case with its band across the top. */
 .cover[data-medium="game"] .coverFace { padding-top: 13%; border-radius: 5px; background: color-mix(in srgb, var(--kraft-ink) 28%, var(--kraft)); }
