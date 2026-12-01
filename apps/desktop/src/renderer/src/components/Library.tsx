@@ -3,7 +3,7 @@ import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Tags } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
-import { getWorkAdapter } from "@leaflogue/domain";
+import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
@@ -47,7 +47,7 @@ function useShelfLayout(): [ShelfLayout, (layout: ShelfLayout) => void] {
 /** "Film, 2023 · Watched": what a cover alone doesn't say. Books need only their status. */
 function workCaption(work: Work): string {
   const status = work.status ? statusWord(work.status, work.medium) : undefined;
-  const medium = work.medium === "book" ? undefined : [getWorkAdapter(work.medium).label, work.releaseYear].filter(Boolean).join(", ");
+  const medium = work.medium === "book" ? undefined : [workLabel(work), work.releaseYear].filter(Boolean).join(", ");
   return [medium, status].filter(Boolean).join(" · ");
 }
 

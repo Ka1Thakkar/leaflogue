@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { CATALOG_WORK_MEDIA, type CatalogWork, type CatalogWorkMedium, type CatalogWorkSearch, type Work, type WorkCredit } from "@leaflogue/contracts";
-import { getWorkAdapter } from "@leaflogue/domain";
+import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { InlineError } from "./shared";
 import { WorkForm, type EditableMedium, type WorkSeed } from "./WorkForm";
 import styles from "./knowledge.module.css";
@@ -26,19 +26,26 @@ export function seedFromCatalog(item: CatalogWork, medium: EditableMedium): Work
   };
 }
 
+function withPreset(seed: WorkSeed, preset: Work["details"] | undefined): WorkSeed {
+  return preset ? { ...seed, details: { ...seed.details, ...preset } as Work["details"] } : seed;
+}
+
 /**
  * A new film, show, album, song or game: look it up online to fill the form,
  * or type it in. The reader checks and saves what the lookup found.
  */
-export function AddWorkForm({ medium, onClose, onSaved, onBusyChange }: {
+export function AddWorkForm({ medium, preset, onClose, onSaved, onBusyChange }: {
   readonly medium: EditableMedium;
+  /** Details the entry point already decided, such as an anime's format. */
+  readonly preset?: Work["details"];
   readonly onClose: () => void;
   readonly onSaved: (work: Work) => void;
   readonly onBusyChange: (busy: boolean) => void;
 }) {
   const catalog = window.leaflogue.catalog;
   const canLookUp = catalog?.searchWorks !== undefined &&lookupMedium(medium);
-  const noun = getWorkAdapter(medium).label.toLocaleLowerCase();
+  const noun = workLabel({ medium, details: preset ?? {} }).toLocaleLowerCase();
+  const article = /^[aeiou]/u.test(noun) ? "an" : "a";
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
@@ -61,7 +68,7 @@ export function AddWorkForm({ medium, onClose, onSaved, onBusyChange }: {
 
   const name = (item: CatalogWork) => item.releaseYear ? `${item.title} (${item.releaseYear})` : item.title;
   return <>
-    {canLookUp && <form className={styles.form} aria-label={`Look up a ${noun}`} onSubmit={(event) => { event.preventDefault(); void search(query); }}>
+    {canLookUp && <form className={styles.form} aria-label={`Look up ${article} ${noun}`} onSubmit={(event) => { event.preventDefault(); void search(query); }}>
       <label className="ll-label">Look it up online
         <input type="search" className="ll-field" autoFocus name="query" placeholder="Title…" autoComplete="off" maxLength={200} value={query}
           onChange={(event) => { request.current++; setQuery(event.target.value); setSearching(false); setError(""); }} />
@@ -82,6 +89,6 @@ export function AddWorkForm({ medium, onClose, onSaved, onBusyChange }: {
         </ul>
       </div>}
     </form>}
-    <WorkForm key={chosen?.providerId ?? "typed"} medium={medium} {...(chosen ? { seed: seedFromCatalog(chosen, medium) } : {})} onClose={onClose} onSaved={onSaved} onBusyChange={onBusyChange} />
+    <WorkForm key={chosen?.providerId ?? "typed"} medium={medium} {...(chosen || preset ? { seed: withPreset(chosen ? seedFromCatalog(chosen, medium) : { title: "", authors: [] }, preset) } : {})} onClose={onClose} onSaved={onSaved} onBusyChange={onBusyChange} />
   </>;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Work, WorkId } from "@leaflogue/contracts";
-import { getWorkAdapter } from "@leaflogue/domain";
+import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { parseRoute, useHash } from "../router";
 import { Pencil } from "./icons";
@@ -73,7 +73,7 @@ function CaptureForm({ onClose }: { readonly onClose: () => void }) {
       <label className="ll-label">
         Saving to
         <Select className="ll-field" aria-label="Saving to" value={work.id} onValueChange={(value) => setChosen(value as WorkId)}>
-          {works.map((option) => <SelectItem key={option.id} value={option.id}>{option.title} · {getWorkAdapter(option.medium).label}</SelectItem>)}
+          {works.map((option) => <SelectItem key={option.id} value={option.id}>{option.title} · {workLabel(option)}</SelectItem>)}
         </Select>
       </label>
       {kind === "quote"

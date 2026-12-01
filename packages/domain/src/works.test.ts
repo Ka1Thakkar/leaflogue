@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { getWorkAdapter, listWorkAdapters, normalizeWorkMetadata } from "./index";
+import { getWorkAdapter, listWorkAdapters, normalizeWorkMetadata, workLabel } from "./index";
 
 describe("work adapters", () => {
   it("offers reading tools only for books and uses film-specific statuses", () => {
@@ -126,4 +126,15 @@ it("normalizes game platforms and optional blank fields without mutating the cal
 it("preserves medium inference through the public functions", () => {
   expectTypeOf(getWorkAdapter("film").medium).toEqualTypeOf<"film">();
   expectTypeOf(normalizeWorkMetadata({ medium: "film", title: "Arrival" }).medium).toEqualTypeOf<"film">();
+});
+
+describe("show format", () => {
+  it("keeps an anime's format, names it Anime, and rejects formats it doesn't know", () => {
+    const anime = normalizeWorkMetadata({ medium: "show", title: "Frieren", details: { format: "anime" } });
+    expect(anime.details).toEqual({ format: "anime" });
+    expect(workLabel(anime)).toBe("Anime");
+    expect(workLabel({ medium: "show", details: {} })).toBe("Show");
+    expect(() => normalizeWorkMetadata({ medium: "show", title: "X", details: { format: "cartoon" } } as never)).toThrow("Format is not one this medium uses");
+    expect(() => normalizeWorkMetadata({ medium: "film", title: "X", details: { format: "anime" } } as never)).toThrow();
+  });
 });

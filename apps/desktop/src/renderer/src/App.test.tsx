@@ -1338,6 +1338,22 @@ describe("library", () => {
     });
   });
 
+  it("adds an anime as a show that says it is anime", async () => {
+    installLibrary();
+    const create = vi.fn().mockImplementation(async (input: NewWork) => ({ ...input, details: input.details ?? {}, authors: input.authors ?? [], id: firstBookId, status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 }));
+    override({ works: { create, getContents: vi.fn().mockResolvedValue(undefined) }, catalog: { search: vi.fn(), searchWorks: vi.fn() } });
+    await render("#/library");
+    await click(button("Add to library"));
+    await choose(labelledSelect("What are you adding?"), "anime");
+    const region = document.querySelector<HTMLElement>("[role='region'][aria-label='Add anime']");
+    expect(region?.querySelector("form[aria-label='Look up an anime']")).not.toBeNull();
+    const form = region?.querySelector<HTMLFormElement>("form[aria-label='Anime details']");
+    await type(form?.querySelector("input[name='title']"), "Frieren");
+    expect(button("Add anime", form ?? document)).toBeDefined();
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(create).toHaveBeenCalledWith({ medium: "show", title: "Frieren", authors: [], details: { format: "anime" } });
+  });
+
   it("adds a film with its director, year, running time and cast, then opens the film's page", async () => {
     installLibrary();
     const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { getWorkAdapter } from "@leaflogue/domain";
+import type { Work } from "@leaflogue/contracts";
+import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { href, navigate } from "../router";
 import { useContextWorkspace } from "./ContextPanel";
@@ -9,8 +10,11 @@ import type { EditableMedium } from "./WorkForm";
 import { AddWorkForm } from "./WorkLookup";
 import styles from "./add-to-library.module.css";
 
-/** What can be added on its own; episodes belong to a show. */
-const ADDABLE_MEDIA: readonly EditableMedium[] = ["film", "show", "album", "recording", "game"];
+/** What can be added on its own; episodes belong to a show. Anime is a show that says so. */
+const ADDABLE: readonly { readonly id: string; readonly medium: EditableMedium; readonly preset?: Work["details"] }[] = [
+  { id: "film", medium: "film" }, { id: "show", medium: "show" }, { id: "anime", medium: "show", preset: { format: "anime" } },
+  { id: "album", medium: "album" }, { id: "recording", medium: "recording" }, { id: "game", medium: "game" },
+];
 
 interface FormProps {
   readonly onClose: () => void;
@@ -25,10 +29,10 @@ export function AddToLibrary({ onClose }: { readonly onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const formats: readonly { readonly id: string; readonly label: string; readonly form: (props: FormProps) => ReactNode }[] = [
     { id: "book", label: "Book", form: (props) => <BookForm {...props} onSaved={(book) => navigate(href.book(book.id))} /> },
-    ...ADDABLE_MEDIA.map((medium) => ({
-      id: medium,
-      label: getWorkAdapter(medium).label,
-      form: (props: FormProps) => <AddWorkForm {...props} medium={medium} onSaved={(work) => navigate(href.page(work))} />,
+    ...ADDABLE.map(({ id, medium, preset }) => ({
+      id,
+      label: workLabel({ medium, details: preset ?? {} }),
+      form: (props: FormProps) => <AddWorkForm {...props} medium={medium} {...(preset ? { preset } : {})} onSaved={(work) => navigate(href.page(work))} />,
     })),
     ...(window.leaflogue.articles ? [{
       id: "article",

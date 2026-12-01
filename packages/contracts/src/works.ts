@@ -15,12 +15,15 @@ export interface WorkCredit {
 }
 
 type Credits = { readonly credits?: readonly WorkCredit[] };
+export const SHOW_FORMATS = Object.freeze(["anime"] as const);
+export type ShowFormat = typeof SHOW_FORMATS[number];
 
 /** Books keep their authors; every other medium can carry credits by role. */
 export interface WorkDetailsByMedium {
   readonly book: Readonly<Record<string, never>>;
   readonly film: { readonly version?: string; readonly durationSeconds?: number } & Credits;
-  readonly show: { readonly version?: string } & Credits;
+  /** `format` tells an anime apart from other shows; both share the show's episodes and statuses. */
+  readonly show: { readonly version?: string; readonly format?: ShowFormat } & Credits;
   readonly episode: { readonly version?: string; readonly durationSeconds?: number } & Credits;
   readonly album: { readonly version?: string } & Credits;
   readonly recording: { readonly version?: string; readonly durationSeconds?: number } & Credits;
@@ -85,10 +88,13 @@ export type WorkDetailField<M extends WorkMedium = WorkMedium> = M extends "book
   [K in keyof WorkDetailsByMedium[M]]-?: {
     readonly key: K;
     readonly label: string;
-    readonly kind: NonNullable<WorkDetailsByMedium[M][K]> extends string ? "text"
+    readonly kind: string extends NonNullable<WorkDetailsByMedium[M][K]> ? "text"
+      : NonNullable<WorkDetailsByMedium[M][K]> extends string ? "choice"
       : NonNullable<WorkDetailsByMedium[M][K]> extends number ? "duration"
         : NonNullable<WorkDetailsByMedium[M][K]> extends readonly string[] ? "platforms"
           : NonNullable<WorkDetailsByMedium[M][K]> extends readonly WorkCredit[] ? "credits" : never;
+    /** A choice's values and their labels; the first label also names the work ("Anime"). */
+    readonly options?: readonly { readonly value: NonNullable<WorkDetailsByMedium[M][K]>; readonly label: string }[];
   }
 }[keyof WorkDetailsByMedium[M]] : never;
 

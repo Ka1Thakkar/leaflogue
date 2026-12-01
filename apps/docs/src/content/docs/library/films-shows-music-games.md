@@ -10,7 +10,11 @@ This is a desktop app feature for now.
 ## Add one
 
 In your library, choose **Add to library**, then pick what you're adding:
-**Film**, **Show**, **Album**, **Song** or **Game**.
+**Film**, **Show**, **Anime**, **Album**, **Song** or **Game**.
+
+An anime works like any other show, with episodes and the same statuses, but
+it's labelled **Anime**. To change a show you already added, edit its details
+and set **Format** to **Anime**.
 
 To save typing, type the title under **Look it up online** and choose
 **Look up**. Pick the right match and Leaflogue fills in who made it, the
@@ -91,6 +95,11 @@ Once your library has more than one kind of work, tabs along the top of the
 library narrow it to **Books**, **Films** and so on. The status tabs then use
 that kind's own words. **Covers** shows the shelf as a wall of covers; **Cards**
 adds each work's details. Your choice is remembered.
+
+The shelf starts in grouped order: a book series stays together in order, and
+each album is followed by its songs by disc and track. Everything else sorts
+by title. **Sort by** also offers recently updated, title, creator and most
+quotes.
 
 ## Album tracks
 

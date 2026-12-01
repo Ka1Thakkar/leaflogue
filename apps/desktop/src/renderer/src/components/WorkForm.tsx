@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { NewWork, Work, WorkCredit, WorkMedium } from "@leaflogue/contracts";
-import { getWorkAdapter, normalizeWorkMetadata } from "@leaflogue/domain";
+import { getWorkAdapter, normalizeWorkMetadata, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { Plus, Trash2 } from "./icons";
 import { InlineError } from "./shared";
@@ -91,11 +91,15 @@ export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }:
   const { pending, setPending, error, setError } = useAction();
   useEffect(() => { onBusyChange?.(pending); }, [pending, onBusyChange]);
   const initial: WorkSeed | undefined = work ?? seed;
-  const details = (initial?.details ?? {}) as { version?: string; durationSeconds?: number; platforms?: readonly string[]; credits?: readonly WorkCredit[] };
+  const details = (initial?.details ?? {}) as { format?: string; version?: string; durationSeconds?: number; platforms?: readonly string[]; credits?: readonly WorkCredit[] };
   // Rows keep their keys while others are removed; new rows count on from the saved ones.
   const [credits, setCredits] = useState<readonly CreditRow[]>(() => (details.credits ?? []).map((credit, key) => ({ ...credit, key })));
   const nextKey = useRef(details.credits?.length ?? 0);
   const fields = new Set(adapter.detailFields.map(({ key }) => key));
+  const choices = adapter.detailFields.filter((field) => field.kind === "choice");
+  const [chosen, setChosen] = useState<Readonly<Record<string, string>>>(() => Object.fromEntries(choices.map(({ key }) => [key, String((details as Record<string, unknown>)[key] ?? "")])));
+  // "Add anime" rather than "Add show" once the form says what it is.
+  const noun = workLabel({ medium, details: Object.fromEntries(Object.entries(chosen).filter(([, value]) => value)) }).toLocaleLowerCase();
   const defaultRole = adapter.creditRoles.find(playsSomeone) ?? adapter.creditRoles[0] ?? "";
   const editCredit = (key: number, change: Partial<WorkCredit>) =>
     setCredits((rows) => rows.map((row) => row.key === key ? { ...row, ...change } : row));
@@ -117,6 +121,7 @@ export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }:
       ...(text("description") ? { description: text("description") } : {}),
       ...(work?.language ? { language: work.language } : {}),
       details: {
+        ...Object.fromEntries(Object.entries(chosen).filter(([, value]) => value)),
         ...(text("version") ? { version: text("version") } : {}),
         ...(duration !== undefined ? { durationSeconds: duration } : {}),
         ...(platforms.length > 0 ? { platforms } : {}),
@@ -155,7 +160,7 @@ export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }:
   return (
     <form
       className={styles.form}
-      aria-label={work ? `Edit ${adapter.label.toLocaleLowerCase()} details` : `${adapter.label} details`}
+      aria-label={work ? `Edit ${noun} details` : `${noun.charAt(0).toLocaleUpperCase()}${noun.slice(1)} details`}
       onSubmit={(event) => { event.preventDefault(); void save(new FormData(event.currentTarget)); }}
     >
       <fieldset disabled={pending} className={styles.fields}>
@@ -170,6 +175,15 @@ export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }:
             Release year
             <input name="releaseYear" className="ll-field" inputMode="numeric" pattern="[0-9]{1,4}" maxLength={4} autoComplete="off" defaultValue={initial?.releaseYear} placeholder="2023…" />
           </label>
+          {choices.map((field) => (
+            <label key={field.key} className="ll-label">
+              {field.label}
+              <Select className="ll-field" aria-label={field.label} value={chosen[field.key] ?? ""} onValueChange={(value) => setChosen((current) => ({ ...current, [field.key]: value }))}>
+                <SelectItem value="">{adapter.label}</SelectItem>
+                {field.options?.map((option) => <SelectItem key={String(option.value)} value={String(option.value)}>{option.label}</SelectItem>)}
+              </Select>
+            </label>
+          ))}
           {fields.has("durationSeconds") && (
             <label className="ll-label">
               Running time
@@ -229,7 +243,7 @@ export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }:
       </fieldset>
       <InlineError>{error}</InlineError>
       <div className={styles.actions}>
-        <button className="ll-button" disabled={pending}>{pending ? "Saving…" : work ? "Save details" : `Add ${adapter.label.toLocaleLowerCase()}`}</button>
+        <button className="ll-button" disabled={pending}>{pending ? "Saving…" : work ? "Save details" : `Add ${noun}`}</button>
         <button type="button" className="ll-button-secondary" disabled={pending} onClick={onClose}>Cancel</button>
       </div>
     </form>

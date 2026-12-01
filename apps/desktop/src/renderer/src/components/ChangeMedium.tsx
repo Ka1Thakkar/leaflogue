@@ -7,7 +7,7 @@ import { InlineError } from "./shared";
 import styles from "./knowledge.module.css";
 
 /** The details a medium keeps, in the words a person uses for them. */
-const FIELD_WORDS: Readonly<Record<string, string>> = { durationSeconds: "running time", version: "version", platforms: "platforms", credits: "credits" };
+const FIELD_WORDS: Readonly<Record<string, string>> = { durationSeconds: "running time", version: "version", platforms: "platforms", credits: "credits", format: "anime label" };
 
 /** What changing to the chosen medium would clear, one plain sentence each. */
 function consequences(preview: WorkMediumChangePreview): string[] {

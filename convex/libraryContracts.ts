@@ -11,6 +11,7 @@ export const workDetailsValidator = v.object({
   version: v.optional(v.string()),
   durationSeconds: v.optional(v.number()),
   platforms: v.optional(v.array(v.string())),
+  format: v.optional(v.literal("anime")),
 });
 const syncedWorkValidator = v.object({
   medium: workMediumValidator, releaseYear: v.optional(v.number()), details: workDetailsValidator,

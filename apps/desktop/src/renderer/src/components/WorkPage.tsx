@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { Highlight, Note, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
-import { getWorkAdapter } from "@leaflogue/domain";
+import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { href } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
@@ -92,7 +92,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
           <div className={sheet.heroText}>
             <p className={sheet.eyebrow}>
               {statusWord && <span className={sheet.chip}>{statusWord}</span>}
-              <span>{[adapter.label, work.releaseYear].filter(Boolean).join(" · ")}</span>
+              <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
             </p>
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
             <Byline work={work} />
@@ -226,7 +226,7 @@ const LINK_WORDS: Readonly<Record<Exclude<WorkLinkKind, "contains">, { readonly 
 };
 
 function linkWords(link: WorkLink, fromHere: boolean, other: Work): string {
-  if (link.kind === "contains") return fromHere ? getWorkAdapter(other.medium).label : "Part of";
+  if (link.kind === "contains") return fromHere ? workLabel(other) : "Part of";
   return LINK_WORDS[link.kind][fromHere ? "from" : "to"];
 }
 
@@ -269,7 +269,7 @@ export function RelatedWorks({ work }: { readonly work: Work }) {
               <span>
                 <small>{words}</small>
                 <b>{other.title}</b>
-                <span>{[getWorkAdapter(other.medium).label, other.authors.length > 0 ? authorsLabel(other.authors) : undefined].filter(Boolean).join(" · ")}</span>
+                <span>{[workLabel(other), other.authors.length > 0 ? authorsLabel(other.authors) : undefined].filter(Boolean).join(" · ")}</span>
               </span>
             </a>
           </li>
@@ -359,7 +359,7 @@ function LinkWorkForm({ work, onClose, onLinked }: { readonly work: Work; readon
               <input type="radio" name="link-work" value={other.id} checked={chosen === other.id} onChange={() => setChosen(other.id)} />
               <span>
                 <b>{other.title}</b>
-                <small>{[getWorkAdapter(other.medium).label, other.authors.length > 0 ? authorsLabel(other.authors) : undefined].filter(Boolean).join(" · ")}</small>
+                <small>{[workLabel(other), other.authors.length > 0 ? authorsLabel(other.authors) : undefined].filter(Boolean).join(" · ")}</small>
               </span>
             </label>
           ))}
@@ -395,9 +395,9 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
   return (
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-details-heading">
       <div className={sheet.panelHead}>
-        <h2 id="work-details-heading" className="ui-label">{adapter.label} details</h2>
+        <h2 id="work-details-heading" className="ui-label">{workLabel(work)} details</h2>
         {work.medium !== "book" && (
-          <Dialog label="Edit details" title={`Edit ${adapter.label.toLocaleLowerCase()} details`} icon={Pencil} iconOnly>
+          <Dialog label="Edit details" title={`Edit ${workLabel(work).toLocaleLowerCase()} details`} icon={Pencil} iconOnly>
             {(close) => <WorkForm medium={work.medium} work={work} onClose={close} onSaved={onWorkChanged} />}
           </Dialog>
         )}

@@ -6,7 +6,7 @@ function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly Work
 }
 
 function adapter<const T extends WorkAdapter>(value: T): T {
-  for (const field of value.detailFields) Object.freeze(field);
+  for (const field of value.detailFields) { if (field.options) { for (const option of field.options) Object.freeze(option); Object.freeze(field.options); } Object.freeze(field); }
   Object.freeze(value.detailFields);
   Object.freeze(value.creditRoles);
   Object.freeze(value.locationKinds);
@@ -18,6 +18,7 @@ const VERSION = { key: "version", label: "Version", kind: "text" } as const;
 const DURATION = { key: "durationSeconds", label: "Duration", kind: "duration" } as const;
 const PLATFORMS = { key: "platforms", label: "Platforms", kind: "platforms" } as const;
 const CREDITS = { key: "credits", label: "Credits", kind: "credits" } as const;
+const SHOW_FORMAT = { key: "format", label: "Format", kind: "choice", options: [{ value: "anime", label: "Anime" }] } as const;
 const MAX_CREDITS = 200;
 const MAX_CREDIT_TEXT = 300;
 
@@ -30,7 +31,7 @@ const WORK_ADAPTERS = Object.freeze({
     creditRoles: ["Director", "Writer", "Cast", "Music", "Cinematography", "Producer"],
     statuses: statuses({ unread: "Want to watch", finished: "Watched" }),
     capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  show: adapter({ medium: "show", locationKinds: ["scene"], detailFields: [VERSION, CREDITS], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
+  show: adapter({ medium: "show", locationKinds: ["scene"], detailFields: [SHOW_FORMAT, VERSION, CREDITS], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
     creditRoles: ["Created by", "Studio", "Director", "Cast", "Voice cast", "Music"],
     statuses: statuses({ unread: "Want to watch", reading: "Watching", finished: "Watched", paused: "On hold" }),
     capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
@@ -77,6 +78,21 @@ export function getWorkAdapter(medium: unknown): WorkAdapter;
 export function getWorkAdapter(medium: unknown): WorkAdapter {
   if (typeof medium !== "string" || !Object.hasOwn(WORK_ADAPTERS, medium)) throw new Error("Choose a supported work medium");
   return WORK_ADAPTERS[medium as WorkMedium];
+}
+
+/**
+ * What to call one work: its medium's label, or the label of a choice that
+ * names it, such as "Anime" for a show whose format is anime.
+ */
+export function workLabel(work: { readonly medium: WorkMedium; readonly details?: object }): string {
+  const policy = getWorkAdapter(work.medium);
+  const details = (work.details ?? {}) as Record<string, unknown>;
+  for (const field of policy.detailFields) {
+    if (field.kind !== "choice") continue;
+    const chosen = field.options?.find((option) => option.value === details[field.key]);
+    if (chosen) return chosen.label;
+  }
+  return policy.label;
 }
 
 export function listWorkAdapters(): readonly WorkAdapter[] {
@@ -148,6 +164,9 @@ export function normalizeWorkDetails(medium: WorkMedium, input: unknown): import
     } else if (field.kind === "text") {
       const normalized = text(candidate, field.label, 500);
       if (normalized !== undefined) details[field.key] = normalized;
+    } else if (field.kind === "choice") {
+      if (!field.options?.some((option) => option.value === candidate)) throw new Error(`${field.label} is not one this medium uses`);
+      details[field.key] = candidate as string;
     } else if (field.kind === "duration") {
       if (typeof candidate !== "number" || !Number.isSafeInteger(candidate) || candidate < 1) throw new Error("Duration must be a positive number of seconds");
       details[field.key] = candidate;
