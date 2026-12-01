@@ -27,8 +27,9 @@ export const DEFAULT_LAYOUTS: Readonly<Record<DashboardId, Layout>> = {
   ],
   // Statistics also holds what the library's front page used to: notes, series and today's highlight.
   statistics: [
+    // Six tiles fill one row; Busiest day waits in Customise.
     { widget: "passages" }, { widget: "notes" }, { widget: "books" }, { widget: "finished" },
-    { widget: "active-days" }, { widget: "longest-run" }, { widget: "busiest-day" },
+    { widget: "active-days" }, { widget: "longest-run" },
     { widget: "activity", width: "full" },
     { widget: "daily", width: "half" }, { widget: "series", width: "half" },
     { widget: "months" }, { widget: "weekdays" }, { widget: "coverage" },
