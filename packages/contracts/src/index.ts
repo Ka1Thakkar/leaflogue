@@ -1836,13 +1836,17 @@ export interface AiConnectionSummary {
   readonly selectedModel: string;
   readonly endpoint?: string;
   readonly capabilities: readonly string[];
-  /** "local" is the reader's own signed-in Claude Code, which needs no key. */
+  /** "local" uses a signed-in subscription CLI instead of an API key. */
   readonly credential: "saved" | "environment" | "missing" | "local";
   /** Whether the reader has accepted what this connection receives. */
   readonly consented: boolean;
   /** Built-in connections can be changed but not removed. */
   readonly removable: boolean;
-  /** Where the reader's Claude Code lives, when they chose it (otherwise it is found). */
+  /** Chosen Codex executable, otherwise found automatically. */
+  readonly codexCommand?: string;
+  /** Custom Codex account folder (CODEX_HOME), otherwise ~/.codex. */
+  readonly codexConfigDirectory?: string;
+  /** Chosen Claude Code executable, otherwise found automatically. */
   readonly claudeCommand?: string;
   /** The reader's Claude folder when it is not the default (CLAUDE_CONFIG_DIR). */
   readonly claudeConfigDirectory?: string;
@@ -1942,7 +1946,11 @@ export interface AiConnectionInput {
   readonly model: string;
   readonly apiKey?: string;
   readonly clearSavedApiKey?: boolean;
-  /** Claude subscription: a full path to Claude Code, or null to find it automatically. */
+  /** Codex subscription: full executable path, or null to find it automatically. */
+  readonly codexCommand?: string | null;
+  /** Codex subscription: full account folder path, or null for ~/.codex. */
+  readonly codexConfigDirectory?: string | null;
+  /** Claude subscription: full executable path, or null to find it automatically. */
   readonly claudeCommand?: string | null;
   /** Claude subscription: a full path to the Claude folder, or null for Claude Code's default. */
   readonly claudeConfigDirectory?: string | null;

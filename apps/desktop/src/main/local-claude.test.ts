@@ -114,7 +114,7 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
 
   it("says plainly when Claude Code is not where Leaflogue was told to look", async () => {
     await expect(runLocalClaude({ command: join(tmpdir(), "no-such-claude"), model: "default" }, { system: "s", prompt: "p" }))
-      .rejects.toThrow("Claude Code was not found on this computer. Install it or choose where it is in Settings.");
+      .rejects.toThrow("Claude subscription was not found on this computer. Install it or choose where it is in Settings.");
   });
 });
 

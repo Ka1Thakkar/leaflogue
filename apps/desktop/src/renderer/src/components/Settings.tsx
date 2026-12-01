@@ -1,4 +1,4 @@
-import { aiProviderName as providerName, LOCAL_CLAUDE_PROVIDER_ID } from "@leaflogue/ai";
+import { aiProviderName as providerName, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
 import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
 
@@ -40,7 +40,7 @@ const SAVED_SECRET = "•••••••••••••••• Saved —
 function credentialLabel(credential: AiConnectionSummary["credential"] | undefined): string {
   if (credential === "saved") return "saved in protected config";
   if (credential === "environment") return "provided by environment";
-  if (credential === "local") return "uses your Claude sign-in";
+  if (credential === "local") return "uses your subscription sign-in";
   return "not configured";
 }
 
@@ -501,6 +501,8 @@ interface ConnectionDraft {
   readonly model: string;
   readonly apiKey: string;
   readonly clearSavedApiKey: boolean;
+  readonly codexCommand: string;
+  readonly codexConfigDirectory: string;
   readonly claudeCommand: string;
   readonly claudeConfigDirectory: string;
 }
@@ -508,7 +510,7 @@ interface ConnectionDraft {
 function draftFor(connection: AiConnectionSummary): ConnectionDraft {
   return {
     id: connection.id, provider: connection.provider, label: connection.label, model: connection.selectedModel,
-    apiKey: "", clearSavedApiKey: false, claudeCommand: connection.claudeCommand ?? "", claudeConfigDirectory: connection.claudeConfigDirectory ?? "",
+    apiKey: "", clearSavedApiKey: false, codexCommand: connection.codexCommand ?? "", codexConfigDirectory: connection.codexConfigDirectory ?? "", claudeCommand: connection.claudeCommand ?? "", claudeConfigDirectory: connection.claudeConfigDirectory ?? "",
   };
 }
 
@@ -570,7 +572,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
   }
 
   async function saveDraft(next: ConnectionDraft): Promise<void> {
-    const local = next.provider === LOCAL_CLAUDE_PROVIDER_ID;
+    const local = next.provider === LOCAL_CLAUDE_PROVIDER_ID || next.provider === LOCAL_CODEX_PROVIDER_ID;
     const saved = await run(async () => (await window.leaflogue.ai.saveConnection({
       ...(next.id ? { id: next.id } : {}),
       provider: next.provider,
@@ -578,7 +580,8 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
       model: next.model,
       ...(!local && next.apiKey.trim() ? { apiKey: next.apiKey } : {}),
       ...(!local && next.clearSavedApiKey ? { clearSavedApiKey: true } : {}),
-      ...(local && desktop ? { claudeCommand: next.claudeCommand.trim() || null, claudeConfigDirectory: next.claudeConfigDirectory.trim() || null } : {}),
+      ...(next.provider === LOCAL_CODEX_PROVIDER_ID && desktop ? { codexCommand: next.codexCommand.trim() || null, codexConfigDirectory: next.codexConfigDirectory.trim() || null } : {}),
+      ...(next.provider === LOCAL_CLAUDE_PROVIDER_ID && desktop ? { claudeCommand: next.claudeCommand.trim() || null, claudeConfigDirectory: next.claudeConfigDirectory.trim() || null } : {}),
     })).summary, desktop ? "Connection saved. Keys are never shown again." : "Connection saved.");
     if (saved) setDraft(undefined);
   }
@@ -628,7 +631,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
           {desktop && !draft && config.providers.length > 0 && (
             <button className="ll-button-secondary" disabled={pending} onClick={() => {
               const option = config.providers.find(({ id }) => id === LOCAL_CLAUDE_PROVIDER_ID) ?? config.providers[0]!;
-              setDraft({ provider: option.id, label: "", model: option.defaultModel, apiKey: "", clearSavedApiKey: false, claudeCommand: "", claudeConfigDirectory: "" });
+              setDraft({ provider: option.id, label: "", model: option.defaultModel, apiKey: "", clearSavedApiKey: false, claudeCommand: "", claudeConfigDirectory: "", codexCommand: "", codexConfigDirectory: "" });
             }}>Add connection</button>
           )}
           {draft && <ConnectionForm draft={draft} providers={config.providers} credential={config.connections.find(({ id }) => id === draft.id)?.credential}
@@ -667,23 +670,24 @@ function ConnectionForm({ draft, providers, credential, desktop, pending, onChan
   readonly onSave: (draft: ConnectionDraft) => void;
 }) {
   const option = providers.find(({ id }) => id === draft.provider);
-  const local = draft.provider === LOCAL_CLAUDE_PROVIDER_ID;
+  const codex = draft.provider === LOCAL_CODEX_PROVIDER_ID;
+  const local = draft.provider === LOCAL_CLAUDE_PROVIDER_ID || codex;
   const update = (change: Partial<ConnectionDraft>) => onChange({ ...draft, ...change });
   return (
     <form className={styles.form} aria-label={draft.id ? "Edit AI connection" : "Add AI connection"} onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
       <div className={styles.fields}>
         {!draft.id && <label className="ll-label">Provider<Select className="ll-field" aria-label="Connection provider" value={draft.provider} onValueChange={(provider) => {
           const next = providers.find(({ id }) => id === provider);
-          update({ provider, model: next?.defaultModel ?? "", apiKey: "", claudeCommand: "", claudeConfigDirectory: "" });
+          update({ provider, model: next?.defaultModel ?? "", apiKey: "", claudeCommand: "", claudeConfigDirectory: "", codexCommand: "", codexConfigDirectory: "" });
         }}>{providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}</SelectItem>)}</Select></label>}
         {desktop && <label className="ll-label">Name<input className="ll-field" aria-label="Connection name" value={draft.label} maxLength={60} placeholder={local ? "Personal, Work…" : providerName(draft.provider)} onChange={(event) => update({ label: event.target.value })} /></label>}
         <label className="ll-label">Model<Select className="ll-field" aria-label="Connection model" value={draft.model} onValueChange={(model) => update({ model })}>{option?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>
         {desktop && !local && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(credential)})</span><input className="ll-field" aria-label="AI API key" type="password" value={draft.apiKey} autoComplete="off" spellCheck={false}
           placeholder={credential === "saved" ? SAVED_SECRET : "Paste a key"} onChange={(event) => update({ apiKey: event.target.value, clearSavedApiKey: false })} /></label>}
         {desktop && local && <>
-          <label className="ll-label">Claude folder <span className="ll-muted">(optional)</span><input className="ll-field" aria-label="Claude folder" value={draft.claudeConfigDirectory} spellCheck={false} placeholder="Claude Code's own default" onChange={(event) => update({ claudeConfigDirectory: event.target.value })} /></label>
-          <label className="ll-label">Claude Code location <span className="ll-muted">(optional)</span><input className="ll-field" aria-label="Claude Code location" value={draft.claudeCommand} spellCheck={false} placeholder="Found automatically" onChange={(event) => update({ claudeCommand: event.target.value })} /></label>
-          <p className="ll-muted">Uses the Claude plan you are signed in with in Claude Code. Leaflogue never sees your sign-in, and Claude gets no tools: it can only read the passage you send and reply.</p>
+          <label className="ll-label">{codex ? "Codex folder" : "Claude folder"} <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={codex ? "Codex folder" : "Claude folder"} value={codex ? draft.codexConfigDirectory : draft.claudeConfigDirectory} spellCheck={false} placeholder={codex ? "Default ~/.codex" : "Default ~/.claude"} onChange={(event) => update(codex ? { codexConfigDirectory: event.target.value } : { claudeConfigDirectory: event.target.value })} /></label>
+          <label className="ll-label">{codex ? "Codex location" : "Claude Code location"} <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={codex ? "Codex location" : "Claude Code location"} value={codex ? draft.codexCommand : draft.claudeCommand} spellCheck={false} placeholder="Found automatically" onChange={(event) => update(codex ? { codexCommand: event.target.value } : { claudeCommand: event.target.value })} /></label>
+          <p className="ll-muted">Uses your signed-in {codex ? "Codex" : "Claude Code"} account. Leave the folder blank for {codex ? "~/.codex" : "~/.claude"}, or choose another account’s full folder path. Leaflogue sends the selected passage and conversation for an answer.</p>
         </>}
       </div>
       <div className={styles.formActions}>

@@ -21,10 +21,11 @@
 .resize:hover, .resize:focus-visible { background: var(--ui-accent-wash); }
 .panel[data-expanded="true"] { flex: 1; width: auto; }
 .panel[data-expanded="true"] .resize { display: none; }
-:global(.ui-frame):has(.panel[data-expanded="true"]:not([hidden])) > :global(.ui-main) { display: none; }
+:global([data-artwork-workspace]):has(.panel[data-expanded="true"]:not([hidden])) > :global(.ui-main) { display: none; }
 @media (max-width: 900px) {
   .panel { position: fixed; inset: var(--ui-header-height) 0 0; width: auto; height: auto; z-index: 25; }
   .resize { display: none; }
+  :global([data-artwork-workspace]):has(.panel:not([hidden])) > :global(.ui-main) { visibility: hidden; }
 }
 @media (max-width: 640px) { .panel { bottom: var(--ui-tabbar-height); } }
 

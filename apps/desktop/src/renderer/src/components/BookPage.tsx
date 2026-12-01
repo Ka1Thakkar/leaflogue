@@ -335,7 +335,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       data-book-page
       style={{ ...artStyle(art), ...(bookAccent ? { "--book-accent": bookAccent } : {}) } as CSSProperties}
     >
-      <ArtStage />
+      <ArtStage art={art} />
       {/* The same page a film gets: the cover leads, the title stands over its art. */}
       <section className={layout.hero} aria-label="About this book">
         <div className={layout.heroCover}><Cover book={book} onArt={showArt} /></div>

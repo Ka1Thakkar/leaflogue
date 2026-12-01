@@ -1,3 +1,4 @@
+import { useWorkspaceArtwork } from "./ArtworkWorkspace";
 import { MultiSelect, type MultiSelectProps } from "@leaflogue/ui";
 import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
@@ -207,7 +208,9 @@ export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | u
 }
 
 /** The cover's art blurred behind the top of a page that carries artStyle and is relative and isolated. */
-export function ArtStage() {
+export function ArtStage({ art }: { readonly art?: ResolvedCoverImage }) {
+  const shared = useWorkspaceArtwork(art);
+  if (shared) return null;
   return <div className={stageSheet.stage} data-art-stage aria-hidden="true" />;
 }
 

@@ -591,6 +591,21 @@ describe("settings", () => {
     expect(button("Remove")).toBeDefined();
   });
 
+  it("adds a personal Codex subscription without an API key", async () => {
+    const codex = { ...localClaudeConnection, id: "codex-local", provider: "codex-local", label: "Codex subscription", models: ["default"] };
+    const summary = { enabled: false, connections: [codex], providers: [{ id: "codex-local", models: ["default"], defaultModel: "default" }] };
+    const saveConnection = vi.fn().mockResolvedValue({ connectionId: "codex-personal", summary });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), saveConnection } });
+    await render("#/settings");
+    await click(button("Add connection"));
+    const form = document.querySelector<HTMLFormElement>("form[aria-label='Add AI connection']")!;
+    expect(form.querySelector("input[aria-label='AI API key']")).toBeNull();
+    await type(form.querySelector("input[aria-label='Connection name']"), "Personal");
+    await type(form.querySelector("input[aria-label='Codex folder']"), "/Users/reader/.codex_personal");
+    await click(button("Save connection", form));
+    expect(saveConnection).toHaveBeenCalledWith({ provider: "codex-local", label: "Personal", model: "default", codexCommand: null, codexConfigDirectory: "/Users/reader/.codex_personal" });
+  });
+
   it("protects an unsaved provider secret from accidental in-app navigation", async () => {
     override({ ai: { describe: vi.fn().mockResolvedValue({ enabled: false, connections: [geminiConnection], providers: aiOptions.slice(0, 1) }) } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
@@ -1156,7 +1171,7 @@ describe("library", () => {
     await render(`#/library/${firstBookId}`);
     const page = document.querySelector<HTMLElement>("[data-book-page]");
     expect(page?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
-    expect(page?.querySelector("[data-art-stage]")).not.toBeNull();
+    expect(page?.closest("[data-artwork-workspace]")?.querySelector("[data-shared-art-stage]")).not.toBeNull();
   });
 
   it("pins one of a book's passages beside its title", async () => {
@@ -2041,7 +2056,7 @@ describe("explaining a passage with AI", () => {
     expect(button("Explain this passage")).toBeUndefined();
   });
 
-  it("keeps the reading panel neutral, and names the book once expanded", async () => {
+  it("shares one artwork stage across the page and reading panel, and names the book once expanded", async () => {
     const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], coverUrl: "https://covers.example/piranesi.jpg", status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
     override({
       library: { getBookContents: vi.fn().mockResolvedValue({ book: { ...piranesi, medium: undefined, details: undefined }, highlights: [], standaloneNotes: [] }) },
@@ -2053,6 +2068,11 @@ describe("explaining a passage with AI", () => {
     // The work is read, then its cover resolved: let both settle.
     await act(async () => { await tick(); await tick(); await tick(); });
     const panel = document.querySelector<HTMLElement>("#reading-context");
+    const workspace = panel?.closest<HTMLElement>("[data-artwork-workspace]");
+    expect(workspace?.contains(document.querySelector("#content"))).toBe(true);
+    expect(workspace?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(document.querySelectorAll("[data-shared-art-stage]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-art-stage]")).toHaveLength(0);
     expect(panel?.style.getPropertyValue("--art")).toBe("");
     expect(panel?.style.getPropertyValue("--tint")).toBe("");
     // Beside the book's own page a title would repeat it; expanded, the panel says what is open.

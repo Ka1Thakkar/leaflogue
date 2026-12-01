@@ -32,9 +32,12 @@ const LOCAL_CLAUDE = {
   removable: false,
 } as const;
 
+const LOCAL_CODEX = { id: "codex-local", provider: "codex-local", label: "Codex subscription", models: ["default", "gpt-6.2-sol", "gpt-6.2-astra"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local", consented: false, removable: false } as const;
+
 const OPTIONS = [
   { id: "gemini", models: GEMINI.models, defaultModel: GEMINI.defaultModel },
   { id: "claude-local", models: LOCAL_CLAUDE.models, defaultModel: "default" },
+  { id: "codex-local", models: LOCAL_CODEX.models, defaultModel: "default" },
 ];
 
 /** A protected config file holding `contents`, removed afterwards. */
@@ -55,11 +58,26 @@ const runtime = (path: string, environment: NodeJS.ProcessEnv = {}, choice?: { c
   loadAiRuntime({ defaultConfigPath: path, environment, platform: "linux" }, choice);
 
 describe("desktop AI connections", () => {
+  it("keeps personal Codex authentication local and requires consent before using it", () => {
+    withConfig({ version: 1 }, (path) => {
+      const { connectionId } = saveAiConnection(path, { provider: "codex-local", label: "Personal", model: "default", codexCommand: "/usr/local/bin/codex", codexConfigDirectory: "/Users/reader/.codex_personal" }, {});
+      writeAiSettings(path, { enabled: true, selectedConnection: connectionId }, {});
+      expect(() => runtime(path)).toThrow(/has not been accepted yet/);
+      acceptAiConnectionTerms(path, connectionId, {}, 1);
+      expect(runtime(path, { OPENAI_API_KEY: "must-not-be-used" })).toEqual({ id: "codex-local", model: "default", command: "/usr/local/bin/codex", configDirectory: "/Users/reader/.codex_personal" });
+      expect(summary(path).connections.find(({ id }) => id === connectionId)).toMatchObject({ credential: "local", codexConfigDirectory: "/Users/reader/.codex_personal" });
+      expect(() => saveAiConnection(path, { provider: "codex-local", label: "Wrong", model: "default", apiKey: "no" }, {})).toThrow(/does not use an API key/);
+      expect(() => saveAiConnection(path, { provider: "codex-local", label: "Wrong", model: "default", codexConfigDirectory: "relative" }, {})).toThrow(/full path/);
+      saveAiConnection(path, { id: connectionId, provider: "codex-local", label: "Personal", model: "default", codexConfigDirectory: null }, {});
+      expect(runtime(path)).not.toHaveProperty("configDirectory");
+    });
+  });
+
   it("is off by default, offering Gemini and the reader's own Claude Code", () => {
     expect(summarizeAiConfig({ defaultConfigPath: "/does/not/exist", environment: {}, platform: "linux" }))
-      .toEqual({ enabled: false, connections: [GEMINI, LOCAL_CLAUDE], providers: OPTIONS });
+      .toEqual({ enabled: false, connections: [GEMINI, LOCAL_CLAUDE, LOCAL_CODEX], providers: OPTIONS });
     withConfig({ version: 1 }, (path) => {
-      expect(summary(path, { GEMINI_API_KEY: "free-tier-key" }).connections).toEqual([{ ...GEMINI, credential: "environment" }, LOCAL_CLAUDE]);
+      expect(summary(path, { GEMINI_API_KEY: "free-tier-key" }).connections).toEqual([{ ...GEMINI, credential: "environment" }, LOCAL_CLAUDE, LOCAL_CODEX]);
     });
   });
 
@@ -80,6 +98,7 @@ describe("desktop AI connections", () => {
         { id: "openai", provider: "openai", label: "OpenAI", models: ["model-c"], defaultModel: "model-c", selectedModel: "model-c", capabilities: [], credential: "environment", consented: false, removable: true },
         GEMINI,
         LOCAL_CLAUDE,
+        LOCAL_CODEX,
       ]);
       expect(JSON.stringify(result)).not.toContain("secret");
     });
@@ -89,7 +108,7 @@ describe("desktop AI connections", () => {
     withConfig(readFileSync(fileURLToPath(new URL("../../../config.ai.example.json", import.meta.url)), "utf8"), (path) => {
       const result = summary(path);
       expect(result.connections.find(({ id }) => id === "gemini")).toEqual(GEMINI);
-      expect(result.connections.map(({ id }) => id)).toEqual(["openai", "anthropic", "gemini", "mistral", "xai", "deepseek", "openai-compatible", "claude-personal", "claude-local"]);
+      expect(result.connections.map(({ id }) => id)).toEqual(["openai", "anthropic", "gemini", "mistral", "xai", "deepseek", "openai-compatible", "claude-personal", "claude-local", "codex-local"]);
       expect(result.connections.find(({ id }) => id === "claude-personal")).toMatchObject({ provider: "claude-local", label: "Personal", selectedModel: "sonnet" });
     });
   });
@@ -156,7 +175,7 @@ describe("desktop AI connections", () => {
       expect(() => removeAiConnection(path, "claude-local", {})).toThrow(/cannot be removed|not removed/);
       const after = removeAiConnection(path, work, {});
       expect(after.selectedConnection).toBeUndefined();
-      expect(after.connections.map(({ id }) => id)).toEqual(["gemini", "claude-local"]);
+      expect(after.connections.map(({ id }) => id)).toEqual(["gemini", "claude-local", "codex-local"]);
       expect(() => removeAiConnection(path, work, {})).toThrow(/unavailable/);
     });
   });

@@ -348,8 +348,8 @@ model and accepted terms. A request may name another connection and model for
 itself without changing the default. Files from before connections
 (`providers`, `selectedProvider`, `selectedModels`) are read as one connection
 per provider and rewritten in the new shape the next time AI settings are saved;
-a file may not mix both shapes. Two connections are always offered and can be
-changed but not removed: `gemini` and `claude-local`.
+a file may not mix both shapes. Three connections are always offered and can be
+changed but not removed: `gemini`, `claude-local` and `codex-local`.
 
 `claude-local` (**Claude subscription**, desktop only) runs the reader's own,
 unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
@@ -360,6 +360,18 @@ usual place) and `claudeConfigDirectory` (a full path, passed as
 with no tools, safe mode (no plugins, hooks, skills or MCP servers), no saved
 session, one turn at low effort, from an empty temporary folder, with a trimmed
 environment that drops API keys, and with the prompt on standard input.
+
+`codex-local` (**Codex subscription**, desktop only) uses the installed Codex CLI
+signed in with ChatGPT. It accepts `label`, `model` (`default`, `gpt-6.2-sol`,
+`gpt-6.2-astra`), `codexCommand` (optional full executable path), and
+`codexConfigDirectory` (optional full path, passed as `CODEX_HOME`). Leave the
+folder blank to use the OS user's `~/.codex`, or add separate named connections
+for personal and work folders. Sign in to the chosen folder with
+`CODEX_HOME=/full/path/to/folder codex login` before using it. No API key is used.
+Requests run in an empty temporary directory with user configuration and rules
+ignored, shell, apps, browser, computer use, and multi-agent tools disabled,
+read-only permissions, and ephemeral sessions. Both subscription adapters reuse
+the same bounded, cancellable process runner.
 
 Google Gemini is offered without any catalog in the config, so a free Google AI
 Studio key works out of the box. Its default models are the current free-tier

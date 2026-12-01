@@ -240,7 +240,7 @@ describe("desktop remote configuration", () => {
       expect(saved.sync).toEqual({ provider: "convex", deploymentUrl: "https://quiet-otter-123.convex.cloud" });
       expect(JSON.stringify(saved)).not.toContain("destination-only-key");
       expect(summarizeAiConfig({ defaultConfigPath: destinationPath, environment: {}, platform: "linux" }))
-        .toMatchObject({ enabled: false, selectedConnection: "anthropic", connections: [{ id: "anthropic", credential: "saved" }, { id: "gemini" }, { id: "claude-local" }] });
+        .toMatchObject({ enabled: false, selectedConnection: "anthropic", connections: [{ id: "anthropic", credential: "saved" }, { id: "gemini" }, { id: "claude-local" }, { id: "codex-local" }] });
       expect(readFileSync(sourcePath, "utf8")).toContain("preserve-me");
       expect(statMode(destinationPath)).toBe(0o600);
       expect(readdirSync(directory).sort()).toEqual(["active.json", "selected.json"]);

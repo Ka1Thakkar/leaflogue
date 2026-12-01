@@ -1,4 +1,5 @@
-import { aiProviderName, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
+import { runLocalCodex } from "./local-codex";
+import { aiProviderName, isLocalCodexRuntime, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
@@ -1990,9 +1991,13 @@ interface ExplainTarget {
 
 /**
  * One way to ask for text whichever provider the reader chose: an API
- * provider over HTTPS, or the reader's own Claude Code on this computer.
+ * provider over HTTPS, or a signed-in Claude Code or Codex subscription CLI.
  */
 async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
+  if (isLocalCodexRuntime(provider)) {
+    const text = await runLocalCodex(provider, { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) });
+    return { provider: provider.id, model: provider.model, text };
+  }
   if (!isLocalClaudeRuntime(provider)) return generateAiText(provider, request);
   const command = locateLocalClaude(provider.command);
   if (!command) throw new Error("Claude Code was not found on this computer. Install it or choose where it is in Settings.");

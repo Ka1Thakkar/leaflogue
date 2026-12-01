@@ -1,3 +1,4 @@
+import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
 import { CaptureButton } from "./components/Capture";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -237,26 +238,28 @@ function Application() {
             { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: route.name === "settings" || route.name === "sync-conflicts", placement: "end" as const },
           ]}
         />
-        <div id="content" tabIndex={-1} className="ui-main">
-          <Page key={pageKey}>
-            {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
-            {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
-            {route.name === "book" && <BookPage key={route.bookId} bookId={route.bookId} focusHighlightId={route.highlightId} mergeWith={route.mergeWith} />}
-            {route.name === "work" && <WorkPage key={route.workId} workId={route.workId} />}
-            {route.name === "highlights" && <HighlightsPage {...(route.search ? { initialSearch: route.search } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} {...(route.bookId ? { initialBookId: route.bookId } : {})} />}
-            {(route.name === "threads" || route.name === "thread") && <ThreadsPage {...(route.name === "thread" ? { selectedId: route.threadId } : {})} />}
-            {route.name === "statistics" && <StatisticsPage />}
-            {route.name === "settings" && <SettingsPage
-              capabilities={capabilities}
-              onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
-              onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
-            />}
-            {route.name === "import" && <ImportTool history={importHistory} onImported={recordImport} />}
-            {route.name === "conflicts" && <ConflictsPage />}
-            {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
-          </Page>
-        </div>
-        <ContextPanel />
+        <ArtworkWorkspace>
+          <div id="content" tabIndex={-1} className="ui-main">
+            <Page key={pageKey}>
+              {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
+              {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
+              {route.name === "book" && <BookPage key={route.bookId} bookId={route.bookId} focusHighlightId={route.highlightId} mergeWith={route.mergeWith} />}
+              {route.name === "work" && <WorkPage key={route.workId} workId={route.workId} />}
+              {route.name === "highlights" && <HighlightsPage {...(route.search ? { initialSearch: route.search } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} {...(route.bookId ? { initialBookId: route.bookId } : {})} />}
+              {(route.name === "threads" || route.name === "thread") && <ThreadsPage {...(route.name === "thread" ? { selectedId: route.threadId } : {})} />}
+              {route.name === "statistics" && <StatisticsPage />}
+              {route.name === "settings" && <SettingsPage
+                capabilities={capabilities}
+                onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
+                onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
+              />}
+              {route.name === "import" && <ImportTool history={importHistory} onImported={recordImport} />}
+              {route.name === "conflicts" && <ConflictsPage />}
+              {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
+            </Page>
+          </div>
+          <ContextPanel />
+        </ArtworkWorkspace>
       </div>
       {capabilities?.setupRequired && (
         <FirstRunSetup capabilities={capabilities} onComplete={completeSetup} />

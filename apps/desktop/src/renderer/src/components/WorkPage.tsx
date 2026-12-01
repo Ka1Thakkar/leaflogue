@@ -85,7 +85,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
   return (
     <QuotePinsProvider value={pins}>
       <div className={`${styles.knowledgePage} ${sheet.page}`} data-work-page="" style={artStyle(art)}>
-        <ArtStage />
+        <ArtStage art={art} />
         <section className={sheet.hero}>
           <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
           <div className={sheet.heroText}>

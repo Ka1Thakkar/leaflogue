@@ -5,6 +5,12 @@ import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandle
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
 
+it("passes Codex account locations through the trusted AI connection boundary", () => {
+  const connection = { provider: "codex-local", label: "Personal", model: "default", codexCommand: "/usr/local/bin/codex", codexConfigDirectory: "/Users/reader/.codex_personal" };
+  expect(validateAiConnection(connection)).toEqual(connection);
+  expect(() => validateAiConnection({ ...connection, codexCommand: 42 })).toThrow("AI connection is invalid");
+});
+
 describe("main-process IPC security", () => {
   it("rejects untrusted events before a registered handler can run", () => {
     let registered: ((event: { senderFrame?: { url: string } }, ...args: unknown[]) => unknown) | undefined;

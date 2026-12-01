@@ -18,3 +18,10 @@
   .stage::before { display: none; }
   .stage { background: linear-gradient(180deg, color-mix(in srgb, var(--tint, var(--ui-mark)) 14%, var(--ui-bg)), var(--ui-bg)); }
 }
+
+.workspace { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; isolation: isolate; background: var(--ui-bg); }
+.workspace > .stage { inset: 0 0 auto; }
+.workspace > :global(.ui-main), .workspace > :global([data-reading-context]) { background: transparent; }
+@media (max-width: 900px) {
+  .workspace { height: 100%; }
+}

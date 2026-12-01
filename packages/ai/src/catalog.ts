@@ -74,13 +74,26 @@ export interface LocalClaudeRuntime {
   readonly configDirectory?: string;
 }
 
-export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime;
+export const LOCAL_CODEX_PROVIDER_ID = "codex-local";
+export const LOCAL_CODEX_NAME = "Codex subscription";
+export const LOCAL_CODEX_MODELS: readonly string[] = Object.freeze(["default", "gpt-6.2-sol", "gpt-6.2-astra"]);
+export interface LocalCodexRuntime {
+  readonly id: typeof LOCAL_CODEX_PROVIDER_ID;
+  readonly model: string;
+  readonly command?: string;
+  readonly configDirectory?: string;
+}
+export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime | LocalCodexRuntime;
+export function isLocalCodexRuntime(runtime: AiRuntime): runtime is LocalCodexRuntime {
+  return runtime.id === LOCAL_CODEX_PROVIDER_ID;
+}
 
 export function isLocalClaudeRuntime(runtime: AiRuntime): runtime is LocalClaudeRuntime {
   return runtime.id === LOCAL_CLAUDE_PROVIDER_ID;
 }
 
 export function aiProviderName(id: string): string {
+  if (id === LOCAL_CODEX_PROVIDER_ID) return LOCAL_CODEX_NAME;
   if (id === LOCAL_CLAUDE_PROVIDER_ID) return LOCAL_CLAUDE_NAME;
   return isAiProviderId(id) ? AI_PROVIDER_NAMES[id] : id;
 }

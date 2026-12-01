@@ -110,3 +110,33 @@ test("reflows the book page when the reader narrows the workspace", async ({ pag
     expect(pull.x + pull.width).toBeLessThanOrEqual(pane.x + pane.width);
   }
 });
+
+test("one artwork wash spans both panes and survives expanding the reader", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "wide", "Uses the desktop split reader");
+  await open(page, `/?reader=epub&edge=quote${BOOK}`);
+  await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Reading context" });
+  const workspace = page.locator("[data-artwork-workspace]");
+  const stage = workspace.locator("[data-shared-art-stage]");
+  await expect(stage).toHaveCount(1);
+  await expect(page.locator("[data-art-stage]")).toHaveCount(0);
+  const bounds = await workspace.boundingBox();
+  const wash = await stage.boundingBox();
+  expect(wash?.x).toBe(bounds?.x);
+  expect(wash?.width).toBe(bounds?.width);
+  await expect(panel).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await page.getByRole("button", { name: "Expand context panel", exact: true }).click();
+  await expect(page.locator("#content")).toBeHidden();
+  expect((await panel.boundingBox())?.width).toBe(bounds?.width);
+});
+
+test("the compact context panel keeps the shared artwork without page content showing through", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "compact", "Uses the compact overlay reader");
+  await open(page, `/?reader=epub${BOOK}`);
+  await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+  await expect(page.getByRole("complementary", { name: "Reading context" })).toBeVisible();
+  await expect(page.locator("#content")).toHaveCSS("visibility", "hidden");
+  await expect(page.locator("[data-shared-art-stage]")).toHaveCount(1);
+  await page.getByRole("button", { name: "Close context panel", exact: true }).click();
+  await expect(page.locator("#content")).toBeVisible();
+});
