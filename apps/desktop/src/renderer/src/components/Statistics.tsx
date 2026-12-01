@@ -37,7 +37,7 @@ export function StatisticsPage() {
         actions={statistics && !empty ? <DashboardControls state={dashboard} /> : undefined}
       />
       <InlineError>{error}</InlineError>
-      {!statistics && !error && <Loading>Counting your books…</Loading>}
+      {!statistics && !error && <Loading>Counting your library…</Loading>}
       {empty && (
         <Empty title="Nothing to count yet">
           <p className="ll-muted">Add or import some books and these numbers will fill in. <a className="ll-text-link" href={href.library()}>Go to your library</a></p>

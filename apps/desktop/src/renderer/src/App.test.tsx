@@ -2416,7 +2416,8 @@ describe("threads", () => {
     const get = vi.fn().mockImplementation(async (id: ThreadId) => id === threadId
       ? { thread: newer, passages: [passage(highlightId, "The House is kept because it keeps us.", 50), passage("00000000-0000-4000-8000-0000000000f2", "Another room.", 40)] }
       : { thread: older, passages: [passage(highlightId, "The House is kept because it keeps us.", 10)] });
-    override({ threads: { list: vi.fn().mockResolvedValue([older, newer]), get } });
+    const piranesi = { id: firstBookId, medium: "book" as const, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 2 };
+    override({ threads: { list: vi.fn().mockResolvedValue([older, newer]), get }, works: { list: vi.fn().mockResolvedValue({ items: [piranesi], hasMore: false }) } });
     await render("#/threads");
     const rows = [...document.querySelectorAll<HTMLAnchorElement>("nav[aria-label='Your threads'] a")];
     expect(rows.map((row) => row.querySelector("strong")?.textContent)).toEqual(["Unreliable rooms", "Older idea"]);
@@ -2424,7 +2425,7 @@ describe("threads", () => {
     expect(document.querySelector("#thread-title")?.textContent).toBe("Unreliable rooms");
     expect(document.body.textContent).toContain("Another room.");
     // Two distinct passages across both threads, out of the library's two.
-    expect(document.body.textContent).toContain("100% of your passages");
+    expect(document.body.textContent).toContain("100% of your quotes");
   });
 
   it("deletes a thread only after the in-app confirmation", async () => {
