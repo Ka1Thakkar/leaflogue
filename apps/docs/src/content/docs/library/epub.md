@@ -36,6 +36,11 @@ resize it, or choose **Expand context panel** for more reading space.
 **Restore split view** brings the book page back beside it. The header's
 rightmost button opens or closes the panel. Closing it keeps your place.
 
+The panel's top takes a soft wash of the book's cover, as strong as your
+**Artwork** setting, and the reading progress bar picks up the cover's
+colour. The pages themselves keep your reader colours. When the panel is
+expanded, its header shows the book's cover and title.
+
 ## Turn pages and change the display
 
 The reader uses pages. Use the arrow keys, **Space** or **Page Down** to move

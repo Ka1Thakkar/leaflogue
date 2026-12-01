@@ -1793,6 +1793,28 @@ describe("explaining a passage with AI", () => {
     expect(button("Explain this passage")).toBeUndefined();
   });
 
+  it("washes the reading panel in the open book's art, and names the book once expanded", async () => {
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], coverUrl: "https://covers.example/piranesi.jpg", status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    override({
+      library: { getBookContents: vi.fn().mockResolvedValue({ book: { ...piranesi, medium: undefined, details: undefined }, highlights: [], standaloneNotes: [] }) },
+      works: { get: vi.fn().mockImplementation(async (id: string) => id === firstBookId ? piranesi : undefined) },
+      covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://piranesi", accent: "#7a4b2c" }) },
+    });
+    await render(`#/library/${firstBookId}`);
+    await click(button("Open context panel"));
+    // The work is read, then its cover resolved: let both settle.
+    await act(async () => { await tick(); await tick(); await tick(); });
+    const panel = document.querySelector<HTMLElement>("#reading-context");
+    expect(panel?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(panel?.style.getPropertyValue("--tint")).toBe("#7a4b2c");
+    // Beside the book's own page a title would repeat it; expanded, the panel says what is open.
+    const title = () => panel?.querySelector<HTMLElement>("[data-context-title]");
+    expect(title()?.getAttribute("aria-hidden")).toBe("true");
+    await click(button("Expand context panel"));
+    expect(title()?.getAttribute("aria-hidden")).toBeNull();
+    expect(title()?.textContent).toContain("Piranesi");
+  });
+
   it("reflects saved AI settings in the Assistant tab without claiming a configured provider is disabled", async () => {
     const describe = vi.fn().mockResolvedValue({ ...enabledAi, enabled: false });
     override({ ai: { describe } });

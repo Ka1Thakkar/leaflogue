@@ -35,7 +35,8 @@ and cannot move it.
 
 **Artwork** sets how much a book cover or film poster colours the page around
 it. **Subtle**, the default, adds a soft wash behind the top of the page.
-**Immersive** lets the artwork fill the top of the window. Your theme still
+**Immersive** lets the artwork fill the top of the window. The reading panel
+follows the same setting. Your theme still
 sets every other colour, and highlight colours never change. If your system
 asks for reduced transparency, the artwork shows as a plain tinted band.
 
