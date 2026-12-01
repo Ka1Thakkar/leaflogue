@@ -4,7 +4,9 @@ import type { Work, WorkLink } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
 import { href } from "../router";
 import { Dialog, InlineError } from "./shared";
-import { Plus } from "./icons";
+import { Pencil, Plus, X } from "./icons";
+import { useConfirm } from "./Confirm";
+import { formatDuration } from "./WorkForm";
 import { listAllWorks } from "./works-list";
 import { listAllWorkLinks } from "./work-links";
 import styles from "./knowledge.module.css";
@@ -28,6 +30,8 @@ export function AlbumTracks({ album }: { readonly album: Work }) {
     })().catch(() => { if (active) setError("The tracklist couldn't be loaded. Try again."); });
     return () => { active = false; };
   }, [album.id, version]);
+  const [confirm, confirmDialog] = useConfirm();
+  const discs = new Set(tracks?.map(track => track.link.disc ?? 1)).size;
   const last = tracks?.at(-1)?.link;
   const next = { disc: last?.disc ?? 1, position: (last?.position ?? 0) + 1 };
   return <section className={`ui-panel ${sheet.panel}`} aria-labelledby="album-tracks-heading">
@@ -40,22 +44,32 @@ export function AlbumTracks({ album }: { readonly album: Work }) {
     <InlineError>{error}</InlineError>
     {error && <button type="button" className="ll-button-secondary" onClick={reload}>Retry tracklist</button>}
     {tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}
-    <ol className={sheet.episodes}>
-      {tracks?.map(track => <li key={track.link.id}>
-        <a href={href.page(track.work)}><span className={sheet.episodeNumber}>{track.link.disc ?? 1}.{track.link.position ?? "–"}</span><b>{track.work.title}</b></a>
-        {!album.archived && <div className={styles.actions}>
-          <Dialog label="Edit track" title={`Disc and track number for ${track.work.title}`} secondary>
-            {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
-          </Dialog>
-          <button type="button" className="ll-button-secondary" aria-label={`Remove ${track.work.title} from album`} disabled={pending} onClick={async () => {
-            setPending(true); setError("");
-            try { await window.leaflogue.works.deleteLink({ id: track.link.id, expectedRevision: track.link.revision }); reload(); }
-            catch { setError("The track couldn't be removed. Reload the tracklist and try again."); }
-            finally { setPending(false); }
-          }}>Remove</button>
-        </div>}
-      </li>)}
+    <ol className={`${sheet.episodes} ${sheet.tracks}`}>
+      {tracks?.map(track => {
+        const duration = "durationSeconds" in track.work.details ? track.work.details.durationSeconds : undefined;
+        return <li key={track.link.id}>
+          <a href={href.page(track.work)}>
+            {/* The disc only matters when there is more than one. */}
+            <span className={sheet.episodeNumber}>{discs > 1 ? `${track.link.disc ?? 1}.` : ""}{track.link.position ?? "–"}</span>
+            <b>{track.work.title}</b>
+            {duration !== undefined && <small>{formatDuration(duration, "recording")}</small>}
+          </a>
+          {!album.archived && <div className={sheet.trackActions}>
+            <Dialog label={`Edit track number for ${track.work.title}`} title={`Disc and track number for ${track.work.title}`} icon={Pencil} iconOnly>
+              {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
+            </Dialog>
+            <button type="button" className="ll-icon-button" aria-label={`Remove ${track.work.title} from album`} title="Remove from album" disabled={pending} onClick={async () => {
+              if (!await confirm({ title: `Remove ${track.work.title} from ${album.title}?`, message: "The song stays in your library, with its quotes and reflections.", confirmLabel: "Remove from album" })) return;
+              setPending(true); setError("");
+              try { await window.leaflogue.works.deleteLink({ id: track.link.id, expectedRevision: track.link.revision }); reload(); }
+              catch { setError("The track couldn't be removed. Reload the tracklist and try again."); }
+              finally { setPending(false); }
+            }}><X size={16} aria-hidden="true" /></button>
+          </div>}
+        </li>;
+      })}
     </ol>
+    {confirmDialog}
   </section>;
 }
 

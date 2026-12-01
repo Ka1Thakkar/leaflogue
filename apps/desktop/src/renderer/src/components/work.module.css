@@ -46,6 +46,14 @@
 .episodes a:hover, .episodes a:focus-visible { background: var(--ui-raised); }
 .episodes b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .episodes small { color: var(--ui-dim); font-size: var(--ui-text-xs); }
+/* An album's tracks: the row is the link; its two actions sit at its end and show on hover or focus. */
+.tracks li { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 6px; }
+.tracks li > a { flex: 1; min-width: 0; }
+.tracks li:hover, .tracks li:focus-within { background: var(--ui-raised); }
+.tracks li > a:hover, .tracks li > a:focus-visible { background: none; }
+.trackActions { display: flex; gap: 2px; padding-right: 4px; opacity: 0; transition: opacity 120ms ease; }
+.tracks li:hover .trackActions, .tracks li:focus-within .trackActions, .trackActions:has(dialog[open]) { opacity: 1; }
+@media (hover: none) { .trackActions { opacity: 1; } }
 .episodeNumber { color: var(--ui-dim); font: 600 var(--ui-text-sm) var(--ui-font-condensed); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* A rare action at the foot of a panel: present, never loud. */

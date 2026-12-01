@@ -1573,16 +1573,23 @@ describe("work page", () => {
     } });
     await render(`#/works/${album.id}`);
     const panel = () => document.querySelector("section[aria-labelledby='album-tracks-heading']")!;
-    expect(panel().textContent).toContain("1.1Song");
-    await click(button("Edit track", panel()));
+    // One disc: just the track number; actions are icons beside the row, not a row of buttons.
+    const row = () => panel().querySelector("li");
+    expect(row()?.querySelector("a")?.textContent).toBe("1Song");
+    expect(Array.from(row()?.querySelectorAll("button") ?? []).filter((control) => !control.closest("dialog")).map((control) => control.textContent?.trim())).toEqual(["", ""]);
+    await click(button("Edit track number for Song", panel()));
     let dialog = document.querySelector<HTMLElement>("dialog[open]")!;
     await type(dialog.querySelector("input[name='position']"), "3");
     await act(async () => { dialog.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
     expect(updateLink).toHaveBeenCalledWith(expect.objectContaining({ id: link.id, expectedRevision: 1, disc: 1, position: 3 }));
-    expect(panel().textContent).toContain("1.3Song");
+    expect(row()?.querySelector("a")?.textContent).toBe("3Song");
     await click(button("Remove Song from album", panel()));
+    // Removing asks first, and says the song itself stays.
+    expect(confirmation()?.textContent).toContain("stays in your library");
+    expect(deleteLink).not.toHaveBeenCalled();
+    await click(button("Remove from album", confirmation()));
     expect(deleteLink).toHaveBeenCalledWith({ id: link.id, expectedRevision: 2 });
-    expect(panel().textContent).not.toContain("1.3Song");
+    expect(panel().querySelector("li")).toBeNull();
     await click(button("Add song", panel()));
     dialog = document.querySelector<HTMLElement>("dialog[open]")!;
     await type(dialog.querySelector("input[name='title']"), "New song");

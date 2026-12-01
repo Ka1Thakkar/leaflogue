@@ -138,14 +138,30 @@
   inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 16 / 10;
   border-bottom: 4px solid color-mix(in srgb, var(--kraft-ink) 30%, var(--kraft));
 }
-/* Music: keep the full artwork on a square sleeve, with its record half out. */
-.cover[data-medium="album"] .coverFace, .cover[data-medium="recording"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
+/* Album: the full artwork on a square sleeve, with its record half out. */
+.cover[data-medium="album"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
+/* Song: a 7-inch single. A smaller sleeve, its centre hole showing the record's
+   label, and the record rising out of the top. The artwork stays whole but for the hole. */
+.cover[data-medium="recording"] .coverFace {
+  inset: 50% 14% auto; translate: 0 -40%; aspect-ratio: 1; border-radius: 2px;
+  mask: radial-gradient(circle, transparent 0 14%, #000 14.5%);
+}
+/* Without artwork the sleeve carries the title, so it keeps no hole. */
+.cover[data-medium="recording"]:not([data-accent]) .coverFace { mask: none; }
+.cover[data-medium="recording"]:not([data-accent])::after { content: none; }
+.cover[data-medium="recording"]::after {
+  /* The label behind the hole: as wide as the hole, at the sleeve's centre. */
+  content: ""; position: absolute; z-index: -1; top: 50%; left: 50%; width: 20%; aspect-ratio: 1; translate: -50% -14%; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 0 12%, var(--kraft) 14%);
+}
 .cover[data-medium="album"]::before, .cover[data-medium="recording"]::before {
   content: ""; position: absolute; z-index: -1; top: 50%; right: -2%; width: 78%; aspect-ratio: 1; translate: 0 -50%; border-radius: 50%;
   background:
     radial-gradient(circle, var(--kraft) 0 13%, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 14% 15%, transparent 16%),
     repeating-radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 70%, var(--ui-bg)) 0 2px, color-mix(in srgb, var(--kraft-ink) 58%, var(--ui-bg)) 2px 3px);
 }
+/* A single's record rises out of the top of its sleeve. */
+.cover[data-medium="recording"]::before { right: auto; left: 50%; width: 58%; translate: -50% -86%; }
 /* Game: a case whose band across the top is a darker shade of the artwork's own colour. */
 .cover[data-medium="game"] .coverFace { padding-top: 13%; border-radius: 5px; background: color-mix(in srgb, var(--kraft-ink) 28%, var(--kraft)); }
 .cover[data-medium="game"][data-accent] .coverFace { background: color-mix(in oklab, var(--cover-accent) 62%, black); }

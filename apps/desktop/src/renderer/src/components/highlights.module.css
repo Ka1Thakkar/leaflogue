@@ -21,6 +21,13 @@
   background: var(--ui-panel);
 }
 .writing [data-passages] > article:last-child { border-bottom: 1px solid var(--ui-line); }
+/* Each card carries a wash of its work's artwork, strongest where the quote begins. */
+.writing [data-passages] > article[data-tinted] {
+  background:
+    radial-gradient(130% 100% at 0% 0%, color-mix(in oklab, var(--tint) 24%, transparent), transparent 72%),
+    var(--ui-panel);
+  border-color: color-mix(in oklab, var(--tint) 22%, var(--ui-line));
+}
 .writing [data-passages] > article:hover { box-shadow: none; }
 /* The quote leads in the colour it was kept in; where it came from closes the card. */
 .writing [data-passages] blockquote { padding-left: 14px; border-left: 2px solid var(--passage-colour, var(--ui-chart)); font-size: 1.15rem; line-height: 1.45; }

@@ -8,7 +8,7 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
-import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
+import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
@@ -41,6 +41,8 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
   const contextWorkspace = useContextWorkspace();
   const palette = useHighlightPalette();
   const highlightInk = palette[highlightColour(highlight)].ink;
+  // Where works are mixed, each card takes a wash of its own work's artwork.
+  const [art, setArt] = useState<ResolvedCoverImage>();
   const { tags, reload, readOnly, aiEnabled, activeId, setActiveId } = useContext(PassageContext);
   const [confirm, confirmDialog] = useConfirm();
   const [editing, setEditing] = useState(false);
@@ -99,14 +101,15 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
     <article
       id={`highlight-${highlight.id}`}
       className={styles.annotation}
-      style={{ "--passage-colour": highlightInk } as CSSProperties}
+      style={{ "--passage-colour": highlightInk, ...(art?.accent ? { "--tint": art.accent } : {}) } as CSSProperties}
+      {...(art?.accent ? { "data-tinted": "" } : {})}
       aria-label={`${highlight.medium ? "Quote" : "Highlight"} from ${highlight.bookTitle}`}
       onFocus={() => setActiveId?.(highlight.id)}
       // The passage a link opened, e.g. from Today's highlight: marked so the eye lands on it.
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
     >
       <div className={styles.passageMeta} data-meta="">
-        {showBook && work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} /></span>}
+        {showBook && work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         {showBook && <a href={href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" })}>{highlight.bookTitle}</a>}
         <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
           {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
@@ -215,10 +218,12 @@ function ReflectionCard({ reflection, work, readOnly, onSaved }: {
   readonly readOnly: boolean;
   readonly onSaved: () => Promise<void>;
 }) {
+  const [art, setArt] = useState<ResolvedCoverImage>();
   return (
-    <article id={`reflection-${reflection.id}`} className={styles.annotation} aria-label={`Reflection on ${reflection.bookTitle}`} data-reflection="">
+    <article id={`reflection-${reflection.id}`} className={styles.annotation} aria-label={`Reflection on ${reflection.bookTitle}`} data-reflection=""
+      {...(art?.accent ? { "data-tinted": "", style: { "--tint": art.accent } as CSSProperties } : {})}>
       <div className={styles.passageMeta} data-meta="">
-        {work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} /></span>}
+        {work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         <a href={href.page({ id: reflection.bookId, medium: reflection.medium ?? "book" })}>{reflection.bookTitle}</a>
         <time dateTime={new Date(reflection.createdAt).toISOString()}>
           {new Date(reflection.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
