@@ -132,7 +132,7 @@ test("completes setup and core navigation with the keyboard alone", async () => 
     expect(await focusedName(page)).toBe("Highlights");
     await expectVisibleFocus(page);
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Highlights" })).toHaveAttribute("aria-current", "page");
     await expect(page).toHaveTitle("Highlights | Leaflogue");
 
@@ -228,7 +228,7 @@ test("imports and edits in a compact window and switches light and dark", async 
     const tabBox = await tabs.boundingBox();
     expect(tabBox && tabBox.y + tabBox.height >= 844 - 1 && tabBox.width >= 389, "tab bar spans the bottom edge").toBe(true);
     await tabs.getByRole("link", { name: "Highlights" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
 
     await openCompactRail(page, "Library");
     const dialog = await openImportCompact(page);

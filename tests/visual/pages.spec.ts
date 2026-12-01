@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
 
 const DESTINATIONS = [
   { name: "library", hash: "#/library", settled: "Latest quote" },
-  { name: "highlights", hash: "#/highlights", settled: "Your highlights" },
+  { name: "highlights", hash: "#/highlights", settled: "Writing" },
   { name: "threads", hash: "#/threads", settled: "Your threads" },
   { name: "statistics", hash: "#/statistics", settled: "Most highlighted authors" },
   { name: "settings", hash: "#/settings", settled: "Storage locations" },

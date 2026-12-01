@@ -99,14 +99,12 @@ away. If a word has no entry, try its singular or base form. Press
 
 - **Search** sits at the top of every page. Press <kbd>⌘</kbd>+<kbd>K</kbd>
   (<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux) and type a word you remember: the
-  best passages and reflections show as you type, and the last row opens Highlights
+  best passages and reflections show as you type, and the last row opens Writing
   with every one that contains it.
-- **Highlights** lists every passage and reflection, with filters.
-- **The library page** opens with an overview of your reading: how many
-  passages and reflections you've kept, your busiest day and longest run of days,
-  a calendar of when you highlighted, and the books you highlighted most.
-- **Today's highlight** on the library page shows one passage each day and
-  gives every book a fair turn. **Another passage** picks a different one.
+- **Writing** gathers every quote you've kept, from books, films, shows, music
+  and games, newest first, as cards you can read through. The tabs along the top
+  show one kind at a time, with how many quotes each holds. **Filters** narrows
+  them by work, tag, whether they have reflections, where they came from, and date.
 - **Statistics** shows a year of highlighting day by day, which months and
   weekdays you highlight most, how long your passages are, which books and
   authors you've highlighted most, and how many books you finished each year.

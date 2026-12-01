@@ -491,6 +491,8 @@
 .passageMeta a { color: var(--foreground); font-weight: 600; text-decoration: none; }
 .passageMeta time { color: var(--ui-tone-chart-text, var(--muted-foreground)); }
 .passageMeta a:hover { text-decoration: underline; }
+/* A small cover beside the title, where quotes from many works are mixed. */
+.metaCover { flex: 0 0 22px; width: 22px; align-self: center; }
 .passageList > .annotation:last-child { border-bottom: 0; }
 .record {
   display: grid;

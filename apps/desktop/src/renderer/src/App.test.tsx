@@ -343,7 +343,7 @@ describe("application shell", () => {
     await render();
     const navigation = document.querySelector("[aria-label='Main navigation']");
     const links = Array.from(navigation?.querySelectorAll("a") ?? []);
-    expect(links.map((link) => link.textContent)).toEqual(["Library", "Highlights", "Threads", "Statistics", "Import", "Settings"]);
+    expect(links.map((link) => link.textContent)).toEqual(["Library", "Writing", "Threads", "Statistics", "Import", "Settings"]);
     expect(links[0]?.getAttribute("aria-current")).toBe("page");
     expect(links.at(-1)?.getAttribute("href")).toBe("#/settings");
     expect(document.body.textContent).not.toContain("Daily highlight");
@@ -351,8 +351,27 @@ describe("application shell", () => {
     await visit("#/highlights");
     expect(links[1]?.getAttribute("aria-current")).toBe("page");
     expect(links[0]?.hasAttribute("aria-current")).toBe(false);
-    expect(document.querySelector("h1")?.textContent).toBe("Your highlights");
-    expect(document.title).toBe("Highlights | Leaflogue");
+    expect(document.querySelector("h1")?.textContent).toBe("Writing");
+    expect(document.title).toBe("Writing | Leaflogue");
+  });
+
+  it("gathers every quote on Writing, newest first, with a tab for each medium", async () => {
+    const film = { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId, medium: "film" as const, title: "Arrival", authors: ["Denis Villeneuve"], status: "watched", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 3 };
+    const listHighlights = vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false });
+    override({
+      library: { listHighlights },
+      works: { list: vi.fn().mockResolvedValue({ items: [{ ...film, id: firstBookId, medium: "book" as const, title: "Piranesi", status: "reading", highlightCount: 2 }, film], hasMore: false }) },
+    });
+    await render("#/highlights");
+    expect(document.querySelector("h1")?.textContent).toBe("Writing");
+    expect(document.body.textContent).toContain("Every quote and reflection, newest first");
+    // Statistics live on their own page; Writing is for reading what you kept.
+    expect(document.querySelector("aside[aria-label='Narrow passages']")).toBeNull();
+    expect(listHighlights).toHaveBeenLastCalledWith(expect.objectContaining({ medium: "any", sort: "newest" }));
+    const tabs = () => Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']"));
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 5", "Books 2", "Films 3"]);
+    await click(tabs()[2]);
+    expect(listHighlights).toHaveBeenLastCalledWith(expect.objectContaining({ medium: "film" }));
   });
 
   it("opens Import as its own page from the rail and from the library", async () => {
@@ -1898,7 +1917,7 @@ describe("highlights", () => {
         await tick();
         await tick();
       });
-      expect(listHighlights).toHaveBeenLastCalledWith({ sort: "oldest", offset: 20, limit: 20 });
+      expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 20, limit: 20 });
       expect(document.querySelectorAll("article[id^='highlight-']")).toHaveLength(40);
       expect(button("Load more highlights")).toBeUndefined();
     } finally {
@@ -1914,20 +1933,20 @@ describe("highlights", () => {
       .mockResolvedValue({ entries: [], hasMore: false });
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]) } });
     await render("#/highlights");
-    expect(listHighlights).toHaveBeenCalledWith({ sort: "oldest", offset: 0, limit: 20 });
+    expect(listHighlights).toHaveBeenCalledWith({ medium: "any", sort: "newest", offset: 0, limit: 20 });
     expect(document.querySelector("article a")?.getAttribute("href")).toBe(`#/library/${firstBookId}`);
     await click(button("Load more highlights"));
     // Only the next page is read; what is already shown is not fetched again.
-    expect(listHighlights).toHaveBeenLastCalledWith({ sort: "oldest", offset: 20, limit: 20 });
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 20, limit: 20 });
     expect(document.body.textContent).toContain("A growing good.");
     expect(document.querySelectorAll("article[id^='highlight-']")).toHaveLength(21);
     expect(button("Load more highlights")).toBeUndefined();
 
     await choose(labelledSelect("Reflections"), "with");
-    expect(listHighlights).toHaveBeenLastCalledWith({ notes: "with", sort: "oldest", offset: 0, limit: 20 });
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", notes: "with", sort: "newest", offset: 0, limit: 20 });
     expect(document.body.textContent).toContain("No matching passages");
     await click(button("Clear filters"));
-    expect(listHighlights).toHaveBeenLastCalledWith({ sort: "oldest", offset: 0, limit: 20 });
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 0, limit: 20 });
   });
 
   it("uses automatic relevance ordering while searching", async () => {
@@ -1942,7 +1961,7 @@ describe("highlights", () => {
       await tick();
       await tick();
     });
-    expect(listHighlights).toHaveBeenLastCalledWith({ search: "house", sort: "relevance", offset: 0, limit: 20 });
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", search: "house", sort: "relevance", offset: 0, limit: 20 });
     expect(document.body.textContent).toContain("Search results are sorted by relevance");
     expect((await selectOptions(labelledSelect("Sort by"))).map(({ value }) => value)).not.toContain("relevance");
   });

@@ -102,7 +102,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(passage(page, KOBO_PASSAGES[1])).toBeVisible();
 
     await openRail(page, "Highlights");
-    await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
     await page.getByRole("searchbox", { name: "Search quotes and notes" }).fill("lighthouse");
     const found = passage(page, KINDLE_PASSAGE);
     await expect(found).toContainText(KINDLE_NOTE);

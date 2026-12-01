@@ -27,7 +27,7 @@ import { CommandRegistryProvider } from "./palette/commands";
 
 const links = [
   { href: href.library(), label: "Library", icon: "library" as IconName, matches: (route: Route) => route.name === "library" || route.name === "book" || route.name === "work" },
-  { href: href.highlights(), label: "Highlights", icon: "passages" as IconName, matches: (route: Route) => route.name === "highlights" },
+  { href: href.highlights(), label: "Writing", icon: "passages" as IconName, matches: (route: Route) => route.name === "highlights" },
   { href: href.threads(), label: "Threads", icon: "threads" as IconName, matches: (route: Route) => route.name === "threads" || route.name === "thread" },
   { href: href.statistics(), label: "Statistics", icon: "statistics" as IconName, matches: (route: Route) => route.name === "statistics" },
 ] as const;
@@ -38,7 +38,7 @@ function baseCrumbs(route: Route): Crumb[] {
     case "library": return [{ label: "Library" }];
     case "book":
     case "work": return [{ label: "Library", href: href.library() }];
-    case "highlights": return [{ label: "Highlights" }];
+    case "highlights": return [{ label: "Writing" }];
     case "threads": return [{ label: "Threads" }];
     case "thread": return [{ label: "Threads", href: href.threads() }];
     case "statistics": return [{ label: "Statistics" }];
@@ -53,7 +53,7 @@ const titles: Readonly<Record<Route["name"], string>> = {
   library: "Library",
   book: "Book",
   work: "Library",
-  highlights: "Highlights",
+  highlights: "Writing",
   threads: "Threads",
   thread: "Thread",
   statistics: "Statistics",

@@ -29,7 +29,7 @@ test("keeps a first book and passage in the hosted library", async ({ page }) =>
   await expect(page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." })).toContainText("Rooms as promises.");
 
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Highlights/u }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
   await expect(page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." })).toBeVisible();
 
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Settings/u }).click();

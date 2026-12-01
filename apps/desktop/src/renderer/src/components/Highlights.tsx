@@ -6,17 +6,18 @@ import { useContextWorkspace } from "./ContextPanel";
 import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useContext, useDeferredValue, useEffect, useId, useRef, useState, type RefObject, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
-import type { Book, BookId, HighlightId, HighlightListEntry, HighlightQuery, LibraryStatistics, Tag, TagId, WorkMedium } from "@leaflogue/contracts";
-import { Bars, Facet, Panel, StatTile, TitleRow } from "@leaflogue/ui";
-import { describeQuoteLocation } from "@leaflogue/domain";
+import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
+import { TitleRow } from "@leaflogue/ui";
+import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
+import { listAllWorks } from "./works-list";
 import { href } from "../router";
 import { aiAvailable } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import { useConfirm } from "./Confirm";
 import { DatePicker } from "./DatePicker";
-import { countOf, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, PassageText } from "./shared";
+import { Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
 import sheet from "./highlights.module.css";
 import { HighlightForm, NoteCard, NoteForm } from "./PassageForms";
@@ -29,7 +30,14 @@ const PAGE_SIZE = 20;
  * change with `leaflogue:annotations-changed`, so announcing it again from the
  * list would make every listener (the book page, the reader) refresh twice.
  */
-function Annotation({ highlight, showBook, focused = false, refreshList }: { readonly highlight: HighlightListEntry; readonly showBook: boolean; readonly focused?: boolean; readonly refreshList: () => Promise<void> }) {
+function Annotation({ highlight, showBook, work, focused = false, refreshList }: {
+  readonly highlight: HighlightListEntry;
+  readonly showBook: boolean;
+  /** The quote's work, for its cover beside the title where every work is mixed. */
+  readonly work?: Work;
+  readonly focused?: boolean;
+  readonly refreshList: () => Promise<void>;
+}) {
   const contextWorkspace = useContextWorkspace();
   const palette = useHighlightPalette();
   const highlightInk = palette[highlightColour(highlight)].ink;
@@ -97,13 +105,14 @@ function Annotation({ highlight, showBook, focused = false, refreshList }: { rea
       // The passage a link opened, e.g. from Today's highlight: marked so the eye lands on it.
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
     >
-      <div className={styles.passageMeta}>
+      <div className={styles.passageMeta} data-meta="">
+        {showBook && work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} /></span>}
         {showBook && <a href={href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" })}>{highlight.bookTitle}</a>}
         <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
           {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
         {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
-        <span>{highlight.text.length.toLocaleString()} chars</span>
+        <span data-length="">{highlight.text.length.toLocaleString()} chars</span>
       </div>
       {deleted && !error && <p role="status" className="ll-muted">{highlight.medium ? "Quote" : "Highlight"} deleted.</p>}
       {editing ? (
@@ -178,9 +187,14 @@ export interface HighlightFilters {
   readonly sort: "oldest" | "newest" | "updated";
   readonly density: "comfortable" | "compact";
   readonly bookId?: BookId;
+  /** Writing's medium tab; one work's page lists its own quotes instead. */
+  readonly medium?: WorkMedium | "any";
 }
 
+/** One work's quotes read in order, as they come in the work. */
 const DEFAULT_FILTERS: HighlightFilters = { search: "", dateKind: "created", sort: "oldest", density: "compact" };
+/** Writing gathers every medium, newest first. */
+const WRITING_FILTERS: HighlightFilters = { ...DEFAULT_FILTERS, sort: "newest", medium: "any" };
 
 function localDayBounds(date: string): { readonly dateFrom: number; readonly dateBefore: number } | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(date);
@@ -200,8 +214,11 @@ export function HighlightList({
   tags,
   version,
   empty,
+  works,
 }: {
   readonly bookId?: BookId;
+  /** Each quote's work, by id, where quotes from many works are mixed. */
+  readonly works?: ReadonlyMap<BookId, Work>;
   readonly filters: HighlightFilters;
   readonly focusHighlightId?: HighlightId;
   readonly readOnly?: boolean;
@@ -222,6 +239,7 @@ export function HighlightList({
   const [activeId, setActiveId] = useState<HighlightId | undefined>(focusHighlightId);
   const query: HighlightQuery = {
     ...(bookId ?? filters.bookId ? { bookId: bookId ?? filters.bookId } : {}),
+    ...(filters.medium ? { medium: filters.medium } : {}),
     ...(search ? { search } : {}),
     ...(filters.source ? { source: filters.source } : {}),
     ...(filters.notes ? { notes: filters.notes } : {}),
@@ -368,8 +386,8 @@ export function HighlightList({
               </Empty>
             )}
             {results.length > 0 && (
-              <div className={`ui-panel ${styles.passageList}`}>
-                {results.map((highlight) => <Annotation key={highlight.id} highlight={highlight} showBook={!bookId} focused={highlight.id === focusHighlightId} refreshList={refreshList} />)}
+              <div className={`ui-panel ${styles.passageList}`} data-passages="">
+                {results.map((highlight) => <Annotation key={highlight.id} highlight={highlight} showBook={!bookId} {...(works?.get(highlight.bookId) ? { work: works.get(highlight.bookId)! } : {})} focused={highlight.id === focusHighlightId} refreshList={refreshList} />)}
               </div>
             )}
             {hasMore && (
@@ -406,13 +424,14 @@ export function HighlightBrowser({
   readonly readOnly?: boolean;
   readonly version?: number;
 }) {
+  const defaults = fixedBookId ? DEFAULT_FILTERS : WRITING_FILTERS;
   const [filters, setFilters] = useState<HighlightFilters>(() => ({
-    ...DEFAULT_FILTERS,
+    ...defaults,
     ...(initialSearch ? { search: initialSearch } : {}),
     ...(initialTagId ? { tagId: initialTagId } : {}),
     ...(initialBookId && !fixedBookId ? { bookId: initialBookId } : {}),
   }));
-  const [books, setBooks] = useState<readonly Book[]>();
+  const [books, setBooks] = useState<readonly Work[]>();
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [aiEnabled, setAiEnabled] = useState(false);
   useEffect(() => {
@@ -423,7 +442,7 @@ export function HighlightBrowser({
       (summary) => active && setAiEnabled(aiAvailable(summary)),
       () => undefined,
     );
-    if (!fixedBookId) void window.leaflogue.library.listBooks().then((next) => active && setBooks(next), () => active && setBooks([]));
+    if (!fixedBookId) void listAllWorks().then((next) => active && setBooks(next), () => active && setBooks([]));
     return () => { active = false; };
   }, [fixedBookId, version]);
   const change = <K extends keyof HighlightFilters>(key: K, value: HighlightFilters[K]) =>
@@ -432,9 +451,23 @@ export function HighlightBrowser({
   const panelId = useId();
   const activeFilters = [!fixedBookId && filters.bookId, filters.source, filters.notes, filters.tagId, filters.date].filter(Boolean).length;
   const changed = filters.search || filters.source || filters.notes || filters.tagId || filters.date ||
-    filters.dateKind !== "created" || filters.sort !== "oldest" || filters.density !== "compact" || (!fixedBookId && filters.bookId);
+    filters.dateKind !== defaults.dateKind || filters.sort !== defaults.sort || filters.density !== defaults.density || (!fixedBookId && filters.bookId);
+  // Writing's tabs: every medium with quotes, counted from each work.
+  const mediumCounts = WORK_MEDIA
+    .map((medium) => [medium, (books ?? []).filter((work) => work.medium === medium).reduce((sum, work) => sum + work.highlightCount, 0)] as const)
+    .filter(([medium, count]) => count > 0 || filters.medium === medium);
+  const total = mediumCounts.reduce((sum, [, count]) => sum + count, 0);
+  const worksById = useMemo(() => books ? new Map(books.map((work) => [work.id, work])) : undefined, [books]);
   const browser = (
     <>
+      {!fixedBookId && mediumCounts.length > 1 && (
+        <div className="ui-tabs" role="tablist" aria-label="Medium">
+          {([["any", "All", total], ...mediumCounts.map(([medium, count]) => [medium, getWorkAdapter(medium).plural, count] as const)] as const).map(([value, label, count]) => (
+            <button key={value} type="button" role="tab" className="ui-tab" aria-selected={(filters.medium ?? "any") === value}
+              onClick={() => setFilters((current) => ({ ...current, medium: value, bookId: undefined }))}>{label} {count.toLocaleString()}</button>
+          ))}
+        </div>
+      )}
       <div className={styles.toolbar}>
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
@@ -460,7 +493,7 @@ export function HighlightBrowser({
         </label>
         <FilterToggle open={filtersOpen} count={activeFilters} controls={panelId} onToggle={() => setFiltersOpen((open) => !open)} />
         {changed && (
-          <button className="ll-icon-button" aria-label="Clear filters" title="Clear filters" onClick={() => setFilters(DEFAULT_FILTERS)}>
+          <button className="ll-icon-button" aria-label="Clear filters" title="Clear filters" onClick={() => setFilters((current) => ({ ...defaults, medium: current.medium ?? defaults.medium }))}>
             <X size={18} aria-hidden="true" />
           </button>
         )}
@@ -468,10 +501,11 @@ export function HighlightBrowser({
           {!fixedBookId && (
             <label className={styles.iconField}>
               <BookOpen size={18} aria-hidden="true" />
-              <span className={styles.srOnly}>Book</span>
+              <span className={styles.srOnly}>Work</span>
               <Select className="ll-field" value={filters.bookId ?? ""} onValueChange={(value) => change("bookId", (value || undefined) as BookId | undefined)}>
-                <SelectItem value="">All books</SelectItem>
-                {books?.map((book) => <SelectItem key={book.id} value={book.id}>{book.title}</SelectItem>)}
+                <SelectItem value="">All works</SelectItem>
+                {books?.filter((work) => work.highlightCount > 0 && (!filters.medium || filters.medium === "any" || work.medium === filters.medium))
+                  .map((work) => <SelectItem key={work.id} value={work.id}>{work.title}</SelectItem>)}
               </Select>
             </label>
           )}
@@ -513,7 +547,7 @@ export function HighlightBrowser({
         </div>
       </div>
       {!fixedBookId && filters.bookId && books === undefined ? (
-        <Loading>Loading books…</Loading>
+        <Loading>Loading your library…</Loading>
       ) : (
         <HighlightList
           bookId={fixedBookId}
@@ -524,77 +558,21 @@ export function HighlightBrowser({
           tags={tags}
           version={version}
           empty={empty}
+          {...(worksById ? { works: worksById } : {})}
         />
       )}
     </>
   );
   if (fixedBookId) return browser;
-  const shelved = (books ?? []).filter((book) => book.highlightCount > 0).sort((a, b) => b.highlightCount - a.highlightCount || a.title.localeCompare(b.title));
-  return (
-    <div className={sheet.browse}>
-      <aside className={`ui-panel ${sheet.facets}`} aria-label="Narrow passages">
-        <h2 className="ui-label">Reflections</h2>
-        <div className="ui-facets">
-          <Facet label="All passages" pressed={!filters.notes} onSelect={() => change("notes", undefined)} />
-          <Facet label="With reflections" pressed={filters.notes === "with"} onSelect={() => change("notes", filters.notes === "with" ? undefined : "with")} />
-          <Facet label="Without reflections" pressed={filters.notes === "without"} onSelect={() => change("notes", filters.notes === "without" ? undefined : "without")} />
-        </div>
-        <h2 className="ui-label">Books</h2>
-        <div className="ui-facets">
-          {shelved.length === 0 ? <p className="ui-sub">No passages yet.</p> : shelved.map((book) => (
-            <Facet key={book.id} label={book.title} count={book.highlightCount} pressed={filters.bookId === book.id} onSelect={() => change("bookId", filters.bookId === book.id ? undefined : book.id)} />
-          ))}
-        </div>
-        <h2 className="ui-label">Tags</h2>
-        <div className="ui-facets">
-          {tags.length === 0 ? <p className="ui-sub">No tags yet.</p> : tags.map((tag) => (
-            <Facet key={tag.id} label={tag.name} pressed={filters.tagId === tag.id} onSelect={() => change("tagId", filters.tagId === tag.id ? undefined : tag.id)} />
-          ))}
-        </div>
-      </aside>
-      <div className={sheet.results}>{browser}</div>
-    </div>
-  );
+  // Writing lays its cards out in columns, as the mockup does.
+  return <div className={sheet.writing} data-writing="">{browser}</div>;
 }
 
-/** The month name for a `YYYY-MM` key. */
-function monthName(month: string, style: "short" | "long"): string {
-  return new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: style, timeZone: "UTC" });
-}
-
-function HighlightsOverview() {
-  const [statistics, setStatistics] = useState<LibraryStatistics>();
-  useEffect(() => {
-    let active = true;
-    window.leaflogue.statistics.get().then((next) => { if (active) setStatistics(next); }, () => undefined);
-    return () => { active = false; };
-  }, []);
-  if (!statistics || statistics.totals.highlights === 0) return null;
-  const recent = statistics.highlightsByMonth.slice(-3);
-  const busiest = [...statistics.highlightsByMonth].sort((a, b) => b.highlights - a.highlights)[0];
-  const booksWithPassages = statistics.books.filter((book) => book.highlights > 0).length;
-  return (
-    <div className={sheet.tiles}>
-      <StatTile label="Passages" value={statistics.totals.highlights.toLocaleString()} sub={`across ${countOf(booksWithPassages, "book")}`} />
-      <StatTile label="With reflections" tone="mark" value={statistics.highlightsWithNotes.toLocaleString()} sub={`${((statistics.highlightsWithNotes / statistics.totals.highlights) * 100).toFixed(1)}% of passages · ${countOf(statistics.totals.notes, "reflection")}`} />
-      <StatTile label="Average length" value={statistics.averageLength.toLocaleString()} sub={`characters · longest ${statistics.longestLength.toLocaleString()}`} />
-      {busiest && busiest.highlights > 0 && <StatTile label="Busiest month" value={busiest.highlights.toLocaleString()} sub={`${monthName(busiest.month, "long")} ${busiest.month.slice(0, 4)}`} />}
-      <Panel className={sheet.miniChart} title="Last three months" padded>
-        <Bars title="Passages in the last three months" height={44} unit="passage" bars={recent.map(({ month, highlights }) => ({ label: monthName(month, "short"), detail: `${monthName(month, "long")} ${month.slice(0, 4)}`, value: highlights, highlight: busiest !== undefined && month === busiest.month }))} />
-      </Panel>
-    </div>
-  );
-}
-
+/** Writing: every quote you kept, from every medium, to read and return to. Numbers live on Statistics. */
 export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: { readonly initialSearch?: string; readonly initialTagId?: TagId; readonly initialBookId?: BookId } = {}) {
   return (
     <div className={`${styles.knowledgePage} ${sheet.page}`}>
-      <TitleRow
-        title="Your highlights"
-        meta="Every passage and reflection across your library"
-        actions={<><ImportTrigger className="ll-button-secondary">Import</ImportTrigger><a className="ll-button-secondary" href={href.library()}>Browse books</a></>}
-      />
-      <HighlightsOverview />
+      <TitleRow title="Writing" meta="Every quote and reflection, newest first" />
       <HighlightBrowser {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
     </div>
   );
