@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Work, WorkId } from "@leaflogue/contracts";
-import { getWorkAdapter, workLabel } from "@leaflogue/domain";
+import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { parseRoute, useHash } from "../router";
 import { Pencil } from "./icons";
