@@ -74,10 +74,11 @@ function duration(entity: Record<string, unknown>): number | undefined {
   return undefined;
 }
 
+/** Many titles are stored once for every language ("mul"); fallback resolves them as English. */
 async function entities(ids: readonly string[], props: string, options: CatalogOptions): Promise<Record<string, Record<string, unknown>>> {
   if (ids.length === 0) return {};
   const url = new URL(API);
-  const params: readonly (readonly [string, string])[] = [["action", "wbgetentities"], ["format", "json"], ["languages", "en"], ["props", props], ["ids", ids.join("|")]];
+  const params: readonly (readonly [string, string])[] = [["action", "wbgetentities"], ["format", "json"], ["languages", "en"], ["languagefallback", "1"], ["props", props], ["ids", ids.join("|")]];
   for (const [key, setting] of params) url.searchParams.set(key, setting);
   const found = record(record(await requestJson(url, options, HEADERS)).entities);
   return Object.fromEntries(Object.entries(found).map(([id, entity]) => [id, record(entity)]));

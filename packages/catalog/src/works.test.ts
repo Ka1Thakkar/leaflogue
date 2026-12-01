@@ -46,6 +46,8 @@ describe("work lookup", () => {
     // Only the typed title goes out, narrowed to films, to Wikidata's own API.
     expect(requests.every((request) => request.startsWith("https://www.wikidata.org/w/api.php?"))).toBe(true);
     expect(new URL(requests[0]!).searchParams.get("srsearch")).toBe("arrival haswbstatement:P31=Q11424|P31=Q24869|P31=Q506240|P31=Q202866|P31=Q29168811");
+    // Titles stored once for every language ("mul"), like the Spider-Verse films, resolve as English.
+    expect(requests.slice(1).every((request) => new URL(request).searchParams.get("languagefallback") === "1")).toBe(true);
   });
 
   it("hashes file names as MD5 does, for Wikimedia's upload paths", () => {
