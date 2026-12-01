@@ -79,3 +79,12 @@ Open a book and choose **Edit metadata**, the pencil at the top of its
 | <kbd>⌘</kbd> <kbd>Enter</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd>) | Its second choice, where the bottom of the list shows one, such as copying a passage |
 | <kbd>Esc</kbd> | Close search, or a dialog |
 | <kbd>⌘</kbd> <kbd>B</kbd> (<kbd>Ctrl</kbd> <kbd>B</kbd>) | Expand or fold the sidebar |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd> (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>) | **Capture**: keep a quote or a reflection from anywhere |
+
+## Capture from anywhere
+
+Choose **Capture** at the top of the window, or press <kbd>⇧</kbd> <kbd>⌘</kbd>
+<kbd>N</kbd> (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>). Pick **Quote**
+or **Reflection**, check **Saving to**, and write. It saves to the book or film
+on screen, or to the one you changed most recently; choose another from the
+list if you like.

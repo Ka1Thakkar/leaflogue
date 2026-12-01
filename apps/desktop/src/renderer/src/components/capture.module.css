@@ -1,0 +1,11 @@
+/* The header's Capture button with its shortcut beside it. */
+.trigger { display: inline-flex; align-items: center; gap: 6px; }
+.trigger > kbd { color: var(--ui-dim); font: 500 var(--ui-text-xs) var(--ui-font); white-space: nowrap; }
+@media (max-width: 900px) { .trigger > kbd { display: none; } }
+
+.capture { display: grid; gap: 14px; min-width: 0; }
+/* Quote or reflection: a two-way switch. */
+.kinds { justify-self: start; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--ui-line); border-radius: 6px; }
+.kinds button { padding: 4px 12px; border: 0; border-radius: 4px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-sm); cursor: pointer; }
+.kinds button:hover { color: var(--ui-text); }
+.kinds button[aria-pressed="true"] { background: var(--ui-raised); color: var(--ui-text); }

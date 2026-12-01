@@ -1391,6 +1391,29 @@ describe("work page", () => {
     expect(writing?.textContent).toContain("Now is now.");
   });
 
+  it("captures a reflection on the open film from anywhere with ⇧⌘N", async () => {
+    installWork();
+    const createNote = vi.fn().mockResolvedValue({ id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d", bookId: filmId, markdown: "", origin: "reader", createdAt: 1, updatedAt: 1, revision: 1 });
+    override({
+      library: { createNote },
+      works: { list: vi.fn().mockResolvedValue({ items: [film()], hasMore: false }) },
+    });
+    await render(`#/works/${filmId}`);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "N", shiftKey: true, ctrlKey: true, bubbles: true })); await tick(); await tick(); });
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Capture");
+    expect(labelledSelect("Saving to")?.textContent).toContain("Perfect Days");
+    await click(button("Reflection", dialog ?? document));
+    const text = dialog?.querySelector<HTMLTextAreaElement>("textarea[name='text']");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(text, "A film about the gift of routine.");
+      text?.dispatchEvent(new Event("input", { bubbles: true }));
+      await tick();
+    });
+    await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createNote).toHaveBeenCalledWith({ bookId: filmId, markdown: "A film about the gift of routine." });
+  });
+
   it("changes a film's status in the film's own words", async () => {
     const { setStatus } = installWork();
     await render(`#/works/${filmId}`);

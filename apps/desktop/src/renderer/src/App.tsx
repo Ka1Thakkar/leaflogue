@@ -1,4 +1,5 @@
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
+import { CaptureButton } from "./components/Capture";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Leaf, RefreshCw } from "./components/icons";
 import type { SyncStatus, SystemCapabilities } from "@leaflogue/contracts";
@@ -211,6 +212,7 @@ function Application() {
       <AppHeader brand="Leaflogue" brandHref={href.library()} brandIcon={<Leaf size={16} strokeWidth={1.8} aria-hidden="true" />} crumbs={crumbs} {...(mac ? { inset: "traffic-lights" as const } : {})}>
         <Dictionary />
         <CommandPalette shell={paletteShell} />
+        <CaptureButton shortcut={mac ? "⇧⌘N" : "Ctrl+Shift+N"} />
         <LocalState capabilities={capabilities} failed={failed} sync={sync} />
         <ImportNotifications
           history={notifications}

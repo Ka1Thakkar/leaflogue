@@ -1,0 +1,84 @@
+import { useEffect, useRef, useState } from "react";
+import type { Work, WorkId } from "@leaflogue/contracts";
+import { getWorkAdapter } from "@leaflogue/domain";
+import { Select, SelectItem } from "@leaflogue/ui";
+import { parseRoute, useHash } from "../router";
+import { Pencil } from "./icons";
+import { HighlightForm, NoteForm } from "./PassageForms";
+import { Dialog, InlineError, Loading } from "./shared";
+import { listAllWorks } from "./works-list";
+import styles from "./capture.module.css";
+
+type Kind = "quote" | "reflection";
+
+/** The work a page is about, if it is about one: the default place to save to. */
+function useOpenWorkId(): WorkId | undefined {
+  const route = parseRoute(useHash());
+  return route.name === "book" ? route.bookId : route.name === "work" ? route.workId : undefined;
+}
+
+/**
+ * Keep a quote or a reflection on any work, from anywhere: the header's Capture
+ * button, or ⇧⌘N (Ctrl+Shift+N). It saves to the work on screen unless told otherwise.
+ */
+export function CaptureButton({ shortcut }: { readonly shortcut: string }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key.toLowerCase() !== "n" || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey) return;
+      event.preventDefault();
+      trigger.current?.click();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  return (
+    <span className={styles.trigger}>
+      <Dialog label="Capture" title="Capture" icon={Pencil} secondary triggerRef={trigger}>
+        {(close) => <CaptureForm onClose={close} />}
+      </Dialog>
+      <kbd aria-hidden="true">{shortcut}</kbd>
+    </span>
+  );
+}
+
+function CaptureForm({ onClose }: { readonly onClose: () => void }) {
+  const openId = useOpenWorkId();
+  const [works, setWorks] = useState<readonly Work[]>();
+  const [failed, setFailed] = useState(false);
+  const [chosen, setChosen] = useState<WorkId>();
+  const [kind, setKind] = useState<Kind>("quote");
+  useEffect(() => {
+    let active = true;
+    listAllWorks().then(
+      (all) => { if (active) setWorks([...all].sort((a, b) => b.updatedAt - a.updatedAt)); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, []);
+  if (failed) return <InlineError>Your library couldn't be read just now, so there is nowhere to save to. Close this and try again.</InlineError>;
+  if (!works) return <Loading>Finding your works…</Loading>;
+  if (works.length === 0) return <p className="ll-muted">Add a book, film or album to your library first, then capture what you want to keep from it.</p>;
+  // The work on screen, else the one changed most recently.
+  const work = works.find(({ id }) => id === (chosen ?? openId)) ?? works[0]!;
+  return (
+    <div className={styles.capture}>
+      <div className={styles.kinds} role="group" aria-label="Kind">
+        {(["quote", "reflection"] as const).map((option) => (
+          <button key={option} type="button" aria-pressed={kind === option} onClick={() => setKind(option)}>
+            {option === "quote" ? "Quote" : "Reflection"}
+          </button>
+        ))}
+      </div>
+      <label className="ll-label">
+        Saving to
+        <Select className="ll-field" aria-label="Saving to" value={work.id} onValueChange={(value) => setChosen(value as WorkId)}>
+          {works.map((option) => <SelectItem key={option.id} value={option.id}>{option.title} · {getWorkAdapter(option.medium).label}</SelectItem>)}
+        </Select>
+      </label>
+      {kind === "quote"
+        ? <HighlightForm key={`quote-${work.id}`} bookId={work.id} medium={work.medium} onClose={onClose} onSaved={() => undefined} />
+        : <NoteForm key={`reflection-${work.id}`} bookId={work.id} onClose={onClose} onSaved={() => undefined} />}
+    </div>
+  );
+}
