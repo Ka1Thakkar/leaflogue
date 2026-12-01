@@ -1278,6 +1278,33 @@ describe("library", () => {
     });
   });
 
+  it("looks a film up online and fills the form with what it finds, for the reader to check", async () => {
+    installLibrary();
+    const create = vi.fn().mockImplementation(async (input: NewWork) => ({ ...input, id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 }));
+    const searchWorks = vi.fn().mockResolvedValue({ source: "wikidata", items: [{
+      provider: "wikidata", providerId: "Q20022969", medium: "film", title: "Arrival", authors: ["Denis Villeneuve"],
+      releaseYear: 2016, durationSeconds: 6960, cast: ["Amy Adams", "Jeremy Renner"], coverUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Arrival.jpg/500px-Arrival.jpg",
+    }] });
+    override({ works: { create }, catalog: { search: vi.fn(), searchWorks } });
+    await render("#/library");
+    await click(button("Add to library"));
+    await choose(labelledSelect("What are you adding?"), "film");
+    const region = document.querySelector<HTMLElement>("[role='region'][aria-label='Add film']");
+    await type(region?.querySelector<HTMLInputElement>("input[type='search']"), "arrival");
+    await act(async () => { region?.querySelector<HTMLFormElement>("form[aria-label='Look up a film']")?.requestSubmit(); await tick(); await tick(); });
+    expect(searchWorks).toHaveBeenCalledWith("film", "arrival");
+    await click(button("Use Arrival (2016)", region ?? document));
+    const form = region?.querySelector<HTMLFormElement>("form[aria-label='Film details']");
+    expect(form?.querySelector<HTMLInputElement>("[name='title']")?.value).toBe("Arrival");
+    expect(form?.querySelector<HTMLInputElement>("[name='durationSeconds']")?.value).toBe("116");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(create).toHaveBeenCalledWith({
+      medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], releaseYear: 2016,
+      coverUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Arrival.jpg/500px-Arrival.jpg",
+      details: { durationSeconds: 6960, credits: [{ role: "Cast", name: "Amy Adams" }, { role: "Cast", name: "Jeremy Renner" }] },
+    });
+  });
+
   it("adds a film with its director, year, running time and cast, then opens the film's page", async () => {
     installLibrary();
     const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;

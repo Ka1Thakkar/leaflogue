@@ -33,6 +33,9 @@ Only in these cases, each of which you turn on or start:
   Add book form, typing at least two characters and pausing starts a
   Google Books search automatically, with Open Library as a fallback. Your
   library and reflections are not sent with that search.
+- **Film, show, music and game lookup**, when you choose **Look up** while
+  adding one. The title you typed goes to Wikidata, and cover images come
+  from Wikimedia Commons. Nothing else is sent.
 - **Updates**, when you choose **Check for updates**, or if you enable the
   optional daily check. Leaflogue asks GitHub Releases for version metadata;
   it downloads an update only when you choose to install it.

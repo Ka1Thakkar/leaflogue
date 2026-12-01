@@ -12,8 +12,8 @@ import { ArticleCapture } from "./article-capture";
 import { chosenAiConnection, normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
-import { searchCatalog } from "@leaflogue/catalog";
-import { CATALOG_SEARCH_CHANNEL } from "@leaflogue/contracts";
+import { searchCatalog, searchWorkCatalog } from "@leaflogue/catalog";
+import { CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { ReaderStore } from "./reader-store";
 import { mcpAccessEnabled, mcpAccessFile, saveMcpAccess } from "./mcp-access";
@@ -552,6 +552,10 @@ void app.whenReady().then(async () => {
   handle(CATALOG_SEARCH_CHANNEL, (query: unknown) => {
     if (typeof query !== "string") throw new Error("Enter a title, author, or ISBN.");
     return searchCatalog(query);
+  });
+  handle(CATALOG_SEARCH_WORKS_CHANNEL, (medium: unknown, query: unknown) => {
+    if (!CATALOG_WORK_MEDIA.includes(medium as CatalogWorkMedium) || typeof query !== "string") throw new Error("Enter a title to look up.");
+    return searchWorkCatalog(medium as CatalogWorkMedium, query);
   });
   // One store per library keeps its parsed-edition cache across position saves.
   let readerStoreInstance: { root: string; store: ReaderStore } | undefined;

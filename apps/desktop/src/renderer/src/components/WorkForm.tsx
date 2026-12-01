@@ -74,9 +74,14 @@ function metadataKey(work: Work): string {
  * The shared editor for a film, show, episode, album, song or game: create one
  * when `work` is absent, or edit `work`. Fields follow the medium's adapter.
  */
-export function WorkForm({ medium, work, onClose, onSaved, onBusyChange }: {
+/** What a new work's form can start from: a lookup's findings, for the reader to check. */
+export type WorkSeed = Pick<Work, "title" | "authors"> & Partial<Pick<Work, "releaseYear" | "coverUrl" | "details">>;
+
+export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }: {
   readonly medium: EditableMedium;
   readonly work?: Work;
+  /** Starting values for a new work; ignored when editing. */
+  readonly seed?: WorkSeed;
   readonly onClose: () => void;
   readonly onSaved: (work: Work) => void;
   readonly onBusyChange?: (busy: boolean) => void;
@@ -85,7 +90,8 @@ export function WorkForm({ medium, work, onClose, onSaved, onBusyChange }: {
   const id = useId();
   const { pending, setPending, error, setError } = useAction();
   useEffect(() => { onBusyChange?.(pending); }, [pending, onBusyChange]);
-  const details = (work?.details ?? {}) as { version?: string; durationSeconds?: number; platforms?: readonly string[]; credits?: readonly WorkCredit[] };
+  const initial: WorkSeed | undefined = work ?? seed;
+  const details = (initial?.details ?? {}) as { version?: string; durationSeconds?: number; platforms?: readonly string[]; credits?: readonly WorkCredit[] };
   // Rows keep their keys while others are removed; new rows count on from the saved ones.
   const [credits, setCredits] = useState<readonly CreditRow[]>(() => (details.credits ?? []).map((credit, key) => ({ ...credit, key })));
   const nextKey = useRef(details.credits?.length ?? 0);
@@ -153,16 +159,16 @@ export function WorkForm({ medium, work, onClose, onSaved, onBusyChange }: {
       onSubmit={(event) => { event.preventDefault(); void save(new FormData(event.currentTarget)); }}
     >
       <fieldset disabled={pending} className={styles.fields}>
-        <label className="ll-label">Title<input autoFocus required name="title" className="ll-field" maxLength={1000} defaultValue={work?.title} autoComplete="off" /></label>
+        <label className="ll-label">Title<input autoFocus required name="title" className="ll-field" maxLength={1000} defaultValue={initial?.title} autoComplete="off" /></label>
         <label className="ll-label">
           {adapter.creatorLabel}
-          <textarea name="authors" className="ll-field" rows={2} defaultValue={work?.authors.join("\n")} />
+          <textarea name="authors" className="ll-field" rows={2} defaultValue={initial?.authors.join("\n")} />
           <span className="ll-muted">Separate names with a new line or semicolon.</span>
         </label>
         <div className={`${styles.formColumns} ${sheet.facts}`}>
           <label className="ll-label">
             Release year
-            <input name="releaseYear" className="ll-field" inputMode="numeric" pattern="[0-9]{1,4}" maxLength={4} autoComplete="off" defaultValue={work?.releaseYear} placeholder="2023…" />
+            <input name="releaseYear" className="ll-field" inputMode="numeric" pattern="[0-9]{1,4}" maxLength={4} autoComplete="off" defaultValue={initial?.releaseYear} placeholder="2023…" />
           </label>
           {fields.has("durationSeconds") && (
             <label className="ll-label">
@@ -216,7 +222,7 @@ export function WorkForm({ medium, work, onClose, onSaved, onBusyChange }: {
         )}
         <label className="ll-label">
           Cover image URL
-          <input className="ll-field" name="coverUrl" type="url" inputMode="url" maxLength={2048} autoComplete="off" defaultValue={work?.coverUrl} placeholder="https://…" />
+          <input className="ll-field" name="coverUrl" type="url" inputMode="url" maxLength={2048} autoComplete="off" defaultValue={initial?.coverUrl} placeholder="https://…" />
           <span className="ll-muted">Public HTTPS images are loaded through Leaflogue's private cache.</span>
         </label>
         <label className="ll-label">Description<textarea name="description" className="ll-field" rows={3} maxLength={20_000} defaultValue={work?.description} /></label>

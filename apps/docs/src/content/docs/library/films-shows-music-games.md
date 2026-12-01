@@ -10,8 +10,15 @@ This is a desktop app feature for now.
 ## Add one
 
 In your library, choose **Add to library**, then pick what you're adding:
-**Film**, **Show**, **Album**, **Song** or **Game**. Only the title is
-required. You can also fill in:
+**Film**, **Show**, **Album**, **Song** or **Game**.
+
+To save typing, type the title under **Look it up online** and choose
+**Look up**. Pick the right match and Leaflogue fills in who made it, the
+year, the running time, the cast and a cover. Check the details before you
+save; you can change any of them. The lookup uses Wikidata and sends only
+what you typed.
+
+Only the title is required. You can also fill in:
 
 - **Who made it.** The label changes with what you're adding: **Director**
   for a film, **Artist** for an album or song, **Studio** for a game. Put each

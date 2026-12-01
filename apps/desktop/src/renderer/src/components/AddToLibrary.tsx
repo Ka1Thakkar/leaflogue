@@ -5,7 +5,8 @@ import { href, navigate } from "../router";
 import { useContextWorkspace } from "./ContextPanel";
 import { BookForm } from "./BookForms";
 import { ArticleForm } from "./ArticleForm";
-import { WorkForm, type EditableMedium } from "./WorkForm";
+import type { EditableMedium } from "./WorkForm";
+import { AddWorkForm } from "./WorkLookup";
 import styles from "./add-to-library.module.css";
 
 /** What can be added on its own; episodes belong to a show. */
@@ -27,7 +28,7 @@ export function AddToLibrary({ onClose }: { readonly onClose: () => void }) {
     ...ADDABLE_MEDIA.map((medium) => ({
       id: medium,
       label: getWorkAdapter(medium).label,
-      form: (props: FormProps) => <WorkForm {...props} medium={medium} onSaved={(work) => navigate(href.page(work))} />,
+      form: (props: FormProps) => <AddWorkForm {...props} medium={medium} onSaved={(work) => navigate(href.page(work))} />,
     })),
     ...(window.leaflogue.articles ? [{
       id: "article",

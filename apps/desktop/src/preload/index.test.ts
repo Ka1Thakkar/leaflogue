@@ -1,4 +1,4 @@
-import { CATALOG_SEARCH_CHANNEL } from "@leaflogue/contracts";
+import { CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL } from "@leaflogue/contracts";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BACKUP_CREATE_CHANNEL,
@@ -147,6 +147,9 @@ describe("preload IPC bridge", () => {
     expect(Object.isFrozen(bridge.catalog)).toBe(true);
     await bridge.catalog!.search("A quiet beginning");
     expect(electron.invoke).toHaveBeenCalledWith(CATALOG_SEARCH_CHANNEL, "A quiet beginning");
+    await bridge.catalog!.searchWorks!("film", "Arrival");
+    expect(electron.invoke).toHaveBeenCalledWith(CATALOG_SEARCH_WORKS_CHANNEL, "film", "Arrival");
+    expect(Object.keys(bridge.catalog!).sort()).toEqual(["search", "searchWorks"]);
   });
 
   it("subscribes to appearance changes without exposing raw IPC", () => {

@@ -113,6 +113,31 @@ export interface CatalogSearch {
   readonly source: "google-books" | "open-library";
 }
 
+/** The media other than books that can be looked up online. */
+export const CATALOG_WORK_MEDIA = ["film", "show", "album", "recording", "game"] as const;
+export type CatalogWorkMedium = typeof CATALOG_WORK_MEDIA[number];
+
+/** A film, show, album, song or game found online, to fill the add form with. */
+export interface CatalogWork {
+  readonly provider: "wikidata";
+  /** Wikidata's item ID, such as Q20022969. */
+  readonly providerId: string;
+  readonly medium: CatalogWorkMedium;
+  readonly title: string;
+  /** Director, creator, artist or developer, as the medium names them. */
+  readonly authors: readonly string[];
+  readonly releaseYear?: number;
+  readonly durationSeconds?: number;
+  /** The first few cast members, for films and shows. */
+  readonly cast?: readonly string[];
+  readonly coverUrl?: string;
+}
+
+export interface CatalogWorkSearch {
+  readonly items: readonly CatalogWork[];
+  readonly source: "wikidata";
+}
+
 export interface NewBook {
   readonly title: string;
   readonly authors?: readonly string[];
@@ -2115,6 +2140,7 @@ export interface McpConfiguration {
 }
 
 export const CATALOG_SEARCH_CHANNEL = "catalog:search";
+export const CATALOG_SEARCH_WORKS_CHANNEL = "catalog:search-works";
 
 export const CALIBRE_DESCRIBE_CHANNEL = "calibre:describe";
 export const CALIBRE_CHOOSE_CHANNEL = "calibre:choose";
@@ -2177,7 +2203,11 @@ export interface LeaflogueBridge {
     search(bookId: BookId, query: string): Promise<CalibreSearch>;
     link(bookId: BookId, bookUuid: string, format?: CalibreFormat): Promise<ReaderDocument>;
   };
-  readonly catalog?: { search(query: string): Promise<CatalogSearch> };
+  readonly catalog?: {
+    search(query: string): Promise<CatalogSearch>;
+    /** Look up a film, show, album, song or game on Wikidata. Desktop only for now. */
+    searchWorks?(medium: CatalogWorkMedium, query: string): Promise<CatalogWorkSearch>;
+  };
   /** Desktop-only, local book files. Never automatically uploaded with library sync. */
   readonly reader?: {
     unlink?(bookId: BookId): Promise<void>;
@@ -2393,7 +2423,7 @@ type BridgeChannelTable = {
  * declared once. Event subscriptions (`on…`) are not requests and are not here.
  */
 export const BRIDGE_CHANNELS = {
-  catalog: { search: CATALOG_SEARCH_CHANNEL },
+  catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL },
   calibre: { describe: CALIBRE_DESCRIBE_CHANNEL, choose: CALIBRE_CHOOSE_CHANNEL, search: CALIBRE_SEARCH_CHANNEL, link: CALIBRE_LINK_CHANNEL },
   articles: { preview: ARTICLE_PREVIEW_CHANNEL, save: ARTICLE_SAVE_CHANNEL, cancel: ARTICLE_CANCEL_CHANNEL },
   reader: {
