@@ -165,13 +165,20 @@
   justify-content: space-between;
   gap: 1rem;
 }
+/* A long title or author list ends in an ellipsis rather than a cut line. */
 .cloth span {
   font: 600 clamp(0.6rem, 1.4vw, 1.1rem)/1.25 var(--font-condensed);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
   overflow: hidden;
   overflow-wrap: break-word;
   hyphens: auto;
 }
 .cloth small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   opacity: 0.8;
   overflow: hidden;
 }

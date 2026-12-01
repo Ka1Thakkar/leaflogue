@@ -100,7 +100,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged }: {
                 {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
               </Dialog>
             </div>
-            <Counts items={[["Quotes", highlights.length], ["Reflections", noteCount]]} />
+            <Counts items={[["Quote", "Quotes", highlights.length], ["Reflection", "Reflections", noteCount]]} />
           </div>
           {pins && <PinnedQuote className={sheet.pull} work={work} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
         </section>
@@ -188,12 +188,12 @@ function Byline({ work }: { readonly work: Work }) {
   );
 }
 
-/** A work's few big numbers under its title: "292 passages · 17 reflections". */
-export function Counts({ items }: { readonly items: readonly (readonly [label: string, value: number])[] }) {
+/** A work's few big numbers under its title: "292 passages · 1 reflection". */
+export function Counts({ items }: { readonly items: readonly (readonly [one: string, many: string, value: number])[] }) {
   return (
     <dl className={sheet.counts} aria-label="Counts">
-      {items.map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><dd>{value.toLocaleString()}</dd></div>
+      {items.map(([one, many, value]) => (
+        <div key={many}><dt>{value === 1 ? one : many}</dt><dd>{value.toLocaleString()}</dd></div>
       ))}
     </dl>
   );

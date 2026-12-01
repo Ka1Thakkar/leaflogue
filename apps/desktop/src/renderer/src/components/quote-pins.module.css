@@ -9,13 +9,18 @@
   margin: 0; padding-left: 14px;
   border-left: 3px solid var(--tint, var(--book-accent, var(--ui-mark)));
   font-size: 18px; font-style: italic; line-height: 1.45; text-wrap: pretty;
+  /* Five lines at most, so the card stays no taller than the cover it sits beside. */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden;
 }
-.pull figcaption { margin-top: 10px; padding-left: 17px; color: var(--ui-dim); font-size: var(--ui-text-xs); }
+/* Opened: the whole quote, scrolling inside the same five lines, so the page never moves. */
+.pull blockquote[data-opened] { display: block; -webkit-line-clamp: none; max-height: calc(5 * 1.45em); overflow-y: auto; overscroll-behavior: contain; }
+.pull figcaption { margin-top: 10px; padding-left: 17px; overflow: hidden; color: var(--ui-dim); font-size: var(--ui-text-xs); text-overflow: ellipsis; white-space: nowrap; }
 .head {
   display: flex; align-items: center; gap: 6px; margin: 0 0 12px;
   font: 600 10px/1 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim);
 }
-.head button { margin-left: auto; }
+.head button:first-of-type { margin-left: auto; }
+.head button + button { margin-left: 10px; }
 .pull[data-empty] { border-style: dashed; background: color-mix(in srgb, var(--ui-panel) 30%, transparent); }
 .pull[data-empty] p { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); line-height: 1.5; }
 @media (prefers-reduced-transparency: reduce) { .pull { background: var(--ui-panel); backdrop-filter: none; } }

@@ -65,6 +65,11 @@
 @media (max-width: 640px) {
   /* Six media and three statuses: tighter tabs fit more before the row scrolls. */
   .tabsRow :global(.ui-tab) { padding: 0 9px; }
+  /* The tabs get the whole width; the status menu and layout sit on the next line. */
+  .tabsRow { flex-wrap: wrap; gap: 6px 12px; }
+  .tabsRow > :global(.ui-tabs) { flex: 1 0 100%; }
+  .tabsRow .statusSelect { margin-bottom: 8px; }
+  .tabsRow .statusSelect + .layout { margin-left: auto; }
   .books { grid-template-columns: 1fr; }
   .posters { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 14px; }
 }

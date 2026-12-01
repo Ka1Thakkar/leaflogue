@@ -12,10 +12,15 @@ import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } fr
  */
 export function installPreviewBridge(): void {
   const now = Date.now();
+  // `?edge`: awkward content for layout tests — long titles, names, credits and a long pinned quote.
+  // `?edge=quote` makes only the pinned quote long, to test it on its own.
+  const edgeQuote = new URLSearchParams(window.location.search).has("edge");
+  const edge = edgeQuote && new URLSearchParams(window.location.search).get("edge") !== "quote";
+  const LONG_QUOTE = "You don't let go once. That's your first mistake. You say goodbye over a lifetime. You might not have thought about her for ten years, then you'll hear a song or you'll walk past somewhere you once went together, something will come to the surface that you'd totally forgotten about. And you say another goodbye. You have to be prepared to let go and let go and let go a thousand times.";
   let previewBook: Book = {
     id: "bd809783-25e1-4d95-80a0-d03442a57d5c" as never,
-    title: "Piranesi",
-    authors: ["Susanna Clarke"],
+    title: edge ? "Piranesi, or The House of Infinite Halls and Uncountable Statues, Its Tides and Its Clouds" : "Piranesi",
+    authors: edge ? ["Susanna Clarke", "Bartholomew Montgomery-Featherstonehaugh"] : ["Susanna Clarke"],
     description: "A house of infinite rooms, tides, statues, and one careful observer.",
     status: "reading",
     archived: false,
@@ -29,7 +34,15 @@ export function installPreviewBridge(): void {
   };
   // One work of each other medium, so the shelf shows its tabs, statuses and frames.
   const previewWorks: readonly Work[] = Object.freeze([
-    { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: {}, highlightCount: 1 },
+    edge
+      ? { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days in the Public Toilets of Shibuya, Tokyo, Told Slowly", authors: ["Wim Wenders", "Takuma Takasaki-Yamamoto"], releaseYear: 2023, status: "finished", highlightCount: 2,
+        pinnedHighlightId: "2f3e4d5c-6b7a-4899-8a7b-6c5d4e3f2a1b",
+        details: { durationSeconds: 7440, credits: [
+          { role: "Writer", name: "Takuma Takasaki" },
+          ...["Koji Yakusho", "Tokio Emoto", "Arisa Nakano", "Aoi Yamada", "Yumi Asō", "Sayuri Ishikawa"].map((name) => ({ role: "Cast", name })),
+        ] } }
+      : { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: {}, highlightCount: edgeQuote ? 2 : 1,
+        ...(edgeQuote ? { pinnedHighlightId: "2f3e4d5c-6b7a-4899-8a7b-6c5d4e3f2a1b" } : {}) },
     { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], releaseYear: 2005, status: "reading", details: {} },
     { id: "7e6d5c4b-3a29-4180-8f7e-6d5c4b3a2918", medium: "album", title: "In a Silent Way", authors: ["Miles Davis"], releaseYear: 1969, status: "finished", details: {} },
     { id: "3c2b1a09-8f7e-4d6c-a5b4-c3d2e1f0a9b8", medium: "game", title: "Outer Wilds", authors: ["Mobius Digital"], releaseYear: 2019, status: "reading", details: {} },
@@ -38,7 +51,10 @@ export function installPreviewBridge(): void {
   const previewWorkQuotes: readonly Highlight[] = Object.freeze([{
     id: "1e2d3c4b-5a69-4788-9a6b-5c4d3e2f1a0b" as Highlight["id"], bookId: previewWorks[0]!.id, text: "Next time is next time. Now is now.",
     location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: now, updatedAt: now, revision: 1, notes: [],
-  }]);
+  }, ...(edgeQuote ? [{
+    id: "2f3e4d5c-6b7a-4899-8a7b-6c5d4e3f2a1b" as Highlight["id"], bookId: previewWorks[0]!.id, text: LONG_QUOTE,
+    location: { version: 1, kind: "time", at: 5530, speaker: "Hirayama's sister, who has come to take her daughter home" }, createdAt: now, updatedAt: now, revision: 1, notes: [],
+  } satisfies Highlight] : [])]);
   let targetBook: Book = {
     id: "ad97b895-7fd8-46af-8de1-c12b1ca284af" as never,
     title: "Jonathan Strange & Mr Norrell",

@@ -1372,6 +1372,13 @@ describe("work page", () => {
     expect(Array.from(hero?.querySelectorAll("[aria-label='Counts'] dt") ?? []).map((term) => term.textContent)).toEqual(["Quotes", "Reflections"]);
   });
 
+  it("counts one quote as one quote, not one quotes", async () => {
+    installWork(film({ highlightCount: 1 }), [entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film" })]);
+    await render(`#/works/${filmId}`);
+    const counts = Array.from(document.querySelectorAll("[aria-label='Counts'] div")).map((count) => count.textContent);
+    expect(counts).toEqual(["Quote1", "Reflections0"]);
+  });
+
   it("sorts a film's writing into all, its quotes, and its notes", async () => {
     const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
     const note = { id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d" as NoteId, bookId: filmId, markdown: "The toilets are a quiet joke about care.", origin: "reader" as const, createdAt: 2, updatedAt: 2, revision: 1 };

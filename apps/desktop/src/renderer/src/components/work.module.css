@@ -83,6 +83,7 @@
   .body { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
-  .hero { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; }
+  /* On a phone a long title would sink the cover beside it: it stays at the top instead. */
+  .hero { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: start; }
   .title { font-size: 32px; }
 }

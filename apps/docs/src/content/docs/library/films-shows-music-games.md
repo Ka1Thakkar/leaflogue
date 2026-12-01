@@ -52,7 +52,8 @@ Artwork** sets how strongly.
   The mark shows next to the quote. To change or remove it, edit the quote and
   change or empty the fields.
 - **Pinned quote.** Choose the pin on any quote to keep it at the top of the
-  page. Choose the pin again, or **Unpin**, to take it down. Books can have a
+  page. Choose the pin again, or **Unpin**, to take it down. A long quote shows
+  its first lines; choose **Show all** to read the rest. Books can have a
   pinned quote too.
 - **Write reflection** keeps your thoughts on the whole work.
 - **Credits** lists everyone you added, grouped by role.

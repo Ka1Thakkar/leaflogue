@@ -377,7 +377,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
 
             </Menu>
           </div>
-          <Counts items={[["Passages", contents.highlights.length], ["Reflections", noteCount]]} />
+          <Counts items={[["Passage", "Passages", contents.highlights.length], ["Reflection", "Reflections", noteCount]]} />
         </div>
         {pins && <PinnedQuote className={layout.pull} work={book} pins={pins} emptyHint={`Pin one of your passages and it stays here, at the top of ${book.title}.`} />}
       </section>

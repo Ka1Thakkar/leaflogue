@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Highlight, HighlightId, Work } from "@leaflogue/contracts";
 import { Pin } from "./icons";
 import { authorsLabel, InlineError } from "./shared";
@@ -86,6 +86,15 @@ export function PinnedQuote({ work, pins, emptyHint, className }: {
 }) {
   const { quote } = pins;
   const [pending, setPending] = useState(false);
+  // A long quote shows its first lines; opened, it scrolls inside the same box, so the page never moves.
+  const text = useRef<HTMLQuoteElement>(null);
+  const [long, setLong] = useState(false);
+  const [opened, setOpened] = useState(false);
+  useLayoutEffect(() => {
+    setOpened(false);
+    const element = text.current;
+    setLong(element ? element.scrollHeight > element.clientHeight + 1 : false);
+  }, [quote?.text]);
   if (!quote && emptyHint === undefined && !pins.error) return null;
   const unpin = async () => { setPending(true); await pins.pin(null); setPending(false); };
   const classes = [styles.pull, className].filter(Boolean).join(" ");
@@ -95,9 +104,10 @@ export function PinnedQuote({ work, pins, emptyHint, className }: {
         <>
           <div className={styles.head}>
             <Pin size={12} aria-hidden="true" />Pinned quote
+            {long && <button type="button" className="ll-text-button" aria-expanded={opened} onClick={() => setOpened((value) => !value)}>{opened ? "Show less" : "Show all"}</button>}
             <button type="button" className="ll-text-button" disabled={pending} onClick={() => void unpin()}>Unpin</button>
           </div>
-          <blockquote className="font-reader">{quote.text}</blockquote>
+          <blockquote ref={text} className="font-reader" {...(opened ? { "data-opened": "", tabIndex: 0 } : {})}>{quote.text}</blockquote>
           {work.authors.length > 0 && <figcaption>{authorsLabel(work.authors)}</figcaption>}
         </>
       ) : (
