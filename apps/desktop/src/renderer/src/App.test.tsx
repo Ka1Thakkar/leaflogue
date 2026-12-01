@@ -355,6 +355,26 @@ describe("application shell", () => {
     expect(document.title).toBe("Writing | Leaflogue");
   });
 
+  it("sets reflections on whole works among the quotes on Writing, by date", async () => {
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const reflection = { id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d" as NoteId, bookId: filmId, bookTitle: "Arrival", authors: [], medium: "film" as const,
+      markdown: "Second watch, knowing the ending.", origin: "reader" as const, createdAt: 2_000, updatedAt: 2_000, revision: 1 };
+    const listReflections = vi.fn().mockResolvedValue({ entries: [reflection], hasMore: false });
+    override({ library: {
+      listHighlights: vi.fn().mockResolvedValue({ entries: [entry({ createdAt: 3_000 }), entry({ id: "98da45c8-a8ea-42fc-aaae-8d75ec12dc17" as HighlightId, text: "An older line.", createdAt: 1_000 })], hasMore: false }),
+      listReflections,
+    } });
+    await render("#/highlights");
+    expect(listReflections).toHaveBeenCalledWith(expect.objectContaining({ medium: "any" }));
+    const cards = Array.from(document.querySelectorAll("[data-passages] > article")).map((card) => card.getAttribute("aria-label"));
+    expect(cards).toEqual(["Highlight from Piranesi", "Reflection on Arrival", "Highlight from Piranesi"]);
+    expect(document.body.textContent).toContain("Second watch, knowing the ending.");
+    // A search looks through quotes; reflections step aside.
+    await type(document.querySelector<HTMLInputElement>('input[placeholder="Find a word you kept…"]'), "house");
+    await act(async () => { await tick(); await tick(); });
+    expect(document.querySelector("article[aria-label='Reflection on Arrival']")).toBeNull();
+  });
+
   it("gathers every quote on Writing, newest first, with a tab for each medium", async () => {
     const film = { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId, medium: "film" as const, title: "Arrival", authors: ["Denis Villeneuve"], status: "watched", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 3 };
     const listHighlights = vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false });

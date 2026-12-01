@@ -102,7 +102,8 @@ away. If a word has no entry, try its singular or base form. Press
   best passages and reflections show as you type, and the last row opens Writing
   with every one that contains it.
 - **Writing** gathers every quote you've kept, from books, films, shows, music
-  and games, newest first, as cards you can read through. The tabs along the top
+  and games, newest first, as cards you can read through. Your reflections on a
+  whole work sit among them by date; a search or filter shows quotes only. The tabs along the top
   show one kind at a time, with how many quotes each holds. **Filters** narrows
   them by work, tag, whether they have reflections, where they came from, and date.
 - **Statistics** shows a year of highlighting day by day, which months and

@@ -8,7 +8,7 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
-import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
+import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
@@ -205,6 +205,30 @@ function localDayBounds(date: string): { readonly dateFrom: number; readonly dat
   return { dateFrom: start.getTime(), dateBefore: end.getTime() };
 }
 
+/** Reflections Writing gathers at most; past this, a work's own page still has them all. */
+const MAX_REFLECTIONS = 1_000;
+
+/** A reflection on a whole work, as a card among the quotes it sits with on Writing. */
+function ReflectionCard({ reflection, work, readOnly, onSaved }: {
+  readonly reflection: ReflectionListEntry;
+  readonly work?: Work;
+  readonly readOnly: boolean;
+  readonly onSaved: () => Promise<void>;
+}) {
+  return (
+    <article id={`reflection-${reflection.id}`} className={styles.annotation} aria-label={`Reflection on ${reflection.bookTitle}`} data-reflection="">
+      <div className={styles.passageMeta} data-meta="">
+        {work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} /></span>}
+        <a href={href.page({ id: reflection.bookId, medium: reflection.medium ?? "book" })}>{reflection.bookTitle}</a>
+        <time dateTime={new Date(reflection.createdAt).toISOString()}>
+          {new Date(reflection.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+        </time>
+      </div>
+      <NoteCard note={reflection} readOnly={readOnly} onSaved={onSaved} />
+    </article>
+  );
+}
+
 export function HighlightList({
   bookId,
   filters,
@@ -248,6 +272,27 @@ export function HighlightList({
     sort: search ? "relevance" : filters.sort,
   };
   const queryKey = JSON.stringify(query);
+  const filtered = Boolean(filters.search || filters.source || filters.notes || filters.tagId || filters.date);
+
+  // Writing sets reflections on whole works among the quotes, by date. Quote
+  // filters (search, tags, source, dates) are about quotes, so reflections step aside.
+  const reflectionKey = !bookId && !filtered && filters.sort !== "updated" && window.leaflogue.library.listReflections !== undefined
+    ? JSON.stringify({ ...(filters.medium ? { medium: filters.medium } : {}), ...(filters.bookId ? { bookId: filters.bookId } : {}) })
+    : "";
+  const [reflections, setReflections] = useState<readonly ReflectionListEntry[]>([]);
+  const loadReflections = useCallback(async () => {
+    const library = window.leaflogue.library;
+    if (!reflectionKey || !library.listReflections) { setReflections([]); return; }
+    const scope = JSON.parse(reflectionKey) as ReflectionQuery;
+    const all: ReflectionListEntry[] = [];
+    for (let offset = 0; offset < MAX_REFLECTIONS; offset += 100) {
+      const page = await library.listReflections({ ...scope, offset, limit: 100 });
+      all.push(...page.entries);
+      if (!page.hasMore) break;
+    }
+    setReflections(all);
+  }, [reflectionKey]);
+  useEffect(() => { loadReflections().catch(() => setReflections([])); }, [loadReflections, version]);
 
   const fetchRange = useCallback(async (count: number) => {
     const parsed = JSON.parse(queryKey) as HighlightQuery;
@@ -360,7 +405,18 @@ export function HighlightList({
     }
   });
 
-  const filtered = Boolean(filters.search || filters.source || filters.notes || filters.tagId || filters.date);
+  // A reflection shows once the quotes loaded so far reach its date; all of them once the list ends.
+  const newestFirst = filters.sort !== "oldest";
+  const dated = (quote: HighlightListEntry) => quote.sourceCreatedAt ?? quote.createdAt;
+  const edge = results?.length ? dated(results.at(-1)!) : undefined;
+  const shownReflections = reflectionKey ? reflections.filter((reflection) =>
+    !hasMore || edge === undefined || (newestFirst ? reflection.createdAt >= edge : reflection.createdAt <= edge)) : [];
+  type Item = { readonly kind: "quote"; readonly at: number; readonly quote: HighlightListEntry } | { readonly kind: "reflection"; readonly at: number; readonly reflection: ReflectionListEntry };
+  const items: Item[] = [
+    ...(results ?? []).map((quote) => ({ kind: "quote" as const, at: dated(quote), quote })),
+    ...shownReflections.map((reflection) => ({ kind: "reflection" as const, at: reflection.createdAt, reflection })),
+  ];
+  if (shownReflections.length > 0) items.sort((a, b) => newestFirst ? b.at - a.at : a.at - b.at);
   return (
     <PassageContext.Provider value={{ tags, reload, readOnly, aiEnabled, activeId, setActiveId }}>
       <div className={filters.density === "compact" ? styles.compactHighlights : undefined} aria-busy={results === undefined || filters.search.trim() !== search}>
@@ -370,8 +426,8 @@ export function HighlightList({
           <Loading>Finding your passages…</Loading>
         ) : (
           <>
-            {results.length === 0 && !error && !filtered && empty}
-            {results.length === 0 && !error && (filtered || !empty) && (
+            {items.length === 0 && !error && !filtered && empty}
+            {items.length === 0 && !error && (filtered || !empty) && (
               <Empty title={filtered ? "No matching passages" : "No highlights yet"} level="h3">
                 <p className="ll-muted">
                   {filtered
@@ -385,9 +441,11 @@ export function HighlightList({
                   : <a className="ll-text-button" href={href.library()}>Go to your library</a>)}
               </Empty>
             )}
-            {results.length > 0 && (
+            {items.length > 0 && (
               <div className={`ui-panel ${styles.passageList}`} data-passages="">
-                {results.map((highlight) => <Annotation key={highlight.id} highlight={highlight} showBook={!bookId} {...(works?.get(highlight.bookId) ? { work: works.get(highlight.bookId)! } : {})} focused={highlight.id === focusHighlightId} refreshList={refreshList} />)}
+                {items.map((item) => item.kind === "quote"
+                  ? <Annotation key={item.quote.id} highlight={item.quote} showBook={!bookId} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} refreshList={refreshList} />
+                  : <ReflectionCard key={item.reflection.id} reflection={item.reflection} {...(works?.get(item.reflection.bookId) ? { work: works.get(item.reflection.bookId)! } : {})} readOnly={readOnly} onSaved={loadReflections} />)}
               </div>
             )}
             {hasMore && (
