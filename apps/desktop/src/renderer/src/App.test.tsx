@@ -1894,6 +1894,15 @@ describe("work page", () => {
     expect(deleteBook).toHaveBeenCalledWith({ id: filmId, expectedRevision: 2 });
   });
 
+  it("opens the side panel on its assistant on a film's page, and says books open in the reader", async () => {
+    installWork();
+    await render(`#/works/${filmId}`);
+    await click(button("Open context panel"));
+    expect(document.querySelector("#context-assistant-tab")?.getAttribute("aria-selected")).toBe("true");
+    await click(document.querySelector<HTMLElement>("#context-reader-tab"));
+    expect(document.querySelector("#context-reader")?.textContent).toContain("Films, shows, music and games have no reader");
+  });
+
   it("opens a Writing card at its quote on the book's page, beside the linked book, and leaves a selection alone", async () => {
     const passage = entry();
     // Linked: the first open answers with a file; the panel's own read then finds none, which is enough here.

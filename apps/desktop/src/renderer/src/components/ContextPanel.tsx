@@ -57,7 +57,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     showReader: (id, title) => { setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
-    toggle: () => { setOpen((value) => !value); setExpanded(false); },
+    // A film, show, album, song or game has no book to read, so the panel opens on its assistant.
+    toggle: () => { if (!open && !book && route.name === "work") setTab("assistant"); setOpen((value) => !value); setExpanded(false); },
     close: () => { setOpen(false); setExpanded(false); },
   }}>{children}</ContextWorkspace.Provider>;
 }
@@ -97,6 +98,7 @@ export function ContextPanel() {
   const [width, setWidth] = useState(initialWidth);
   const [ai, setAi] = useState<AiConfigurationSummary>();
   const work = useOpenWork(context?.book?.id);
+  const onOtherMedium = parseRoute(useHash()).name === "work";
   useEffect(() => {
     if (!context?.open) return;
     let active = true;
@@ -148,13 +150,15 @@ export function ContextPanel() {
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
         context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { window.dispatchEvent(new Event("leaflogue:annotations-changed")); } });
-      } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" /><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></div>}
+      } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
+        ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
+        : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}
     </section>
     <section role="tabpanel" id="context-assistant" aria-labelledby="context-assistant-tab" hidden={tab !== "assistant"} className={styles.body}>
       {passage ? <PassageContext.Provider value={{ tags: [], reload: passage.reload, readOnly: passage.readOnly, aiEnabled: true }}>
         <p className="ui-label">Selected passage</p><blockquote className={styles.quote}>{passage.highlight.text}</blockquote>
         <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} onClose={context.close} />
-      </PassageContext.Provider> : <div className={styles.empty}><Sparkles size={28} aria-hidden="true" /><h2>Think through a passage</h2><p>Choose Explain this passage on a highlight to open your reading companion here.</p><p className="ll-muted">{ai === undefined ? "Checking AI settings…" : aiAvailable(ai) ? "Your AI provider is ready. Nothing is sent until you choose a passage." : ai.enabled ? "Add a provider key in Settings to use the assistant." : "AI is disabled. Enable it in Settings to use the assistant."}</p><a className="ll-button-secondary" href={href.settings()}>AI settings</a></div>}
+      </PassageContext.Provider> : <div className={styles.empty}><Sparkles size={28} aria-hidden="true" /><h2>Think through a quote</h2><p>Choose Explain this passage on a quote to open your companion here.</p><p className="ll-muted">{ai === undefined ? "Checking AI settings…" : aiAvailable(ai) ? "Your AI provider is ready. Nothing is sent until you choose a passage." : ai.enabled ? "Add a provider key in Settings to use the assistant." : "AI is disabled. Enable it in Settings to use the assistant."}</p><a className="ll-button-secondary" href={href.settings()}>AI settings</a></div>}
     </section>
   </aside>;
 }
