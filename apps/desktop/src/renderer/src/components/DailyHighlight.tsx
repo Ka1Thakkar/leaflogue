@@ -84,7 +84,7 @@ export function DailyHighlight() {
                 <Icon name="shuffle" size={15} />
               </button>
             )}
-            <a className="ui-icon-btn" data-outline="" aria-label="Open book" title="Open book" href={href.book(passage.bookId, passage.highlightId)}>
+            <a className="ui-icon-btn" data-outline="" aria-label={`Open ${passage.bookTitle}`} title={`Open ${passage.bookTitle}`} href={href.book(passage.bookId, passage.highlightId)}>
               <Icon name="open" size={15} />
             </a>
           </div>

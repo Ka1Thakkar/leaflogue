@@ -219,6 +219,12 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
     );
     return () => { active = false; };
   }, [bookId]);
+  // Threads, the daily quote and older links reach every work through the book route.
+  // A film or song is not "not found": it has its own page, which replaces this one in history.
+  const elsewhere = contents === null && bookWork !== undefined && bookWork.medium !== "book";
+  useEffect(() => {
+    if (elsewhere) window.location.replace(href.work(bookId));
+  }, [elsewhere, bookId]);
   const pins = useWorkPins(book && !book.archived ? bookWork : undefined, highlights ?? NO_HIGHLIGHTS, setBookWork);
   const timeline = useMemo(() => highlights ? bookTimeline(highlights) : undefined, [highlights]);
   const positions = useMemo(() => highlights ? bookPositions(highlights) : undefined, [highlights]);
@@ -239,6 +245,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       </div>
     );
   }
+  if (elsewhere) return <Loading>Opening…</Loading>;
   if (contents === null || !book) {
     return (
       <div className="ll-empty">

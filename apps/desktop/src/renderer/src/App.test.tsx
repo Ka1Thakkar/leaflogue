@@ -1067,7 +1067,7 @@ describe("library", () => {
     await render("#/statistics");
     const daily = document.querySelector("[aria-labelledby='daily-heading']");
     expect(daily?.textContent).toContain("Every room of the House keeps its weather.");
-    expect(daily?.querySelector("a[aria-label='Open book']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
+    expect(daily?.querySelector("a[aria-label^='Open ']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
     await click(button("Another passage", daily ?? document));
     expect(ensure).toHaveBeenLastCalledWith(expect.objectContaining({ another: true }));
   });
@@ -1443,6 +1443,15 @@ describe("work page", () => {
     override({ works: { getContents, setStatus } });
     return { getContents, setStatus };
   }
+
+  it("sends a book link that names a film, from a thread or the daily quote, to the film's page", async () => {
+    installWork();
+    override({ library: { getBookContents: vi.fn().mockResolvedValue(null) }, works: { get: vi.fn().mockResolvedValue(film()) } });
+    await render(`#/library/${filmId}`);
+    await act(async () => { await tick(); await tick(); });
+    expect(window.location.hash).toBe(`#/works/${filmId}`);
+    expect(document.body.textContent).not.toContain("Book not found");
+  });
 
   it("heads a film's page as the mockup does: who made it and what to add", async () => {
     installWork(film({ highlightCount: 2, details: { credits: [

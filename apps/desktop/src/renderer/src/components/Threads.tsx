@@ -320,7 +320,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
                 ))}
               </div>
               <div className={styles.passageActions}>
-                <a className="ui-icon-btn" href={href.book(passage.bookId, passage.highlightId)} aria-label={`Open in ${passage.bookTitle}`} title="Open in its book"><Icon name="arrow-right" size={14} /></a>
+                <a className="ui-icon-btn" href={href.book(passage.bookId, passage.highlightId)} aria-label={`Open in ${passage.bookTitle}`} title={`Open in ${passage.bookTitle}`}><Icon name="arrow-right" size={14} /></a>
                 <button type="button" className="ui-icon-btn" aria-label="Remove from thread" title="Remove from thread" disabled={removing === passage.highlightId} onClick={() => void removePassage(passage)}><X size={15} aria-hidden="true" /></button>
               </div>
             </li>
