@@ -1,3 +1,4 @@
+import { AiFailure } from "@leaflogue/ai";
 import { userInfo } from "node:os";
 import { locateLocalCli, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
 import type { LocalClaudeStatus } from "@leaflogue/contracts";
@@ -88,8 +89,9 @@ export async function runLocalClaude(claude: LocalClaude, request: LocalCliReque
     } catch { /* The bounded CLI diagnostic below explains malformed output. */ }
   }
   if (!result) throw new Error(`Claude subscription stopped without an answer (${firstLine(stderr)}). Update Claude Code and try again.`);
-  if (result.is_error !== false && typeof result.result === "string" && /not logged in/iu.test(result.result)) {
-    throw new Error("Claude subscription is signed out for its configured Claude folder. In Settings → AI connections, select the folder used by your signed-in Claude Code, or sign in to that folder with claude auth login.");
+  // Claude Code reports a missing or expired sign-in in its own words; this adapter is the one place that reads them.
+  if (result.is_error !== false && typeof result.result === "string" && /not logged in|failed to authenticate|cannot be renewed|token.{0,30}expired/iu.test(result.result)) {
+    throw new AiFailure("signed-out", "Claude subscription is signed out for its configured Claude folder. In Settings → AI connections, select the folder used by your signed-in Claude Code, or sign in to that folder with claude auth login.");
   }
   if (result.is_error !== false) throw new Error(`Claude subscription could not answer: ${String(result.result)}`);
   return String(result.result);

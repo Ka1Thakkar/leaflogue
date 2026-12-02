@@ -77,6 +77,13 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
       .rejects.toThrow("Claude subscription could not answer: Credit balance is too low");
   });
 
+  it("reports an expired sign-in as signed out, so the panel can say so without reading the words", async () => {
+    const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "Failed to authenticate: this login reached its time limit and cannot be renewed." })); process.exit(1);`);
+
+    await expect(runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p" }))
+      .rejects.toMatchObject({ code: "signed-out" });
+  });
+
   it("explains a Claude Code that exits without an answer, such as one too old for these options", async () => {
     const claude = await fakeClaude(`process.stderr.write("error: unknown option '--safe-mode'\\n"); process.exit(1);`);
 

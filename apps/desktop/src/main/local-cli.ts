@@ -1,3 +1,4 @@
+import { AiFailure } from "@leaflogue/ai";
 import { spawn } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
@@ -36,7 +37,7 @@ export function baseCliEnvironment(): NodeJS.ProcessEnv {
 }
 
 export function runLocalCliProcess(command: string, args: readonly string[], options: { readonly input?: string; readonly signal?: AbortSignal; readonly timeoutMs: number; readonly providerName: string; readonly environment: NodeJS.ProcessEnv }): Promise<ProcessOutput> {
-  if (options.signal?.aborted) return Promise.reject(new Error("The AI request was cancelled"));
+  if (options.signal?.aborted) return Promise.reject(new AiFailure("cancelled", "The AI request was cancelled"));
   const workingDirectory = mkdtempSync(join(tmpdir(), "leaflogue-ai-"));
   return new Promise<ProcessOutput>((resolve, reject) => {
     const child = spawn(command, args, {
@@ -58,17 +59,17 @@ export function runLocalCliProcess(command: string, args: readonly string[], opt
       options.signal?.removeEventListener("abort", onAbort);
       outcome();
     };
-    const stop = (message: string) => finish(() => { child.kill("SIGKILL"); reject(new Error(message)); });
-    const onAbort = () => stop("The AI request was cancelled");
-    const timer = setTimeout(() => stop(`${options.providerName} took too long to answer`), options.timeoutMs);
+    const stop = (failure: Error) => finish(() => { child.kill("SIGKILL"); reject(failure); });
+    const onAbort = () => stop(new AiFailure("cancelled", "The AI request was cancelled"));
+    const timer = setTimeout(() => stop(new AiFailure("timeout", `${options.providerName} took too long to answer`)), options.timeoutMs);
     options.signal?.addEventListener("abort", onAbort, { once: true });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       stdout += chunk;
-      if (stdout.length > MAX_OUTPUT_CHARACTERS) stop(`${options.providerName} sent an answer too large to use`);
+      if (stdout.length > MAX_OUTPUT_CHARACTERS) stop(new Error(`${options.providerName} sent an answer too large to use`));
     });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => { if (stderr.length < MAX_ERROR_CHARACTERS) stderr += chunk; });
     child.on("error", (error: NodeJS.ErrnoException) => finish(() => reject(error.code === "ENOENT" || error.code === "EACCES"
-      ? new Error(`${options.providerName} was not found on this computer. Install it or choose where it is in Settings.`)
+      ? new AiFailure("not-found", `${options.providerName} was not found on this computer. Install it or choose where it is in Settings.`)
       : error)));
     child.on("close", (exitCode) => finish(() => resolve({ stdout, stderr, exitCode })));
     // A Claude Code that exits before reading its input must not crash the app.

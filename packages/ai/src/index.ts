@@ -9,3 +9,4 @@ export * from "./catalog";
 export * from "./companion";
 
 export * from "./chat";
+export * from "./failure";

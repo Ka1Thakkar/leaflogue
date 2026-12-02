@@ -1,6 +1,6 @@
 import { CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
-import { aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider } from "@leaflogue/ai";
+import { AiFailure, aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider, markAiFailure } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
 import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work, WorkMedium } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
@@ -666,7 +666,7 @@ export function installPreviewBridge(): void {
         },
         explainPassage: async () => {
           await new Promise((resolve) => setTimeout(resolve, 600));
-          if (previewQuery.get("ai-error") === "expired") throw new Error("Error invoking remote method 'ai:explain-passage': Error: Claude subscription could not answer: Failed to authenticate: this login reached its time limit and cannot be renewed.");
+          if (previewQuery.get("ai-error") === "expired") throw markAiFailure(new AiFailure("signed-out", "Claude subscription could not answer: Failed to authenticate: this login reached its time limit and cannot be renewed."));
           return {
             providerId: "anthropic",
             model: "claude-sonnet",

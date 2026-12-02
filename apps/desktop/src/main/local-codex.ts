@@ -1,10 +1,11 @@
+import { AiFailure } from "@leaflogue/ai";
 import type { LocalCodexRuntime } from "@leaflogue/ai";
 import { baseCliEnvironment, locateLocalCli, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
 
 /** Reuse the bounded, cancellable CLI process with a Codex-specific wire adapter. */
 export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCliRequest): Promise<string> {
   const command = locateLocalCli("codex", runtime.command);
-  if (!command) throw new Error("Codex was not found. Choose its executable in AI connections.");
+  if (!command) throw new AiFailure("not-found", "Codex was not found. Choose its executable in AI connections.");
   const environment = baseCliEnvironment();
   if (runtime.configDirectory) environment.CODEX_HOME = runtime.configDirectory;
   const args = [
@@ -41,7 +42,9 @@ export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCl
   }
   if (!answer || !completed || exitCode !== 0) {
     const detail = (failure ?? stderr).trim().split("\n")[0]?.slice(0, 200);
-    throw new Error(`Codex subscription could not answer${detail ? `: ${detail}` : ". Check its login and CLI version."} Sign in to the configured folder with codex login if needed.`);
+    // Codex reports a missing sign-in in its own words; this adapter is the one place that reads them.
+    const signedOut = /not logged in|login|unauthori[sz]ed|401|expired/iu.test(detail ?? "");
+    throw new AiFailure(signedOut ? "signed-out" : "failed", `Codex subscription could not answer${detail ? `: ${detail}` : ". Check its login and CLI version."} Sign in to the configured folder with codex login if needed.`);
   }
   return answer;
 }

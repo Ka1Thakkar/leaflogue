@@ -1,6 +1,6 @@
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
-import { aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isCustomAgentRuntime, isLocalClaudeRuntime, isLocalCodexRuntime, LOCAL_CLAUDE_PROVIDER_ID, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
+import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isCustomAgentRuntime, isLocalClaudeRuntime, isLocalCodexRuntime, LOCAL_CLAUDE_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
@@ -2029,7 +2029,7 @@ async function generateText(provider: AiRuntime, request: AiTextRequest): Promis
   if (isCustomAgentRuntime(provider)) return answered(await runCustomAgent(provider, local));
   if (isLocalCodexRuntime(provider)) return answered(await runLocalCodex(provider, local));
   const command = locateLocalClaude(provider.command);
-  if (!command) throw new Error("Claude Code was not found on this computer. Install it or choose where it is in Settings.");
+  if (!command) throw new AiFailure("not-found", "Claude Code was not found on this computer. Install it or choose where it is in Settings.");
   return answered(await runLocalClaude({ command, model: provider.model, ...(provider.configDirectory ? { configDirectory: provider.configDirectory } : {}) }, local));
 }
 
@@ -2130,7 +2130,8 @@ async function withAiRequest<T>(requestId: string, run: (signal: AbortSignal) =>
   if (aiRequests.size >= MAX_ACTIVE_AI_REQUESTS) throw new Error("Too many AI requests are already running");
   const controller = new AbortController();
   aiRequests.set(requestId, controller);
-  try { return await run(controller.signal); } finally { aiRequests.delete(requestId); }
+  // Every failure leaves with its code, so the renderer never guesses from the wording.
+  try { return await run(controller.signal); } catch (error) { throw markAiFailure(error); } finally { aiRequests.delete(requestId); }
 }
 
 async function explainPassage(request: ExplainPassageRequest): Promise<PassageExplanation> {
