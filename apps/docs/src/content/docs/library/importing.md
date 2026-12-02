@@ -1,6 +1,6 @@
 ---
 title: Import highlights
-description: Bring highlights and reflections in from a Kobo, Kindle, KOReader, PocketBook, Tolino, or Boox reader, from Goodreads, or from another Leaflogue library.
+description: Bring highlights and reflections in from a Kobo, Kindle, KOReader, PocketBook, Tolino, or Boox reader, from Goodreads or Letterboxd, or from another Leaflogue library.
 ---
 
 Leaflogue reads your reader's own highlights file. It only reads the file you
@@ -15,6 +15,7 @@ choose: it never writes to your e-reader, and nothing is uploaded anywhere.
 | Tolino | `notes.txt` |
 | Boox | The `.txt` file NeoReader exports for a book |
 | Goodreads | The library export `.csv` from Goodreads |
+| Letterboxd | The data export `.zip` from Letterboxd |
 | Leaflogue | A JSON export (**Export your library**, then **JSON**) |
 
 In the [web app](/web/overview/), choose the file itself: a browser can't
@@ -42,6 +43,44 @@ not imported in this first version; the preview warns when those fields contain
 data. Reviews larger than the supported 24 KiB note limit are rejected explicitly,
 not shortened. No Goodreads login or account connection is needed in Leaflogue.
 StoryGraph CSVs are not supported yet.
+
+## Letterboxd films and reviews
+
+On letterboxd.com, open **Settings → Data** and choose **Export your data**.
+In Leaflogue, choose **Import → Choose file** and select the `.zip` you
+downloaded. You can also choose one of the CSV files inside it, such as
+`reviews.csv` or `watchlist.csv`.
+
+- **Films you reviewed** are imported. Each review becomes a reflection on the
+  film. Your rating is kept as stars at the top of it, such as ★★★★½.
+- **Rewatches** add another reflection to the same film, never a second copy.
+  The last day you watched a film becomes its **Watched** date.
+- **Your watchlist** comes in as **Want to watch**.
+- **Films you logged or marked watched without a review** are left out unless
+  you tick **Also import … you logged or watched without a review** in the
+  review. A rating you gave one of them comes in as its reflection.
+
+Before anything is saved, the review shows each film. When a film with the
+same title and year is already in your library, Leaflogue picks it for you.
+When only the title matches, you choose: keep the existing film or add a
+separate one. Likes, Letterboxd tags, lists and comments are not imported, and
+the review says which of them your export has. Importing the same export again
+adds nothing new, and an edited review updates its reflection.
+
+## Another Leaflogue library
+
+Choose the JSON file from **Export your library**. Everything comes across:
+books, films, shows, episodes, albums, songs and games with their details and
+credits, which episodes belong to which show and the track order of albums,
+related works, quotes with where they come from, every reflection, statuses
+and their dates, collections, tags, and threads. Exports from older versions
+of Leaflogue, which hold books only, import too.
+
+The import adds to this library rather than replacing it. Anything already
+here is recognised and kept as it is, so importing the same file twice adds
+nothing. A collection, tag, or thread with the same name as one you have is
+reused. Something you deleted here stays deleted. To replace a library
+exactly as it was, restore a [backup](/library/backups/) instead.
 
 ## The easy way: plug in your reader
 

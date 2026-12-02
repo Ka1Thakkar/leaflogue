@@ -86,6 +86,16 @@ new book. Merge transactions move highlights, notes, tags, collection membership
 threads, source links, status history, and field overrides before archiving the
 source book.
 
+A Leaflogue library export is the exception: its records keep their
+Leaflogue ids as provider record ids, and the import recognises a work, quote,
+reflection, link, collection, tag, thread, or status event by id (containers
+also by name). A record already present, or deleted here, is left as it is;
+new records keep their exported ids where this library has never used them.
+Organisation and history are applied only to records the import added. Films,
+shows, music and games from any provider are created through the same work
+metadata rules as the editor, and opt-in records (such as Letterboxd films
+logged without a review) are written only when the reader includes them.
+
 An import is idempotent on `(source_id, provider_record_id)`. When a provider has
 no stable record ID, the adapter stores a versioned canonical fingerprint and an
 occurrence ordinal. A parser-version change creates a duplicate-review candidate

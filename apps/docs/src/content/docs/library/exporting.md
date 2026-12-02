@@ -33,8 +33,9 @@ Pick **JSON** and choose where to save the file. You get readable JSON of
 everything: books, films, shows, music and games, your quotes and reflections,
 how works connect (such as a show's episodes), organisation (tags, collections,
 and threads), and reading history. To bring it into another Leaflogue library, choose
-**Import** there and pick the JSON file; it adds to that library rather than
-replacing it.
+**Import** there and pick the JSON file. It adds to that library rather than
+replacing it, and importing the same file again adds nothing. See
+[Another Leaflogue library](/library/importing/#another-leaflogue-library).
 
 ## Exports are not backups
 
