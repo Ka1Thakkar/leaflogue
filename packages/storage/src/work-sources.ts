@@ -1,5 +1,5 @@
 import { requireRevision, SOURCE_LIMITS, type NewWorkReference, type RemoveWorkReference, type RemoveWorkSource, type SaveWorkSource, type SourceCue, type SourceFormat, type TextSourceKind, type Work, type WorkId, type WorkReference, type WorkReferenceId, type WorkRepository, type WorkSource, type WorkSourceRepository } from "@leaflogue/contracts";
-import { getWorkAdapter, isTimedSource, normalizeSourceCues, normalizeWorkReference } from "@leaflogue/domain";
+import { getWorkAdapter, isTimedSource, normalizeSourceCues, normalizeWorkReference, textSourceKind } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { writeTransaction } from "./sqlite-utils";
@@ -20,11 +20,7 @@ interface ReferenceRow { id: string; work_id: string; title: string; url: string
 /** A game keeps a shelf of links, not a library of them. */
 const MAX_REFERENCES = 200;
 
-/** The text source a work's medium keeps, if its side panel shows one (lyrics or a transcript). */
-function textKind(work: Work): TextSourceKind | undefined {
-  const { view } = getWorkAdapter(work.medium).source;
-  return view === "lyrics" || view === "transcript" ? view : undefined;
-}
+const textKind = (work: Work): TextSourceKind | undefined => textSourceKind(work.medium);
 
 /** A chosen file's own name, never a path: only what the panel shows. */
 function sourceName(name: string | undefined): string | null {

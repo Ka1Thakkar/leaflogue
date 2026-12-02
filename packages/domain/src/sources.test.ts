@@ -5,7 +5,7 @@ import { detectSourceFormat, findSourceCue, getWorkAdapter, isTimedSource, norma
 describe("LRC lyrics", () => {
   it("keeps each stamped line with its time, sorted, ending where the next begins", () => {
     const cues = parseLrc([
-      "﻿[ti:Pink + White]",
+      "\uFEFF[ti:Pink + White]",
       "[ar:Frank Ocean]",
       "[00:21.40]That's the way everyday goes",
       "[00:12.00][01:30.5]Every time we're together",

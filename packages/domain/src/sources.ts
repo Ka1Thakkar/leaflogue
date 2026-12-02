@@ -1,4 +1,5 @@
-import { SOURCE_FORMATS, SOURCE_LIMITS, type QuoteLocation, type SourceCue, type SourceFormat } from "@leaflogue/contracts";
+import { SOURCE_FORMATS, SOURCE_LIMITS, type QuoteLocation, type SourceCue, type SourceFormat, type TextSourceKind, type WorkMedium } from "@leaflogue/contracts";
+import { getWorkAdapter } from "./works";
 
 /**
  * Lyrics and transcripts: parsing the files people already have (.lrc, .srt,
@@ -6,6 +7,12 @@ import { SOURCE_FORMATS, SOURCE_LIMITS, type QuoteLocation, type SourceCue, type
  * quote came from. Pure functions, so the trusted process, storage and the
  * renderer all agree on one reading of a file.
  */
+
+/** The text source a medium keeps beside its works (lyrics or a transcript), if its side panel shows one. */
+export function textSourceKind(medium: WorkMedium): TextSourceKind | undefined {
+  const { view } = getWorkAdapter(medium).source;
+  return view === "lyrics" || view === "transcript" ? view : undefined;
+}
 
 /** "01:02.50", "1:02:03,500", "00:01:02.500": a clock time in seconds, or undefined. */
 function clockSeconds(value: string): number | undefined {
@@ -32,7 +39,7 @@ function plainCueText(value: string): string {
 }
 
 /** Line endings and a byte-order mark differ between editors; parsing sees neither. */
-const lines = (text: string) => text.replace(/^﻿/u, "").replace(/\r\n?/gu, "\n");
+const lines = (text: string) => text.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
 
 /**
  * LRC lyrics: `[mm:ss.xx]` before each line, several stamps for a repeated
