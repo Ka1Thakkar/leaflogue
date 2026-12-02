@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Select, SelectItem } from "@leaflogue/ui";
 import type { Work, WorkLink } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
@@ -12,14 +12,17 @@ import { listAllWorkLinks } from "./work-links";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
 
-type Track = { link: WorkLink; work: Work };
+export type Track = { link: WorkLink; work: Work };
 const ordered = (a: Track, b: Track) => (a.link.disc ?? 1) - (b.link.disc ?? 1) || (a.link.position ?? Infinity) - (b.link.position ?? Infinity) || a.work.title.localeCompare(b.work.title);
 
-export function AlbumTracks({ album }: { readonly album: Work }) {
+/**
+ * An album's songs in disc and track order, read once per album and re-read
+ * on demand. Shared by the work page's Tracks panel and the side panel.
+ */
+export function useAlbumTracks(album: Work) {
   const [tracks, setTracks] = useState<Track[]>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
-  const [pending, setPending] = useState(false);
   const reload = () => setVersion(value => value + 1);
   useEffect(() => {
     let active = true;
@@ -30,8 +33,32 @@ export function AlbumTracks({ album }: { readonly album: Work }) {
     })().catch(() => { if (active) setError("The tracklist couldn't be loaded. Try again."); });
     return () => { active = false; };
   }, [album.id, version]);
+  return { tracks, error, setError, reload };
+}
+
+/** The numbered tracklist; `actions` adds a track's controls where it can be edited. */
+export function TrackList({ tracks, actions }: { readonly tracks: readonly Track[]; readonly actions?: (track: Track) => ReactNode }) {
+  const discs = new Set(tracks.map(track => track.link.disc ?? 1)).size;
+  return <ol className={`${sheet.episodes} ${sheet.tracks}`}>
+    {tracks.map(track => {
+      const duration = "durationSeconds" in track.work.details ? track.work.details.durationSeconds : undefined;
+      return <li key={track.link.id}>
+        <a href={href.page(track.work)}>
+          {/* The disc only matters when there is more than one. */}
+          <span className={sheet.episodeNumber}>{discs > 1 ? `${track.link.disc ?? 1}.` : ""}{track.link.position ?? "–"}</span>
+          <b>{track.work.title}</b>
+          {duration !== undefined && <small>{formatDuration(duration, "recording")}</small>}
+        </a>
+        {actions?.(track)}
+      </li>;
+    })}
+  </ol>;
+}
+
+export function AlbumTracks({ album }: { readonly album: Work }) {
+  const { tracks, error, setError, reload } = useAlbumTracks(album);
+  const [pending, setPending] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
-  const discs = new Set(tracks?.map(track => track.link.disc ?? 1)).size;
   const last = tracks?.at(-1)?.link;
   const next = { disc: last?.disc ?? 1, position: (last?.position ?? 0) + 1 };
   return <section className={`ui-panel ${sheet.panel}`} aria-labelledby="album-tracks-heading">
@@ -44,31 +71,18 @@ export function AlbumTracks({ album }: { readonly album: Work }) {
     <InlineError>{error}</InlineError>
     {error && <button type="button" className="ll-button-secondary" onClick={reload}>Retry tracklist</button>}
     {tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}
-    <ol className={`${sheet.episodes} ${sheet.tracks}`}>
-      {tracks?.map(track => {
-        const duration = "durationSeconds" in track.work.details ? track.work.details.durationSeconds : undefined;
-        return <li key={track.link.id}>
-          <a href={href.page(track.work)}>
-            {/* The disc only matters when there is more than one. */}
-            <span className={sheet.episodeNumber}>{discs > 1 ? `${track.link.disc ?? 1}.` : ""}{track.link.position ?? "–"}</span>
-            <b>{track.work.title}</b>
-            {duration !== undefined && <small>{formatDuration(duration, "recording")}</small>}
-          </a>
-          {!album.archived && <div className={sheet.trackActions}>
-            <Dialog label={`Edit track number for ${track.work.title}`} title={`Disc and track number for ${track.work.title}`} icon={Pencil} iconOnly>
-              {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
-            </Dialog>
-            <button type="button" className="ll-icon-button" aria-label={`Remove ${track.work.title} from album`} title="Remove from album" disabled={pending} onClick={async () => {
-              if (!await confirm({ title: `Remove ${track.work.title} from ${album.title}?`, message: "The song stays in your library, with its quotes and reflections.", confirmLabel: "Remove from album" })) return;
-              setPending(true); setError("");
-              try { await window.leaflogue.works.deleteLink({ id: track.link.id, expectedRevision: track.link.revision }); reload(); }
-              catch { setError("The track couldn't be removed. Reload the tracklist and try again."); }
-              finally { setPending(false); }
-            }}><X size={16} aria-hidden="true" /></button>
-          </div>}
-        </li>;
-      })}
-    </ol>
+    <TrackList tracks={tracks ?? []} actions={album.archived ? undefined : track => <div className={sheet.trackActions}>
+      <Dialog label={`Edit track number for ${track.work.title}`} title={`Disc and track number for ${track.work.title}`} icon={Pencil} iconOnly>
+        {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
+      </Dialog>
+      <button type="button" className="ll-icon-button" aria-label={`Remove ${track.work.title} from album`} title="Remove from album" disabled={pending} onClick={async () => {
+        if (!await confirm({ title: `Remove ${track.work.title} from ${album.title}?`, message: "The song stays in your library, with its quotes and reflections.", confirmLabel: "Remove from album" })) return;
+        setPending(true); setError("");
+        try { await window.leaflogue.works.deleteLink({ id: track.link.id, expectedRevision: track.link.revision }); reload(); }
+        catch { setError("The track couldn't be removed. Reload the tracklist and try again."); }
+        finally { setPending(false); }
+      }}><X size={16} aria-hidden="true" /></button>
+    </div>} />
     {confirmDialog}
   </section>;
 }

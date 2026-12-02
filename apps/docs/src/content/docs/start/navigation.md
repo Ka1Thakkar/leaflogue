@@ -55,6 +55,9 @@ it back to icons. Leaflogue remembers your choice.
 In 0.1.1, the header's rightmost button opens or closes a
 right-hand context panel with **Reader** and **Assistant** tabs. **Read** on
 a desktop book opens the Reader; **Explain this passage** opens the Assistant.
+On a film, show, album, song or game, the
+panel leads with that work's own tab instead, such as **Lyrics** or
+**Transcript** (see [Films, shows, music and games](/library/films-shows-music-games/#the-side-panel)).
 Drag the panel's left edge to resize it. Its expand control fills the workspace;
 restore split view to see the book page beside it. Narrow windows show the
 panel across the available workspace.

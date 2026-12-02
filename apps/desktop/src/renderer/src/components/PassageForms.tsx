@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "../components/icons";
-import type { BookId, HighlightId, HighlightListEntry, Note, WorkMedium } from "@leaflogue/contracts";
+import type { BookId, HighlightId, HighlightListEntry, Note, QuoteLocation, WorkMedium } from "@leaflogue/contracts";
 import { useConfirm } from "./Confirm";
 import { markKinds, QuoteLocationFields, readQuoteLocation } from "./quote-location";
 import { InlineError, PassageText } from "./shared";
@@ -10,6 +10,7 @@ export function HighlightForm({
   bookId,
   medium = "book",
   highlight,
+  draft,
   onClose,
   onSaved,
 }: {
@@ -17,6 +18,8 @@ export function HighlightForm({
   /** Films, songs and games mark where a quote comes from; books keep their own page text. */
   readonly medium?: WorkMedium;
   readonly highlight?: HighlightListEntry;
+  /** A new quote's text and mark, filled in from a selection in lyrics or a transcript. */
+  readonly draft?: { readonly text: string; readonly location?: QuoteLocation | undefined };
   readonly onClose: () => void;
   readonly onSaved: () => Promise<void> | void;
 }) {
@@ -82,9 +85,9 @@ export function HighlightForm({
       <fieldset disabled={pending} className={styles.fields}>
         <label className="ll-label">
           Quote
-          <textarea autoFocus className="ll-field font-reader" name="text" rows={7} required maxLength={100_000} defaultValue={highlight?.text} />
+          <textarea autoFocus className="ll-field font-reader" name="text" rows={7} required maxLength={100_000} defaultValue={highlight?.text ?? draft?.text} />
         </label>
-        <QuoteLocationFields medium={medium} location={highlight?.location} />
+        <QuoteLocationFields medium={medium} location={highlight ? highlight.location : draft?.location} />
         {!highlight && (
           <label className="ll-label">
             Reflection

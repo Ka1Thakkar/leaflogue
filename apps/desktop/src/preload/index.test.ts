@@ -1,4 +1,5 @@
 import { CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL } from "@leaflogue/contracts";
+import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL } from "@leaflogue/contracts";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BACKUP_CREATE_CHANNEL,
@@ -140,8 +141,29 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate"]);
-    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "statistics", "sync", "system", "threads", "updates", "widgets", "works"]);
+    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "sync", "system", "threads", "updates", "widgets", "works"]);
     expect(Object.keys(bridge.works).sort()).toEqual(["changeMedium", "create", "createContained", "createLink", "deleteLink", "get", "getContents", "getDailyMedia", "list", "listLinks", "pinQuote", "previewMediumChange", "setDailyMedia", "setStatus", "updateLink", "updateMetadata"]);
+  });
+
+  it("routes lyrics, transcripts and reference links through fixed channels", async () => {
+    expect(Object.isFrozen(bridge.sources)).toBe(true);
+    const sources = bridge.sources!;
+    await sources.get(bookId);
+    await sources.importFile(bookId, null);
+    await sources.saveText({ workId: bookId, text: "[00:12.00]Line", expectedRevision: 2 });
+    await sources.remove({ workId: bookId, expectedRevision: 3 });
+    await sources.listReferences(bookId);
+    await sources.addReference({ workId: bookId, title: "Wiki", url: "https://example.org/" });
+    await sources.removeReference({ id: highlightId, workId: bookId });
+    expect(electron.invoke.mock.calls).toEqual([
+      [SOURCES_GET_CHANNEL, bookId],
+      [SOURCES_IMPORT_FILE_CHANNEL, bookId, null],
+      [SOURCES_SAVE_TEXT_CHANNEL, { workId: bookId, text: "[00:12.00]Line", expectedRevision: 2 }],
+      [SOURCES_REMOVE_CHANNEL, { workId: bookId, expectedRevision: 3 }],
+      [SOURCES_LIST_REFERENCES_CHANNEL, bookId],
+      [SOURCES_ADD_REFERENCE_CHANNEL, { workId: bookId, title: "Wiki", url: "https://example.org/" }],
+      [SOURCES_REMOVE_REFERENCE_CHANNEL, { id: highlightId, workId: bookId }],
+    ]);
   });
 
   it("routes catalogue searches through a fixed channel without exposing raw IPC", async () => {

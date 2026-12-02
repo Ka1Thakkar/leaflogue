@@ -27,6 +27,9 @@
 .body[data-context-view="reader"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
 .body[data-context-view="reader"] > section { flex: 1; min-height: 0; }
 
+/* Lyrics and transcripts scroll their own lines; tracks, episodes and links scroll the panel. */
+.body[data-context-view="source"]:not([hidden]) { display: flex; flex-direction: column; }
+
 .body[data-context-view="assistant"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 
 .body[data-context-view="assistant"] > [role="status"], .body[data-context-view="assistant"] > [role="alert"] { padding: 16px; }

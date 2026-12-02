@@ -1,4 +1,5 @@
 import type { Book, BookId, ReadingStatus } from "./index";
+import type { SourceFormat, WorkSourceView } from "./sources";
 
 /** Work identities use the existing library root; links never allocate another book identity. */
 export type WorkId = BookId;
@@ -110,6 +111,16 @@ interface WorkAdapterDefinition<M extends WorkMedium> {
   /** The roles credits may use, in the order a work page shows them. Empty for books. */
   readonly creditRoles: readonly string[];
   readonly childMedium?: M extends "show" ? "episode" : M extends "album" ? "recording" : never;
+  /**
+   * What the side panel's first tab shows for this medium, its name there,
+   * and the files or pasted formats its text source accepts (none for views
+   * built from the library itself, such as a show's episodes).
+   */
+  readonly source: {
+    readonly view: WorkSourceView;
+    readonly label: string;
+    readonly formats: readonly SourceFormat[];
+  };
   readonly capabilities: {
     readonly reader: boolean;
     readonly calibre: boolean;

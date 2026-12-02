@@ -10,7 +10,7 @@ import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, u
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
-import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
+import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
 import { href, navigate } from "../router";
 import { aiAvailable } from "../palette/actions";
@@ -31,9 +31,31 @@ function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
   return !(event.target as Element).closest("a, button, input, select, textarea, summary, [role='button'], [role='menuitem']");
 }
 
-/** A book whose file is linked opens beside its page at the passage; anything else leaves the panel shut. */
+/**
+ * Where a quote can be seen in context, named for its button: a book's
+ * reader, or the lyrics or transcript a song, film or episode keeps.
+ * Undefined where there is none, such as a game or a web page without a reader.
+ */
+function inContextLabel(passage: HighlightListEntry, workspace: ReturnType<typeof useContextWorkspace>): string | undefined {
+  if (!workspace) return undefined;
+  if (!passage.medium) return window.leaflogue.reader ? "Read in context" : undefined;
+  return textSourceKind(passage.medium) && window.leaflogue.sources ? `Show in ${getWorkAdapter(passage.medium).source.label.toLocaleLowerCase()}` : undefined;
+}
+
+/**
+ * Opening a quote from Writing brings its context alongside when there is
+ * some to show: a book whose file is linked opens at the passage, and a
+ * song, film or episode opens its lyrics or transcript at the quote's line
+ * only when that line is there to find. Anything else leaves the panel shut.
+ */
 async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType<typeof useContextWorkspace>): Promise<void> {
-  if (passage.medium || !workspace || !window.leaflogue.reader) return;
+  if (!workspace || !inContextLabel(passage, workspace)) return;
+  if (passage.medium) {
+    const source = await window.leaflogue.sources!.get(passage.bookId).catch(() => undefined);
+    if (source && findSourceCue(source.cues, passage) !== undefined) workspace.showPassage(passage);
+    return;
+  }
+  if (!window.leaflogue.reader) return;
   try {
     if (await window.leaflogue.reader.open(passage.bookId)) workspace.showPassage(passage);
   } catch {
@@ -104,16 +126,17 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
   }
 
   const tagNames = highlight.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => tag !== undefined);
-  // Only a book has pages to open at a passage.
+  // A book opens at the passage when its file is linked; a song, film or episode at its line in the lyrics or transcript.
   const openQuote = async () => {
-    if (!canReadInContext || deleted || !window.getSelection()?.isCollapsed) return;
+    if (!inContext || deleted || !window.getSelection()?.isCollapsed) return;
+    if (highlight.medium) { contextWorkspace?.showPassage(highlight); return; }
     try {
       if (await window.leaflogue.reader?.open(highlight.bookId)) contextWorkspace?.showPassage(highlight);
     } catch {
       setError("The linked book file could not be opened. Use Read in context to review its link.");
     }
   };
-  const canReadInContext = !highlight.medium && Boolean(window.leaflogue.reader) && Boolean(contextWorkspace);
+  const inContext = inContextLabel(highlight, contextWorkspace);
   // On Writing a card is a way in, not a place to edit: it opens the work's page at the quote.
   const page = href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" }, { highlightId: highlight.id });
   const openFromWriting = () => {
@@ -153,10 +176,10 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
             {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly || showBook} onSaved={refreshList} />)}
             {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
           </div>
-          {!showBook && (canReadInContext || (!readOnly && !deleted)) && (
+          {!showBook && (inContext || (!readOnly && !deleted)) && (
             <div className={styles.actions}>
-              {canReadInContext && (
-                <button type="button" className="ll-icon-button" aria-label="Read in context" title="Read in context" onClick={() => contextWorkspace?.showPassage(highlight)}>
+              {inContext && (
+                <button type="button" className="ll-icon-button" aria-label={inContext} title={inContext} onClick={() => contextWorkspace?.showPassage(highlight)}>
                   <BookOpen size={18} aria-hidden="true" />
                 </button>
               )}
