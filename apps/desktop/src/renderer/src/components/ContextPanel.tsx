@@ -169,13 +169,13 @@ export function ContextPanel() {
         context.selectTab(tabs[next]!.id);
       }}>
         {availableTabs().map((item) => (
-          <button key={item.id} role="tab" id={`context-${item.id}-tab`} aria-controls={`context-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
+          <button key={item.id} role="tab" id={`context-${item.id}-tab`} aria-label={item.label} title={item.label} aria-controls={`context-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
             onClick={(event) => {
               context.selectTab(item.id);
               // A click on Reader hands the keys to the book, so page turns work at once.
               if (item.id === "reader" && event.detail > 0) requestAnimationFrame(() => panel.current?.querySelector<HTMLIFrameElement>("iframe")?.contentWindow?.focus());
             }}>
-            <Icon name={item.icon} size={15} aria-hidden="true" />{item.label}
+            <Icon name={item.icon} size={15} aria-hidden="true" /><span className={styles.tabLabel}>{item.label}</span>
           </button>
         ))}
       </div>
@@ -184,7 +184,7 @@ export function ContextPanel() {
         <Cover book={work} />
         <b>{work.title}</b>
       </span>}
-      {tab === "assistant" && <button type="button" className="ll-button-secondary" onClick={context.newChat}>New chat</button>}
+      {tab === "assistant" && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
       <button className="ll-icon-button" aria-label="Collapse context panel" title="Collapse context panel" onClick={() => { context.close(); document.querySelector<HTMLButtonElement>('button[aria-controls="reading-context"]')?.focus(); }}><X size={16} aria-hidden="true" /></button>
     </header>

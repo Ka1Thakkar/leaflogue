@@ -1,7 +1,7 @@
 .panel { position: relative; top: 0; height: 100%; flex: 0 0 min(var(--context-width), 45vw); width: min(var(--context-width), 45vw); min-width: 0; align-self: flex-start; border-left: 1px solid var(--ui-line-strong); background: var(--ui-panel); color: var(--ui-text); display: flex; flex-direction: column; }
 .panel[hidden] { display: none; }
 .panel { isolation: isolate; overflow: hidden; }
-.header { display: flex; gap: 4px; align-items: center; min-height: 48px; padding: 6px 10px; border-bottom: 1px solid var(--ui-line); }
+.header { container-type: inline-size; display: flex; gap: 4px; align-items: center; min-height: 48px; padding: 6px 10px; border-bottom: 1px solid var(--ui-line); }
 .contextTitle { display: flex; flex: 0 1 auto; gap: 8px; align-items: center; min-width: 0; margin-right: 4px; font-size: var(--ui-text-sm); }
 .contextTitle > :first-child { flex: none; width: 18px; }
 .contextTitle b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -36,3 +36,5 @@
 .tabs button { display: inline-flex; gap: 6px; align-items: center; padding: 8px; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-dim); font: 500 13px var(--ui-font); cursor: pointer; white-space: nowrap; }
 .tabs button[aria-selected="true"] { background: var(--ui-raised); color: var(--ui-text); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
 .tabs button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+/* A narrow panel keeps every tab reachable as its icon; the name stays as its label and tooltip. */
+@container (max-width: 420px) { .tabLabel { display: none; } }
