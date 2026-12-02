@@ -234,11 +234,11 @@ test("imports and edits in a compact window and switches light and dark", async 
     const dialog = await openImportCompact(page);
     await session.chooseFile(writePortableExport(profile.files));
     await dialog.getByRole("button", { name: "Choose file" }).click();
-    await expect(dialog.getByText(/reading-export\.json \(Portable JSON\)/u)).toBeVisible();
+    await expect(dialog.getByText(/reading-export\.json \(Leaflogue export\)/u)).toBeVisible();
     const box = await dialog.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390, "import dialog is wider than the window").toBe(true);
     await dialog.getByLabel("Name this source").fill("Compact export");
-    await dialog.getByRole("button", { name: "Import highlights and reflections" }).click();
+    await dialog.getByRole("button", { name: "Import library" }).click();
     await expect(dialog.getByRole("status")).toContainText("2 new books");
     await openRail(page, "Library");
     await expectNoHorizontalOverflow(page, "library with books");
@@ -329,7 +329,7 @@ test("reports a rejected book without disturbing the imported shelf", async () =
   const { page } = session;
   await page.getByRole("dialog").getByRole("button", { name: "Set up later" }).click();
   await importFile(session, writePortableExport(profile.files), {
-    fileLabel: /reading-export\.json \(Portable JSON\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["Notes on Tidewater"],
+    fileLabel: /reading-export\.json \(Leaflogue export\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["Notes on Tidewater"],
   });
   await page.getByRole("button", { name: "Add to library" }).click();
   const form = page.getByRole("dialog", { name: "Add to your library" });
@@ -338,6 +338,6 @@ test("reports a rejected book without disturbing the imported shelf", async () =
   await form.getByRole("button", { name: "Add book" }).click();
   await expect(form.getByRole("alert")).toHaveText("The book could not be saved completely. Check its title and ISBN-13, then try again.");
   await form.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByText("2 books", { exact: true })).toBeVisible();
+  await expect(page.getByRole("definition").first()).toHaveText("2");
   await session.close();
 });

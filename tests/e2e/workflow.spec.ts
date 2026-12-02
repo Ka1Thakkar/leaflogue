@@ -88,7 +88,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     });
     expect(kindle).toMatch(/1 new book/u);
     const portable = await importFile(session, writePortableExport(profile.files), {
-      fileLabel: /reading-export\.json \(Portable JSON\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["The Glass Orchard", "Notes on Tidewater"], separateCopies: ["The Glass Orchard"],
+      fileLabel: /reading-export\.json \(Leaflogue export\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["The Glass Orchard", "Notes on Tidewater"], separateCopies: ["The Glass Orchard"],
     });
     expect(portable).toMatch(/2 new books/u);
     await openRail(page, "Library");
@@ -103,7 +103,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
 
     await openRail(page, "Writing");
     await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
-    await page.getByRole("searchbox", { name: "Search quotes and notes" }).fill("lighthouse");
+    await page.getByRole("searchbox", { name: "Search quotes and reflections" }).fill("lighthouse");
     const found = passage(page, KINDLE_PASSAGE);
     await expect(found).toContainText(KINDLE_NOTE);
     await expect(found.getByRole("link", { name: KINDLE_BOOK })).toBeVisible();
@@ -209,7 +209,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     const source = dialog.getByLabel("Import source");
     await expect(source).toContainText("Reading export (suggested)");
     await expect(dialog.getByLabel("Name this source")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Import highlights and reflections" }).click();
+    await dialog.getByRole("button", { name: "Import library" }).click();
     await expect(dialog.getByRole("status")).toContainText("Import complete: 0 added, 0 updated, 2 existing books kept.");
     await dialog.getByRole("status").getByRole("link", { name: "1 conflicting version saved for review" }).click();
 

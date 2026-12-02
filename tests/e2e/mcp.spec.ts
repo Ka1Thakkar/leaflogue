@@ -50,7 +50,7 @@ test(`${packaged ? "packaged" : "source"} MCP returns citations and revokes acce
     }
     catch (error) { throw new Error(`MCP client could not connect. Command: ${JSON.stringify(configuration)}; exit: ${exit}; errors: ${errors.join("; ")}; child stderr: ${stderr}`, { cause: error }); }
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(5);
+    expect(tools.tools).toHaveLength(7);
     const answer = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });
     expect(answer.isError).not.toBe(true);
     const text = JSON.stringify(answer);

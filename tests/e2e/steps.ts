@@ -34,14 +34,15 @@ export async function importFile(session: Session, path: string, review: ImportR
   await dialog.getByRole("button", { name: review.folder ? "Choose folder" : /^Choose (file|a different file)$/u }).click();
   await expect(dialog.getByText(review.fileLabel)).toBeVisible();
   const tile = (label: string) => dialog.locator(".ui-tile").filter({ hasText: label });
-  await expect(tile("Books in this file").locator(".ui-figure")).toHaveText(String(review.books));
+  await expect(tile("Books to import").locator(".ui-figure")).toHaveText(String(review.books));
   await expect(tile("With a highlight date").locator(".ui-sub")).toHaveText(`of ${review.annotations} annotation${review.annotations === 1 ? "" : "s"}`);
-  const listed = dialog.getByRole("table", { name: "Books in this file" });
+  const listed = dialog.getByRole("table", { name: "Books to import" });
   for (const title of review.titles) await expect(listed.getByText(title, { exact: true })).toBeVisible();
   await expect(dialog.getByRole("combobox", { name: "Import source" })).toContainText("Create a new source");
   for (const title of review.separateCopies ?? []) await selectOption(dialog.getByRole("combobox", { name: `Import ${title} into`, exact: true }), "new");
   await dialog.getByLabel("Name this source").fill(review.sourceName);
-  await dialog.getByRole("button", { name: "Import highlights and reflections" }).click();
+  // A Leaflogue export imports a whole library; reader files import passages.
+  await dialog.getByRole("button", { name: /^Import (highlights and reflections|library)$/u }).click();
   await expect(dialog.getByRole("status")).toContainText("Import complete:");
   const receipt = await dialog.getByRole("status").innerText();
   await openRail(session.page, "Library");
@@ -55,7 +56,7 @@ export async function openBook(page: Page, title: string, highlightCount?: numbe
   const links = page.getByRole("link", { name: `Open ${title}`, exact: true });
   const link = highlightCount === undefined
     ? links.first()
-    : links.filter({ hasText: new RegExp(`Passages\\s*${highlightCount}(?!\\d)`, "u") });
+    : links.filter({ hasText: new RegExp(`(?<!\\d)${highlightCount} quotes?\\b`, "u") });
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
