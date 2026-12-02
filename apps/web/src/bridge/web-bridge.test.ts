@@ -207,6 +207,11 @@ describe("library", () => {
     expect(statistics.recent.map(({ text }) => text)).toEqual(["One"]);
     expect(statistics.onThisDay).toEqual([]);
     expect(statistics.inProgress).toEqual([]);
+    // Every medium's statistics too, saying what the backend can't provide yet.
+    expect(statistics.media.media).toEqual(["book"]);
+    expect(statistics.media.gaps).toEqual(["work-links"]);
+    expect(statistics.media.scopes.all?.all.quotes).toBe(1);
+    expect(transport.called("browse:exportPage").some(({ args }) => args.table === "threadHighlights")).toBe(true);
   });
 });
 

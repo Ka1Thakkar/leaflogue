@@ -5,6 +5,7 @@ import type {
   Note,
   ReadingStatusEvent,
   Thread,
+  ThreadHighlightMembership,
   WorkContents,
 } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
@@ -15,10 +16,10 @@ import { toBook, toHighlight, toThread, toWork, type WireBook, type WireHighligh
  * The whole library read through `browse:exportPage`, for duplicate
  * suggestions and statistics, which the desktop computes from the same
  * document its export writes. Only what those two read is filled in: books
- * and other works with their passages and notes, reading-status events, and
- * threads. Deleted rows are left out; archived ones stay, as on the desktop.
- * Work links, reflection memberships and the daily-media setting are not on
- * the backend yet.
+ * and other works with their passages and notes, reading-status events,
+ * threads and the quotes in them. Deleted rows are left out; archived ones
+ * stay, as on the desktop. Work links, reflection memberships and the
+ * daily-media setting are not on the backend yet.
  */
 
 const EXPORT_PAGE = 500;
@@ -78,12 +79,13 @@ export function assembleWorkContents(work: WireBook, highlightRows: readonly Wir
 }
 
 export async function librarySnapshot(client: LibraryClient): Promise<LibraryExportDocument> {
-  const [books, highlights, notes, events, threads] = await Promise.all([
+  const [books, highlights, notes, events, threads, threadHighlights] = await Promise.all([
     exportTable<Deletable<WireBook>>(client, "books"),
     exportTable<WireHighlightRow>(client, "highlights"),
     exportTable<WireNoteRow>(client, "notes"),
     exportTable<Omit<ReadingStatusEvent, "bookRevision"> & { readonly bookRevision?: number }>(client, "readingStatusEvents"),
     exportTable<Deletable<Omit<WireThread, "passageCount">>>(client, "threads"),
+    exportTable<Deletable<ThreadHighlightMembership>>(client, "threadHighlights"),
   ]);
   const highlightsByBook = Map.groupBy(highlights, (row) => row.bookId);
   const notesByBook = Map.groupBy(notes, (row) => row.bookId);
@@ -106,7 +108,9 @@ export async function librarySnapshot(client: LibraryClient): Promise<LibraryExp
     readingStatusEvents: events.map((event) => ({ ...event, bookRevision: event.bookRevision ?? 0 })),
     // Statistics count threads; how many passages each holds is not exported.
     threads: threads.filter((thread) => thread.deletedAt === undefined).map((thread): Thread => toThread({ ...thread, passageCount: 0 })),
-    threadHighlightMemberships: [],
+    // Statistics look for threads whose quotes span media.
+    threadHighlightMemberships: threadHighlights.filter((row) => row.deletedAt === undefined)
+      .map(({ threadId, highlightId, addedAt }) => ({ threadId, highlightId, addedAt })),
     dailySelections: [],
   };
 }
