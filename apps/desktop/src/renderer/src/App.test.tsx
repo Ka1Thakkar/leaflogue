@@ -511,20 +511,20 @@ describe("settings", () => {
 
   it("says what a backup includes and leaves out, beside the buttons and after saving or restoring", async () => {
     const create = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-23.sqlite" });
-    const restore = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-01.sqlite", booksRestored: 2 });
+    const restore = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-01.sqlite", booksRestored: 2, worksRestored: { film: 1, recording: 3 } });
     override({ backups: { create, restore } });
     await render("#/settings");
     const scope = document.querySelector("dl[aria-label='What a backup holds']");
-    expect(scope?.textContent).toContain("Books, passages, reflections, tags, collections, threads, and reading history");
+    expect(scope?.textContent).toContain("Books, films, shows, music and games with their details and links, quotes, reflections, tags, collections, threads, and history");
     for (const left of ["book files themselves", "Calibre", "reading positions", "bookmarks", "reader display settings"]) expect(scope?.textContent).toContain(left);
     await click(button("Create backup"));
     const status = () => document.querySelector("#settings-data [role='status']")?.textContent ?? "";
-    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, passages, reflections");
+    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, films, shows, music and games, quotes, reflections");
     expect(status()).toContain("but not book files, links to files and Calibre, reading positions, bookmarks, and reader settings");
     await click(button("Restore backup"));
     expect(confirmation()?.textContent).toContain("reading positions, bookmarks, and reader settings aren't in backups");
     await click(button("Choose backup", confirmation()));
-    expect(status()).toContain("Restored 2 books from Leaflogue-backup-2026-11-01.sqlite. Book files, links to files and Calibre, reading positions, bookmarks, and reader settings aren't in backups");
+    expect(status()).toContain("Restored 2 books, 1 film and 3 songs from Leaflogue-backup-2026-11-01.sqlite. Book files, links to files and Calibre, reading positions, bookmarks, and reader settings aren't in backups");
   });
 
   it("checks for updates only when asked and asks before installing one", async () => {

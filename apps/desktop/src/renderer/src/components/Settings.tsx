@@ -1,5 +1,6 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection } from "@leaflogue/contracts";
+import { chosenAiConnection, WORK_MEDIA, type RestoreReceipt } from "@leaflogue/contracts";
+import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
 import { Select, SelectItem } from "@leaflogue/ui";
@@ -359,7 +360,19 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
 // Checked against the backup code: a backup is a copy of the library database.
 // Reader state lives beside it (<library>.epubs/, <library>.calibre.json), and
 // reader display settings and app settings live outside the database.
-const BACKUP_KEEPS = "your books, passages, reflections, tags, collections, threads, and reading history";
+const BACKUP_KEEPS = "your books, films, shows, music and games, quotes, reflections, tags, collections, threads, and history";
+
+/** "2 books, 1 film and 3 songs": every medium the restored library holds, not only its books. */
+function restoredSummary(result: RestoreReceipt): string {
+  const parts = [
+    ...(result.booksRestored || !result.worksRestored ? [countOf(result.booksRestored, "book")] : []),
+    ...WORK_MEDIA.flatMap((medium) => {
+      const count = medium === "book" ? 0 : result.worksRestored?.[medium] ?? 0;
+      return count ? [countOf(count, getWorkAdapter(medium).label.toLocaleLowerCase())] : [];
+    }),
+  ];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? countOf(0, "book");
+}
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
 
 function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => void }) {
@@ -374,7 +387,7 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
         <h2>Backups</h2>
         <dl className={styles.backupScope} aria-label="What a backup holds">
           <dt>Included</dt>
-          <dd>Books, passages, reflections, tags, collections, threads, and reading history, which your statistics are built from.</dd>
+          <dd>Books, films, shows, music and games with their details and links, quotes, reflections, tags, collections, threads, and history, which your statistics are built from.</dd>
           <dt>Not included</dt>
           <dd>The book files themselves, links to book files and your Calibre library, reading positions, bookmarks, reader display settings, and app settings or saved keys. Keep your book files safe separately.</dd>
         </dl>
@@ -393,7 +406,7 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
             try {
               const result = await window.leaflogue.backups.restore();
               if (result) {
-                setMessage(`Restored ${countOf(result.booksRestored, "book")} from ${result.fileName}. ${BACKUP_LEAVES_OUT[0]!.toLocaleUpperCase()}${BACKUP_LEAVES_OUT.slice(1)} aren't in backups, so they stay as they were on this computer.`);
+                setMessage(`Restored ${restoredSummary(result)} from ${result.fileName}. ${BACKUP_LEAVES_OUT[0]!.toLocaleUpperCase()}${BACKUP_LEAVES_OUT.slice(1)} aren't in backups, so they stay as they were on this computer.`);
                 onLibraryReplaced();
               }
             } catch { setError("That backup could not be restored. Your current library was kept."); }
