@@ -9,11 +9,10 @@ test("defines selected words through the real offline bridge and preserves keybo
   const session = await launch(profile);
   const { page } = session;
   await page.getByRole("button", { name: "Set up later" }).click();
-  const trigger = page.getByRole("button", { name: "Offline dictionary", exact: true });
   await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
   await page.getByRole("combobox", { name: "Search books, passages, settings, and commands" }).fill("offline dictionary");
   await page.getByRole("option", { name: /Open offline dictionary/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Offline dictionary" });
+  const dialog = page.getByRole("region", { name: "Dictionary", exact: true });
   const field = dialog.getByRole("textbox", { name: "Word or phrase" });
   await expect(field).toBeFocused();
   await field.fill("serendipity");
@@ -22,9 +21,9 @@ test("defines selected words through the real offline bridge and preserves keybo
   await field.fill("zzzznotaword");
   await field.press("Enter");
   await expect(dialog).toContainText("No entry found");
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Collapse context panel", exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(trigger).toBeFocused();
+  await expect(page.getByRole("button", { name: "Open context panel", exact: true })).toBeFocused();
 
   const bookId = await page.evaluate(async () => {
     const book = await window.leaflogue.library.createBook({ title: "Walden", authors: ["Henry David Thoreau"] });

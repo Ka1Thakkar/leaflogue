@@ -24,6 +24,7 @@ const PATHS = {
   explain: <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8Z" />,
   profile: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></>,
   "sign-out": <path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   edit: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" />,
   "note-paper": <path d="M5 4h14v10l-6 6H5ZM13 20v-6h6" />,

@@ -1,3 +1,4 @@
+import { Icon } from "@leaflogue/ui";
 import { useEffect, useRef, useState } from "react";
 import type { AiChoice, AiConfigurationSummary } from "@leaflogue/contracts";
 import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
@@ -49,7 +50,7 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
     <form className={styles.companionComposer} onSubmit={event => { event.preventDefault(); void send(); }}>
       <label className="sr-only" htmlFor="assistant-draft">Message Assistant</label>
       <textarea id="assistant-draft" rows={2} maxLength={2000} placeholder="Message Assistant…" value={draft} onChange={event => setDraft(event.target.value)} disabled={pending} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-      {pending ? <button type="button" className="ll-button-secondary" onClick={() => { if (active.current) void window.leaflogue.ai.cancel(active.current); }}>Stop</button> : <button className="ll-button" aria-label="Send question" disabled={!ready || !consented || !draft.trim()}><ArrowRight size={16} /></button>}
+      {pending ? <button type="button" className="ll-button-secondary" aria-label="Stop response" title="Stop response" onClick={() => { if (active.current) void window.leaflogue.ai.cancel(active.current).catch(() => undefined); }}><Icon name="stop" size={14} aria-hidden="true" /></button> : <button className="ll-button" aria-label="Send question" disabled={!ready || !consented || !draft.trim()}><ArrowRight size={16} /></button>}
     </form>
     {desktop && summary && choice && <AiChoicePicker compact connections={summary.connections} value={choice} onChange={onChoice} disabled={pending} />}
     <p className={styles.companionFooter}>Temporary chat · <a href={href.settings()}>Manage connections</a></p>

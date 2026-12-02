@@ -7,9 +7,6 @@
 .contextTitle b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The work page already identifies the title in split view. */
 .contextTitle[aria-hidden="true"] { position: absolute; visibility: hidden; pointer-events: none; }
-.tabs { display: flex; flex: 1; gap: 4px; min-width: 0; }
-.tabs button { display: inline-flex; gap: 6px; align-items: center; padding: 8px; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-dim); font: 500 13px var(--ui-font); cursor: pointer; }
-.tabs button[aria-selected="true"] { background: var(--ui-raised); color: var(--ui-text); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
 .body { flex: 1; overflow: auto; padding: 20px; min-height: 0; }
 .body[hidden] { display: none; }
 .title { font: 600 18px var(--ui-font); margin: 0 0 16px; overflow-wrap: anywhere; }
@@ -29,10 +26,21 @@
 }
 @media (max-width: 640px) { .panel { bottom: var(--ui-tabbar-height); height: calc(100dvh - var(--ui-header-height) - var(--ui-tabbar-height)); } }
 
-.tabs button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
-.body[aria-labelledby="context-reader-tab"] { display: flex; flex-direction: column; overflow: hidden; }
-.body[aria-labelledby="context-reader-tab"] > section { flex: 1; min-height: 0; }
+.body[data-context-view="reader"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+.body[data-context-view="reader"] > section { flex: 1; min-height: 0; }
 
-.body[aria-labelledby="context-assistant-tab"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.body[data-context-view="assistant"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 
-.body[aria-labelledby="context-assistant-tab"] > [role="status"], .body[aria-labelledby="context-assistant-tab"] > [role="alert"] { padding: 16px; }
+.body[data-context-view="assistant"] > [role="status"], .body[data-context-view="assistant"] > [role="alert"] { padding: 16px; }
+
+.body[data-context-view="dictionary"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.toolPicker { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.toolsTitle { flex: 1; padding: 8px; font-weight: 500; }
+.chooser { flex: 1; padding: 32px 20px; overflow: auto; display: flex; flex-direction: column; justify-content: center; min-height: 0; }
+.chooser h2 { font: 500 22px var(--ui-font-reading); margin: 0 0 8px; }
+.chooser p { color: var(--ui-dim); font-size: 13px; margin: 0 0 24px; }
+.chooser button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; border-radius: 8px; background: transparent; color: var(--ui-text); padding: 14px 8px; cursor: pointer; }
+.chooser button:hover { background: var(--ui-accent-wash); }
+.chooser button > span:first-of-type { flex: 1; }
+.chooser b { display: block; font-size: 14px; font-weight: 500; }
+.chooser small { display: block; margin-top: 3px; color: var(--ui-dim); line-height: 1.5; }

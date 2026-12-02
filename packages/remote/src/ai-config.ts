@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { isAbsolute } from "node:path";
-import { aiProviderName, DEFAULT_AI_PROVIDERS, isAiProviderId, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
+import { userInfo } from "node:os";
+import { join, isAbsolute } from "node:path";
+import { aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
 import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSaved, AiConnectionSummary, AiProviderOption, AiSettingsInput } from "@leaflogue/contracts";
 import { activeConfigPath, ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, type ConfigFile } from "./config-file";
 
@@ -41,6 +42,8 @@ interface Connection {
   readonly codexConfigDirectory?: string;
   readonly claudeCommand?: string;
   readonly claudeConfigDirectory?: string;
+  readonly agentCommand?: string;
+  readonly agentArgs?: readonly string[];
   readonly consentAcceptedAt?: number;
 }
 
@@ -76,8 +79,10 @@ function stringList(value: unknown, label: string, count: number, length: number
 
 /** A full path to something on this computer, as the reader typed or chose it. */
 function localPath(value: unknown, label: string): string {
-  if (typeof value !== "string" || value.length > 4_096 || value.includes("\0") || !isAbsolute(value)) throw new Error(`${label} must be a full path`);
-  return value;
+  if (typeof value !== "string" || value.length > 4_096 || value.includes("\0")) throw new Error(`${label} must be a full path`);
+  const expanded = value === "~" ? userInfo().homedir : /^~[/\\]/u.test(value) ? join(userInfo().homedir, value.slice(2)) : value;
+  if (!isAbsolute(expanded)) throw new Error(`${label} must be a full path or start with ~/`);
+  return expanded;
 }
 
 function consentRecord(value: unknown): number | undefined {
@@ -129,6 +134,15 @@ function parseLocalCodex(raw: RawConnection): Omit<Connection, "label" | "model"
   };
 }
 
+function parseCustomAgent(raw: RawConnection): Omit<Connection, "label" | "model"> {
+  if (Object.keys(raw).some(key => !["provider", "label", "model", "models", "agentCommand", "agentArgs", "consentAcceptedAt"].includes(key))) throw new Error("AI connection configuration is invalid");
+  const models = stringList(raw.models, "Agent models", 100, 128);
+  if (!models.length || new Set(models).size !== models.length || models.some(model => !isAiModelId(model))) throw new Error("Agent models are invalid");
+  const args = stringList(raw.agentArgs ?? [], "Agent arguments", 64, 4096);
+  if (args.some(arg => arg.includes("\0"))) throw new Error("Agent arguments are invalid");
+  return { provider: CUSTOM_AGENT_PROVIDER_ID, models, defaultModel: models[0]!, capabilities: ["chat"], agentCommand: localPath(raw.agentCommand, "Agent executable"), agentArgs: args, ...(raw.consentAcceptedAt === undefined ? {} : { consentAcceptedAt: consentRecord(raw.consentAcceptedAt) }) };
+}
+
 /** An API provider. A provider with built-in defaults inherits any catalog field the entry leaves out. */
 function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection, "label" | "model"> {
   if (!isAiProviderId(provider)) throw new Error("AI connection configuration is invalid");
@@ -140,7 +154,7 @@ function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection
     ...raw,
   };
   const models = stringList(merged.models, "AI provider models", 100, 200);
-  if (models.length === 0 || new Set(models).size !== models.length) throw new Error("AI provider models are invalid");
+  if (models.length === 0 || new Set(models).size !== models.length || models.some(model => !isAiModelId(model))) throw new Error("AI provider models are invalid");
   if (typeof merged.defaultModel !== "string" || !models.includes(merged.defaultModel)) throw new Error("AI provider default model is invalid");
   if (merged.apiKey !== undefined && (typeof merged.apiKey !== "string" || !merged.apiKey.trim() || merged.apiKey.length > 8_192)) throw new Error("Saved AI API key is invalid");
   if (merged.apiKeyEnv !== undefined && (typeof merged.apiKeyEnv !== "string" || !ENVIRONMENT_NAME.test(merged.apiKeyEnv))) throw new Error("AI key environment variable is invalid");
@@ -164,7 +178,7 @@ function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection
 
 function parseConnection(id: string, raw: RawConnection): Connection {
   if (!CONNECTION_ID.test(id) || typeof raw.provider !== "string") throw new Error("AI connection configuration is invalid");
-  const parsed = raw.provider === LOCAL_CODEX_PROVIDER_ID ? parseLocalCodex(raw) : raw.provider === LOCAL_CLAUDE_PROVIDER_ID ? parseLocalClaude(raw) : parseApiProvider(raw.provider, raw);
+  const parsed = raw.provider === CUSTOM_AGENT_PROVIDER_ID ? parseCustomAgent(raw) : raw.provider === LOCAL_CODEX_PROVIDER_ID ? parseLocalCodex(raw) : raw.provider === LOCAL_CLAUDE_PROVIDER_ID ? parseLocalClaude(raw) : parseApiProvider(raw.provider, raw);
   if (raw.model !== undefined && (typeof raw.model !== "string" || !parsed.models.includes(raw.model))) throw new Error("Selected AI model is unavailable");
   return { ...parsed, label: label(raw.label, raw.provider), ...(typeof raw.model === "string" ? { model: raw.model } : {}) };
 }
@@ -209,7 +223,7 @@ function readAiDocument(path: string, platform: NodeJS.Platform): { document: Co
 // --- summarizing -------------------------------------------------------------
 
 function credential(connection: Connection, environment: NodeJS.ProcessEnv): AiConnectionSummary["credential"] {
-  if (connection.provider === LOCAL_CLAUDE_PROVIDER_ID || connection.provider === LOCAL_CODEX_PROVIDER_ID) return "local";
+  if (connection.provider === CUSTOM_AGENT_PROVIDER_ID || connection.provider === LOCAL_CLAUDE_PROVIDER_ID || connection.provider === LOCAL_CODEX_PROVIDER_ID) return "local";
   if (connection.apiKey) return "saved";
   return connection.apiKeyEnv && environment[connection.apiKeyEnv]?.trim() ? "environment" : "missing";
 }
@@ -220,6 +234,8 @@ function providerOptions(ai: AiDocument): AiProviderOption[] {
   for (const connection of ai.connections.values()) {
     if (!options.has(connection.provider)) options.set(connection.provider, { id: connection.provider, models: connection.models, defaultModel: connection.defaultModel });
   }
+  for (const id of AI_PROVIDER_IDS) if (!options.has(id)) options.set(id, { id, models: [], defaultModel: "" });
+  options.set(CUSTOM_AGENT_PROVIDER_ID, { id: CUSTOM_AGENT_PROVIDER_ID, models: ["default"], defaultModel: "default" });
   return [...options.values()];
 }
 
@@ -231,6 +247,7 @@ function summarize(ai: AiDocument, environment: NodeJS.ProcessEnv): AiConfigurat
     models: connection.models,
     defaultModel: connection.defaultModel,
     selectedModel: connection.model ?? connection.defaultModel,
+    ...(connection.agentCommand ? { agentCommand: connection.agentCommand, agentArgs: connection.agentArgs ?? [] } : {}),
     ...(connection.endpoint ? { endpoint: connection.endpoint } : {}),
     capabilities: connection.capabilities,
     credential: credential(connection, environment),
@@ -293,14 +310,18 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
     const existing = input.id === undefined ? undefined : ai.connections.get(input.id);
     if (input.id !== undefined && (!existing || existing.provider !== input.provider)) throw new Error("That AI connection is unavailable");
     // A new connection copies its provider's catalog from a connection that already has it.
-    const template = existing ?? [...ai.connections.values()].find(({ provider }) => provider === input.provider);
+    const template = existing ?? [...ai.connections.values()].find(({ provider }) => provider === input.provider)
+      ?? (isAiProviderId(input.provider) ? { models: [], defaultModel: "", capabilities: ["chat"] } : input.provider === CUSTOM_AGENT_PROVIDER_ID ? { models: ["default"], defaultModel: "default", capabilities: ["chat"] } : undefined);
     if (!template) throw new Error("Selected AI provider is unavailable");
-    if (!template.models.includes(input.model)) throw new Error("Selected AI model is unavailable");
+    if (!(input.models ?? template.models).includes(input.model)) throw new Error("Selected AI model is unavailable");
     connectionId = input.id ?? newConnectionId(input.provider);
-    const local = input.provider === LOCAL_CLAUDE_PROVIDER_ID || input.provider === LOCAL_CODEX_PROVIDER_ID;
+    const custom = input.provider === CUSTOM_AGENT_PROVIDER_ID;
+    const local = custom || input.provider === LOCAL_CLAUDE_PROVIDER_ID || input.provider === LOCAL_CODEX_PROVIDER_ID;
     if (local && (input.apiKey !== undefined || input.clearSavedApiKey)) throw new Error(`${aiProviderName(input.provider)} does not use an API key`);
     if (input.provider !== LOCAL_CLAUDE_PROVIDER_ID && (input.claudeCommand !== undefined || input.claudeConfigDirectory !== undefined)) throw new Error("Only Claude subscription has a location");
     if (input.provider !== LOCAL_CODEX_PROVIDER_ID && (input.codexCommand !== undefined || input.codexConfigDirectory !== undefined)) throw new Error("Only Codex subscription has a Codex location");
+    if (!custom && (input.agentCommand !== undefined || input.agentArgs !== undefined)) throw new Error("Only custom agents have an executable and arguments");
+    if (local && !custom && (input.models !== undefined || input.endpoint !== undefined)) throw new Error("Subscription models are supplied by Leaflogue");
     if (input.apiKey !== undefined && input.clearSavedApiKey) throw new Error("Choose either a replacement key or key removal");
     const apiKey = input.apiKey?.trim();
     if (input.apiKey !== undefined && (!apiKey || apiKey.length > 8_192)) throw new Error("AI API key is invalid");
@@ -311,9 +332,19 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
           provider: input.provider,
           ...(!local && !PROVIDER_DEFAULTS[input.provider] ? {
             models: [...template.models], defaultModel: template.defaultModel, capabilities: [...template.capabilities],
-            ...(template.endpoint ? { endpoint: template.endpoint } : {}),
+            ...("endpoint" in template && template.endpoint ? { endpoint: template.endpoint } : {}),
           } : {}),
         };
+    if (input.models !== undefined) {
+      stored.models = [...input.models];
+      if (!custom) stored.defaultModel = input.models.includes(template.defaultModel) ? template.defaultModel : input.model;
+    }
+    if (input.endpoint !== undefined) stored.endpoint = input.endpoint;
+    if (!local && isAiProviderId(input.provider) && !stored.apiKeyEnv && !PROVIDER_DEFAULTS[input.provider]) stored.apiKeyEnv = AI_PROVIDER_KEY_VARIABLES[input.provider];
+    if (custom) {
+      if (input.agentCommand !== undefined) stored.agentCommand = localPath(input.agentCommand, "Agent executable");
+      if (input.agentArgs !== undefined) stored.agentArgs = [...input.agentArgs];
+    }
     stored.label = label(input.label, input.provider);
     stored.model = input.model;
     if (apiKey) stored.apiKey = apiKey;
@@ -371,6 +402,9 @@ export function loadAiRuntime(options: ConfigLocation, choice?: AiChoice): AiRun
   // Defence in depth: nothing leaves this process through a connection whose
   // terms the reader has not explicitly accepted.
   if (connection.consentAcceptedAt === undefined) throw new Error("That AI connection has not been accepted yet");
+  if (connection.provider === CUSTOM_AGENT_PROVIDER_ID) {
+    return { id: CUSTOM_AGENT_PROVIDER_ID, model, command: connection.agentCommand!, args: connection.agentArgs ?? [] };
+  }
   if (connection.provider === LOCAL_CODEX_PROVIDER_ID) {
     return { id: LOCAL_CODEX_PROVIDER_ID, model,
       ...(connection.codexCommand ? { command: connection.codexCommand } : {}),

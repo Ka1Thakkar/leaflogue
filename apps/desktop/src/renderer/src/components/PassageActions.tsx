@@ -1,3 +1,4 @@
+import { Icon } from "@leaflogue/ui";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiChoice, AiConnectionSummary, AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
@@ -315,7 +316,7 @@ export function ExplainPassage({ highlight, selection, onChoiceChange }: { reado
         <label className="sr-only" htmlFor={`ai-question-${highlight.id}`}>Ask about this passage</label>
         <textarea id={`ai-question-${highlight.id}`} name="question" rows={2} maxLength={2000} disabled={pending || !disclosure.consented} placeholder="Ask a follow-up…"
           onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-        <button className="ll-button" disabled={pending} aria-label="Send question"><ArrowRight size={16} aria-hidden="true" /></button>
+        <button className="ll-button" type={pending ? "button" : "submit"} aria-label={pending ? "Stop response" : "Send question"} title={pending ? "Stop response" : "Send question"} onClick={pending ? () => { if (request.current) void window.leaflogue.ai.cancel(request.current).catch(() => undefined); } : undefined}>{pending ? <Icon name="stop" size={14} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}</button>
       </form>
       {picker}
       <p className={styles.companionFooter}>Temporary chat · Check answers against the source</p>

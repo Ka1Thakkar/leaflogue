@@ -1,5 +1,5 @@
 import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
-import { chatRequest, MAX_COMPANION_HISTORY } from "@leaflogue/ai";
+import { chatRequest, isAiModelId, MAX_COMPANION_HISTORY } from "@leaflogue/ai";
 import type { AiChatRequest, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
@@ -271,10 +271,15 @@ export function validateAiConnection(value: unknown): AiConnectionInput {
   // A location is a path or null (find it / use the default); the config checks it is a full path.
   const location = (item: unknown) => item === undefined || item === null || (typeof item === "string" && item.length > 0 && item.length <= 4_096);
   if (!plainObject(value) ||
-      !onlyKeys(value, ["id", "provider", "label", "model", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory", "codexCommand", "codexConfigDirectory"]) ||
+      !onlyKeys(value, ["id", "provider", "label", "model", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory", "codexCommand", "codexConfigDirectory", "models", "endpoint", "agentCommand", "agentArgs"]) ||
       (value.id !== undefined && !aiId(value.id)) || !aiId(value.provider) || !aiModel(value.model) ||
       typeof value.label !== "string" || value.label.length > 60 ||
       !location(value.claudeCommand) || !location(value.claudeConfigDirectory) ||
+      !location(value.agentCommand) ||
+      (value.agentCommand === null) ||
+      (value.endpoint !== undefined && (typeof value.endpoint !== "string" || value.endpoint.length > 2048)) ||
+      (value.models !== undefined && (!Array.isArray(value.models) || value.models.length === 0 || value.models.length > 100 || !value.models.every(isAiModelId))) ||
+      (value.agentArgs !== undefined && (!Array.isArray(value.agentArgs) || value.agentArgs.length > 64 || !value.agentArgs.every(arg => typeof arg === "string" && arg.length > 0 && arg.length <= 4096 && !arg.includes("\0")))) ||
       !location(value.codexCommand) || !location(value.codexConfigDirectory) ||
       (value.apiKey !== undefined && (typeof value.apiKey !== "string" || !value.apiKey.trim() || value.apiKey.length > 8_192)) ||
       (value.clearSavedApiKey !== undefined && typeof value.clearSavedApiKey !== "boolean") ||
@@ -286,6 +291,10 @@ export function validateAiConnection(value: unknown): AiConnectionInput {
     provider: value.provider,
     label: value.label,
     model: value.model,
+    ...(Array.isArray(value.models) ? { models: value.models as string[] } : {}),
+    ...(typeof value.endpoint === "string" ? { endpoint: value.endpoint } : {}),
+    ...(typeof value.agentCommand === "string" ? { agentCommand: value.agentCommand } : {}),
+    ...(Array.isArray(value.agentArgs) ? { agentArgs: value.agentArgs as string[] } : {}),
     ...(typeof value.apiKey === "string" ? { apiKey: value.apiKey } : {}),
     ...(typeof value.clearSavedApiKey === "boolean" ? { clearSavedApiKey: value.clearSavedApiKey } : {}),
     ...(value.codexCommand !== undefined ? { codexCommand: value.codexCommand as string | null } : {}),

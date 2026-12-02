@@ -208,9 +208,13 @@ describe("main-process IPC security", () => {
       .toEqual({ id: "openai", provider: "openai", label: "Work", model: "claude-model", apiKey: "  transient-key  " });
     expect(validateAiConnection({ provider: "claude-local", label: "Personal", model: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null }))
       .toEqual({ provider: "claude-local", label: "Personal", model: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null });
+    expect(validateAiConnection({ provider: "custom-agent", label: "Mine", model: "small", models: ["small"], agentCommand: "~/.local/bin/agent", agentArgs: ["--once"] })).toMatchObject({ agentCommand: "~/.local/bin/agent", agentArgs: ["--once"] });
     for (const invalid of [
       null,
       {},
+      { provider: "custom-agent", label: "P", model: "default", agentArgs: [1] },
+      { provider: "custom-agent", label: "P", model: "default", models: ["bad model"] },
+      { provider: "custom-agent", label: "P", model: "default", agentArgs: ["nul\0byte"] },
       { provider: "claude-local", label: "P", model: "default", claudeCommand: 7 },
       { provider: "claude-local", label: "P", model: "default", claudeConfigDirectory: "x".repeat(4_097) },
       { provider: "openai", label: "x".repeat(61), model: "m" },

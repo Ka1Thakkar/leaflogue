@@ -353,16 +353,16 @@ changed but not removed: `gemini`, `claude-local` and `codex-local`.
 
 `claude-local` (**Claude subscription**, desktop only) runs the reader's own,
 unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
-it accepts only `label`, `model` (an offered explicit version or a CLI alias), `claudeCommand` (a full path, when Claude Code is not in a
-usual place) and `claudeConfigDirectory` (a full path, passed as
+it accepts only `label`, `model` (an offered explicit version or a CLI alias), `claudeCommand` (an executable path accepting `~/`, when Claude Code is not in a
+usual place) and `claudeConfigDirectory` (a folder path accepting `~/`, passed as
 `CLAUDE_CONFIG_DIR`). Leaflogue never handles the Claude sign-in. Each call runs
 with no tools, safe mode (no plugins, hooks, skills or MCP servers), no saved
 session, one turn at low effort, from an empty temporary folder, with a trimmed
 environment that drops API keys, and with the prompt on standard input.
 
 `codex-local` (**Codex subscription**, desktop only) uses the installed Codex CLI
-signed in with ChatGPT. It accepts `label`, an offered `model`, `codexCommand` (optional full executable path), and
-`codexConfigDirectory` (optional full path, passed as `CODEX_HOME`). Leave the
+signed in with ChatGPT. It accepts `label`, an offered `model`, `codexCommand` (optional executable path accepting `~/`), and
+`codexConfigDirectory` (optional path accepting `~/`, passed as `CODEX_HOME`). Leave the
 folder blank to use the OS user's `~/.codex`, or add separate named connections
 for personal and work folders. Sign in to the chosen folder with
 `CODEX_HOME=/full/path/to/folder codex login` before using it. No API key is used.
@@ -370,6 +370,47 @@ Requests run in an empty temporary directory with user configuration and rules
 ignored, shell, apps, browser, computer use, and multi-agent tools disabled,
 read-only permissions, and ephemeral sessions. Both subscription adapters reuse
 the same bounded, cancellable process runner.
+
+Settings → Optional AI → Add connection offers both subscription connections and
+API-key connections (OpenAI, Anthropic, Gemini, Mistral, xAI, DeepSeek and
+OpenAI-compatible services). A provider does not need to be declared in the config
+first. For API connections, enter the exact available model IDs, one per line;
+OpenAI-compatible services also need their base endpoint. Keep multiple named
+connections for different keys or accounts. Choose the active connection and model
+from the Assistant composer. Keys remain in the protected config and are never
+returned to the renderer. Changing connection parameters does not accept its
+first-use disclosure automatically.
+
+Folder and executable fields accept `~` and `~/…`; Leaflogue expands these using
+the operating-system account's home, even when a preview overrides `HOME`. Blank
+subscription fields retain automatic executable discovery and the default
+`~/.claude` or `~/.codex` account. Other relative paths remain ambiguous and are
+rejected.
+
+### Custom local agents (desktop)
+
+Choose **Custom local agent**, name the connection, enter its executable
+(e.g. `~/.local/bin/leaflogue-agent`), and list its models. Arguments are optional,
+one literal argument per line. There is no shell interpolation.
+
+The executable must read a single JSON object from stdin:
+
+```json
+{"version":1,"system":"Leaflogue task instructions","prompt":"The selected material and question","model":"your-selected-model"}
+```
+
+It writes only its answer as plain text on stdout, then exits successfully. Put
+logs on stderr. An existing agent with another protocol needs a wrapper that
+translates this object to its own API or CLI. Leaflogue reuses the subscription
+process runner for cancellation, timeout and output limits, and starts the program
+in an empty temporary directory without inherited API-key environment variables.
+The program is user-trusted and runs with the user's permissions: Leaflogue cannot
+disable tools in an arbitrary custom executable. Its own credentials can be
+managed by the wrapper or the local agent.
+
+General chat is instructed to stay on books, films, shows, music, games, articles,
+their creators and language from those works. This is a soft product guardrail,
+not a guarantee that an external model or custom program follows the scope.
 
 Google Gemini is offered without any catalog in the config, so a free Google AI
 Studio key works out of the box. Its default models are the current free-tier

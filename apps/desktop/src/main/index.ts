@@ -1,6 +1,7 @@
+import { runCustomAgent } from "./custom-agent";
 import { chatRequest } from "@leaflogue/ai";
 import { runLocalCodex } from "./local-codex";
-import { aiProviderName, isLocalCodexRuntime, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
+import { aiProviderName, isCustomAgentRuntime, isLocalCodexRuntime, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
@@ -2008,6 +2009,9 @@ interface ExplainTarget {
  * provider over HTTPS, or a signed-in Claude Code or Codex subscription CLI.
  */
 async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
+  if (isCustomAgentRuntime(provider)) {
+    return { provider: provider.id, model: provider.model, text: await runCustomAgent(provider, { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) }) };
+  }
   if (isLocalCodexRuntime(provider)) {
     const text = await runLocalCodex(provider, { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) });
     return { provider: provider.id, model: provider.model, text };

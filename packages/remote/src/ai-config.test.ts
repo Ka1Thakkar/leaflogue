@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, summarizeAiConfig, writeAiSettings } from "./ai-config";
@@ -38,6 +38,8 @@ const OPTIONS = [
   { id: "gemini", models: GEMINI.models, defaultModel: GEMINI.defaultModel },
   { id: "claude-local", models: LOCAL_CLAUDE.models, defaultModel: "default" },
   { id: "codex-local", models: LOCAL_CODEX.models, defaultModel: "default" },
+  ...["openai", "anthropic", "mistral", "xai", "deepseek", "openai-compatible"].map(id => ({ id, models: [], defaultModel: "" })),
+  { id: "custom-agent", models: ["default"], defaultModel: "default" },
 ];
 
 /** A protected config file holding `contents`, removed afterwards. */
@@ -58,6 +60,39 @@ const runtime = (path: string, environment: NodeJS.ProcessEnv = {}, choice?: { c
   loadAiRuntime({ defaultConfigPath: path, environment, platform: "linux" }, choice);
 
 describe("desktop AI connections", () => {
+  it.each(["claude-local", "codex-local"])("expands home shortcuts for %s using the OS home, not preview HOME", provider => {
+    withConfig({ version: 1 }, path => {
+      const prefix = provider === "claude-local" ? "claude" : "codex";
+      const saved = saveAiConnection(path, { provider, label: "Personal", model: "default", [prefix + "ConfigDirectory"]: `~/.${prefix}_personal`, [prefix + "Command"]: `~/.local/bin/${prefix}` }, { HOME: "/preview/not-the-user" });
+      expect(saved.summary.connections.find(({ id }) => id === saved.connectionId)).toMatchObject({ [prefix + "ConfigDirectory"]: join(userInfo().homedir, `.${prefix}_personal`), [prefix + "Command"]: join(userInfo().homedir, ".local/bin", prefix) });
+    });
+  });
+
+  it.each(["anthropic", "openai", "mistral", "openai-compatible"])("adds %s through settings without a preconfigured catalog", provider => {
+    withConfig({ version: 1 }, path => {
+      const saved = saveAiConnection(path, { provider, label: "Personal API", model: "small-v1", models: ["small-v1", "large-v1"], apiKey: "private-key", ...(provider === "openai-compatible" ? { endpoint: "http://localhost:1234/v1" } : {}) }, {});
+      expect(JSON.stringify(saved.summary)).not.toContain("private-key");
+      expect(saved.summary.connections.find(({ id }) => id === saved.connectionId)).toMatchObject({ models: ["small-v1", "large-v1"], credential: "saved" });
+      writeAiSettings(path, { enabled: true, selectedConnection: saved.connectionId }, {});
+      acceptAiConnectionTerms(path, saved.connectionId, {}, 1);
+      expect(runtime(path)).toMatchObject({ id: provider, model: "small-v1", apiKey: "private-key" });
+    });
+  });
+
+  it("stores a custom agent with explicit models and literal arguments, requiring consent", () => {
+    withConfig({ version: 1 }, path => {
+      const saved = saveAiConnection(path, { provider: "custom-agent", label: "My local model", model: "tiny", models: ["tiny", "large"], agentCommand: "~/.local/bin/wrapper", agentArgs: ["--mode", "$(do-not-execute)"] }, {});
+      writeAiSettings(path, { enabled: true, selectedConnection: saved.connectionId }, {});
+      expect(() => runtime(path)).toThrow(/not been accepted/);
+      acceptAiConnectionTerms(path, saved.connectionId, {}, 1);
+      expect(runtime(path)).toEqual({ id: "custom-agent", model: "tiny", command: join(userInfo().homedir, ".local/bin/wrapper"), args: ["--mode", "$(do-not-execute)"] });
+      const before = readFileSync(path, "utf8");
+      expect(() => saveAiConnection(path, { provider: "custom-agent", label: "Bad", model: "tiny", models: ["tiny"], agentCommand: "relative" }, {})).toThrow(/full path/);
+      expect(() => saveAiConnection(path, { provider: "custom-agent", label: "Bad", model: "tiny", models: ["tiny"], agentCommand: "/bin/tool", apiKey: "secret" }, {})).toThrow(/does not use/);
+      expect(readFileSync(path, "utf8")).toBe(before);
+    });
+  });
+
   it("keeps personal Codex authentication local and requires consent before using it", () => {
     withConfig({ version: 1 }, (path) => {
       const { connectionId } = saveAiConnection(path, { provider: "codex-local", label: "Personal", model: "default", codexCommand: "/usr/local/bin/codex", codexConfigDirectory: "/Users/reader/.codex_personal" }, {});
@@ -219,7 +254,7 @@ describe("desktop AI connections", () => {
       expect(work.summary.connections.find(({ id }) => id === work.connectionId)).toMatchObject({
         provider: "openai", label: "Work", models: ["model-a", "model-b"], selectedModel: "model-b", credential: "saved", capabilities: ["chat"],
       });
-      expect(() => saveAiConnection(path, { provider: "mistral", label: "M", model: "x" }, {})).toThrow(/provider is unavailable/);
+      expect(() => saveAiConnection(path, { provider: "mistral", label: "M", model: "x" }, {})).toThrow(/model is unavailable/);
     });
   });
 

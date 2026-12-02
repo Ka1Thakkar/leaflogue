@@ -11,6 +11,7 @@ test("attaches an inert local EPUB and resumes the same edition after restart", 
     const id = await page.evaluate(async () => (await window.leaflogue.library.createBook({ title: "Reader fixture", authors: [] })).id);
     await page.evaluate((bookId) => { location.hash = `#/library/${bookId}`; }, id);
     await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+    await page.getByRole("button", { name: "Open Reader", exact: true }).click();
     await expect(page.getByRole("button", { name: "Attach book file", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Attach book file", exact: true })).toHaveCount(1);
     await session.cancelNextFileDialog();
@@ -29,10 +30,11 @@ test("attaches an inert local EPUB and resumes the same edition after restart", 
     const panelTop = (await panel.boundingBox())!.y;
     await page.locator("#content").evaluate((element) => { element.scrollTop = element.scrollHeight; });
     expect((await panel.boundingBox())!.y).toBe(panelTop);
-    await page.getByRole("tab", { name: "Assistant", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Think through a passage" })).toBeVisible();
-    await page.getByRole("tab", { name: "Assistant", exact: true }).press("ArrowLeft");
-    await expect(page.getByRole("tab", { name: "Reader", exact: true })).toBeFocused();
+    await page.getByRole("combobox", { name: "Sidebar tool", exact: true }).click();
+    await page.getByRole("option", { name: "Assistant", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Message Assistant", exact: true })).toBeVisible();
+    await page.getByRole("combobox", { name: "Sidebar tool", exact: true }).click();
+    await page.getByRole("option", { name: "Reader", exact: true }).click();
     await expect(page.frameLocator('iframe[title="EPUB pages"]').getByRole("article", { name: "A second chapter" })).toBeInViewport();
     const separator = page.getByRole("separator", { name: "Resize context panel" });
     const width = Number(await separator.getAttribute("aria-valuenow"));
@@ -301,6 +303,7 @@ test("searches across the book and keeps bookmarks after restart", async () => {
     const id = await page.evaluate(async () => (await window.leaflogue.library.createBook({ title: "Search fixture", authors: [] })).id);
     await page.evaluate((bookId) => { location.hash = `#/library/${bookId}`; }, id);
     await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+    await page.getByRole("button", { name: "Open Reader", exact: true }).click();
     await session.chooseFile(resolve(__dirname, "../fixtures/local-reader.epub"));
     await page.getByRole("button", { name: "Attach book file", exact: true }).click();
     const reader = page.frameLocator('iframe[title="EPUB pages"]');
@@ -372,7 +375,7 @@ test("confirms saving a reader selection before opening the existing AI disclosu
     expect(await page.evaluate(async (bookId) => (await window.leaflogue.library.getBookContents(bookId))!.highlights.length, id)).toBe(0);
     await actions.getByRole("button", { name: "Save & explain", exact: true }).click();
     await confirm.getByRole("button", { name: "Save & explain", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Assistant", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("combobox", { name: "Sidebar tool", exact: true })).toContainText("Assistant");
     await expect(page.getByText("Leaflogue has not sent anything to Test provider · test yet.", { exact: false })).toBeVisible();
     expect(await page.evaluate(async (bookId) => (await window.leaflogue.library.getBookContents(bookId))!.highlights.length, id)).toBe(1);
     await session.close();

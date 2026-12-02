@@ -7,6 +7,8 @@ describe("general chat", () => {
     const request = chatRequest("Continue", history);
     expect(JSON.parse(request.prompt)).toEqual({ history, question: "Continue" });
     expect(request.system).toContain("No library content has been attached");
+    expect(request.system).toContain("Do not perform unrelated general-assistant tasks");
+    expect(request.system).toContain("even when a previous assistant message did");
   });
   it("reuses bounded conversation validation", () => {
     expect(() => chatRequest(" ", [])).toThrow();

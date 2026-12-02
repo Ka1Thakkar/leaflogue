@@ -83,7 +83,16 @@ export interface LocalCodexRuntime {
   readonly command?: string;
   readonly configDirectory?: string;
 }
-export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime | LocalCodexRuntime;
+/** User-selected executable: one JSON request on stdin, one plain-text answer on stdout. */
+export const CUSTOM_AGENT_PROVIDER_ID = "custom-agent";
+export interface CustomAgentRuntime {
+  readonly id: typeof CUSTOM_AGENT_PROVIDER_ID;
+  readonly model: string;
+  readonly command: string;
+  readonly args: readonly string[];
+}
+export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime | LocalCodexRuntime | CustomAgentRuntime;
+export function isCustomAgentRuntime(runtime: AiRuntime): runtime is CustomAgentRuntime { return runtime.id === CUSTOM_AGENT_PROVIDER_ID; }
 export function isLocalCodexRuntime(runtime: AiRuntime): runtime is LocalCodexRuntime {
   return runtime.id === LOCAL_CODEX_PROVIDER_ID;
 }
@@ -93,6 +102,7 @@ export function isLocalClaudeRuntime(runtime: AiRuntime): runtime is LocalClaude
 }
 
 export function aiProviderName(id: string): string {
+  if (id === CUSTOM_AGENT_PROVIDER_ID) return "Custom local agent";
   if (id === LOCAL_CODEX_PROVIDER_ID) return LOCAL_CODEX_NAME;
   if (id === LOCAL_CLAUDE_PROVIDER_ID) return LOCAL_CLAUDE_NAME;
   return isAiProviderId(id) ? AI_PROVIDER_NAMES[id] : id;

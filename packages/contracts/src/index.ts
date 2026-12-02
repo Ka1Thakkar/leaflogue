@@ -1862,7 +1862,7 @@ export interface AiConnectionSummary {
   readonly selectedModel: string;
   readonly endpoint?: string;
   readonly capabilities: readonly string[];
-  /** "local" uses a signed-in subscription CLI instead of an API key. */
+  /** "local" uses a subscription CLI or a user-defined executable instead of an API key. */
   readonly credential: "saved" | "environment" | "missing" | "local";
   /** Whether the reader has accepted what this connection receives. */
   readonly consented: boolean;
@@ -1876,6 +1876,9 @@ export interface AiConnectionSummary {
   readonly claudeCommand?: string;
   /** The reader's Claude folder when it is not the default (CLAUDE_CONFIG_DIR). */
   readonly claudeConfigDirectory?: string;
+  /** Custom local agent: executable and literal arguments; no shell expansion. */
+  readonly agentCommand?: string;
+  readonly agentArgs?: readonly string[];
 }
 
 /** A provider a new connection can be made with, and its models. */
@@ -1979,13 +1982,18 @@ export interface AiConnectionInput {
   readonly model: string;
   readonly apiKey?: string;
   readonly clearSavedApiKey?: boolean;
-  /** Codex subscription: full executable path, or null to find it automatically. */
+  /** Explicit catalog for API connections and custom local agents. */
+  readonly models?: readonly string[];
+  readonly endpoint?: string;
+  readonly agentCommand?: string;
+  readonly agentArgs?: readonly string[];
+  /** Codex subscription: executable path (accepts ~/), or null to find it automatically. */
   readonly codexCommand?: string | null;
-  /** Codex subscription: full account folder path, or null for ~/.codex. */
+  /** Codex subscription: account folder path (accepts ~/), or null for ~/.codex. */
   readonly codexConfigDirectory?: string | null;
-  /** Claude subscription: full executable path, or null to find it automatically. */
+  /** Claude subscription: executable path (accepts ~/), or null to find it automatically. */
   readonly claudeCommand?: string | null;
-  /** Claude subscription: a full path to the Claude folder, or null for Claude Code's default. */
+  /** Claude subscription: a path to the Claude folder (accepts ~/), or null for Claude Code's default. */
   readonly claudeConfigDirectory?: string | null;
 }
 

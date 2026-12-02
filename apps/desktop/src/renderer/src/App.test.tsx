@@ -85,6 +85,20 @@ async function type(input: HTMLInputElement | null | undefined, value: string): 
   });
 }
 
+async function typeArea(label: string, value: string): Promise<void> {
+  const input = document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+  });
+}
+
+async function selectSidebar(tool: "reader" | "assistant" | "dictionary"): Promise<void> {
+  const picker = labelledSelect("Sidebar tool");
+  if (picker) await choose(picker, tool);
+  else await click([...document.querySelectorAll<HTMLElement>("[data-tool-choice]")].find(item => item.textContent?.startsWith(tool === "reader" ? "Reader" : tool === "assistant" ? "Assistant" : "Dictionary")));
+}
+
 async function choose(select: HTMLElement | null | undefined, value: string): Promise<void> {
   if (!select) throw new Error("Select is missing");
   await act(async () => {
@@ -640,6 +654,46 @@ describe("settings", () => {
     });
     expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("Personal · Claude subscription");
     expect(button("Remove")).toBeDefined();
+  });
+
+  it.each(["openai", "custom-agent"])("configures %s from Settings and leaves per-chat model selection in the sidebar", async provider => {
+    const summary = { enabled: false, connections: [geminiConnection], providers: [{ id: provider, models: [], defaultModel: "" }] };
+    const saveConnection = vi.fn().mockResolvedValue({ connectionId: "saved", summary });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), saveConnection } });
+    await render("#/settings"); await click(button("Add connection"));
+    await type(document.querySelector('input[aria-label="Connection name"]'), "Personal");
+    await typeArea("Available models", "small-v1\nlarge-v1");
+    if (provider === "custom-agent") {
+      expect(document.querySelector('input[aria-label="AI API key"]')).toBeNull();
+      await type(document.querySelector('input[aria-label="Agent executable"]'), "~/.local/bin/my-wrapper");
+      await typeArea("Agent arguments", "--serve-once\nmy model");
+    } else await type(document.querySelector('input[aria-label="AI API key"]'), "private-key");
+    expect(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Available models"]')?.value).toBe("small-v1\nlarge-v1");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Connection name"]')?.value).toBe("Personal");
+    const form = document.querySelector('form[aria-label="Add AI connection"]')!;
+    expect(button("Save connection", form)?.disabled).toBe(false);
+    await click(button("Save connection", form));
+    expect(saveConnection).toHaveBeenCalledWith({ provider, label: "Personal", model: "small-v1", models: ["small-v1", "large-v1"], ...(provider === "custom-agent" ? { agentCommand: "~/.local/bin/my-wrapper", agentArgs: ["--serve-once", "my model"] } : { apiKey: "private-key" }) });
+    expect(labelledSelect("AI model")).toBeUndefined();
+  });
+
+  it("keeps dictionary meanings and recent lookups when switching tools", async () => {
+    const lookupWord = vi.fn(async (word: string) => ({ word, definitions: [{ partOfSpeech: "noun" as const, definition: `Meaning of ${word}`, synonyms: ["shelter"] }] }));
+    override({ system: { lookupWord } }); await render();
+    await click(document.querySelector('button[aria-label="Open context panel"]'));
+    expect(document.querySelector('#reading-context')?.textContent).toContain("Open a tool");
+    await selectSidebar("dictionary");
+    await type(document.querySelector('#dictionary-word'), "haven");
+    await click(button("Define", document.querySelector('#context-dictionary')!));
+    expect(lookupWord).toHaveBeenLastCalledWith("haven");
+    expect(document.querySelector('#context-dictionary')?.textContent).toContain("Meaning of haven");
+    await click(button("shelter", document.querySelector('#context-dictionary')!));
+    expect(lookupWord).toHaveBeenLastCalledWith("shelter");
+    await selectSidebar("assistant"); await selectSidebar("dictionary");
+    expect(document.querySelector('#context-dictionary')?.textContent).toContain("Meaning of shelter");
+    expect(document.querySelector('[aria-label="Recent lookups"]')?.textContent).toContain("haven");
+    await act(async () => { window.dispatchEvent(new CustomEvent("leaflogue:reader-define", { detail: "respite" })); await tick(); await tick(); });
+    expect(lookupWord).toHaveBeenLastCalledWith("respite");
   });
 
   it("adds a personal Codex subscription without an API key", async () => {
@@ -1905,12 +1959,12 @@ describe("work page", () => {
     expect(document.body.textContent).toContain("Statistics count books for now.");
   });
 
-  it("opens the side panel on its assistant on a film's page, and says books open in the reader", async () => {
+  it("opens the tool chooser on a film's page, and says books open in the reader", async () => {
     installWork();
     await render(`#/works/${filmId}`);
     await click(button("Open context panel"));
-    expect(document.querySelector("#context-assistant-tab")?.getAttribute("aria-selected")).toBe("true");
-    await click(document.querySelector<HTMLElement>("#context-reader-tab"));
+    expect(document.querySelector("#reading-context")?.textContent).toContain("Open a tool");
+    await selectSidebar("reader");
     expect(document.querySelector("#context-reader")?.textContent).toContain("Films, shows, music and games have no reader");
   });
 
@@ -2327,7 +2381,7 @@ describe("explaining a passage with AI", () => {
   it("uses a provider icon while offering exact model names and preserving the wire ID", async () => {
     const connection = { ...enabledAi.connections[0]!, id: "claude-personal", provider: "claude-local", label: "Personal", models: ["claude-opus-5-5", "claude-haiku-4-5-20251001"], selectedModel: "claude-opus-5-5", consented: true };
     override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, selectedConnection: connection.id, connections: [connection] }) } });
-    await render("#/highlights"); await click(button("Open context panel")); await click(document.querySelector("#context-assistant-tab"));
+    await render("#/highlights"); await click(button("Open context panel")); await selectSidebar("assistant");
     const picker = labelledSelect("AI connection")!;
     expect(picker.querySelector("[data-provider-icon='claude-local']")).not.toBeNull();
     expect(picker.textContent).not.toContain("Personal");
@@ -2345,7 +2399,7 @@ describe("explaining a passage with AI", () => {
     override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, connections: [connection] }), chat, describeExplainTask } });
     await render("#/highlights");
     await click(button("Open context panel"));
-    await click(document.querySelector("#context-assistant-tab"));
+    await selectSidebar("assistant");
     expect(document.querySelector("#assistant-draft")).not.toBeNull();
     expect(describeExplainTask).not.toHaveBeenCalled();
     await choose(labelledSelect("AI model"), "model-b");
@@ -2368,7 +2422,7 @@ describe("explaining a passage with AI", () => {
     const acceptTerms = vi.fn().mockResolvedValue(undefined);
     override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, selectedConnection: "personal", connections: [personal, work] }), acceptTerms } });
     await render("#/highlights");
-    await click(button("Open context panel")); await click(document.querySelector("#context-assistant-tab"));
+    await click(button("Open context panel")); await selectSidebar("assistant");
     await choose(labelledSelect("AI connection"), "work");
     expect(button("Use Work")).toBeDefined();
     await click(button("Use Work"));
@@ -2414,7 +2468,7 @@ describe("explaining a passage with AI", () => {
     override({ ai: { describe } });
     await render("#/highlights");
     await click(button("Open context panel"));
-    await click(document.querySelector("#context-assistant-tab"));
+    await selectSidebar("assistant");
     expect(button("Enable AI")).toBeDefined();
     describe.mockResolvedValue(enabledAi);
     await act(async () => { window.dispatchEvent(new Event("leaflogue:ai-saved")); await tick(); });
@@ -2499,8 +2553,8 @@ describe("explaining a passage with AI", () => {
     }));
     expect(dialog.textContent).toContain("What do the tides mean?");
     expect(dialog.textContent).toContain("The tides stand for memory.");
-    await click(document.querySelector("#context-reader-tab"));
-    await click(document.querySelector("#context-assistant-tab"));
+    await selectSidebar("reader");
+    await selectSidebar("assistant");
     expect(dialog.textContent).toContain("The tides stand for memory.");
     expect(explainPassage).toHaveBeenCalledTimes(2);
   });
@@ -3463,7 +3517,7 @@ describe("command palette", () => {
     await type(">explain");
     expect(titles()).toContain("Explain this passage");
     await press("Enter");
-    expect(document.querySelector("#context-assistant-tab")?.getAttribute("aria-selected")).toBe("true");
+    expect(labelledSelect("Sidebar tool")?.textContent).toContain("Assistant");
     expect(document.querySelector("#reading-context")?.hasAttribute("hidden")).toBe(false);
   });
 

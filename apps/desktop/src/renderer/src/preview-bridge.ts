@@ -187,6 +187,7 @@ export function installPreviewBridge(): void {
     value: Object.freeze({
       ...(["epub", "article"].includes(new URLSearchParams(window.location.search).get("reader") ?? "") ? { reader: previewReader(new URLSearchParams(window.location.search).get("reader") === "article" ? "article" : "epub") } : {}),
       system: Object.freeze({
+        lookupWord: async (word: string) => ({ word: word.toLocaleLowerCase(), definitions: word.toLocaleLowerCase() === "unknownword" ? [] : [{ partOfSpeech: "noun", definition: "A place that provides protection from danger or bad weather.", synonyms: ["refuge", "protection"] }, { partOfSpeech: "verb", definition: "To provide protection or a safe place.", synonyms: ["protect"] }] }),
         describeMcp: async () => ({ enabled: mcpEnabled, clientConfiguration: mcpClient }),
         configureMcp: async (enabled: boolean) => { mcpEnabled = enabled; return { enabled, clientConfiguration: mcpClient }; },
         getCapabilities: async () => ({
