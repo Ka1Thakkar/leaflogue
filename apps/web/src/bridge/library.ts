@@ -40,10 +40,18 @@ interface HistoryEntry {
   readonly completedOn?: string;
 }
 
+/** Every passage and note row of one work, deleted ones included, read page by page. */
+export function readAnnotationRows(client: LibraryClient, id: BookId): Promise<[WireHighlightRow[], WireNoteRow[]]> {
+  const pages = <Row>(name: string) =>
+    allPages((cursor) => client.query<Page<Row>>(name, { bookId: id, paginationOpts: { numItems: READING_PAGE, cursor } }));
+  // `reading:*` rather than `browse:highlights`, which leaves out an archived work's passages.
+  return Promise.all([pages<WireHighlightRow>("reading:listHighlights"), pages<WireNoteRow>("reading:listNotes")]);
+}
+
 const gone = () => new BackendError("That passage is no longer in your library.", "LEAFLOGUE_NOT_FOUND");
 
-export function createLibrary(client: LibraryClient): { readonly library: Library; readonly statistics: LeaflogueBridge["statistics"] } {
-  const highlightPages = new HighlightPages(client);
+export function createLibrary(client: LibraryClient, everyMedium = false): { readonly library: Library; readonly statistics: LeaflogueBridge["statistics"] } {
+  const highlightPages = new HighlightPages(client, everyMedium);
   const passage = (highlightId: HighlightId) => client.query<WirePassage | null>("browse:highlight", { highlightId });
   const readingPages = <Row>(name: string, args: Record<string, unknown>) =>
     allPages((cursor) => client.query<Page<Row>>(name, { ...args, paginationOpts: { numItems: READING_PAGE, cursor } }));
@@ -73,11 +81,9 @@ export function createLibrary(client: LibraryClient): { readonly library: Librar
     getMetadataSource: async () => undefined,
 
     async getBookContents(id) {
-      // `reading:*` rather than `browse:highlights`, which leaves out an archived book's passages.
-      const [book, highlights, notes] = await Promise.all([
+      const [book, [highlights, notes]] = await Promise.all([
         client.query<WireShelfBook | null>("browse:book", { bookId: id }),
-        readingPages<WireHighlightRow>("reading:listHighlights", { bookId: id }),
-        readingPages<WireNoteRow>("reading:listNotes", { bookId: id }),
+        readAnnotationRows(client, id),
       ]);
       return book ? assembleContents(book, highlights, notes) : undefined;
     },
