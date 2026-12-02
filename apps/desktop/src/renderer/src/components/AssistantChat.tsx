@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AiChoice, AiConfigurationSummary } from "@leaflogue/contracts";
 import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
+import { ChatError } from "./ChatError";
 import { ChatFrame } from "./ChatFrame";
 import { MarkdownText } from "./MarkdownText";
 import { ArrowRight } from "./icons";
@@ -37,7 +38,6 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
     } finally { if (active.current === requestId) { active.current = undefined; setPending(false); } }
   }
   return <ChatFrame revision={`${messages.length}:${pending}`} controls={<>
-    {error && <p role="alert">{error}</p>}
     {!summary ? <p className="ll-muted">Checking AI connections…</p> : !connection || connection.credential === "missing" ? <p className="ll-muted">Add a connection to send messages.</p> : !summary.enabled ? <button type="button" className="ll-button-secondary" onClick={async () => {
       try { await window.leaflogue.ai.save({ enabled: true, selectedConnection: connection.id }); window.dispatchEvent(new Event("leaflogue:ai-saved")); } catch { setError("AI couldn't be enabled. Check the connection parameters."); }
     }}>Enable AI</button> : !consented && <div>
@@ -51,12 +51,13 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
       <textarea id="assistant-draft" rows={2} maxLength={2000} placeholder="Message Assistant…" value={draft} onChange={event => setDraft(event.target.value)} disabled={pending} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
       {pending ? <button type="button" className="ll-button-secondary" onClick={() => { if (active.current) void window.leaflogue.ai.cancel(active.current); }}>Stop</button> : <button className="ll-button" aria-label="Send question" disabled={!ready || !consented || !draft.trim()}><ArrowRight size={16} /></button>}
     </form>
-    {desktop && summary && choice && <AiChoicePicker connections={summary.connections} value={choice} onChange={onChoice} disabled={pending} />}
-    <p className={styles.companionFooter}>Conversation is not saved · <a href={href.settings()}>Manage connections</a></p>
+    {desktop && summary && choice && <AiChoicePicker compact connections={summary.connections} value={choice} onChange={onChoice} disabled={pending} />}
+    <p className={styles.companionFooter}>Temporary chat · <a href={href.settings()}>Manage connections</a></p>
   </>}>
     {messages.length ? <div className={styles.conversation} aria-live="polite">{messages.map((message, i) => <article key={i} className={message.role === "companion" ? "ui-companion-answer" : styles.companionQuestion}>
       <p className="ui-companion-label">{message.role === "companion" ? "Assistant" : "You"}</p><MarkdownText className="ui-companion-markdown" text={message.text} />
     </article>)}</div> : <div><h2>What stayed with you?</h2><p className="ll-muted">Ask a question, or choose Explain on a quote to bring its context into a conversation.</p>{!desktop && <p className="ll-muted">General chat is available in the desktop app. You can explain a saved quote here.</p>}</div>}
     {pending && <p role="status">Thinking…</p>}
+    {error && <ChatError message={error} />}
   </ChatFrame>;
 }

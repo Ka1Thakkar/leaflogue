@@ -245,3 +245,10 @@ A new desktop chat sends only your messages and previous replies, without
 attaching your library. **Explain this passage** starts a conversation with the
 selected quote and its disclosed details instead. **New chat** clears that
 conversation and its source context. Conversations are not saved.
+
+The attached quote appears as a two-line context preview above the conversation.
+Expand it to read the full passage without moving the message composer. The
+connection and model controls sit inside the composer. If a connection's login
+expires, the chat explains how to recover; raw transport details stay under
+**Technical details**. Signing in again must use the same account folder saved
+for that connection. Changing models does not renew an expired login.

@@ -10,3 +10,7 @@
   flex: 1 1 9rem;
   min-width: 0;
 }
+
+.compact { gap: 2px; align-items: center; }
+.compact .select { flex: 0 1 auto; max-width: 55%; border: 0; background: transparent; box-shadow: none; padding: 4px 6px; min-height: 28px; font-size: 12px; }
+.compact .select:hover { background: var(--ui-accent-wash); }

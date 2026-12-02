@@ -665,6 +665,7 @@ export function installPreviewBridge(): void {
         },
         explainPassage: async () => {
           await new Promise((resolve) => setTimeout(resolve, 600));
+          if (previewQuery.get("ai-error") === "expired") throw new Error("Error invoking remote method 'ai:explain-passage': Error: Claude subscription could not answer: Failed to authenticate: this login reached its time limit and cannot be renewed.");
           return {
             providerId: "anthropic",
             model: "claude-sonnet",

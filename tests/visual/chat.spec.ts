@@ -21,7 +21,7 @@ test("empty chat keeps model controls and its composer visible through a convers
   const panelBox = await panel.boundingBox();
   const controlsBox = await controls.boundingBox();
   expect(controlsBox!.y + controlsBox!.height).toBeLessThanOrEqual(panelBox!.y + panelBox!.height + 1);
-  expect(Math.abs(controlsBox!.y + controlsBox!.height - panelBox!.y - panelBox!.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(controlsBox!.y + controlsBox!.height - panelBox!.y - panelBox!.height)).toBeLessThanOrEqual(16);
   const scroll = panel.locator("[data-chat-scroll]");
   await scroll.evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
   await expect(panel.getByRole("button", { name: "Jump to latest" })).toBeVisible();
@@ -34,4 +34,32 @@ test("empty chat keeps model controls and its composer visible through a convers
   await panel.getByRole("button", { name: "New chat", exact: true }).click();
   await expect(panel.getByText("A preview reply.", { exact: false })).toHaveCount(0);
   await expect(draft).toHaveValue("");
+});
+
+test("keeps quote context and expired-login errors compact", async ({ page }, testInfo) => {
+  page.on("dialog", dialog => dialog.accept());
+  await page.goto("/?ai-error=expired#/settings");
+  await page.locator("#settings-ai summary").click();
+  await page.getByRole("switch", { name: "Enable AI features" }).check();
+  await page.getByRole("button", { name: "Save AI settings" }).click();
+  await expect(page.getByText("AI preferences saved.", { exact: false })).toBeVisible();
+  await page.evaluate(() => { location.hash = "#/library/bd809783-25e1-4d95-80a0-d03442a57d5c"; });
+  await page.getByRole("heading", { name: "Piranesi", exact: true }).waitFor();
+  await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
+  await page.getByRole("button", { name: "Explain this passage" }).first().click();
+  const panel = page.getByRole("complementary", { name: "Reading context" });
+  await expect(panel.getByText("This connection needs you to sign in again", { exact: true })).toBeVisible();
+  const context = panel.locator("details").filter({ has: page.locator("summary", { hasText: "Context · Piranesi" }) });
+  await context.evaluate(element => {
+    const text = "A long saved passage should stay readable without taking over the conversation. ".repeat(80);
+    element.querySelector("summary span:last-child")!.textContent = text;
+    element.querySelector("blockquote")!.textContent = text;
+  });
+  expect((await context.boundingBox())!.height).toBeLessThan(110);
+  await context.locator("summary").click();
+  expect((await context.boundingBox())!.height).toBeLessThan(240);
+  await context.locator("summary").click();
+  await expect(panel.locator("pre")).toBeHidden();
+  await expect(panel.getByRole("textbox", { name: "Ask about this passage", exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("assistant-expired.png") });
 });

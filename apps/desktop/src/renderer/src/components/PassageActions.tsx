@@ -2,6 +2,8 @@ import { getWorkAdapter } from "@leaflogue/domain";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiChoice, AiConnectionSummary, AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
 import { useDesktop } from "../host";
+import { ChatError } from "./ChatError";
+import chatStyles from "./chat-frame.module.css";
 import { ChatFrame } from "./ChatFrame";
 import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
 import { ArrowRight, Check, Sparkles, StickyNote } from "./icons";
@@ -267,7 +269,7 @@ export function ExplainPassage({ highlight, selection, onChoiceChange }: { reado
 
   const answeredBy = aiConnectionName({ label: disclosure.connectionLabel, provider: disclosure.providerId });
   const picker = desktop && connections.some(({ credential }) => credential !== "missing") && (
-    <AiChoicePicker connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model }} disabled={pending} onChange={setChoice} />
+    <AiChoicePicker compact connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model }} disabled={pending} onChange={setChoice} />
   );
 
   if (!disclosure.consented && messages.length === 0) {
@@ -316,10 +318,10 @@ export function ExplainPassage({ highlight, selection, onChoiceChange }: { reado
         <button className="ll-button" disabled={pending} aria-label="Send question"><ArrowRight size={16} aria-hidden="true" /></button>
       </form>
       {picker}
-      <p className={styles.companionFooter}>Conversation is not saved · Written by {answeredBy} ({disclosure.model}); check it against the {source}.</p>
+      <p className={styles.companionFooter}>Temporary chat · Check answers against the source</p>
     </>}>
 
-      <details><summary>Selected passage</summary><blockquote className={styles.quote}>{highlight.text}</blockquote></details>
+      <details className={chatStyles.source}><summary><span>Context · {highlight.bookTitle}</span><span className={chatStyles.sourcePreview}>{highlight.text}</span></summary><blockquote>{highlight.text}</blockquote></details>
       <div className={styles.conversation} aria-live="polite">
         {messages.map((message) => (
           <article key={message.id} className={message.role === "companion" ? "ui-companion-answer" : styles.companionQuestion}>
@@ -336,12 +338,7 @@ export function ExplainPassage({ highlight, selection, onChoiceChange }: { reado
         {pending && <p className={styles.companionThinking} role="status"><Sparkles size={16} aria-hidden="true" />Thinking about the passage…</p>}
 
       </div>
-      {error && (
-        <div className={styles.companionError} role="alert">
-          <InlineError>{error}</InlineError>
-          {retry && <button className="ll-button-secondary" onClick={() => void ask(retry.question, retry.history)}>Try again</button>}
-        </div>
-      )}
+      {error && <ChatError message={error} actions={retry && <button className="ll-button-secondary" onClick={() => void ask(retry.question, retry.history)}>Try again</button>} />}
       {!disclosure.consented && (
         // Switched mid-conversation to a connection never used before: ask first, as at the start.
         <div className={styles.companionError} role="status">

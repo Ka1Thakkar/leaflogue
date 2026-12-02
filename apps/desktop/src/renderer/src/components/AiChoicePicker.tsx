@@ -14,11 +14,12 @@ export function aiConnectionName(connection: Pick<AiConnectionSummary, "label" |
  * Settings' default share it. The sidebar leaves out connections without a key;
  * Settings lists them all, since a key can be added after choosing.
  */
-export function AiChoicePicker({ connections, value, onChange, disabled, label = "Answer with", usableOnly = true, connectionProps }: {
+export function AiChoicePicker({ connections, value, onChange, disabled, compact = false, label = "Answer with", usableOnly = true, connectionProps }: {
   readonly connections: readonly AiConnectionSummary[];
   readonly value: AiChoice;
   readonly onChange: (choice: AiChoice) => void;
   readonly disabled?: boolean;
+  readonly compact?: boolean;
   readonly label?: string;
   readonly usableOnly?: boolean;
   /** Extra attributes for the connection select, such as a Settings search anchor. */
@@ -27,7 +28,7 @@ export function AiChoicePicker({ connections, value, onChange, disabled, label =
   const usable = usableOnly ? connections.filter(({ credential }) => credential !== "missing") : connections;
   const connection = usable.find(({ id }) => id === value.connectionId);
   return (
-    <div className={styles.picker} role="group" aria-label={label}>
+    <div className={`${styles.picker} ${compact ? styles.compact : ""}`} role="group" aria-label={label}>
       <Select className={styles.select} {...connectionProps} aria-label="AI connection" value={value.connectionId} disabled={disabled} onValueChange={(connectionId) => {
         const next = usable.find(({ id }) => id === connectionId);
         if (next) onChange({ connectionId, model: next.selectedModel });

@@ -2432,7 +2432,7 @@ describe("explaining a passage with AI", () => {
       disclosureId: disclosure.disclosureId,
     }));
     expect(dialog.textContent).toContain("A house read as a presence.");
-    expect(dialog.textContent).toContain("check it against the book");
+    expect(dialog.textContent).toContain("Check answers against the source");
   });
 
   it("lists the book details it would send alongside the passage before a provider's first use", async () => {
