@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Work } from "@leaflogue/contracts";
 import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
+import { useEditsEveryMedium } from "../host";
 import { href, navigate } from "../router";
 import { useContextWorkspace } from "./ContextPanel";
 import { BookForm } from "./BookForms";
@@ -27,9 +28,11 @@ export function AddToLibrary({ onClose }: { readonly onClose: () => void }) {
   const [kind, setKind] = useState("book");
   const [visited, setVisited] = useState<readonly string[]>(["book"]);
   const [busy, setBusy] = useState(false);
+  // Films, shows, music and games are added in the desktop app for now.
+  const addable = useEditsEveryMedium() ? ADDABLE : [];
   const formats: readonly { readonly id: string; readonly label: string; readonly form: (props: FormProps) => ReactNode }[] = [
     { id: "book", label: "Book", form: (props) => <BookForm {...props} onSaved={(book) => navigate(href.book(book.id))} /> },
-    ...ADDABLE.map(({ id, medium, preset }) => ({
+    ...addable.map(({ id, medium, preset }) => ({
       id,
       label: workLabel({ medium, details: preset ?? {} }),
       form: (props: FormProps) => <AddWorkForm {...props} medium={medium} {...(preset ? { preset } : {})} onSaved={(work) => navigate(href.page(work))} />,

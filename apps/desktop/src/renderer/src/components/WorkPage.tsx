@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState, type ReactNode } from "reac
 import type { Highlight, HighlightId, Note, NoteId, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
+import { useWorkEditable } from "../host";
 import { href } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { Pencil, Plus, StickyNote } from "./icons";
@@ -89,7 +90,9 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
   const statusWord = adapter.statuses.find(({ value }) => value === work.status)?.label;
   const [quotesVersion, setQuotesVersion] = useState(0);
   // An archived work is kept, not worked on: no new writing, pins or edits until it is restored.
-  const readOnly = work.archived;
+  // Where this medium can't be changed (the web app, for now), the page only reads.
+  const editable = useWorkEditable(work);
+  const readOnly = work.archived || !editable;
   const pins = useWorkPins(readOnly ? undefined : work, highlights, onWorkChanged);
   const [shelfError, setShelfError] = useState("");
   const shelf = useShelfActions(work, {
@@ -107,7 +110,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
           <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
           <div className={sheet.heroText}>
             <p className={sheet.eyebrow}>
-              {(readOnly || statusWord) && <span className={sheet.chip}>{readOnly ? "Archived" : statusWord}</span>}
+              {(work.archived || statusWord) && <span className={sheet.chip}>{work.archived ? "Archived" : statusWord}</span>}
               <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
             </p>
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
@@ -119,7 +122,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
                   {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
                 </Dialog>
               </>}
-              <ShelfMenu archived={work.archived} actions={shelf} />
+              {editable && <ShelfMenu archived={work.archived} actions={shelf} />}
             </div>
             <InlineError>{shelfError}</InlineError>
             {shelf.confirmDialog}
@@ -132,7 +135,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
               <WritingPanel
                 quoteCount={highlights.length}
                 noteCount={standaloneNotes.length}
-                notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={work.archived} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
+                notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
                 quotes={(
                   <HighlightBrowser
                     bookId={work.id}
@@ -148,13 +151,14 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
                 )}
               />
             </section>
-            {adapter.childMedium === "episode" && <Episodes show={work} />}
-            {work.medium === "album" && <AlbumTracks album={work} />}
+            {/* Episodes, tracks and related works are links between works, which only the desktop app keeps for now. */}
+            {editable && adapter.childMedium === "episode" && <Episodes show={work} />}
+            {editable && work.medium === "album" && <AlbumTracks album={work} />}
           </div>
           <aside className={sheet.side}>
-            <WorkDetails work={work} onWorkChanged={onWorkChanged} />
+            <WorkDetails work={work} editable={editable} onWorkChanged={onWorkChanged} />
             <WorkCredits work={work} />
-            <RelatedWorks work={work} />
+            {editable && <RelatedWorks work={work} />}
           </aside>
         </div>
       </div>
@@ -399,7 +403,7 @@ function LinkWorkForm({ work, onClose, onLinked }: { readonly work: Work; readon
   );
 }
 
-function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly onWorkChanged: (work: Work) => void }) {
+function WorkDetails({ work, editable, onWorkChanged }: { readonly work: Work; readonly editable: boolean; readonly onWorkChanged: (work: Work) => void }) {
   const adapter = getWorkAdapter(work.medium);
   const organization = useWorkOrganization(work.id);
   // The facts the editor keeps, shown in the medium's own field names.
@@ -427,7 +431,7 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-details-heading" data-details>
       <div className={sheet.panelHead}>
         <h2 id="work-details-heading" className="ui-label">{workLabel(work)} details</h2>
-        {work.medium !== "book" && !work.archived && (
+        {work.medium !== "book" && !work.archived && editable && (
           <Dialog label="Edit details" title={`Edit ${workLabel(work).toLocaleLowerCase()} details`} icon={Pencil} iconOnly>
             {(close) => <WorkForm medium={work.medium} work={work} onClose={close} onSaved={onWorkChanged} />}
           </Dialog>
@@ -438,16 +442,16 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
           <>
             <dt>Status</dt>
             <dd>
-              <Select className="ll-field" aria-label="Status" value={work.status} disabled={pending} onValueChange={(value) => void setStatus(value as ReadingStatus)}>
+              {!editable ? adapter.statuses.find(({ value }) => value === work.status)?.label : <Select className="ll-field" aria-label="Status" value={work.status} disabled={pending} onValueChange={(value) => void setStatus(value as ReadingStatus)}>
                 {adapter.statuses.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-              </Select>
+              </Select>}
             </dd>
           </>
         )}
         {facts.map(([term, value]) => <Fragment key={term}><dt>{term}</dt><dd>{value}</dd></Fragment>)}
       </dl>
       <OrganizationPickers className={sheet.disclosure} collections={organization.collections} tags={organization.tags} organization={organization.organization}
-        disabled={work.archived || organization.failed}
+        disabled={work.archived || organization.failed || !editable}
         onChange={async (kind, ids) => {
           try { organization.setOrganization(await changeMembership(work.id, kind, organization.organization, kind === "collection" ? organization.collections : organization.tags, ids)); }
           catch { setError("That change couldn't be saved. Reload and try again."); organization.reload(); }
@@ -459,7 +463,7 @@ function WorkDetails({ work, onWorkChanged }: { readonly work: Work; readonly on
         </details>
       )}
       <InlineError>{error}</InlineError>
-      {!work.archived && <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${sheet.quietAction}`}>
+      {!work.archived && editable && <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${sheet.quietAction}`}>
         {(close) => <ChangeMedium work={work} onClose={close} onChanged={onWorkChanged} />}
       </Dialog>}
     </section>
