@@ -154,7 +154,8 @@ function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection
     ...raw,
   };
   const models = stringList(merged.models, "AI provider models", 100, 200);
-  if (models.length === 0 || new Set(models).size !== models.length || models.some(model => !isAiModelId(model))) throw new Error("AI provider models are invalid");
+  // Stored IDs keep the older, looser rule so a saved config never stops loading; new IDs are checked on save.
+  if (models.length === 0 || new Set(models).size !== models.length) throw new Error("AI provider models are invalid");
   if (typeof merged.defaultModel !== "string" || !models.includes(merged.defaultModel)) throw new Error("AI provider default model is invalid");
   if (merged.apiKey !== undefined && (typeof merged.apiKey !== "string" || !merged.apiKey.trim() || merged.apiKey.length > 8_192)) throw new Error("Saved AI API key is invalid");
   if (merged.apiKeyEnv !== undefined && (typeof merged.apiKeyEnv !== "string" || !ENVIRONMENT_NAME.test(merged.apiKeyEnv))) throw new Error("AI key environment variable is invalid");
@@ -322,6 +323,7 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
     if (input.provider !== LOCAL_CODEX_PROVIDER_ID && (input.codexCommand !== undefined || input.codexConfigDirectory !== undefined)) throw new Error("Only Codex subscription has a Codex location");
     if (!custom && (input.agentCommand !== undefined || input.agentArgs !== undefined)) throw new Error("Only custom agents have an executable and arguments");
     if (local && !custom && (input.models !== undefined || input.endpoint !== undefined)) throw new Error("Subscription models are supplied by Leaflogue");
+    if (input.models?.some((model) => !isAiModelId(model))) throw new Error("AI provider models are invalid");
     if (input.apiKey !== undefined && input.clearSavedApiKey) throw new Error("Choose either a replacement key or key removal");
     const apiKey = input.apiKey?.trim();
     if (input.apiKey !== undefined && (!apiKey || apiKey.length > 8_192)) throw new Error("AI API key is invalid");

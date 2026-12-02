@@ -12,6 +12,7 @@ import { WidgetBuilder } from "./WidgetBuilder";
 import { WIDGETS } from "./widgets";
 import { keepEscapeInside } from "./helpers";
 import styles from "./dashboard.module.css";
+import { ipcErrorMessage } from "../../ipc-error";
 
 export interface DashboardState {
   readonly id: DashboardPage;
@@ -38,7 +39,7 @@ export interface DashboardState {
   readonly importWidgets: () => Promise<void>;
 }
 
-const message = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/u, "") : fallback);
+const message = (error: unknown, fallback: string) => ipcErrorMessage(error, fallback);
 
 /** The layout for one page, and the editing session while the reader customises it. */
 export function useDashboard(id: DashboardPage): DashboardState {

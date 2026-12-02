@@ -21,12 +21,8 @@ export function Dictionary() {
       const rect = selected.getRangeAt(0).getBoundingClientRect();
       setSelection({ word, left: Math.max(8, Math.min(rect.left, innerWidth - 190)), top: Math.max(8, Math.min(rect.bottom + 8, innerHeight - 48)) });
     };
-    const readerSelection = (event: Event) => {
-      const detail = (event as CustomEvent<{ word: string; left: number; top: number }>).detail;
-      if (!detail) { setSelection(undefined); return; }
-      if (typeof detail.word !== "string" || !/^[\p{L}][\p{L}\p{M}'’-]{0,59}$/u.test(detail.word) || !Number.isFinite(detail.left) || !Number.isFinite(detail.top)) return;
-      setSelection({ word: detail.word, left: Math.max(8, Math.min(detail.left, innerWidth - 190)), top: Math.max(8, Math.min(detail.top + 8, innerHeight - 48)) });
-    };
+    // The reader offers Define in its own selection toolbar; it only tells this one to step aside.
+    const readerSelection = () => setSelection(undefined);
     window.addEventListener("leaflogue:reader-selection", readerSelection);
     const clear = () => setSelection(undefined);
     document.addEventListener("mouseup", selectedWord);

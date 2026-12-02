@@ -1,15 +1,18 @@
 import { useLayoutEffect, type RefObject } from "react";
 
 interface Bounds { left: number; top: number; right: number; bottom: number }
-/** Prefer below the anchor, flip above it, then clamp to the visible reader. */
-export function readerPopoverPosition(anchor: { left: number; top: number }, size: { width: number; height: number }, bounds: Bounds) {
+/** Where a popover may open: `top` just below what it acts on, `above` that thing's top edge when it is taller than a point. */
+export interface PopoverAnchor { readonly left: number; readonly top: number; readonly above?: number }
+const GAP = 8;
+/** Prefer below the anchor, flip above what it acts on so it never covers it, then clamp to the visible reader. */
+export function readerPopoverPosition(anchor: PopoverAnchor, size: { width: number; height: number }, bounds: Bounds) {
   const left = Math.max(bounds.left, Math.min(anchor.left, bounds.right - size.width));
-  const preferred = anchor.top + size.height <= bounds.bottom ? anchor.top : anchor.top - size.height - 24;
+  const preferred = anchor.top + size.height <= bounds.bottom ? anchor.top : (anchor.above === undefined ? anchor.top - 3 * GAP : anchor.above - GAP) - size.height;
   return { left, top: Math.max(bounds.top, Math.min(preferred, bounds.bottom - size.height)) };
 }
 
 /** Measure actual content, including expanded notes, instead of assuming a fixed height. */
-export function useReaderPopover(panel: RefObject<HTMLDivElement | null>, frame: RefObject<HTMLIFrameElement | null>, anchor: { left: number; top: number } | undefined) {
+export function useReaderPopover(panel: RefObject<HTMLDivElement | null>, frame: RefObject<HTMLIFrameElement | null>, anchor: PopoverAnchor | undefined) {
   useLayoutEffect(() => {
     const element = panel.current;
     if (!element || !anchor) return;

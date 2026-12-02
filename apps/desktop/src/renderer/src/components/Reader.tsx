@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { BookId, HighlightId, ReaderDocument, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
 import { InlineError } from "./shared";
 import styles from "./epub-reader.module.css";
+import { ipcErrorMessage } from "../ipc-error";
 
 type Position = ReaderDocument["position"];
 const escape = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;");
@@ -67,7 +68,7 @@ export interface OpenFailure { readonly kind: ReaderFailureKind | "unknown"; rea
 export function describeOpenFailure(failure: unknown): OpenFailure {
   const text = failure instanceof Error ? failure.message : String(failure);
   const marker = /\s*\[book-file:(missing|changed|unreadable|invalid-link)(\+calibre)?\]/u.exec(text);
-  const detail = text.replace(/^Error invoking remote method '[^']+': (?:Error: )?/u, "").replace(/\s*\[book-file:[^\]]*\]/u, "").trim();
+  const detail = ipcErrorMessage(text).replace(/\s*\[book-file:[^\]]*\]/u, "").trim();
   return { kind: (marker?.[1] as ReaderFailureKind | undefined) ?? "unknown", calibre: Boolean(marker?.[2]), detail };
 }
 
@@ -76,7 +77,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [book, setBook] = useState<ReaderDocument>();
   const [confirm, confirmDialog] = useConfirm();
   // `keyboard` marks actions opened from the highlights list: they take focus and return it to the page.
-  const [activeHighlight, setActiveHighlight] = useState<{ id: HighlightId; left: number; top: number; note?: boolean; keyboard?: boolean }>();
+  const [activeHighlight, setActiveHighlight] = useState<{ id: HighlightId; left: number; top: number; above?: number; note?: boolean; keyboard?: boolean }>();
   const highlightActions = useRef<HTMLDivElement>(null);
   const keyboardHighlight = useRef(false);
   const [noteMarkers, setNoteMarkers] = useState<{ id: HighlightId; left: number; top: number; label: string }[]>([]);
@@ -179,7 +180,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [calibreOpen, setCalibreOpen] = useState(false);
   const [contents, setContents] = useState<BookContents>();
   const selectionActions = useRef<HTMLDivElement>(null);
-  const [selected, setSelected] = useState<{ text: string; sourceLocation: string; left: number; top: number }>();
+  const [selected, setSelected] = useState<{ text: string; sourceLocation: string; left: number; top: number; above: number }>();
   const [addingNote, setAddingNote] = useState(false);
   const [note, setNote] = useState("");
   const [savingHighlight, setSavingHighlight] = useState(false);
@@ -570,7 +571,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       const rect = selection.range.getBoundingClientRect(); const bounds = frame.current!.getBoundingClientRect();
       setActiveHighlight(undefined); selectedRange.current = selection.range;
       selectionLocked.current = false; setAddingNote(false); setNote("");
-      setSelected({ text: selection.text, sourceLocation: selection.sourceLocation, left: rect.left + bounds.left, top: rect.bottom + bounds.top + 8 });
+      setSelected({ text: selection.text, sourceLocation: selection.sourceLocation, left: rect.left + bounds.left, top: rect.bottom + bounds.top + 8, above: rect.top + bounds.top });
       window.dispatchEvent(new CustomEvent("leaflogue:reader-selection", { detail: null }));
     };
     const selectionChanged = () => {
@@ -663,7 +664,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     if (!range) return;
     const rect = range.getBoundingClientRect(); const bounds = frame.current?.getBoundingClientRect();
     setSelected(undefined); setNote("");
-    setActiveHighlight({ id, keyboard: true, left: (bounds?.left ?? 0) + rect.left, top: (bounds?.top ?? 0) + rect.bottom + 8 });
+    setActiveHighlight({ id, keyboard: true, left: (bounds?.left ?? 0) + rect.left, top: (bounds?.top ?? 0) + rect.bottom + 8, above: (bounds?.top ?? 0) + rect.top });
   }
   async function unlink() {
     const calibreLinked = book?.calibre ?? openFailure?.calibre ?? false;

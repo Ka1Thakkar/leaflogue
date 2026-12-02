@@ -150,6 +150,13 @@ describe("desktop AI connections", () => {
     });
   });
 
+  it("still loads a saved model ID the stricter save rule would refuse, and refuses it in new saves", () => {
+    withConfig({ version: 1, ai: { enabled: false, providers: { "openai-compatible": { apiKey: "k", endpoint: "https://llm.example/v1", defaultModel: "@cf/meta/llama-3-8b-instruct", models: ["@cf/meta/llama-3-8b-instruct"] } } } }, (path) => {
+      expect(summary(path).connections.find(({ provider }) => provider === "openai-compatible")?.models).toEqual(["@cf/meta/llama-3-8b-instruct"]);
+      expect(() => saveAiConnection(path, { provider: "openai", label: "New", model: "@bad", models: ["@bad"], apiKey: "k" }, {})).toThrow("AI provider models are invalid");
+    });
+  });
+
   it("keeps the documented example valid", () => {
     withConfig(readFileSync(fileURLToPath(new URL("../../../config.ai.example.json", import.meta.url)), "utf8"), (path) => {
       const result = summary(path);

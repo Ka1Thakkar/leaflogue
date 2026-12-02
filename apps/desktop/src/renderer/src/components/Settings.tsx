@@ -33,6 +33,7 @@ import { useConfirm } from "./Confirm";
 import { ExportLibrary } from "./Library";
 import { countOf, InlineError, Loading } from "./shared";
 import styles from "./settings.module.css";
+import { ipcErrorMessage } from "../ipc-error";
 
 /** Stands in for a saved secret, which the interface never receives. */
 const SAVED_SECRET = "•••••••••••••••• Saved — leave blank to keep";
@@ -556,7 +557,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
       setMessage(done);
       return true;
     } catch (error) {
-      setMessage(error instanceof Error ? error.message.replace(/^Error invoking remote method [^:]+: (?:Error: )?/u, "").slice(0, 400) : "Leaflogue could not save those AI settings.");
+      setMessage(ipcErrorMessage(error, "Leaflogue could not save those AI settings.").slice(0, 400));
       return false;
     } finally { setPending(false); }
   }
