@@ -102,7 +102,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
           <a className="ll-button" href={open}>Open {label.toLocaleLowerCase()}</a>
           <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
           <Dialog label="Add to thread" title="Thematic threads" icon={Network} secondary>
-            {(close) => current.entry ? <HighlightThreads highlight={current.entry} onClose={close} /> : <LeadThreads bookId={work.id} highlightId={quote.id} onClose={close} />}
+            {() => current.entry ? <HighlightThreads highlight={current.entry} /> : <LeadThreads bookId={work.id} highlightId={quote.id} />}
           </Dialog>
         </div>
       </div>
@@ -120,7 +120,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
 }
 
 /** The day's pick names its quote; threads need the full entry, so find it in its work only when asked. */
-function LeadThreads({ bookId, highlightId, onClose }: { readonly bookId: Work["id"]; readonly highlightId: HighlightListEntry["id"]; readonly onClose: () => void }) {
+function LeadThreads({ bookId, highlightId }: { readonly bookId: Work["id"]; readonly highlightId: HighlightListEntry["id"] }) {
   const [entry, setEntry] = useState<HighlightListEntry | null>();
   useEffect(() => {
     let active = true;
@@ -136,5 +136,5 @@ function LeadThreads({ bookId, highlightId, onClose }: { readonly bookId: Work["
   }, [bookId, highlightId]);
   if (entry === undefined) return <Loading>Opening threads…</Loading>;
   if (entry === null) return <p className="ll-muted">This quote couldn't be found. Open it in its work to add it to a thread.</p>;
-  return <HighlightThreads highlight={entry} onClose={onClose} />;
+  return <HighlightThreads highlight={entry} />;
 }

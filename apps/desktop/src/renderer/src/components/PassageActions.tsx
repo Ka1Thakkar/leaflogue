@@ -26,7 +26,8 @@ export interface PassageContext {
 
 export const PassageContext = createContext<PassageContext>({ tags: [], reload: async () => undefined, readOnly: false, aiEnabled: false });
 
-export function HighlightTags({ highlight, onClose }: { readonly highlight: HighlightListEntry; readonly onClose: () => void }) {
+/** Tags save as they are chosen; the dialog's own close button finishes. */
+export function HighlightTags({ highlight }: { readonly highlight: HighlightListEntry }) {
   const { tags, reload } = useContext(PassageContext);
   return (
     <div className={styles.tagPicker}>
@@ -48,12 +49,12 @@ export function HighlightTags({ highlight, onClose }: { readonly highlight: High
           }
         }}
       />
-      <button className="ll-button-secondary" onClick={onClose}>Done</button>
     </div>
   );
 }
 
-export function HighlightThreads({ highlight, onClose }: { readonly highlight: HighlightListEntry; readonly onClose: () => void }) {
+/** Threads save as they are chosen; the dialog's own close button finishes. */
+export function HighlightThreads({ highlight }: { readonly highlight: HighlightListEntry }) {
   const { reload } = useContext(PassageContext);
   const [threads, setThreads] = useState<readonly Thread[]>();
   const [memberships, setMemberships] = useState<readonly ThreadId[]>();
@@ -121,7 +122,6 @@ export function HighlightThreads({ highlight, onClose }: { readonly highlight: H
       <InlineError>{error}</InlineError>
       <div className={styles.actions}>
         <a className="ll-button-secondary" href={href.threads()}>View all threads</a>
-        <button className="ll-button-secondary" onClick={onClose}>Done</button>
       </div>
     </div>
   );

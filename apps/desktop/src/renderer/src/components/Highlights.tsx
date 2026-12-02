@@ -167,10 +167,10 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
                 <button className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" ref={explainTrigger} onClick={() => contextWorkspace?.showAssistant({ highlight, reload, readOnly })}><Sparkles size={18} aria-hidden="true" /></button>
               )}
               <Dialog label="Add to thematic thread" title="Thematic threads" icon={Network} iconOnly>
-                {(close) => <HighlightThreads highlight={highlight} onClose={close} />}
+                {() => <HighlightThreads highlight={highlight} />}
               </Dialog>
               <Dialog label="Manage tags" title="Tags for this highlight" icon={Tags} iconOnly>
-                {(close) => <HighlightTags highlight={highlight} onClose={close} />}
+                {() => <HighlightTags highlight={highlight} />}
               </Dialog>
               <Dialog label="Add a reflection" title="Add a reflection" icon={StickyNote} iconOnly triggerRef={noteTrigger}>
                 {(close) => <NoteForm bookId={highlight.bookId} highlightId={highlight.id} onClose={close} onSaved={refreshList} />}
