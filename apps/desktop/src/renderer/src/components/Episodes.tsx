@@ -21,8 +21,8 @@ async function readEpisodes(show: Work): Promise<Episode[]> {
   return episodes.flat().sort((a, b) => (a.link.season ?? 0) - (b.link.season ?? 0) || (a.link.number ?? 0) - (b.link.number ?? 0) || a.work.title.localeCompare(b.work.title));
 }
 
-/** A show's episodes by season, each its own page, with the next one a click away. */
-export function Episodes({ show }: { readonly show: Work }) {
+/** A show's episodes in season order, re-read on demand. Shared by the show's page and the side panel. */
+export function useEpisodes(show: Work) {
   const [episodes, setEpisodes] = useState<readonly Episode[]>();
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
@@ -31,7 +31,35 @@ export function Episodes({ show }: { readonly show: Work }) {
     void readEpisodes(show).then((next) => { if (active) { setEpisodes(next); setFailed(false); } }, () => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [show, version]);
-  const seasons = [...new Set((episodes ?? []).map(({ link }) => link.season ?? 0))];
+  return { episodes, failed, reload: () => setVersion((value) => value + 1) };
+}
+
+/** Episodes grouped by season, each a link to its own page. */
+export function EpisodeList({ episodes }: { readonly episodes: readonly Episode[] }) {
+  const seasons = [...new Set(episodes.map(({ link }) => link.season ?? 0))];
+  return <>
+    {seasons.map((season) => (
+      <div key={season} className={sheet.season}>
+        {seasons.length > 1 || season > 1 ? <h3 className="ui-label">{season ? `Season ${season}` : "Specials"}</h3> : null}
+        <ol className={sheet.episodes}>
+          {episodes.filter(({ link }) => (link.season ?? 0) === season).map(({ link, work }) => (
+            <li key={link.id}>
+              <a href={href.page(work)}>
+                <span className={sheet.episodeNumber}>{link.number ?? ""}</span>
+                <b>{work.title}</b>
+                {"durationSeconds" in work.details && work.details.durationSeconds ? <small>{Math.max(1, Math.round(work.details.durationSeconds / 60))} min</small> : null}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </div>
+    ))}
+  </>;
+}
+
+/** A show's episodes by season, each its own page, with the next one a click away. */
+export function Episodes({ show }: { readonly show: Work }) {
+  const { episodes, failed, reload } = useEpisodes(show);
   const last = episodes?.at(-1)?.link;
   const next = { season: last?.season ?? 1, number: (last?.number ?? 0) + 1 };
   return (
@@ -39,27 +67,12 @@ export function Episodes({ show }: { readonly show: Work }) {
       <div className={sheet.panelHead}>
         <h2 id="work-episodes-heading" className="ui-label">Episodes</h2>
         <Dialog label="Add episode" title={`Add an episode of ${show.title}`} icon={Plus} secondary>
-          {(close) => <EpisodeForm show={show} next={next} onClose={close} onAdded={() => setVersion((value) => value + 1)} />}
+          {(close) => <EpisodeForm show={show} next={next} onClose={close} onAdded={reload} />}
         </Dialog>
       </div>
       {failed && <InlineError>Leaflogue couldn't read this show's episodes just now.</InlineError>}
       {episodes?.length === 0 && <p className="ll-muted">Add the episodes you watch to keep quotes and reflections on each one.</p>}
-      {seasons.map((season) => (
-        <div key={season} className={sheet.season}>
-          {seasons.length > 1 || season > 1 ? <h3 className="ui-label">{season ? `Season ${season}` : "Specials"}</h3> : null}
-          <ol className={sheet.episodes}>
-            {(episodes ?? []).filter(({ link }) => (link.season ?? 0) === season).map(({ link, work }) => (
-              <li key={link.id}>
-                <a href={href.page(work)}>
-                  <span className={sheet.episodeNumber}>{link.number ?? ""}</span>
-                  <b>{work.title}</b>
-                  {"durationSeconds" in work.details && work.details.durationSeconds ? <small>{Math.max(1, Math.round(work.details.durationSeconds / 60))} min</small> : null}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
+      <EpisodeList episodes={episodes ?? []} />
     </section>
   );
 }

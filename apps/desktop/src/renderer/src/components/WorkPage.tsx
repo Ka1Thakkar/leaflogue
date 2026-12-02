@@ -88,6 +88,12 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
   const adapter = getWorkAdapter(work.medium);
   const statusWord = adapter.statuses.find(({ value }) => value === work.status)?.label;
   const [quotesVersion, setQuotesVersion] = useState(0);
+  // A quote kept anywhere (this page's form, or a line chosen in the side panel) refreshes the list once.
+  useEffect(() => {
+    const changed = () => setQuotesVersion((value) => value + 1);
+    window.addEventListener("leaflogue:annotations-changed", changed);
+    return () => window.removeEventListener("leaflogue:annotations-changed", changed);
+  }, []);
   // An archived work is kept, not worked on: no new writing, pins or edits until it is restored.
   const readOnly = work.archived;
   const pins = useWorkPins(readOnly ? undefined : work, highlights, onWorkChanged);
@@ -114,7 +120,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <Byline work={work} />
             <div className={sheet.actions}>
               {!readOnly && <>
-                <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => setQuotesVersion((value) => value + 1)} />
+                <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
                 <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} secondary>
                   {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
                 </Dialog>

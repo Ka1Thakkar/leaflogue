@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work } from "@leaflogue/contracts";
+import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work, WorkSource } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { App } from "./App";
 
@@ -1976,13 +1976,128 @@ describe("work page", () => {
     expect(document.body.textContent).toContain("Statistics count books for now.");
   });
 
-  it("opens the side panel on its assistant on a film's page, and says books open in the reader", async () => {
-    installWork();
-    await render(`#/works/${filmId}`);
+  describe("side panel source", () => {
+    const transcript = (overrides: Partial<WorkSource> = {}): WorkSource => ({
+      workId: filmId, kind: "transcript", format: "srt", name: "Perfect Days.srt", timed: true, createdAt: 1, updatedAt: 1, revision: 1,
+      cues: [{ start: 1, end: 3, text: "Next time is next time." }, { start: 6432.5, end: 6435, text: "Now is now.", speaker: "Hirayama" }, { start: 6500, text: "Later." }],
+      ...overrides,
+    });
+    /** A film page whose panel reads its work and the given transcript (none when undefined). */
+    function installSource(source: WorkSource | undefined, highlights: readonly HighlightListEntry[] = []) {
+      installWork(film({ highlightCount: highlights.length }), highlights);
+      const sources = {
+        get: vi.fn().mockResolvedValue(source),
+        importFile: vi.fn().mockResolvedValue(transcript()),
+        saveText: vi.fn().mockImplementation(async ({ text }: { text: string }) => transcript({ format: "txt", timed: false, cues: [{ text }] })),
+        remove: vi.fn().mockResolvedValue(undefined),
+        listReferences: vi.fn().mockResolvedValue([]),
+        addReference: vi.fn(),
+        removeReference: vi.fn(),
+      };
+      override({ works: { get: vi.fn().mockResolvedValue(film()) }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: highlights, hasMore: false }) } });
+      Object.defineProperty(window, "leaflogue", { configurable: true, value: { ...bridge(), sources } });
+      return sources;
+    }
+    const panel = () => document.querySelector<HTMLElement>("#context-source")!;
+
+    it("leads a film's panel with its Transcript, offering one way to import and one to paste", async () => {
+      const sources = installSource(undefined);
+      await render(`#/works/${filmId}`);
+      await click(button("Open context panel"));
+      const tabs = Array.from(document.querySelectorAll("[aria-label='Context views'] [role='tab']")).map((tab) => tab.getAttribute("aria-label"));
+      // No book is open, so the Reader gives way to the film's own source.
+      expect(tabs).toEqual(["Transcript", "Assistant"]);
+      expect(document.querySelector("#context-source-tab")?.getAttribute("aria-selected")).toBe("true");
+      expect(panel().textContent).toContain("No transcript yet");
+      const named = (label: string) => Array.from(panel().querySelectorAll("button")).filter((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label);
+      expect(named("Import file")).toHaveLength(1);
+      expect(named("Paste transcript")).toHaveLength(1);
+      await click(named("Import file")[0]);
+      expect(sources.importFile).toHaveBeenCalledWith(filmId, null);
+      expect(Array.from(panel().querySelectorAll("[data-cue]")).map((line) => line.textContent)).toEqual(["0:01Next time is next time.", "1:47:12HirayamaNow is now.", "1:48:20Later."]);
+      // Once there is one, importing again replaces it at the revision read.
+      expect(named("Import file")).toHaveLength(0);
+      await click(named("Replace from file")[0]);
+      expect(sources.importFile).toHaveBeenLastCalledWith(filmId, 1);
+    });
+
+    it("opens a quote at its line in the transcript, lit for a moment", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+      const scrolled = vi.fn();
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrolled });
+      try {
+        const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Now is now.", location: { version: 1, kind: "time", at: 6432, speaker: "Hirayama" } });
+        installSource(transcript(), [quote]);
+        await render(`#/works/${filmId}`);
+        await click(button("Show in transcript", document.querySelector(`#highlight-${quote.id}`)!));
+        expect(document.querySelector("#reading-context")?.hasAttribute("hidden")).toBe(false);
+        const line = panel().querySelector<HTMLElement>("[data-cue='1']")!;
+        expect(line.hasAttribute("data-focused")).toBe(true);
+        expect(scrolled.mock.contexts[0]).toBe(line);
+        await act(async () => { vi.advanceTimersByTime(2_500); });
+        expect(line.hasAttribute("data-focused")).toBe(false);
+      } finally {
+        vi.useRealTimers();
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+      }
+    });
+
+    it("keeps words chosen in a transcript line as a quote at that line's time", async () => {
+      installSource(transcript());
+      const createHighlight = vi.fn().mockResolvedValue(entry({ bookId: filmId, medium: "film" }));
+      override({ library: { createHighlight } });
+      await render(`#/works/${filmId}`);
+      await click(button("Open context panel"));
+      const keep = button("Keep as quote", panel())!;
+      expect(keep.disabled).toBe(true);
+      const words = panel().querySelector("[data-cue='1'] span")!.lastChild!;
+      const range = document.createRange();
+      range.setStart(words, 0);
+      range.setEnd(words, 6);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      await act(async () => { panel().querySelector("ol")!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await tick(); });
+      expect(panel().querySelector("[data-keep-quote]")?.textContent).toContain("“Now is” · 1:47:12 · Hirayama");
+      await click(keep);
+      const form = document.querySelector<HTMLFormElement>("dialog[open] form")!;
+      expect(form.querySelector<HTMLTextAreaElement>("[name='text']")!.value).toBe("Now is");
+      expect(form.querySelector<HTMLInputElement>("[name='at']")!.value).toBe("1:47:12");
+      await act(async () => { form.requestSubmit(); await tick(); await tick(); });
+      expect(createHighlight).toHaveBeenCalledWith({ bookId: filmId, text: "Now is", location: { version: 1, kind: "time", at: 6432, speaker: "Hirayama" } });
+    });
+  });
+
+  it("names each work's source tab through its medium: an album's tracks and a game's links", async () => {
+    const albumId = "7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" as BookId;
+    const songId = "8b2d3c4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e" as BookId;
+    const album = { ...film(), id: albumId, medium: "album", title: "Blonde", details: {} } as unknown as Work;
+    const song = { ...film(), id: songId, medium: "recording", title: "Pink + White", details: {} } as unknown as Work;
+    installWork(album);
+    const addReference = vi.fn().mockResolvedValue({ id: songId, workId: albumId, title: "Wiki", url: "https://example.org/", createdAt: 1 });
+    override({ works: {
+      get: vi.fn().mockImplementation(async (id: BookId) => id === songId ? song : album),
+      listLinks: vi.fn().mockResolvedValue({ items: [{ id: "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f", kind: "contains", fromWorkId: albumId, toWorkId: songId, disc: 1, position: 3, createdAt: 1, updatedAt: 1, revision: 1 }], hasMore: false }),
+    } });
+    Object.defineProperty(window, "leaflogue", { configurable: true, value: { ...bridge(), sources: { get: vi.fn().mockResolvedValue(undefined), listReferences: vi.fn().mockResolvedValue([]), addReference } } });
+    await render(`#/works/${albumId}`);
     await click(button("Open context panel"));
-    expect(document.querySelector("#context-assistant-tab")?.getAttribute("aria-selected")).toBe("true");
-    await selectSidebar("reader");
-    expect(document.querySelector("#context-reader")?.textContent).toContain("Films, shows, music and games have no reader");
+    expect(document.querySelector("#context-source-tab")?.getAttribute("aria-label")).toBe("Tracks");
+    expect(document.querySelector("#context-source li")?.textContent).toContain("3Pink + White");
+    // The album page keeps the one Add song control; the panel only lists.
+    expect(button("Add song", document.querySelector("#context-source")!)).toBeUndefined();
+
+    const game = { ...film(), medium: "game", title: "Hades", details: {} } as unknown as Work;
+    installWork(game);
+    override({ works: { get: vi.fn().mockResolvedValue(game) } });
+    await visit(`#/works/${filmId}`);
+    await act(async () => { await tick(); await tick(); });
+    expect(document.querySelector("#context-source-tab")?.getAttribute("aria-label")).toBe("References");
+    expect(document.querySelector("#context-source")?.textContent).toContain("No references yet");
+    await click(button("Add link", document.querySelector("#context-source")!));
+    const form = document.querySelector<HTMLFormElement>("dialog[open] form")!;
+    await type(form.querySelector<HTMLInputElement>("[name='url']"), "https://example.org/");
+    await act(async () => { form.requestSubmit(); await tick(); await tick(); });
+    expect(addReference).toHaveBeenCalledWith({ workId: filmId, title: "", url: "https://example.org/" });
   });
 
   it("opens a Writing card at its quote on the book's page, beside the linked book, and leaves a selection alone", async () => {
