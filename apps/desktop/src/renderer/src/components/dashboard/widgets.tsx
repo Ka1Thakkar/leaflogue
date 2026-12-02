@@ -1,16 +1,19 @@
 import type { ReactNode } from "react";
-import type { DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics } from "@leaflogue/contracts";
-import { Bars, FillHeatmap, Meter, Panel, Ranked, StatTile, type Bar } from "@leaflogue/ui";
+import type { DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics, StatisticsMedium } from "@leaflogue/contracts";
+import { statisticsMediumOf, statisticsPolicy } from "@leaflogue/domain";
+import { Bars, FillHeatmap, Panel, StatTile, type Bar } from "@leaflogue/ui";
 import { href } from "../../router";
 import { DailyHighlight } from "../DailyHighlight";
 import { countOf } from "../shared";
-import { formatDay, parseDay, type ReadingSummary } from "../reading-summary";
+import { formatDay, parseDay } from "../local-days";
 import { sub, hourName } from "./helpers";
+import { scopeChart, tabLabel, worksIn } from "./media";
+import { CoverageList, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, progressGap, ProgressList, progressTitle, scopedMedia, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
 import styles from "./dashboard.module.css";
 
-export interface WidgetContext {
+/** Everything a widget draws from: the library's statistics, and the tab and period chosen. */
+export interface WidgetContext extends ScopeContext {
   readonly statistics: LibraryStatistics;
-  readonly summary?: ReadingSummary;
   readonly width: DashboardWidth;
   readonly tall: boolean;
 }
@@ -21,6 +24,11 @@ export interface WidgetDefinition {
   readonly description: string;
   /** Keep the panel's own height instead of matching its row, e.g. a quote beside a list. */
   readonly natural?: boolean;
+  /**
+   * The media it counts, when not every medium: the reading charts count
+   * books, so they show only where a tab holds nothing else.
+   */
+  readonly counts?: readonly StatisticsMedium[];
   /** Nothing to show for this library: hidden on the page, a placeholder while customising. */
   readonly render: (context: WidgetContext) => ReactNode | null;
 }
@@ -40,27 +48,6 @@ function weekdayBars(days: LibraryStatistics["days"]): Bar[] {
   for (const { day, highlights } of days) totals[(parseDay(day).getDay() + 6) % 7]! += highlights;
   const max = Math.max(...totals);
   return totals.map((value, index) => ({ label: WEEKDAYS[index]!, detail: WEEKDAY_NAMES[index]!, value, highlight: max > 0 && value === max }));
-}
-
-function monthBars(months: LibraryStatistics["highlightsByMonth"]): Bar[] {
-  const max = Math.max(0, ...months.map(({ highlights }) => highlights));
-  return months.map(({ month, highlights }) => ({
-    label: new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "short", timeZone: "UTC" }),
-    detail: new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" }),
-    value: highlights,
-    highlight: max > 0 && highlights === max,
-  }));
-}
-
-/** One line of the coverage panel: how much of the library carries a kind of data. */
-function Coverage({ label, have, of, unit, use }: { readonly label: string; readonly have: number; readonly of: number; readonly unit: string; readonly use: string }) {
-  return (
-    <li className={styles.coverage}>
-      <div><span>{label}</span><span className="ui-number">{have.toLocaleString()} of {of.toLocaleString()} {of === 1 ? unit : `${unit}s`}</span></div>
-      <Meter value={have} max={of} tone={have >= of ? "good" : "mark"} />
-      <span className="ui-sub">{use}</span>
-    </li>
-  );
 }
 
 /** How long a book has gone without a passage before it counts as set aside. */
@@ -123,116 +110,205 @@ function Progress({ books, quote }: { readonly books: readonly LibraryProgressSt
   );
 }
 
+
+/** The reading charts count books only. */
+const BOOKS: readonly StatisticsMedium[] = ["book"];
+
+/** "Books with writing"; "Works with writing" across media. */
+function worksTitle({ scope }: ScopeContext): string {
+  return scope === "all" ? "Works with writing" : `${tabLabel(scope)} with writing`;
+}
+
+/** A panel in the tab's colour: one medium's charts take its colour, All media the theme's. */
+function TabPanel({ context, title, actions, children }: { readonly context: ScopeContext; readonly title: ReactNode; readonly actions?: ReactNode; readonly children: ReactNode }) {
+  return <Panel title={title} actions={actions} padded style={scopeChart(context.scope)}>{children}</Panel>;
+}
+
 export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
-  passages: {
-    title: "Passages",
-    description: "How many passages you have kept",
-    render: ({ statistics, summary }) => {
-      const top = summary?.topBook;
-      return <StatTile label="Passages" value={statistics.totals.highlights.toLocaleString()} sub={top ? `top: ${top.title} · ${top.highlights.toLocaleString()}` : undefined} />;
+  quotes: {
+    title: "Quotes",
+    description: "How many quotes you kept, and from which work most",
+    render: ({ slice }) => {
+      const top = [...slice.topWorks].sort((a, b) => b.quotes - a.quotes)[0];
+      return <StatTile label="Quotes" value={slice.quotes.toLocaleString()} sub={top && top.quotes > 0 ? `top: ${top.title}` : undefined} />;
     },
   },
-  notes: {
+  reflections: {
     title: "Reflections",
-    description: "How many reflections you have written",
-    render: ({ statistics, summary }) => {
-      const top = summary?.topNotes;
-      return <StatTile label="Reflections" tone="mark" value={statistics.totals.notes.toLocaleString()} sub={top ? `top: ${top.title} · ${top.notes.toLocaleString()}` : undefined} />;
-    },
+    description: "How many reflections you wrote, and how many quotes have one",
+    render: ({ slice }) => (
+      <StatTile label="Reflections" value={slice.reflections.toLocaleString()}
+        sub={slice.quotes > 0 ? `on ${Math.round((slice.quotesWithReflection / slice.quotes) * 100)}% of quotes` : undefined} />
+    ),
   },
-  books: {
-    title: "Books on your shelf",
-    description: "Books, authors, and what you are reading now",
-    render: ({ statistics }) => {
-      const authors = new Set(statistics.books.flatMap(({ authors }) => authors)).size;
-      return <StatTile label="Books on your shelf" value={statistics.totals.books.toLocaleString()} sub={`${countOf(authors, "author")} · ${statistics.totals.reading.toLocaleString()} reading`} />;
+  works: {
+    title: "Works with writing",
+    description: "How many works you kept something from",
+    render: (context) => {
+      const tabs = new Set(context.slice.worksByMedium.map(({ medium }) => statisticsMediumOf(medium)));
+      // "across 3 media", or a tab's kinds of work when it has more than one: "2 shows · 9 episodes".
+      const detail = context.scope === "all"
+        ? (tabs.size > 1 ? `across ${tabs.size} media` : undefined)
+        : (context.slice.worksByMedium.length > 1 ? worksIn(context.slice.worksByMedium) : undefined);
+      return <StatTile label={worksTitle(context)} value={context.slice.works.toLocaleString()} sub={detail} />;
     },
   },
   finished: {
     title: "Finished",
-    description: "Books you have marked finished",
-    render: ({ statistics }) => <StatTile label="Finished" tone="good" value={statistics.totals.finished.toLocaleString()} sub={`of ${countOf(statistics.totals.books, "book")}`} />,
+    description: "Works finished, each medium in its own unit",
+    render: ({ slice, scope, period }) => {
+      if (slice.finished.length === 0) {
+        return <StatTile label="Finished" value="–" sub={scope === "all" ? "nothing here finishes" : statisticsPolicy(scope).unfinished} />;
+      }
+      // This year counts only known finish dates; all time counts everything marked finished.
+      const when = period === "year" ? "this year" : "all time";
+      if (slice.finished.length === 1) {
+        const [{ medium, count }] = slice.finished as [typeof slice.finished[number]];
+        const finished = statisticsPolicy(medium).finished!;
+        return <StatTile label="Finished" value={count.toLocaleString()} sub={`${count === 1 ? finished.one : finished.other} ${when}`} />;
+      }
+      return <StatTile label="Finished" value={<FinishedUnits slice={slice} />} size={15} sub={when} />;
+    },
   },
   "active-days": {
     title: "Active days",
-    description: "Days you highlighted something",
-    render: ({ summary }) => summary ? <StatTile label="Active days" value={summary.activeDays.toLocaleString()} sub={`of ${summary.spanDays.toLocaleString()} days in range`} /> : null,
+    description: "Days you kept a quote or wrote a reflection",
+    render: ({ slice }) => <StatTile label="Active days" value={slice.activeDays.toLocaleString()} sub={slice.spanDays > 0 ? `of ${countOf(slice.spanDays, "day")}` : undefined} />,
   },
   "longest-run": {
     title: "Longest run",
-    description: "Most days in a row with a highlight",
-    render: ({ summary }) => summary ? <StatTile label="Longest run" tone="mark" value={`${summary.longestRun}d`} sub="days in a row" /> : null,
+    description: "Most days in a row with something kept",
+    render: ({ slice }) => <StatTile label="Longest run" value={`${slice.longestRun}d`} sub="days in a row" />,
   },
   "busiest-day": {
     title: "Busiest day",
-    description: "The day you highlighted the most",
-    render: ({ summary }) => summary
-      ? <StatTile label="Busiest day" value={summary.busiest.highlights.toLocaleString()} sub={formatDay(summary.busiest.day, { month: "short", day: "numeric", year: "numeric" })} />
+    description: "The day you kept the most",
+    render: ({ slice }) => slice.busiest
+      ? <StatTile label="Busiest day" value={slice.busiest.count.toLocaleString()} sub={formatDay(slice.busiest.day, { month: "short", day: "numeric", year: "numeric" })} />
       : null,
   },
   activity: {
     title: "Activity",
-    description: "A calendar of passages per day",
-    render: ({ statistics, width }) => {
-      if (statistics.days.length === 0) return null;
-      const days = statistics.days.map(({ day, highlights }) => ({ day, value: highlights }));
-      const { highlightsDated } = statistics.coverage;
-      const { highlights } = statistics.totals;
-      if (width !== "full") {
-        return (
-          <Panel title="Activity" actions={sub("passages per day")} padded>
-            <FillHeatmap title="Passages per day" days={days} cell={18} />
-          </Panel>
-        );
-      }
+    description: "A calendar of quotes and reflections per day",
+    render: (context) => {
+      const { slice, scope, width } = context;
+      if (slice.days.length === 0) return null;
+      // On All media each day's hover card names the medium most of it came from.
+      const days = slice.days.map(({ day, count, medium }) => ({ day, value: count, ...(scope === "all" ? { detail: `mostly ${tabLabel(medium).toLowerCase()}` } : {}) }));
       return (
-        <Panel
-          title={<h2 className="ui-label">Activity <span className={styles.caption}>passages per day · {highlightsDated === highlights ? `all ${highlights.toLocaleString()} have a highlight date` : `${highlightsDated.toLocaleString()} of ${highlights.toLocaleString()} have a highlight date; the rest count on the day they were added`}</span></h2>}
-          padded
-        >
-          <FillHeatmap title="Passages per day over the last year" days={days} through={today()} weeks={53} />
-        </Panel>
+        <TabPanel context={context} title="Activity" actions={sub("quotes and reflections per day")}>
+          {width === "full"
+            ? <FillHeatmap title="Quotes and reflections per day over the last year" unit="quote or reflection" units="quotes and reflections" days={days} through={today()} weeks={53} />
+            : <FillHeatmap title="Quotes and reflections per day" unit="quote or reflection" units="quotes and reflections" days={days} cell={18} />}
+        </TabPanel>
       );
     },
-  },
-  "top-books": {
-    title: "Most highlighted books",
-    description: "The books you have highlighted most",
-    render: ({ statistics, tall }) => (
-      <Panel title="Most highlighted" padded>
-        {statistics.books.length === 0 ? <p className="ll-muted">No highlights yet.</p> : (
-          <Ranked numbered entries={statistics.books.slice(0, tall ? 10 : 6).map((book) => ({ key: book.bookId, label: book.title, value: book.highlights, href: href.book(book.bookId) }))} />
-        )}
-      </Panel>
-    ),
-  },
-  "top-authors": {
-    title: "Most highlighted authors",
-    description: "The authors you have highlighted most",
-    render: ({ statistics, tall }) => (
-      <Panel title="Most highlighted authors" padded>
-        {statistics.topAuthors.length === 0 ? <p className="ll-muted">No highlights yet.</p> : (
-          <Ranked numbered entries={statistics.topAuthors.slice(0, tall ? 10 : 6).map((author) => ({ key: author.name, label: <>{author.name} <span className="ui-sub">{countOf(author.books, "book")}</span></>, value: author.highlights }))} />
-        )}
-      </Panel>
-    ),
   },
   months: {
-    title: "Highlights by month",
-    description: "Passages in each of the last twelve months",
-    render: ({ statistics }) => {
-      const months = monthBars(statistics.highlightsByMonth);
-      const busiest = months.find(({ highlight }) => highlight);
+    title: "Where it came from",
+    description: "Quotes and reflections each month this year, or each year, by medium",
+    render: (context) => {
+      const { busiest, body } = whereItCameFrom(context);
+      const by = context.period === "year" ? "month" : "year";
       return (
-        <Panel title="Highlights by month" actions={busiest ? sub(`${busiest.label} was busiest`) : undefined} padded>
-          <Bars title="Highlights in the last twelve months" bars={months} height={130} unit="passage" share />
-        </Panel>
+        <TabPanel context={context} title={context.scope === "all" ? "Where it came from" : `Writing by ${by}`} actions={busiest ? sub(`${busiest} was busiest`) : undefined}>
+          {body}
+        </TabPanel>
       );
     },
+  },
+  "top-works": {
+    title: "Most quoted works",
+    description: "The works you kept the most from",
+    render: (context) => (
+      <TabPanel context={context} title={context.scope === "all" ? "Most quoted works" : `Most quoted ${tabLabel(context.scope).toLowerCase()}`} actions={sub("quotes · reflections")}>
+        {context.slice.topWorks.length === 0 ? <p className="ui-sub">Nothing kept yet.</p> : <TopWorks context={context} tall={context.tall} />}
+      </TabPanel>
+    ),
+  },
+  voices: {
+    title: "Voices you quote",
+    description: "The authors, directors, artists and studios behind your quotes",
+    render: (context) => context.slice.voices.length === 0 ? null : (
+      <TabPanel context={context} title="Voices you quote" actions={sub("by quotes")}>
+        <Voices context={context} tall={context.tall} />
+      </TabPanel>
+    ),
+  },
+  progress: {
+    title: "Series, shows and albums",
+    description: "Books finished in each series, and episodes and songs quoted in each show and album",
+    natural: true,
+    render: (context) => {
+      const title = progressTitle(context);
+      const gap = progressGap(context);
+      if (!title || (context.slice.progress.length === 0 && !gap)) return null;
+      return (
+        <TabPanel context={context} title={title}>
+          {context.slice.progress.length > 0 && <ProgressList context={context} tall={context.tall} />}
+          {gap && <p className={`ui-sub ${styles.note}`}>Shows&apos; episodes and albums&apos; songs are counted in the desktop app.</p>}
+        </TabPanel>
+      );
+    },
+  },
+  threads: {
+    title: "Across media",
+    description: "Threads whose quotes come from more than one medium",
+    natural: true,
+    render: (context) => context.slice.threads.length === 0 ? null : (
+      <TabPanel context={context} title="Across media" actions={sub("threads")}>
+        <ThreadList context={context} tall={context.tall} />
+      </TabPanel>
+    ),
+  },
+  "finished-years": {
+    title: "Finished each year",
+    description: "Works finished by the year you finished them, each medium in its own unit",
+    render: (context) => {
+      const title = finishedTitle(context);
+      if (!title) return null;
+      const finishDates = context.slice.coverage.find(({ key }) => key === "finish-dates");
+      const undated = finishDates ? finishDates.of - finishDates.have : 0;
+      const dated = context.slice.finishedByYear.some(({ counts }) => counts.some(({ count }) => count > 0));
+      return (
+        <TabPanel context={context} title={title} actions={sub(context.scope === "all" ? "each medium in its own unit" : "by finish date")}>
+          {dated ? <FinishedYears context={context} /> : <p className="ui-sub">Nothing finished has a finish date yet.</p>}
+          {undated > 0 && <p className={`ui-sub ${styles.note}`}>{countOf(undated, finishedNoun(context.scope))} {undated === 1 ? "has" : "have"} no finish date. Add one from its page.</p>}
+        </TabPanel>
+      );
+    },
+  },
+  daily: {
+    title: "Today's quote",
+    description: "One quote picked for you each day",
+    natural: true,
+    render: (context) => {
+      if (context.media.scopes.all?.all.quotes === 0) return null;
+      // A tab with everything the library holds keeps the library's own daily pick; a medium's tab picks from its own quotes.
+      if (context.scope === "all" || scopedMedia(context).length === context.media.media.length) return <DailyHighlight />;
+      const quote = context.media.scopes[context.scope]?.all.today;
+      if (!quote) return null;
+      return (
+        <TabPanel context={context} title="Today's quote" actions={sub(tabLabel(context.scope))}>
+          <blockquote className={styles.today}>{quote.text}</blockquote>
+          <span className="ui-sub"><a href={href.page({ id: quote.bookId, medium: quote.medium }, { highlightId: quote.highlightId })}>{quote.title}</a> · {formatDay(quote.day, { month: "short", day: "numeric", year: "numeric" })}</span>
+        </TabPanel>
+      );
+    },
+  },
+  coverage: {
+    title: "What these numbers use",
+    description: "How much of your library has the dates and details each chart counts",
+    render: (context) => (
+      <Panel title="What these numbers use" actions={sub("only dates you or your files gave")} padded>
+        <CoverageList context={context} />
+      </Panel>
+    ),
   },
   weekdays: {
     title: "By weekday",
     description: "Which days of the week you read most",
+    counts: BOOKS,
     render: ({ statistics }) => {
       const weekdays = weekdayBars(statistics.days);
       const leading = weekdays.findIndex(({ highlight }) => highlight);
@@ -243,22 +319,10 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       );
     },
   },
-  coverage: {
-    title: "What these numbers use",
-    description: "How much of your library has dates and series",
-    render: ({ statistics }) => (
-      <Panel title="What these numbers use" actions={sub("from your readers' files")} padded>
-        <ul className={styles.coverageList}>
-          <Coverage label="Highlight date" have={statistics.coverage.highlightsDated} of={statistics.totals.highlights} unit="passage" use="used by the activity, month, and weekday charts" />
-          <Coverage label="Series" have={statistics.coverage.booksWithSeries} of={statistics.totals.books} unit="book" use="used by the series panel" />
-          <Coverage label="Finish date" have={statistics.coverage.finishedDated} of={statistics.totals.finished} unit="finished book" use="used by books finished each year" />
-        </ul>
-      </Panel>
-    ),
-  },
   lengths: {
     title: "Passage length",
     description: "How long the passages you keep are",
+    counts: BOOKS,
     render: ({ statistics }) => {
       const max = Math.max(...statistics.lengths);
       return (
@@ -268,52 +332,11 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       );
     },
   },
-  "finished-years": {
-    title: "Books finished each year",
-    description: "Finished books by the year you finished them",
-    render: ({ statistics }) => {
-      const undated = statistics.totals.finished - statistics.coverage.finishedDated;
-      return (
-        <Panel title="Books finished each year" actions={sub("by finish date")} padded>
-          {statistics.coverage.finishedDated === 0 ? (
-            <p className="ui-sub">No finished book has a finish date yet.</p>
-          ) : (
-            <Bars title="Books finished each year" height={70} unit="book" bars={statistics.finishedByYear.map(({ year, books }) => ({ label: String(year), detail: `Finished in ${year}`, value: books }))} />
-          )}
-          {undated > 0 && (
-            <p className={`ui-sub ${styles.note}`}>{countOf(undated, "finished book")} {undated === 1 ? "has" : "have"} no finish date. Add one from the book&apos;s page.</p>
-          )}
-        </Panel>
-      );
-    },
-  },
-  series: {
-    title: "Series",
-    description: "Your series and how far through each you are",
-    natural: true,
-    render: ({ statistics, tall }) => {
-      if (statistics.series.length === 0) return null;
-      return (
-        <Panel title="Series" padded>
-          <ul className={styles.series}>
-            {statistics.series.slice(0, tall ? 8 : 3).map((entry, index) => (
-              <li key={entry.name} data-tone={index % 2 ? "good" : "chart"}>
-                <div><span>{entry.name}</span><span className="ui-number">{entry.highlights.toLocaleString()}</span></div>
-                <div className={styles.seriesBooks} aria-hidden="true">
-                  {Array.from({ length: Math.min(entry.books, 12) }, (_, book) => <i key={book} data-finished={book < entry.finished ? "" : undefined} />)}
-                </div>
-                <span className="ui-sub">{countOf(entry.books, "book")} · {entry.finished === entry.books ? "all finished" : `${entry.finished} finished`}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      );
-    },
-  },
   "on-this-day": {
     title: "On this day",
     description: "Passages you highlighted on this date in earlier years",
     natural: true,
+    counts: BOOKS,
     render: ({ statistics, tall }) => {
       if (statistics.coverage.highlightsDated === 0) return null;
       const date = formatDay(today(), { month: "long", day: "numeric" });
@@ -330,6 +353,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     title: "Currently reading",
     description: "The books you are reading and their latest passage",
     natural: true,
+    counts: BOOKS,
     render: ({ statistics, tall, width }) => {
       const reading = statistics.inProgress.filter(({ status }) => status === "reading");
       if (reading.length === 0) return null;
@@ -344,6 +368,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   hours: {
     title: "Time of day",
     description: "The hours you highlight in",
+    counts: BOOKS,
     render: ({ statistics }) => {
       const total = statistics.hours.reduce((sum, value) => sum + value, 0);
       if (total === 0) return null;
@@ -364,6 +389,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     title: "Recently kept",
     description: "The last passages you highlighted",
     natural: true,
+    counts: BOOKS,
     render: ({ statistics, tall }) => statistics.recent.length === 0 ? null : (
       <Panel title="Recently kept" actions={<a className="ui-sub" href={href.highlights()}>All highlights</a>} padded>
         <Passages passages={statistics.recent.slice(0, tall ? 8 : 4)} label={({ day }) => ago(day)} />
@@ -374,6 +400,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     title: "Pick back up",
     description: "Paused books, and books you have not highlighted in a month",
     natural: true,
+    counts: BOOKS,
     render: ({ statistics, tall }) => {
       if (statistics.inProgress.length === 0) return null;
       const waiting = statistics.inProgress
@@ -387,11 +414,5 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
         </Panel>
       );
     },
-  },
-  daily: {
-    title: "Today's highlight",
-    description: "One passage picked for you each day",
-    natural: true,
-    render: ({ statistics }) => statistics.totals.highlights > 0 ? <DailyHighlight /> : null,
   },
 };

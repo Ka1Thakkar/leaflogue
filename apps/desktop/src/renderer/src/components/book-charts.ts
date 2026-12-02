@@ -1,6 +1,6 @@
 import type { Bar } from "@leaflogue/ui";
 import { passagePosition } from "@leaflogue/domain";
-import { formatDay, parseDay } from "./reading-summary";
+import { formatDay, parseDay } from "./local-days";
 
 interface Dated { readonly createdAt: number; readonly sourceCreatedAt?: number; readonly sourceLocation?: string }
 

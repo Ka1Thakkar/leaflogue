@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { WORK_MEDIA, type DailyHighlight, type HighlightListEntry, type QuoteLocation, type ResolvedCoverImage, type Work, type WorkMedium } from "@leaflogue/contracts";
-import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
+import { dailyIndex, describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { useEditsEveryMedium } from "../host";
 import { href } from "../router";
 import { artStyle, Cover, creatorsLabel, Dialog, Loading } from "./shared";
@@ -19,13 +19,6 @@ interface Pick {
 
 /** Today in the reader's own calendar, as `YYYY-MM-DD`. */
 const today = () => new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-
-/** FNV-1a: a small, stable spread of a day and medium over a medium's quotes. */
-function dayIndex(seed: string, count: number): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < seed.length; index += 1) hash = Math.imul(hash ^ seed.charCodeAt(index), 0x01000193) >>> 0;
-  return hash % count;
-}
 
 /**
  * Today's quote above the shelf: the day's pick leads, the one Statistics
@@ -65,7 +58,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
     let active = true;
     const day = today();
     void Promise.all(otherMedia.map(async (medium): Promise<Pick | undefined> => {
-      const offset = dayIndex(`${day}:${medium}`, counts.get(medium) ?? 1);
+      const offset = dailyIndex(`${day}:${medium}`, counts.get(medium) ?? 1);
       const { entries } = await window.leaflogue.library.listHighlights({ medium, sort: "oldest", offset, limit: 1 });
       const entry = entries[0];
       const work = entry ? byId.get(entry.bookId) : undefined;

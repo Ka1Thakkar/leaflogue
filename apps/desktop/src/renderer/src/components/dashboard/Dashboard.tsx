@@ -1,13 +1,13 @@
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
-import { customWidgetSlot,DASHBOARD_WIDGET_IDS, isCustomWidgetSlot, type CustomWidget, type DashboardItemId, type DashboardLayouts, type DashboardWidth, type LibraryStatistics } from "@leaflogue/contracts";
+import { customWidgetSlot, DASHBOARD_WIDGET_IDS, isCustomWidgetSlot, type CustomWidget, type DashboardItemId, type DashboardLayouts, type DashboardWidth, type LibraryStatistics, type StatisticsMedium, type StatisticsPeriod, type StatisticsScope } from "@leaflogue/contracts";
 import { Icon, Panel, StatTile } from "@leaflogue/ui";
 import { useCustomWidgets } from "../../host";
 import { useConfirm } from "../Confirm";
 import { InlineError } from "../shared";
-import type { ReadingSummary } from "../reading-summary";
 import { CustomWidgetView, describeWidget, useWidgetResults } from "./custom";
-import { add, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, sameLayout, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout, type Placement } from "./layout";
+import { add, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, sameLayout, showsOn, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout, type Placement } from "./layout";
+import { tabLabel } from "./media";
 import { WidgetBuilder } from "./WidgetBuilder";
 import { WIDGETS } from "./widgets";
 import { keepEscapeInside } from "./helpers";
@@ -177,19 +177,28 @@ export function DashboardControls({ state }: { readonly state: DashboardState })
   );
 }
 
-function Placeholder({ widget }: { readonly widget: DashboardWidgetIdOnly }) {
-  const { title } = WIDGETS[widget];
-  return isTile(widget)
-    ? <StatTile label={title} value="–" sub="nothing to count yet" />
-    : <Panel title={title} padded><p className="ui-sub">Nothing to show for your library yet. It appears here once there is.</p></Panel>;
+/** Custom widgets count books: their recipes group by author, series and publisher. */
+const CUSTOM_COUNTS: readonly StatisticsMedium[] = ["book"];
+
+/**
+ * Stands in, while customising, for a widget with nothing to show: either
+ * nothing in the library yet, or a tab it doesn't count (`only`).
+ */
+function Placeholder({ title, tile, only }: { readonly title: string; readonly tile: boolean; readonly only?: readonly StatisticsMedium[] }) {
+  const where = only ? `Shows on the ${only.map(tabLabel).join(" and ")} tab` : undefined;
+  return tile
+    ? <StatTile label={title} value="–" sub={where ?? "nothing to count yet"} />
+    : <Panel title={title} padded><p className="ui-sub">{where ? `${where}, where it counts what it shows.` : "Nothing to show for your library yet. It appears here once there is."}</p></Panel>;
 }
 
 type DashboardWidgetIdOnly = Exclude<DashboardItemId, `custom:${string}`>;
 
-export function Dashboard({ state, statistics, summary }: {
+export function Dashboard({ state, statistics, scope, period }: {
   readonly state: DashboardState;
   readonly statistics: LibraryStatistics;
-  readonly summary?: ReadingSummary;
+  /** The medium tab chosen; every widget follows it. */
+  readonly scope: StatisticsScope;
+  readonly period: StatisticsPeriod;
 }) {
   const [dragging, setDragging] = useState<DashboardItemId>();
   /** The builder: open for a new widget (null) or one being edited. */
@@ -198,13 +207,17 @@ export function Dashboard({ state, statistics, summary }: {
   // Built-in widgets work everywhere; building and sharing your own may not (the web app leaves it out).
   const customWidgets = useCustomWidgets();
   const { layout, editing, custom } = state;
+  const present = statistics.media.media;
   const placed = useMemo(
-    () => (layout ?? []).flatMap(({ widget }) => (isCustomWidgetSlot(widget) && custom.has(widget) ? [custom.get(widget)!] : [])),
-    [layout, custom],
+    () => showsOn(CUSTOM_COUNTS, scope, present)
+      ? (layout ?? []).flatMap(({ widget }) => (isCustomWidgetSlot(widget) && custom.has(widget) ? [custom.get(widget)!] : []))
+      : [],
+    [layout, custom, scope, present],
   );
   // Recounted whenever the library's statistics are, so custom widgets keep up with imports.
   const results = useWidgetResults(placed, statistics);
-  if (!layout) return null;
+  const slice = statistics.media.scopes[scope]?.[period];
+  if (!layout || !slice) return null;
   const missing: DashboardItemId[] = [
     ...DASHBOARD_WIDGET_IDS.filter((widget) => !layout.some((entry) => entry.widget === widget)),
     ...[...custom.keys()].filter((widget) => !layout.some((entry) => entry.widget === widget)),
@@ -262,9 +275,11 @@ export function Dashboard({ state, statistics, summary }: {
     const tile = isTile(widget, custom);
     const width = widthOf(placement);
     const tall = !tile && !!placement.tall;
-    const content = definition
+    const counts = definition ? CUSTOM_COUNTS : WIDGETS[widget as DashboardWidgetIdOnly].counts;
+    const shows = showsOn(counts, scope, present);
+    const content = !shows ? null : definition
       ? <CustomWidgetView widget={definition} result={results.get(definition.id) ?? "loading"} tall={tall} />
-      : WIDGETS[widget as DashboardWidgetIdOnly].render({ statistics, ...(summary ? { summary } : {}), width, tall });
+      : WIDGETS[widget as DashboardWidgetIdOnly].render({ statistics, media: statistics.media, scope, period, slice, width, tall });
     if (content === null && !editing) return null;
     return (
       <div
@@ -308,7 +323,7 @@ export function Dashboard({ state, statistics, summary }: {
           </div>
         )}
         <div className={styles.content} inert={editing}>
-          {content ?? <Placeholder widget={widget as DashboardWidgetIdOnly} />}
+          {content ?? <Placeholder title={title} tile={tile} {...(shows ? {} : { only: counts })} />}
         </div>
       </div>
     );

@@ -1,4 +1,5 @@
-import { customWidgetSlot, DASHBOARD_TILE_IDS, DASHBOARD_WIDGET_IDS, DASHBOARD_WIDTHS, isCustomWidgetSlot, type CustomWidget, type CustomWidgetSlot, type DashboardId, type DashboardItemId, type DashboardPlacement, type DashboardSlotId, type DashboardWidth } from "@leaflogue/contracts";
+import { customWidgetSlot, DASHBOARD_TILE_IDS, DASHBOARD_WIDGET_IDS, DASHBOARD_WIDTHS, isCustomWidgetSlot, type CustomWidget, type CustomWidgetSlot, type DashboardId, type DashboardItemId, type DashboardPlacement, type DashboardSlotId, type DashboardWidth, type StatisticsMedium, type StatisticsScope } from "@leaflogue/contracts";
+import { currentWidgetId, scopeMedia } from "@leaflogue/domain";
 
 /** A placement on a page: always a widget, never the old library's "shelf" slot. */
 export type Placement = DashboardPlacement & { readonly widget: DashboardItemId };
@@ -26,16 +27,16 @@ export const isTile = (widget: DashboardSlotId, custom: CustomWidgets = NO_CUSTO
 
 /** What each page shows until the reader rearranges it. */
 export const DEFAULT_LAYOUTS: Readonly<Record<DashboardPage, Layout>> = {
-  // Statistics also holds what the library's front page used to: notes, series and today's highlight.
+  // The approved stat sheet: six figures, the year's activity, where it came from beside the most quoted,
+  // then voices, progress and threads, finishes beside today's quote, and what the numbers rest on.
   statistics: [
-    // Six tiles fill one row; Busiest day waits in Customise.
-    { widget: "passages" }, { widget: "notes" }, { widget: "books" }, { widget: "finished" },
+    { widget: "quotes" }, { widget: "reflections" }, { widget: "works" }, { widget: "finished" },
     { widget: "active-days" }, { widget: "longest-run" },
     { widget: "activity", width: "full" },
-    { widget: "daily", width: "half" }, { widget: "series", width: "half" },
-    { widget: "months" }, { widget: "weekdays" }, { widget: "coverage" },
-    { widget: "top-authors", tall: true }, { widget: "top-books", tall: true },
-    { widget: "lengths" }, { widget: "finished-years" },
+    { widget: "months", width: "half" }, { widget: "top-works", width: "half" },
+    { widget: "voices" }, { widget: "progress" }, { widget: "threads" },
+    { widget: "finished-years", width: "half" }, { widget: "daily", width: "half" },
+    { widget: "coverage", width: "full" },
   ],
 };
 
@@ -58,11 +59,23 @@ export function widthOf(placement: DashboardPlacement): DashboardWidth {
 export function normalize(layout: readonly DashboardPlacement[], custom: CustomWidgets = NO_CUSTOM_WIDGETS): Layout {
   const seen = new Set<DashboardSlotId>();
   const known = new Set<string>([...DASHBOARD_WIDGET_IDS, ...custom.keys()]);
-  return layout.filter((placement): placement is Placement => {
-    if (!known.has(placement.widget) || seen.has(placement.widget)) return false;
-    seen.add(placement.widget);
-    return true;
-  });
+  // Layouts saved before Statistics counted every medium name some widgets by their old IDs.
+  return layout.map((placement) => ({ ...placement, widget: currentWidgetId(placement.widget) as DashboardSlotId }))
+    .filter((placement): placement is Placement => {
+      if (!known.has(placement.widget) || seen.has(placement.widget)) return false;
+      seen.add(placement.widget);
+      return true;
+    });
+}
+
+/**
+ * Whether a widget shows on a Statistics tab. A widget that counts only some
+ * media (`counts`; every medium when left out) shows only where the tab holds
+ * nothing else, so book-only charts appear under Books, and under All media
+ * only while the library holds nothing but books.
+ */
+export function showsOn(counts: readonly StatisticsMedium[] | undefined, scope: StatisticsScope, present: readonly StatisticsMedium[]): boolean {
+  return !counts || scopeMedia(scope, present).every((medium) => counts.includes(medium));
 }
 
 export function move(layout: Layout, widget: DashboardItemId, to: number): Layout {

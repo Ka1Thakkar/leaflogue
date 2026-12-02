@@ -1480,10 +1480,23 @@ export type DashboardId = (typeof DASHBOARD_IDS)[number];
  * Every widget either dashboard can show. Tiles are the small numbered cards;
  * the rest are panels. Any widget can go on either dashboard.
  */
-export const DASHBOARD_TILE_IDS = ["passages", "notes", "books", "finished", "active-days", "longest-run", "busiest-day"] as const;
-export const DASHBOARD_PANEL_IDS = ["activity", "top-books", "top-authors", "months", "weekdays", "coverage", "lengths", "finished-years", "series", "daily", "on-this-day", "reading-now", "hours", "recent", "pick-up"] as const;
+export const DASHBOARD_TILE_IDS = ["quotes", "reflections", "works", "finished", "active-days", "longest-run", "busiest-day"] as const;
+export const DASHBOARD_PANEL_IDS = ["activity", "top-works", "voices", "months", "weekdays", "coverage", "lengths", "finished-years", "progress", "threads", "daily", "on-this-day", "reading-now", "hours", "recent", "pick-up"] as const;
 export const DASHBOARD_WIDGET_IDS = [...DASHBOARD_TILE_IDS, ...DASHBOARD_PANEL_IDS] as const;
 export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
+
+/**
+ * Widgets renamed when Statistics came to count every medium, by their old
+ * ID. Layouts saved before then are read with the new IDs.
+ */
+export const DASHBOARD_WIDGET_RENAMES: Readonly<Record<string, DashboardWidgetId>> = Object.freeze({
+  passages: "quotes",
+  notes: "reflections",
+  books: "works",
+  "top-books": "top-works",
+  "top-authors": "voices",
+  series: "progress",
+});
 
 /** How much of the row a panel takes. Tiles always take one sixth. */
 export const DASHBOARD_WIDTHS = ["third", "half", "two-thirds", "full"] as const;

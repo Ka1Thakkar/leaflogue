@@ -3,7 +3,7 @@ import type { BookId, CustomWidget, WidgetCount, WidgetField, WidgetFilter, Widg
 import { WIDGET_FIELD_INFO } from "@leaflogue/domain";
 import { Bars, FillHeatmap, Panel, Ranked, StatTile, type Bar } from "@leaflogue/ui";
 import { href } from "../../router";
-import { formatDay } from "../reading-summary";
+import { formatDay } from "../local-days";
 import { authorsLabel, countOf, statusLabel } from "../shared";
 import { sub, hourName } from "./helpers";
 import styles from "./dashboard.module.css";

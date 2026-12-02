@@ -125,3 +125,21 @@
   text-transform: uppercase;
   color: var(--ui-dim);
 }
+
+/* Statistics across media */
+.units { display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
+.units > span { display: inline-flex; align-items: center; gap: 5px; }
+/* A small cover in its medium's shape, as Threads shows them; the placeholder's words are left out at this size. */
+.thumb { display: block; width: 26px; }
+.thumb[data-medium="show"], .thumb[data-medium="episode"] { width: 34px; }
+.thumb :global(.ll-book-cover) { box-shadow: none; border: 1px solid var(--ui-line-strong); }
+.thumb :global(.ll-book-placeholder) > * { display: none; }
+.threads { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.threads > li { display: grid; gap: 4px; min-width: 0; }
+.threads > li > a { font-weight: 600; color: var(--ui-text); }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--ui-line-strong); border-radius: 999px; font-size: 12px; color: var(--ui-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip[data-outside] { color: var(--ui-dim); }
+.today { margin: 0 0 10px; font: 400 19px/1.4 var(--ui-font-reading); color: var(--ui-text); text-wrap: pretty; }
+.coverageList[data-columns] { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 24px; }
+.series li > div:first-child > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-text); }

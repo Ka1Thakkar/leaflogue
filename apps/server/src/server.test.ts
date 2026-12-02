@@ -311,9 +311,9 @@ describe("features", () => {
     const { cookie, libraryId } = await owner();
     expect(await value(cookie, "dashboardRuntime:layouts", { libraryId })).toEqual({});
     const saved = await value(cookie, "dashboardRuntime:saveLayout", {
-      libraryId, dashboard: "library", layout: [{ widget: "on-this-day", width: "half", tall: true }, { widget: "shelf" }, { widget: "passages", width: "full" }],
+      libraryId, dashboard: "library", layout: [{ widget: "on-this-day", width: "half", tall: true }, { widget: "shelf" }, { widget: "quotes", width: "full" }],
     });
-    expect(saved).toEqual({ library: [{ widget: "on-this-day", width: "half", tall: true }, { widget: "shelf" }, { widget: "passages" }] });
+    expect(saved).toEqual({ library: [{ widget: "on-this-day", width: "half", tall: true }, { widget: "shelf" }, { widget: "quotes" }] });
     identity = { email: "second@example.test", sub: "second-sub" };
     const second = await signIn();
     await database.withClient((client) => client.query(`

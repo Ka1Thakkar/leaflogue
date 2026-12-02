@@ -16,7 +16,7 @@ import { useConfirm } from "./Confirm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions } from "./work-shelf";
 import { ArtStage, artStyle, authorsLabel, Cover, Dialog, InlineError, Loading, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
-import { formatDay } from "./reading-summary";
+import { formatDay } from "./local-days";
 import styles from "./knowledge.module.css";
 import sheet from "./book.module.css";
 import layout from "./work.module.css";

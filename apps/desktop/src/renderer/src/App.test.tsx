@@ -3,8 +3,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work, WorkSource } from "@leaflogue/contracts";
+import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookContents, BookId, Highlight, WorkContents, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work, WorkSource } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
+import { mediaStatistics } from "@leaflogue/domain";
 import { App } from "./App";
 
 let root: Root | undefined;
@@ -27,6 +28,32 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function bridge(): LeaflogueBridge {
   return window.leaflogue;
+}
+
+/** A library's statistics for every medium, counted by the app's own code. */
+function counted(books: readonly BookContents[], works: readonly WorkContents[] = []): ReturnType<typeof mediaStatistics> {
+  const now = new Date();
+  return mediaStatistics({
+    format: "leaflogue-library", formatVersion: 5, exportedAt: now.toISOString(), books, works,
+    workLinks: [], noteMemberships: [], dailyMedia: { media: ["book"] }, collections: [], tags: [], organizations: [], readingStatusEvents: [],
+    threads: [], threadHighlightMemberships: [], dailySelections: [],
+  }, now);
+}
+
+/** A quote kept on the first of this month, with or without a reflection. */
+function keptQuote(id: string, workId: BookId, reflected: boolean): Highlight {
+  const now = new Date();
+  const at = new Date(now.getFullYear(), now.getMonth(), 1, 12).getTime();
+  return {
+    id: id as HighlightId, bookId: workId, text: "The Beauty of the House is immeasurable.", createdAt: at, updatedAt: at, revision: 1,
+    notes: reflected ? [{ id: `${id.slice(0, -1)}9` as NoteId, bookId: workId, markdown: "Mine", origin: "reader" as const, createdAt: at, updatedAt: at, revision: 1 }] : [],
+  };
+}
+
+/** Piranesi with two quotes this month, one with a reflection. */
+function piranesiMedia(): ReturnType<typeof mediaStatistics> {
+  const book: Book = { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 0, updatedAt: 0, revision: 1, highlightCount: 2 };
+  return counted([{ book, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc11", firstBookId, true), keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc12", firstBookId, false)], standaloneNotes: [] }]);
 }
 
 function override(patch: { readonly [K in keyof LeaflogueBridge]?: Partial<LeaflogueBridge[K]> }): void {
@@ -315,6 +342,7 @@ beforeEach(() => {
         onThisDay: [],
         recent: [],
         inProgress: [{ bookId: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", highlights: 2 }],
+        media: piranesiMedia(),
       }),
     },
     dashboards: {
@@ -1966,14 +1994,18 @@ describe("work page", () => {
     expect(deleteBook).toHaveBeenCalledWith({ id: filmId, expectedRevision: 2 });
   });
 
-  it("tells a library of only films that statistics count books for now", async () => {
+  it("counts a library of only films as watching, with no medium tabs", async () => {
     const base = await bridge().statistics.get();
+    const arrival = { id: filmId, medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 } as Work;
     override({
-      statistics: { get: vi.fn().mockResolvedValue({ ...base, totals: { ...base.totals, books: 0, reading: 0, highlights: 0, notes: 0 } }) },
-      works: { list: vi.fn().mockResolvedValue({ items: [film()], hasMore: false }) },
+      statistics: { get: vi.fn().mockResolvedValue({ ...base, media: counted([], [{ work: arrival, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc21", filmId, false)], standaloneNotes: [] }]) }) },
+      works: { list: vi.fn().mockResolvedValue({ items: [arrival], hasMore: false }) },
     });
     await render("#/statistics");
-    expect(document.body.textContent).toContain("Statistics count books for now.");
+    expect(document.querySelector("h1")?.textContent).toBe("Your watching");
+    expect(document.querySelector("[role='tablist'][aria-label='Medium']")).toBeNull();
+    expect(document.body.textContent).toContain("Films with writing");
+    expect(document.body.textContent).toContain("Most quoted films");
   });
 
   describe("side panel source", () => {
@@ -2965,16 +2997,88 @@ describe("imports", () => {
 });
 
 describe("statistics", () => {
-  it("shows totals, charts with text alternatives, and the most highlighted books", async () => {
+  it("shows totals, charts with text alternatives, and the most quoted works", async () => {
     await render("#/statistics");
+    // A library of books alone reads as a reading page, without medium tabs.
     expect(document.querySelector("h1")?.textContent).toBe("Your reading");
-    expect(document.body.textContent).toContain("Books on your shelf");
+    expect(document.querySelector("[role='tablist'][aria-label='Medium']")).toBeNull();
+    expect(document.body.textContent).toContain("Books with writing");
+    expect(document.body.textContent).toContain("on 50% of quotes");
     const tables = Array.from(document.querySelectorAll("figure.ui-bars table"));
-    const months = tables.find((table) => table.querySelector("caption")?.textContent === "Highlights in the last twelve months");
-    expect(months?.querySelector("tbody tr td")?.textContent).toBe("2");
-    expect(document.body.textContent).toContain("No finished book has a finish date yet.");
+    const months = tables.find((table) => table.querySelector("caption")?.textContent === "Quotes and reflections by month");
+    expect(months?.querySelector("tbody tr:last-child td")?.textContent).toBe("3");
+    expect(document.body.textContent).toContain("Nothing finished has a finish date yet.");
     expect(document.body.textContent).toContain("What these numbers use");
     expect(document.querySelector(`a[href='#/library/${firstBookId}']`)?.textContent).toBe("Piranesi");
+  });
+});
+
+describe("statistics across media", () => {
+  const arrivalId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+  const arrival = { id: arrivalId, medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], status: "finished", completedOn: `${new Date().getFullYear()}-01-01`, details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 } as Work;
+  const piranesi: Book = { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 0, updatedAt: 0, revision: 1, highlightCount: 2 };
+  const favourites = { id: "favourites", version: 1, title: "Favourite passages", count: "passages", show: "number" } as const;
+
+  async function renderMixed(layout?: readonly { widget: string }[]) {
+    const base = await bridge().statistics.get();
+    const evaluate = vi.fn().mockResolvedValue([{ kind: "number", value: 7 }]);
+    override({
+      statistics: { get: vi.fn().mockResolvedValue({ ...base, media: counted(
+        [{ book: piranesi, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc31", firstBookId, true), keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc32", firstBookId, false)], standaloneNotes: [] }],
+        [{ work: arrival, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc41", arrivalId, false)], standaloneNotes: [] }],
+      ) }) },
+      dashboards: { describe: vi.fn().mockResolvedValue(layout ? { widgets: [favourites], statistics: layout } : {}), save: vi.fn() },
+      widgets: { evaluate },
+    });
+    await render("#/statistics");
+    return { evaluate };
+  }
+
+  const tabs = () => Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']"));
+  const tab = (name: string) => tabs().find((element) => element.textContent?.startsWith(name)) as HTMLButtonElement;
+
+  it("offers one row of medium tabs with counts, and every widget follows the tab chosen", async () => {
+    await renderMixed();
+    expect(document.querySelector("h1")?.textContent).toBe("What stayed with you");
+    expect(tabs().map((element) => element.textContent)).toEqual(["All media4", "Books3", "Films1"]);
+    expect(document.body.textContent).toContain("Works with writing");
+    // Where it came from stacks each month by medium, with a table for screen readers.
+    const months = Array.from(document.querySelectorAll("figure.ui-bars table")).find((table) => table.querySelector("caption")?.textContent === "Quotes and reflections by month");
+    expect(Array.from(months?.querySelectorAll("thead th") ?? []).map((cell) => cell.textContent)).toEqual(["Books", "Films", "Total"]);
+    expect(Array.from(months?.querySelectorAll("tbody tr:last-child td") ?? []).map((cell) => cell.textContent)).toEqual(["3", "1", "4"]);
+
+    await click(tab("Films"));
+    expect(document.querySelector("h1")?.textContent).toBe("Your watching");
+    expect(tab("Films").getAttribute("aria-selected")).toBe("true");
+    expect(document.body.textContent).toContain("Films with writing");
+    expect(document.body.textContent).toContain("Most quoted films");
+    expect(document.querySelector(`a[href='#/works/${arrivalId}']`)?.textContent).toBe("Arrival");
+    expect(document.querySelector(`a[href='#/library/${firstBookId}']`)).toBeNull();
+    expect(document.body.textContent).toContain("Finished1film watched this year");
+
+    await click(tab("Books"));
+    expect(document.querySelector("h1")?.textContent).toBe("Your reading");
+  });
+
+  it("follows the period chosen", async () => {
+    await renderMixed();
+    await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Period']"), "all");
+    const years = Array.from(document.querySelectorAll("figure.ui-bars table")).find((table) => table.querySelector("caption")?.textContent === "Quotes and reflections by year");
+    expect(years?.querySelector("tbody tr th")?.textContent).toBe(String(new Date().getFullYear()));
+    expect(document.body.textContent).toContain("all time");
+  });
+
+  it("shows book-only widgets and custom widgets on the Books tab alone, saying so while customising", async () => {
+    const { evaluate } = await renderMixed([{ widget: "quotes" }, { widget: "weekdays" }, { widget: "custom:favourites" }]);
+    expect(document.body.textContent).not.toContain("By weekday");
+    expect(evaluate).not.toHaveBeenCalled();
+    await click(tab("Books"));
+    expect(document.body.textContent).toContain("By weekday");
+    expect(document.body.textContent).toContain("Favourite passages");
+    expect(evaluate).toHaveBeenCalledWith([favourites]);
+    await click(tab("Films"));
+    await click(button("Customise"));
+    expect(document.body.textContent).toContain("Shows on the Books tab");
   });
 });
 
@@ -2984,14 +3088,14 @@ describe("customising a dashboard", () => {
     override({ dashboards: { describe: vi.fn().mockResolvedValue({}), save } });
     await render("#/statistics");
     await click(button("Customise"));
-    await click(button("Remove By weekday"));
-    expect(document.body.textContent).not.toContain("Passages by weekday");
+    await click(button("Remove Voices you quote"));
+    expect(document.body.textContent).not.toContain("Susanna ClarkeAuthor");
     await click(button("Recently kept"));
-    await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Highlights by month width']"), "full");
+    await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Where it came from width']"), "full");
     await click(button("Done"));
     const [dashboard, layout] = save.mock.calls[0] as [string, { widget: string; width?: string }[]];
     expect(dashboard).toBe("statistics");
-    expect(layout.map(({ widget }) => widget)).not.toContain("weekdays");
+    expect(layout.map(({ widget }) => widget)).not.toContain("voices");
     expect(layout.at(-1)?.widget).toBe("recent");
     expect(layout.find(({ widget }) => widget === "months")).toEqual({ widget: "months", width: "full" });
     expect(button("Customise")).toBeDefined();
@@ -3002,12 +3106,12 @@ describe("customising a dashboard", () => {
     override({ dashboards: { describe: vi.fn().mockResolvedValue({ statistics: [{ widget: "lengths" }] }), save } });
     await render("#/statistics");
     expect(document.body.textContent).toContain("Passage length");
-    expect(document.body.textContent).not.toContain("Books on your shelf");
+    expect(document.body.textContent).not.toContain("Books with writing");
     await click(button("Customise"));
     await click(button("Default layout"));
     await click(button("Done"));
     expect(save).toHaveBeenCalledWith("statistics", null);
-    expect(document.body.textContent).toContain("Books on your shelf");
+    expect(document.body.textContent).toContain("Books with writing");
   });
 
   it("offers the passage and reading widgets only to add, and shows them once added", async () => {

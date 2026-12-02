@@ -23,10 +23,10 @@ describe("dashboard layouts", () => {
     const sync = { provider: "convex", deploymentUrl: "https://quiet-otter-123.convex.cloud" };
     writeFileSync(path, JSON.stringify({ version: 1, sync, appearance: { themeId: "nord", mode: "dark" } }), { mode: 0o600 });
     writeDashboardLayout(path, "statistics", [{ widget: "months" }], "linux");
-    const saved = writeDashboardLayout(path, "library", [{ widget: "passages" }, { widget: "activity", width: "full", tall: true }], "linux");
+    const saved = writeDashboardLayout(path, "library", [{ widget: "quotes" }, { widget: "activity", width: "full", tall: true }], "linux");
     expect(saved).toEqual({
       statistics: [{ widget: "months" }],
-      library: [{ widget: "passages" }, { widget: "activity", width: "full", tall: true }],
+      library: [{ widget: "quotes" }, { widget: "activity", width: "full", tall: true }],
     });
     const document = JSON.parse(readFileSync(path, "utf8")) as { sync: unknown; appearance: unknown };
     expect(document.sync).toEqual(sync);
@@ -41,8 +41,13 @@ describe("dashboard layouts", () => {
     expect(JSON.parse(readFileSync(path, "utf8"))).not.toHaveProperty("dashboards");
   });
 
+  it("loads a settings file saved before Statistics counted every medium, with the widgets' new names", () => {
+    writeFileSync(path, JSON.stringify({ version: 1, dashboards: { statistics: [{ widget: "passages" }, { widget: "top-books", width: "half" }, { widget: "series", tall: true }] } }), { mode: 0o600 });
+    expect(load()).toEqual({ statistics: [{ widget: "quotes" }, { widget: "top-works", width: "half" }, { widget: "progress", tall: true }] });
+  });
+
   it("drops a tile's width and height, which tiles do not have", () => {
-    expect(parseDashboardLayout([{ widget: "notes", width: "full", tall: true }])).toEqual([{ widget: "notes" }]);
+    expect(parseDashboardLayout([{ widget: "reflections", width: "full", tall: true }])).toEqual([{ widget: "reflections" }]);
   });
 
   it("keeps where the library's books go, always full width", () => {

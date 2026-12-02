@@ -4,6 +4,7 @@ import {
   DASHBOARD_SHELF,
   DASHBOARD_TILE_IDS,
   DASHBOARD_WIDGET_IDS,
+  DASHBOARD_WIDGET_RENAMES,
   DASHBOARD_WIDTHS,
   isCustomWidgetSlot,
   WIDGET_LIMITS,
@@ -32,6 +33,14 @@ function isCustomPlacement(widget: string): boolean {
   return id.length <= WIDGET_LIMITS.id && CUSTOM_WIDGET_ID.test(id);
 }
 
+/**
+ * A placed widget's current ID: layouts saved before Statistics counted every
+ * medium name some widgets by their book-only names ("passages", "top-books").
+ */
+export function currentWidgetId(widget: string): string {
+  return Object.hasOwn(DASHBOARD_WIDGET_RENAMES, widget) ? DASHBOARD_WIDGET_RENAMES[widget]! : widget;
+}
+
 export function isDashboardId(value: unknown): value is DashboardId {
   return typeof value === "string" && (DASHBOARD_IDS as readonly string[]).includes(value);
 }
@@ -49,8 +58,9 @@ export function parseDashboardLayout(value: unknown, options: { readonly customW
   return value.map((entry: unknown, index) => {
     const position = `Dashboard widget ${index + 1}`;
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw new Error(`${position} is invalid`);
-    const { widget, width, tall, ...rest } = entry as Record<string, unknown>;
+    const { widget: saved, width, tall, ...rest } = entry as Record<string, unknown>;
     if (Object.keys(rest).length > 0) throw new Error(`${position} has unknown fields`);
+    const widget = typeof saved === "string" ? currentWidgetId(saved) : saved;
     if (typeof widget !== "string" || !(WIDGET_IDS.has(widget) || (customWidgets && isCustomPlacement(widget)))) throw new Error(`${position} is not a known widget`);
     if (seen.has(widget)) throw new Error(`${position} repeats "${widget}"`);
     seen.add(widget);

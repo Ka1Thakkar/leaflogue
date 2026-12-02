@@ -16,7 +16,7 @@ const DESTINATIONS = [
   { name: "library", hash: "#/library", settled: "Today's quote" },
   { name: "highlights", hash: "#/highlights", settled: "Writing" },
   { name: "threads", hash: "#/threads", settled: "Your threads" },
-  { name: "statistics", hash: "#/statistics", settled: "Most highlighted authors" },
+  { name: "statistics", hash: "#/statistics", settled: "Voices you quote" },
   { name: "settings", hash: "#/settings", settled: "Storage locations" },
   // A film's page: poster, details, a quote marked at a moment, related works.
   { name: "work-film", hash: "#/works/5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", settled: "Next time is next time." },
@@ -150,7 +150,7 @@ test.describe("appearance regression", () => {
 
   test("keeps every statistics tooltip on screen at the narrowest phone width", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 740 });
-    await open(page, "#/statistics", "Most highlighted authors");
+    await open(page, "#/statistics", "Voices you quote");
     // A tapped bar stays "hovered" on a phone, so every tooltip must fit.
     await page.addStyleTag({ content: "[role=listitem] > span:first-child { display: block !important; }" });
     const result = await page.evaluate(() => {
