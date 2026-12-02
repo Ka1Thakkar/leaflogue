@@ -106,6 +106,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { readAnnotations } from "./annotations";
+import { existingLibraryWork, importedMedium, importedRecordId, importLibraryRecord, insertImportedWork, requireNoteCapacity, restoreLibraryOrganisation } from "./library-import";
 import { LocalMediumChanges } from "./medium-change";
 import { requireThreadEntryCapacity } from "./membership-capacity";
 import { applyMigrations, latestSchemaVersion } from "./migrations";
@@ -2062,8 +2063,20 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       if (!wanted.has(key)) continue;
       const ids = evidence.get(key) ?? new Set<BookId>(); ids.add(row.book_id); evidence.set(key, ids);
     }
+    const works = this.#importWorkCandidates(document);
     return document.books.flatMap((incoming) => {
       const links = sourceLinks.get(incoming.providerRecordId) ?? [];
+      if (document.library || incoming.work) {
+        const found = works(incoming);
+        for (const link of links) {
+          const linkedWork = this.getWork(link.bookId);
+          if (linkedWork) found.candidates.set(linkedWork.id, linkedWork);
+        }
+        return found.candidates.size ? [{
+          providerRecordId: incoming.providerRecordId, links, confident: found.confident || links.length > 0,
+          candidates: [...found.candidates.values()].slice(0, 20).map(({ id, title, authors, archived, releaseYear }) => ({ bookId: id, title, authors, archived, ...(releaseYear !== undefined ? { releaseYear } : {}) })),
+        }] : [];
+      }
       const authors = new Set(incoming.authors.map(normalizeBookText));
       const isbn = incoming.isbn13 ? normalizeIsbn13(incoming.isbn13) : undefined;
       const candidates = new Map<BookId, Book>();
@@ -2085,6 +2098,40 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       const confident = passageMatches.size > 0 || links.length > 0 || isbnMatch;
       return candidates.size ? [{ providerRecordId: incoming.providerRecordId, links, confident, candidates: [...candidates.values()].slice(0, 20).map(({ id, title, authors, archived }) => ({ bookId: id, title, authors, archived })) }] : [];
     });
+  }
+
+  /**
+   * Matching for films, shows, music, games and Leaflogue exports. A record
+   * whose Leaflogue id is a live work here is that work, for certain. Otherwise
+   * a work of the same medium and title is offered; it is chosen for the reader
+   * only when it is the one such work and both carry the same year (remakes
+   * share a title, not a year). A book from an export without an id match
+   * falls back to the title-and-author rule, which is never chosen alone.
+   */
+  #importWorkCandidates(document: ImportDocument): (incoming: ImportBook) => { candidates: Map<BookId, Work>; confident: boolean } {
+    const byTitle = new Map<string, Work[]>();
+    for (const row of this.#database.prepare("SELECT id, medium, title FROM books WHERE deleted_at IS NULL").iterate() as Iterable<{ id: BookId; medium: WorkMedium; title: string }>) {
+      const key = `${row.medium}\u0000${normalizeBookText(row.title)}`;
+      byTitle.set(key, [...(byTitle.get(key) ?? []), row as never]);
+    }
+    const cache = new Map<BookId, Work | undefined>();
+    const work = (id: BookId) => cache.has(id) ? cache.get(id) : cache.set(id, this.getWork(id)).get(id);
+    return (incoming) => {
+      const medium = importedMedium(incoming);
+      const candidates = new Map<BookId, Work>();
+      const byId = document.library && isUuid(incoming.providerRecordId) ? work(incoming.providerRecordId as BookId) : undefined;
+      if (byId?.medium === medium) return { candidates: candidates.set(byId.id, byId), confident: true };
+      const sameTitle = (byTitle.get(`${medium}\u0000${normalizeBookText(incoming.title)}`) ?? []).flatMap(({ id }) => work(id) ?? []);
+      const year = incoming.work?.releaseYear;
+      const sameYear = sameTitle.filter((candidate) => year === undefined || candidate.releaseYear === undefined || candidate.releaseYear === year);
+      if (medium === "book") {
+        const authors = new Set(incoming.authors.map(normalizeBookText));
+        for (const book of sameTitle) if (authors.size && book.authors.some((author) => authors.has(normalizeBookText(author)))) candidates.set(book.id, book);
+        return { candidates, confident: false };
+      }
+      for (const candidate of sameYear) candidates.set(candidate.id, candidate);
+      return { candidates, confident: sameYear.length === 1 && year !== undefined && sameYear[0]!.releaseYear === year };
+    };
   }
 
   importDocument(input: {
@@ -2116,6 +2163,9 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       const selections = new Map((input.bookSelections ?? []).map((selection) => [selection.providerRecordId, selection.bookId]));
       if (selections.size !== (input.bookSelections?.length ?? 0) || [...selections.keys()].some((id) => !input.document.books.some((book) => book.providerRecordId === id))) throw new Error("Import book selection is invalid.");
       const recoveredBooks = new Set<BookId>();
+      const library = input.document.library;
+      // Works, quotes and reflections this import added, for organisation that follows them.
+      const addedRecords = new Set<string>();
       const adoptedHighlights = new Set<string>();
       const adoptedNotes = new Set<string>();
       const incomingPassages = new Map<string, number>();
@@ -2129,6 +2179,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
           .prepare("SELECT book_id FROM source_books WHERE source_id = ? AND provider_record_id = ?")
           .get(sourceId, incoming.providerRecordId) as { book_id: string } | undefined;
         let bookId: BookId;
+        const existing = library ? existingLibraryWork(this.#database, incoming.providerRecordId) : undefined;
         if (linked) {
           bookId = linked.book_id as BookId;
           receipt.booksReused += 1;
@@ -2141,32 +2192,21 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         } else {
           const selected = selections.get(incoming.providerRecordId);
           if (selected) {
-            if (!isUuid(selected) || !this.#database.prepare(`SELECT id FROM books WHERE id=? AND ${BOOKS_ONLY} AND deleted_at IS NULL`).get(selected)) throw new Error("The reviewed book is no longer available.");
+            if (!isUuid(selected) || !this.#database.prepare("SELECT id FROM books WHERE id=? AND medium=? AND deleted_at IS NULL").get(selected, importedMedium(incoming))) throw new Error("The reviewed book is no longer available.");
             bookId = selected;
             recoveredBooks.add(bookId);
             receipt.booksReused += 1;
+          } else if (existing?.deleted && selected === undefined) {
+            // Deleted here after it was exported: it stays deleted, with its writing.
+            continue;
+          } else if (existing && selected === undefined) {
+            bookId = existing.id;
+            receipt.booksReused += 1;
           } else {
-          bookId = randomUUID() as BookId;
-          this.#database.prepare(
-            `INSERT INTO books
-              (id, title, authors_json, description, publisher, series, series_number,
-               language, isbn13, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).run(
-            bookId,
-            incoming.title.trim() || "Untitled book",
-            JSON.stringify(incoming.authors),
-            incoming.description ?? null,
-            incoming.publisher ?? null,
-            incoming.series ?? null,
-            incoming.seriesNumber ?? null,
-            incoming.language ?? null,
-            incoming.isbn13 ?? null,
-            incoming.status ?? "unread",
-            now,
-            now,
-          );
-          receipt.booksCreated += 1;
+            bookId = importedRecordId(this.#database, "books", library ? incoming.providerRecordId : undefined) as BookId;
+            insertImportedWork(this.#database, incoming, bookId, now, Boolean(library));
+            addedRecords.add(incoming.providerRecordId);
+            receipt.booksCreated += 1;
           }
           this.#database.prepare(
             `INSERT INTO source_books
@@ -2186,7 +2226,16 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
       for (const incoming of input.document.annotations) {
         const bookId = localBooks.get(incoming.bookProviderRecordId);
+        if (!bookId && library) continue;
         if (!bookId) throw new Error("Import annotation refers to an unavailable book");
+        if (library) {
+          // A Leaflogue export names each record by id: one already here is kept as it is.
+          const added = importLibraryRecord(this.#database, incoming, bookId, now);
+          if (added) addedRecords.add(incoming.providerRecordId);
+          if (added === "highlight") receipt.highlightsCreated += 1;
+          if (added === "note") receipt.notesCreated += 1;
+          continue;
+        }
         const incomingFingerprint = fingerprint(incoming);
         const linked = this.#database.prepare(
           `SELECT source_fingerprint, canonical_json, highlight_id, note_id, attached_note_id, detached
@@ -2316,6 +2365,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         }
       }
 
+      if (library) restoreLibraryOrganisation(this.#database, library, localBooks, addedRecords, now);
       this.#database.prepare(
         `INSERT INTO import_runs
           (id, source_id, file_name, provider, format_version, status, books_created,
@@ -2612,12 +2662,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   }
 
   #requireImportedNoteCapacity(highlightId: string): void {
-    const count = this.#database.prepare(
-      "SELECT COUNT(*) AS count FROM notes WHERE highlight_id = ? AND deleted = 0",
-    ).get(highlightId) as { count: number };
-    if (Number(count.count) >= MAX_NOTES_PER_HIGHLIGHT) {
-      throw new Error(`A passage can have at most ${MAX_NOTES_PER_HIGHLIGHT} active notes; delete one before importing its source note`);
-    }
+    requireNoteCapacity(this.#database, highlightId,
+      `A passage can have at most ${MAX_NOTES_PER_HIGHLIGHT} active notes; delete one before importing its source note`);
   }
 
   #recordImportConflict(

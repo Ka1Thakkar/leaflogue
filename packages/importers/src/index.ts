@@ -7,3 +7,4 @@ export { parsePortableJson } from "./portable";
 export { looksLikeTolinoNotes, parseTolinoNotes } from "./tolino";
 
 export { parseGoodreadsCsv } from "./goodreads";
+export { MAX_LIBRARY_EXPORT_BYTES, parseLeaflogueJson } from "./leaflogue-library";

@@ -1,5 +1,6 @@
 import type { ImportAnnotation, ImportBook, ImportDocument, ImportPreview } from "@leaflogue/contracts";
 import { assertUniqueImportIds, normalizeIsbn13 } from "@leaflogue/domain";
+import { optionalNumber, optionalString, record, requiredString, stringArray } from "./json-input";
 
 const MAX_PORTABLE_BYTES = 16 * 1024 * 1024;
 const MAX_BOOKS = 20_000;
@@ -85,38 +86,6 @@ function parseAnnotation(value: unknown, index: number): ImportAnnotation {
     ...(location ? { location } : {}),
     ...(createdAt !== undefined ? { createdAt } : {}),
   };
-}
-
-function record(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${label} must be an object`);
-  }
-  return value as Record<string, unknown>;
-}
-
-function requiredString(value: unknown, label: string, limit: number): string {
-  const parsed = optionalString(value, label, limit);
-  if (!parsed?.trim()) throw new Error(`${label} is required`);
-  return parsed;
-}
-
-function optionalString(value: unknown, label: string, limit = Number.MAX_SAFE_INTEGER): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "string" || value.length > limit) throw new Error(`${label} is invalid`);
-  return value;
-}
-
-function optionalNumber(value: unknown, label: string): number | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    throw new Error(`${label} is invalid`);
-  }
-  return value;
-}
-
-function stringArray(value: unknown, label: string, countLimit: number, textLimit: number): string[] {
-  if (!Array.isArray(value) || value.length > countLimit) throw new Error(`${label} is invalid`);
-  return value.map((item, index) => requiredString(item, `${label} item ${index + 1}`, textLimit));
 }
 
 function requireValidIsbn(value: string, index: number): string {

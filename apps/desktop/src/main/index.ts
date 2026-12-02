@@ -152,6 +152,7 @@ import {
   type ResetHighlightToSource,
   type BackupReceipt,
   type RestoreReceipt,
+  type WorkMedium,
   type MarkdownExportReceipt,
   type LibraryExportReceipt,
   type RemoteConfigurationSummary,
@@ -208,7 +209,8 @@ import {
   parseBooxExports,
   parseKindleClippings,
   parseKOReaderSidecars,
-  parsePortableJson,
+  MAX_LIBRARY_EXPORT_BYTES,
+  parseLeaflogueJson,
   parseTolinoNotes,
   parseGoodreadsCsv,
   type ReadonlyDatabase,
@@ -1656,8 +1658,8 @@ async function inspectImportCopy(path: string, size: number, originalPath: strin
     return { provider: "kindle", preview: await parseKindleClippings(source) };
   }
   if (extension === ".json") {
-    if (size > 16 * 1024 * 1024) throw new Error("Portable file exceeds 16 MiB");
-    return { provider: "portable", preview: parsePortableJson(readFileSync(path, "utf8")) };
+    if (size > MAX_LIBRARY_EXPORT_BYTES) throw new Error("Leaflogue export exceeds 64 MiB");
+    return { provider: "portable", preview: parseLeaflogueJson(readFileSync(path, "utf8")) };
   }
   if (extension === ".lua") {
     if (size > 8 * 1024 * 1024) throw new Error("KOReader sidecar exceeds 8 MiB");
@@ -1811,6 +1813,7 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
     const receipt = {
       fileName: basename(selectedPath),
       booksRestored: library.listBooks({ includeArchived: true }).length,
+      worksRestored: countWorksByMedium(library),
       databaseSchemaVersion: library.schemaVersion,
     } satisfies RestoreReceipt;
     pendingImports.clear();
@@ -1824,6 +1827,17 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
     throw error;
   } finally {
     rmSync(stagedPath, { force: true });
+  }
+}
+
+/** Films, shows, episodes, albums, songs and games in a restored library, so the message names every medium it holds. */
+function countWorksByMedium(restored: LocalLibrary): RestoreReceipt["worksRestored"] {
+  const counts: Partial<Record<WorkMedium, number>> = {};
+  for (let offset = 0; ;) {
+    const page = restored.listWorks({ includeArchived: true, limit: 200, offset });
+    for (const { medium } of page.items) if (medium !== "book") counts[medium] = (counts[medium] ?? 0) + 1;
+    if (!page.hasMore || page.items.length === 0) return counts;
+    offset += page.items.length;
   }
 }
 
