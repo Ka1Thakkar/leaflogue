@@ -154,6 +154,7 @@ import {
   type ResetHighlightToSource,
   type BackupReceipt,
   type RestoreReceipt,
+  type WorkMedium,
   type MarkdownExportReceipt,
   type LibraryExportReceipt,
   type RemoteConfigurationSummary,
@@ -192,7 +193,7 @@ import {
   WIDGETS_IMPORT_CHANNEL,
   WIDGETS_SAVE_CHANNEL,
 } from "@leaflogue/contracts";
-import { evaluateWidget, findLibraryDuplicates, getWorkAdapter, libraryStatistics, parseCustomWidget, widgetDataset, workLabel } from "@leaflogue/domain";
+import { evaluateWidget, findLibraryDuplicates, getWorkAdapter, importedDocument, libraryStatistics, parseCustomWidget, widgetDataset, workLabel } from "@leaflogue/domain";
 import { assertSafeExportDestination, createLibraryExport, writeLibraryExport } from "./library-export";
 import { exportableThemeManifest } from "@leaflogue/appearance";
 import { applyNativeAppearance, nativeAppearanceBackground } from "./native-appearance";
@@ -210,7 +211,11 @@ import {
   parseBooxExports,
   parseKindleClippings,
   parseKOReaderSidecars,
-  parsePortableJson,
+  letterboxdFileName,
+  looksLikeLetterboxdCsv,
+  MAX_LIBRARY_EXPORT_BYTES,
+  parseLetterboxdExport,
+  parseLeaflogueJson,
   parseTolinoNotes,
   parseGoodreadsCsv,
   type ReadonlyDatabase,
@@ -231,6 +236,7 @@ import { DesktopUpdater } from "./update-service";
 import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate, markNativeUpdateHealthy, nativeUpdateNoticeText, nativeUpdateUnavailable, readNativeUpdateNotice } from "./update-native";
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
+import { parseLetterboxdArchive } from "./letterboxd-archive";
 import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
 import { createUpdateTransport } from "./update-transport";
 
@@ -952,9 +958,11 @@ void app.whenReady().then(async () => {
     const existingSource = pending.sourceProfiles.find(({ id }) => id === input.sourceId);
     if (!existingSource && input.sourceId !== pending.newSourceId) throw new Error("Import source was not reviewed");
     if (!existingSource && !input.newSourceName) throw new Error("Import source name is required");
+    const document = importedDocument(pending.preview.document, input.includeOptIn ?? false);
+    const included = new Set(document.books.map(({ providerRecordId }) => providerRecordId));
     const selections = new Map(input.bookSelections?.map((selection) => [selection.providerRecordId, selection.bookId]));
     for (const match of pending.bookMatches ?? []) {
-      if (match.links.some((link) => link.sourceId === input.sourceId)) continue;
+      if (!included.has(match.providerRecordId) || match.links.some((link) => link.sourceId === input.sourceId)) continue;
       if (!selections.has(match.providerRecordId)) throw new Error("Review the existing book matches before importing.");
       const selected = selections.get(match.providerRecordId);
       if (selected !== null && !match.candidates.some((candidate) => candidate.bookId === selected)) throw new Error("That book was not part of the import review.");
@@ -964,8 +972,8 @@ void app.whenReady().then(async () => {
     committingImports.add(input.token);
     try {
       const receipt = library.importDocument({
-        document: pending.preview.document,
-        ...(input.bookSelections ? { bookSelections: input.bookSelections } : {}),
+        document,
+        ...(input.bookSelections ? { bookSelections: input.bookSelections.filter(({ providerRecordId }) => included.has(providerRecordId)) } : {}),
         fileName: pending.fileName,
         provider: pending.provider,
         source: {
@@ -1569,7 +1577,7 @@ async function chooseImportFile(): Promise<PendingImport | undefined> {
     buttonLabel: "Review import",
     properties: Array.of(`open${"File"}`),
     filters: [
-      { name: "Reading annotations", extensions: ["sqlite", "db", "txt", "json", "lua", "csv"] },
+      { name: "Reading annotations", extensions: ["sqlite", "db", "txt", "json", "lua", "csv", "zip"] },
       { name: "All files", extensions: ["*"] },
     ],
   });
@@ -1673,9 +1681,14 @@ function holdImport(provider: ImportProvider, preview: ImportPreview, selectedPa
 async function inspectImportCopy(path: string, size: number, originalPath: string): Promise<{ provider: ImportProvider; preview: ImportPreview }> {
   const extension = extname(path).toLocaleLowerCase("en");
   if (extension === ".csv") {
-    if (size > 16 * 1024 * 1024) throw new Error("Goodreads CSV exceeds 16 MiB");
-    return { provider: "goodreads", preview: parseGoodreadsCsv(readFileSync(path, "utf8")) };
+    if (size > 16 * 1024 * 1024) throw new Error("CSV exceeds 16 MiB");
+    const source = readFileSync(path, "utf8");
+    if (looksLikeLetterboxdCsv(source)) {
+      return { provider: "letterboxd", preview: parseLetterboxdExport([{ name: letterboxdFileName(basename(originalPath), source), text: source }]) };
+    }
+    return { provider: "goodreads", preview: parseGoodreadsCsv(source) };
   }
+  if (extension === ".zip") return { provider: "letterboxd", preview: await parseLetterboxdArchive(readFileSync(path)) };
   if (extension === ".txt") {
     if (size > 16 * 1024 * 1024) throw new Error("Text file exceeds 16 MiB");
     const source = readFileSync(path, "utf8");
@@ -1686,8 +1699,8 @@ async function inspectImportCopy(path: string, size: number, originalPath: strin
     return { provider: "kindle", preview: await parseKindleClippings(source) };
   }
   if (extension === ".json") {
-    if (size > 16 * 1024 * 1024) throw new Error("Portable file exceeds 16 MiB");
-    return { provider: "portable", preview: parsePortableJson(readFileSync(path, "utf8")) };
+    if (size > MAX_LIBRARY_EXPORT_BYTES) throw new Error("Leaflogue export exceeds 64 MiB");
+    return { provider: "portable", preview: parseLeaflogueJson(readFileSync(path, "utf8")) };
   }
   if (extension === ".lua") {
     if (size > 8 * 1024 * 1024) throw new Error("KOReader sidecar exceeds 8 MiB");
@@ -1841,6 +1854,7 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
     const receipt = {
       fileName: basename(selectedPath),
       booksRestored: library.listBooks({ includeArchived: true }).length,
+      worksRestored: countWorksByMedium(library),
       databaseSchemaVersion: library.schemaVersion,
     } satisfies RestoreReceipt;
     pendingImports.clear();
@@ -1854,6 +1868,17 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
     throw error;
   } finally {
     rmSync(stagedPath, { force: true });
+  }
+}
+
+/** Films, shows, episodes, albums, songs and games in a restored library, so the message names every medium it holds. */
+function countWorksByMedium(restored: LocalLibrary): RestoreReceipt["worksRestored"] {
+  const counts: Partial<Record<WorkMedium, number>> = {};
+  for (let offset = 0; ;) {
+    const page = restored.listWorks({ includeArchived: true, limit: 200, offset });
+    for (const { medium } of page.items) if (medium !== "book") counts[medium] = (counts[medium] ?? 0) + 1;
+    if (!page.hasMore || page.items.length === 0) return counts;
+    offset += page.items.length;
   }
 }
 

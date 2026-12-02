@@ -1223,7 +1223,28 @@ export interface ImportBook {
   readonly series?: string;
   readonly seriesNumber?: string;
   readonly language?: string;
-  readonly status?: Exclude<ReadingStatus, "paused">;
+  /** A status the work's medium has; any other is imported as "unread". */
+  readonly status?: ReadingStatus;
+  /** Films, shows, music and games: the medium, year and details. Absent for a book. */
+  readonly work?: ImportWork;
+  readonly coverUrl?: string;
+  /** The day the work was finished, watched or played (YYYY-MM-DD), when the source knows it. */
+  readonly completedOn?: string;
+  readonly archived?: boolean;
+  /**
+   * Left out unless the reader asks for it in the review, such as a film
+   * logged on Letterboxd without a review. Nothing opt-in is written by default.
+   */
+  readonly optIn?: boolean;
+  /** When it was added to the Leaflogue library it came from. */
+  readonly addedAt?: number;
+}
+
+/** The medium-specific part of an imported work, validated by the work adapters before it is stored. */
+export interface ImportWork {
+  readonly medium: Exclude<import("./works").WorkMedium, "book">;
+  readonly releaseYear?: number;
+  readonly details?: object;
 }
 
 export interface ImportAnnotation {
@@ -1233,12 +1254,61 @@ export interface ImportAnnotation {
   readonly note?: string;
   readonly location?: string;
   readonly createdAt?: number;
+  /**
+   * A reflection on a quote, given as its own record: the quote's
+   * providerRecordId. Lets a quote keep more than one reflection.
+   */
+  readonly quoteRecordId?: string;
+  /** Where in a film, song, show or game the quote comes from. */
+  readonly quoteLocation?: import("./works").QuoteLocation;
+  readonly colour?: HighlightColour;
+  /** Who wrote a reflection; imported reflections are otherwise marked as imported. */
+  readonly origin?: Note["origin"];
+  /** When it was added to the Leaflogue library it came from; `createdAt` is the source's own date. */
+  readonly addedAt?: number;
+}
+
+/**
+ * What a Leaflogue export carries beyond works and their writing. Its
+ * records keep their Leaflogue ids as providerRecordIds, so a record already
+ * in this library is recognised by id and never imported twice.
+ */
+export interface ImportLibrary {
+  readonly collections: readonly (ImportContainer & { readonly description?: string })[];
+  readonly tags: readonly (ImportContainer & { readonly color?: string })[];
+  readonly threads: readonly (ImportContainer & { readonly description?: string })[];
+  /** Work ids are book providerRecordIds. */
+  readonly workLinks: readonly (import("./works").NewWorkLink & { readonly id: string; readonly createdAt?: number })[];
+  /** Book ids are book providerRecordIds; each event keeps its id. */
+  readonly statusEvents: readonly ReadingStatusEvent[];
+  /** Collections, tags and threads of a work, quote or reflection, by providerRecordId. */
+  readonly memberships: readonly ImportMembership[];
+  /** A work's pinned quote, both by providerRecordId. */
+  readonly pins: readonly { readonly bookRecordId: string; readonly quoteRecordId: string }[];
+  readonly dailyMedia?: readonly import("./works").WorkMedium[];
+}
+
+export interface ImportContainer {
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt?: number;
+}
+
+export interface ImportMembership {
+  readonly recordId: string;
+  readonly collectionIds?: readonly string[];
+  readonly tagIds?: readonly string[];
+  readonly threadIds?: readonly string[];
+  /** When the quote joined each thread, by thread id, where the export kept it. */
+  readonly threadAddedAt?: Readonly<Record<string, number>>;
 }
 
 export interface ImportDocument {
   readonly formatVersion: 1;
   readonly books: readonly ImportBook[];
   readonly annotations: readonly ImportAnnotation[];
+  /** Present only when the file is a Leaflogue library export. */
+  readonly library?: ImportLibrary;
 }
 
 export interface ImportWarning {
@@ -1272,12 +1342,14 @@ export interface ImportSourceProfile {
 
 export interface ImportBookMatch {
   readonly providerRecordId: string;
-  readonly candidates: readonly { readonly bookId: BookId; readonly title: string; readonly authors: readonly string[]; readonly archived: boolean }[];
+  readonly candidates: readonly { readonly bookId: BookId; readonly title: string; readonly authors: readonly string[]; readonly archived: boolean; readonly releaseYear?: number }[];
   readonly links: readonly { readonly sourceId: string; readonly bookId: BookId }[];
   /**
-   * The match rests on shared passages, an earlier import of this book, or its
-   * ISBN. Title and author alone are not enough: an edition or translation can
-   * share both, so such a match is only offered, never chosen for the reader.
+   * The match rests on shared passages, an earlier import of this book, its
+   * ISBN, its Leaflogue id, or (for a film, show, album or game) one work
+   * with the same title and year. A book's title and author alone are not
+   * enough: an edition or translation can share both, so such a match is only
+   * offered, never chosen for the reader.
    */
   readonly confident: boolean;
 }
@@ -1297,6 +1369,8 @@ export interface PendingImport {
 
 export interface CommitImport {
   readonly bookSelections?: readonly ImportBookSelection[];
+  /** Also import the opt-in works, such as films logged without a review. */
+  readonly includeOptIn?: boolean;
   readonly token: string;
   readonly sourceId: string;
   readonly newSourceName?: string;
@@ -1576,6 +1650,8 @@ export interface WidgetImportReceipt {
 export interface RestoreReceipt {
   readonly fileName: string;
   readonly booksRestored: number;
+  /** Films, shows, episodes, albums, songs and games restored, by medium. Absent from older builds. */
+  readonly worksRestored?: Partial<Record<import("./works").WorkMedium, number>>;
   readonly databaseSchemaVersion: number;
 }
 

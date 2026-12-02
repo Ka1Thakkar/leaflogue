@@ -44,7 +44,9 @@ describe("main-process IPC security", () => {
   it("normalizes reviewed import commits and rejects unreviewed shapes", () => {
     expect(validateCommitImport({ token: firstId, sourceId: secondId, newSourceName: "  Kobo Clara  " }))
       .toEqual({ token: firstId, sourceId: secondId, newSourceName: "Kobo Clara" });
-    for (const invalid of [null, [], {}, { token: "bad", sourceId: secondId }, { token: firstId, sourceId: secondId, newSourceName: " " }]) {
+    expect(validateCommitImport({ token: firstId, sourceId: secondId, includeOptIn: true })).toEqual({ token: firstId, sourceId: secondId, includeOptIn: true });
+    expect(validateCommitImport({ token: firstId, sourceId: secondId, includeOptIn: false })).toEqual({ token: firstId, sourceId: secondId });
+    for (const invalid of [null, [], {}, { token: "bad", sourceId: secondId }, { token: firstId, sourceId: secondId, newSourceName: " " }, { token: firstId, sourceId: secondId, includeOptIn: "yes" }]) {
       expect(() => validateCommitImport(invalid)).toThrow();
     }
   });

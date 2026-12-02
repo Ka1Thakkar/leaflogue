@@ -511,20 +511,20 @@ describe("settings", () => {
 
   it("says what a backup includes and leaves out, beside the buttons and after saving or restoring", async () => {
     const create = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-23.sqlite" });
-    const restore = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-01.sqlite", booksRestored: 2 });
+    const restore = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-01.sqlite", booksRestored: 2, worksRestored: { film: 1, recording: 3 } });
     override({ backups: { create, restore } });
     await render("#/settings");
     const scope = document.querySelector("dl[aria-label='What a backup holds']");
-    expect(scope?.textContent).toContain("Books, passages, reflections, tags, collections, threads, and reading history");
+    expect(scope?.textContent).toContain("Books, films, shows, music and games with their details and links, quotes, reflections, tags, collections, threads, and history");
     for (const left of ["book files themselves", "Calibre", "reading positions", "bookmarks", "reader display settings"]) expect(scope?.textContent).toContain(left);
     await click(button("Create backup"));
     const status = () => document.querySelector("#settings-data [role='status']")?.textContent ?? "";
-    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, passages, reflections");
+    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, films, shows, music and games, quotes, reflections");
     expect(status()).toContain("but not book files, links to files and Calibre, reading positions, bookmarks, and reader settings");
     await click(button("Restore backup"));
     expect(confirmation()?.textContent).toContain("reading positions, bookmarks, and reader settings aren't in backups");
     await click(button("Choose backup", confirmation()));
-    expect(status()).toContain("Restored 2 books from Leaflogue-backup-2026-11-01.sqlite. Book files, links to files and Calibre, reading positions, bookmarks, and reader settings aren't in backups");
+    expect(status()).toContain("Restored 2 books, 1 film and 3 songs from Leaflogue-backup-2026-11-01.sqlite. Book files, links to files and Calibre, reading positions, bookmarks, and reader settings aren't in backups");
   });
 
   it("checks for updates only when asked and asks before installing one", async () => {
@@ -2930,6 +2930,37 @@ describe("imports", () => {
     expect(button("Import highlights and reflections", main)?.disabled).toBe(true);
     await click(button("Choose a different file", main));
     expect(button("Import highlights and reflections", main)?.disabled).toBe(false);
+  });
+
+  it("reviews a Letterboxd export: names what stays behind, waits for a choice on an unsure match, and includes logged films only when asked", async () => {
+    const keeper = "letterboxd:film:2019:the lantern keeper";
+    const harbour = "letterboxd:film:2021:paper harbour";
+    const commit = vi.fn().mockResolvedValue({ booksCreated: 2, booksReused: 0, highlightsCreated: 0, annotationsUpdated: 0, notesCreated: 2, conflictsCreated: 0 });
+    override({ imports: { commit, chooseFile: vi.fn().mockResolvedValue({
+      token: "0f7b7f76-5ba7-4b59-8f0d-4c1a5f8c2c1b", fileName: "letterboxd.zip", provider: "letterboxd", sourceProfiles: [],
+      newSourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c", suggestedSourceName: "Letterboxd — export",
+      preview: {
+        document: { formatVersion: 1, books: [
+          { providerRecordId: keeper, title: "The Lantern Keeper", authors: [], work: { medium: "film", releaseYear: 2019 }, status: "finished" },
+          { providerRecordId: harbour, title: "Paper Harbour", authors: [], work: { medium: "film", releaseYear: 2021 }, status: "finished", optIn: true },
+        ], annotations: [{ providerRecordId: "review", bookProviderRecordId: keeper, note: "★★★★½\n\nQuiet." }] },
+        warnings: [{ code: "skipped-records", message: "Not imported: likes (1 film; Leaflogue has no likes)." }],
+      },
+      bookMatches: [{ providerRecordId: keeper, candidates: [{ bookId: firstBookId, title: "The Lantern Keeper", authors: [], archived: false }], links: [], confident: false }],
+    }) } });
+    await render("#/import");
+    const main = document.querySelector("main")!;
+    await click(button("Choose file", main));
+    expect(main.textContent).toContain("Not imported: likes (1 film; Leaflogue has no likes).");
+    expect(main.textContent).toContain("with your rating as stars at the top");
+    expect(main.textContent).toContain("Film · 2019");
+    expect(main.textContent).not.toContain("Paper Harbour");
+    // A same-titled film without a matching year is offered, never chosen for the reader.
+    expect(button("Import films and reviews", main)?.disabled).toBe(true);
+    await click(main.querySelector<HTMLInputElement>("input[type='checkbox']")!);
+    expect(main.textContent).toContain("Paper Harbour");
+    expect(main.querySelector("[aria-label='Import The Lantern Keeper into']")).not.toBeNull();
+    expect(commit).not.toHaveBeenCalled();
   });
 });
 
