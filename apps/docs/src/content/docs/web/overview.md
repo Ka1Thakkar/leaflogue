@@ -32,9 +32,10 @@ Statistics.
 - **Films, shows, music and games.** With Convex, the library shows
   everything your computers sync, not just books. Open a film, show, album,
   song or game to read its quotes and reflections, find its quotes in Writing
-  and search, and see one as today's quote. In the browser these pages are for
-  reading: add, edit and link them on your computer. With PostgreSQL, the
-  browser shows your books.
+  and search, and see one as today's quote. Statistics counts them too, except
+  the episodes of a show and the songs of an album, which only your computer
+  knows for now. In the browser these pages are for reading: add, edit and
+  link them on your computer. With PostgreSQL, the browser shows your books.
 
 - **Search and commands.** Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd>
   <kbd>K</kbd>) or click the search bar at the top to find books, passages,

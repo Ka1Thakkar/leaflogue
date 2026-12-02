@@ -77,10 +77,13 @@ names a widget and, for panels, an optional `width` (`third`, `half`,
 }
 ```
 
-Widgets are `passages`, `notes`, `books`, `finished`, `active-days`,
-`longest-run`, `busiest-day`, `activity`, `top-books`, `top-authors`,
-`months`, `weekdays`, `coverage`, `lengths`, `finished-years`, `series`,
-`daily`, `on-this-day`, `reading-now`, `hours`, `recent`, and `pick-up`. On
+Widgets are `quotes`, `reflections`, `works`, `finished`, `active-days`,
+`longest-run`, `busiest-day`, `activity`, `top-works`, `voices`, `months`,
+`weekdays`, `coverage`, `lengths`, `finished-years`, `progress`, `threads`,
+`daily`, `on-this-day`, `reading-now`, `hours`, `recent`, and `pick-up`.
+Layouts from before Statistics counted every kind of work still load: their
+`passages`, `notes`, `books`, `top-books`, `top-authors` and `series` are read
+as `quotes`, `reflections`, `works`, `top-works`, `voices` and `progress`. On
 the library page, `{ "widget": "shelf" }` stands for your list of books:
 widgets after it show below your books. Leave a page out to use its default
 layout. If a list can't be read,

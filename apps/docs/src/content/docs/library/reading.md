@@ -111,11 +111,20 @@ away. If a word has no entry, try its singular or base form. Press
   up for a moment; edit, pin or tag it there. For a book whose file is linked,
   the book also opens beside the page at that passage. Selecting text in a
   card doesn't open it, so you can still copy.
-- **Statistics** shows a year of highlighting day by day, which months and
-  weekdays you highlight most, how long your passages are, which books and
-  authors you've highlighted most, and how many books you finished each year.
-  It's worked out from your library; nothing extra is tracked.
+- **Statistics** shows what stayed with you across books, films, shows, music
+  and games: your quotes and reflections day by day, which months they came
+  from, the works and the people you quote most, how far through each series,
+  show and album you are, threads that span more than one kind of work, and
+  what you finished each year. Choose a tab along the top (Books, Films and so
+  on) and every number and chart follows it; choose **This year** or **All
+  time** beside **Customise**. It's worked out from your library; nothing
+  extra is tracked.
+- **Finished** counts each kind in its own words: books finished, films and
+  shows watched, games finished. Music is never counted as finished, because
+  you listen again and again. This year counts only things with a finish date:
+  e-readers don't record when you finished a book, so add the date on its
+  page. An episode or song has no status of its own, so shows and albums count
+  the episodes and songs you've quoted from.
 - **What these numbers use** on the same page says how much of your library
-  each chart can draw on. E-readers don't record when you finished a book, so
-  "Books finished each year" counts only books with a finish date, which you
-  can add on the book's page.
+  each chart can draw on: dates, finish dates, credits, and the episodes and
+  songs you've listed.

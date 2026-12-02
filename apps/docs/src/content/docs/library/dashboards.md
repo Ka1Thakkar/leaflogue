@@ -31,6 +31,12 @@ arrangement. In the desktop app the layout is kept in
 your settings file on this computer; in the [web app](/web/overview/) it's
 kept with your account, so it follows you to any browser.
 
+The tabs along the top of Statistics choose what every widget counts: all
+your media, or just books, films, shows, music or games. A widget that only
+counts books, such as **By weekday** or one you built yourself, shows on the
+Books tab (and on All media while your library holds only books); while you
+customise, it says so on the other tabs.
+
 Some widgets aren't on the page to begin with. You can add them whenever you like:
 
 - **On this day**: passages you highlighted on today's date in earlier years.
