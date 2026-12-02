@@ -70,10 +70,12 @@ export function validateCommitImport(value: unknown): CommitImport {
       return { providerRecordId: row.providerRecordId, bookId: row.bookId as NonNullable<CommitImport["bookSelections"]>[number]["bookId"] };
     });
   }
+  if (input.includeOptIn !== undefined && typeof input.includeOptIn !== "boolean") throw new Error("Import review is invalid");
   return {
     token: input.token,
     sourceId: input.sourceId,
     ...(bookSelections ? { bookSelections } : {}),
+    ...(input.includeOptIn === true ? { includeOptIn: true } : {}),
     ...(typeof input.newSourceName === "string" ? { newSourceName: input.newSourceName.trim() } : {}),
   };
 }

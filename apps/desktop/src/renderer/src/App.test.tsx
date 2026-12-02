@@ -2816,6 +2816,37 @@ describe("imports", () => {
     await click(button("Choose a different file", main));
     expect(button("Import highlights and reflections", main)?.disabled).toBe(false);
   });
+
+  it("reviews a Letterboxd export: names what stays behind, waits for a choice on an unsure match, and includes logged films only when asked", async () => {
+    const keeper = "letterboxd:film:2019:the lantern keeper";
+    const harbour = "letterboxd:film:2021:paper harbour";
+    const commit = vi.fn().mockResolvedValue({ booksCreated: 2, booksReused: 0, highlightsCreated: 0, annotationsUpdated: 0, notesCreated: 2, conflictsCreated: 0 });
+    override({ imports: { commit, chooseFile: vi.fn().mockResolvedValue({
+      token: "0f7b7f76-5ba7-4b59-8f0d-4c1a5f8c2c1b", fileName: "letterboxd.zip", provider: "letterboxd", sourceProfiles: [],
+      newSourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c", suggestedSourceName: "Letterboxd — export",
+      preview: {
+        document: { formatVersion: 1, books: [
+          { providerRecordId: keeper, title: "The Lantern Keeper", authors: [], work: { medium: "film", releaseYear: 2019 }, status: "finished" },
+          { providerRecordId: harbour, title: "Paper Harbour", authors: [], work: { medium: "film", releaseYear: 2021 }, status: "finished", optIn: true },
+        ], annotations: [{ providerRecordId: "review", bookProviderRecordId: keeper, note: "★★★★½\n\nQuiet." }] },
+        warnings: [{ code: "skipped-records", message: "Not imported: likes (1 film; Leaflogue has no likes)." }],
+      },
+      bookMatches: [{ providerRecordId: keeper, candidates: [{ bookId: firstBookId, title: "The Lantern Keeper", authors: [], archived: false }], links: [], confident: false }],
+    }) } });
+    await render("#/import");
+    const main = document.querySelector("main")!;
+    await click(button("Choose file", main));
+    expect(main.textContent).toContain("Not imported: likes (1 film; Leaflogue has no likes).");
+    expect(main.textContent).toContain("with your rating as stars at the top");
+    expect(main.textContent).toContain("Film · 2019");
+    expect(main.textContent).not.toContain("Paper Harbour");
+    // A same-titled film without a matching year is offered, never chosen for the reader.
+    expect(button("Import films and reviews", main)?.disabled).toBe(true);
+    await click(main.querySelector<HTMLInputElement>("input[type='checkbox']")!);
+    expect(main.textContent).toContain("Paper Harbour");
+    expect(main.querySelector("[aria-label='Import The Lantern Keeper into']")).not.toBeNull();
+    expect(commit).not.toHaveBeenCalled();
+  });
 });
 
 describe("statistics", () => {
