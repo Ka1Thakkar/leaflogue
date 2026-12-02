@@ -7,6 +7,35 @@ export const WORK_MEDIA = Object.freeze(["book", "film", "show", "episode", "alb
 export type WorkMedium = typeof WORK_MEDIA[number];
 export type ChildWorkMedium = "episode" | "recording";
 
+/**
+ * The media Statistics shows as tabs, in tab order. Works inside another
+ * count under their parent's: episodes under shows, albums and songs under
+ * music.
+ */
+export const STATISTICS_MEDIA = Object.freeze(["book", "film", "show", "music", "game"] as const);
+export type StatisticsMedium = typeof STATISTICS_MEDIA[number];
+/** Every medium together, or one of them. */
+export type StatisticsScope = "all" | StatisticsMedium;
+export const STATISTICS_PERIODS = Object.freeze(["year", "all"] as const);
+/** This calendar year in the reader's time zone, or everything. */
+export type StatisticsPeriod = typeof STATISTICS_PERIODS[number];
+
+/** How Statistics names a medium and what finishing one of its works means. */
+export interface WorkStatisticsPolicy {
+  readonly medium: StatisticsMedium;
+  /** The tab: "Books", "Music". */
+  readonly label: string;
+  /** The page title while its tab is chosen: "Your reading". */
+  readonly title: string;
+  /**
+   * What a finished work is called ("book finished", "films watched").
+   * Absent where finishing means nothing, such as music, which is replayed.
+   */
+  readonly finished?: { readonly one: string; readonly other: string };
+  /** Why nothing is counted as finished, for media without `finished`. */
+  readonly unfinished?: string;
+}
+
 /** One person or company and what they did, in a role the work's medium names. */
 export interface WorkCredit {
   readonly role: string;
@@ -121,6 +150,10 @@ interface WorkAdapterDefinition<M extends WorkMedium> {
     readonly label: string;
     readonly formats: readonly SourceFormat[];
   };
+  /** Credit roles whose people Statistics lists as voices you quote, beside the creators. */
+  readonly voiceRoles: readonly string[];
+  /** Set on media with their own Statistics tab; works inside another (episodes, songs) count under their parent's. */
+  readonly statistics?: WorkStatisticsPolicy;
   readonly capabilities: {
     readonly reader: boolean;
     readonly calibre: boolean;

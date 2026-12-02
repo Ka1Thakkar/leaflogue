@@ -174,6 +174,7 @@ export function canonicalImportJson(kind: "book" | "annotation", record: object)
 }
 export * from "./widgets";
 export * from "./library-statistics";
+export * from "./media-statistics";
 export * from "./library-duplicates";
 export * from "./dashboards";
 

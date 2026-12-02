@@ -1,9 +1,12 @@
 import type { Book, Highlight, LibraryBookStatistics, LibraryExportDocument, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics } from "@leaflogue/contracts";
 import { knownFinishedYear } from "./widgets";
+import { mediaStatistics, type MediaStatisticsOptions } from "./media-statistics";
 
 /**
  * Reading statistics (roadmap: reader features), computed from the same
- * snapshot the exports use, so nothing new is stored or tracked. Archived
+ * snapshot the exports use, so nothing new is stored or tracked. The fields
+ * here count books, for the book pages and reading charts; `media` counts
+ * every medium for the Statistics page. Archived
  * books count towards history (finished per year, highlights over time) but
  * not towards what is on the shelf now.
  */
@@ -49,7 +52,7 @@ function keptAt(highlight: Highlight): number {
   return highlight.sourceCreatedAt ?? highlight.createdAt;
 }
 
-export function libraryStatistics(document: LibraryExportDocument, now = new Date()): LibraryStatistics {
+export function libraryStatistics(document: LibraryExportDocument, now = new Date(), options: MediaStatisticsOptions = {}): LibraryStatistics {
   const books = document.books.map(({ book }) => book);
   const shelf = books.filter((book) => !book.archived);
   const highlights = document.books.flatMap(({ highlights: list }) => list);
@@ -215,5 +218,6 @@ export function libraryStatistics(document: LibraryExportDocument, now = new Dat
     highlightsByMonth,
     topBooks,
     topAuthors,
+    media: mediaStatistics(document, now, options),
   };
 }

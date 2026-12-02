@@ -9,6 +9,8 @@ function adapter<const T extends WorkAdapter>(value: T): T {
   for (const field of value.detailFields) { if (field.options) { for (const option of field.options) Object.freeze(option); Object.freeze(field.options); } Object.freeze(field); }
   Object.freeze(value.detailFields);
   Object.freeze(value.creditRoles);
+  Object.freeze(value.voiceRoles);
+  if (value.statistics) { if (value.statistics.finished) Object.freeze(value.statistics.finished); Object.freeze(value.statistics); }
   Object.freeze(value.locationKinds);
   Object.freeze(value.capabilities);
   Object.freeze(value.source.formats);
@@ -33,29 +35,34 @@ const MAX_CREDIT_TEXT = 300;
 
 /** Every supported medium has exactly one stateless policy, checked when the registry changes. */
 const WORK_ADAPTERS = Object.freeze({
-  book: adapter({ medium: "book", locationKinds: ["page", "scene"], detailFields: [], creditRoles: [], label: "Book", plural: "Books", creatorLabel: "Author",
+  book: adapter({ medium: "book", locationKinds: ["page", "scene"], detailFields: [], creditRoles: [], voiceRoles: [], label: "Book", plural: "Books", creatorLabel: "Author",
+    statistics: { medium: "book", label: "Books", title: "Your reading", finished: { one: "book finished", other: "books finished" } },
     statuses: statuses({ unread: "Want to read", reading: "Reading", finished: "Read", paused: "Paused" }),
     source: READER, capabilities: { reader: true, calibre: true, dialogue: false, lyrics: false } }),
   film: adapter({ medium: "film", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Film", plural: "Films", creatorLabel: "Director",
-    creditRoles: ["Director", "Writer", "Cast", "Music", "Cinematography", "Producer"],
+    creditRoles: ["Director", "Writer", "Cast", "Music", "Cinematography", "Producer"], voiceRoles: ["Director", "Writer"],
+    statistics: { medium: "film", label: "Films", title: "Your watching", finished: { one: "film watched", other: "films watched" } },
     statuses: statuses({ unread: "Want to watch", finished: "Watched" }),
     source: TRANSCRIPT, capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
   show: adapter({ medium: "show", locationKinds: ["scene"], detailFields: [SHOW_FORMAT, VERSION, CREDITS], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
-    creditRoles: ["Created by", "Studio", "Director", "Cast", "Voice cast", "Music"],
+    creditRoles: ["Created by", "Studio", "Director", "Cast", "Voice cast", "Music"], voiceRoles: ["Created by", "Director"],
+    statistics: { medium: "show", label: "Shows", title: "Your watching", finished: { one: "show watched", other: "shows watched" } },
     statuses: statuses({ unread: "Want to watch", reading: "Watching", finished: "Watched", paused: "On hold" }),
     source: EPISODES, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
   episode: adapter({ medium: "episode", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Episode", plural: "Episodes", creatorLabel: "Director",
-    creditRoles: ["Director", "Writer", "Guest cast"],
+    creditRoles: ["Director", "Writer", "Guest cast"], voiceRoles: ["Director", "Writer"],
     statuses: statuses({}), source: TRANSCRIPT, capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
   album: adapter({ medium: "album", locationKinds: ["scene"], detailFields: [VERSION, CREDITS], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
-    creditRoles: ["Artist", "Producer", "Label", "Artwork"],
+    creditRoles: ["Artist", "Producer", "Label", "Artwork"], voiceRoles: ["Artist"],
+    statistics: { medium: "music", label: "Music", title: "Your listening", unfinished: "Listening repeats, so nothing is counted as finished." },
     statuses: statuses({ unread: "Want to listen", reading: "Listening", finished: "Listened", paused: "On hold" }),
     source: TRACKS, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
   recording: adapter({ medium: "recording", locationKinds: ["time"], detailFields: [VERSION, DURATION, CREDITS], label: "Song", plural: "Songs", creatorLabel: "Artist",
-    creditRoles: ["Artist", "Written by", "Composed by", "Lyrics by", "Produced by"],
+    creditRoles: ["Artist", "Written by", "Composed by", "Lyrics by", "Produced by"], voiceRoles: ["Artist", "Written by", "Lyrics by"],
     statuses: statuses({}), source: LYRICS, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: true } }),
   game: adapter({ medium: "game", locationKinds: ["scene"], detailFields: [VERSION, PLATFORMS, CREDITS], label: "Game", plural: "Games", creatorLabel: "Studio",
-    creditRoles: ["Developer", "Publisher", "Director", "Composer", "Voice cast"],
+    creditRoles: ["Developer", "Publisher", "Director", "Composer", "Voice cast"], voiceRoles: ["Developer", "Director"],
+    statistics: { medium: "game", label: "Games", title: "Your playing", finished: { one: "game finished", other: "games finished" } },
     statuses: statuses({ unread: "Want to play", reading: "Playing", finished: "Finished", paused: "On hold" }),
     source: REFERENCES, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
 } satisfies { readonly [M in WorkMedium]: WorkAdapter<M> });

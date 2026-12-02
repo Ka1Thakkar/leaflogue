@@ -1755,6 +1755,131 @@ export interface LibraryStatistics {
   readonly recent: readonly LibraryPassageStatistic[];
   /** Books on the shelf being read or set aside, most recently highlighted first. */
   readonly inProgress: readonly LibraryProgressStatistic[];
+  /** Every medium's statistics, by tab and period. The fields above count books only. */
+  readonly media: MediaStatistics;
+}
+
+/** What a host cannot provide for statistics: the web app has no links between works yet. */
+export type StatisticsGap = "work-links";
+
+/**
+ * Statistics for every medium, worked out for each tab and period at once so
+ * switching between them needs no second read. Only what the library holds is
+ * counted: no time is inferred, and an import's own timestamp is never a
+ * finish date.
+ */
+export interface MediaStatistics {
+  /** Media with at least one work in the library, in tab order. */
+  readonly media: readonly import("./works").StatisticsMedium[];
+  readonly gaps: readonly StatisticsGap[];
+  /** Every tab's statistics; media the library does not have are left out. */
+  readonly scopes: { readonly [S in import("./works").StatisticsScope]?: { readonly [P in import("./works").StatisticsPeriod]: ScopeStatistics } };
+}
+
+/** A count for one medium. */
+export interface MediumCount<M extends string = import("./works").StatisticsMedium> {
+  readonly medium: M;
+  readonly count: number;
+}
+
+/**
+ * One tab in one period. Writing is quotes and reflections, each counted on
+ * the day it was kept: highlighted, when the device said so, or saved.
+ */
+export interface ScopeStatistics {
+  readonly quotes: number;
+  readonly reflections: number;
+  /** Quotes with at least one reflection. */
+  readonly quotesWithReflection: number;
+  /** Works with writing, each counted once whatever it sits inside. */
+  readonly works: number;
+  readonly worksByMedium: readonly MediumCount<import("./works").WorkMedium>[];
+  /**
+   * Finished works of each medium that finishes, in its own unit. This year
+   * counts only known finish dates; all time counts every finished work.
+   */
+  readonly finished: readonly MediumCount[];
+  /** Days with writing, and the days they could have fallen on. */
+  readonly activeDays: number;
+  readonly spanDays: number;
+  readonly longestRun: number;
+  readonly busiest?: { readonly day: string; readonly count: number };
+  /**
+   * Writing per local day (`YYYY-MM-DD`) over at most the last 53 weeks,
+   * oldest first, with the medium most of it came from.
+   */
+  readonly days: readonly { readonly day: string; readonly count: number; readonly medium: import("./works").StatisticsMedium }[];
+  /** Writing per month of this year (`YYYY-MM`), or per year (`YYYY`) for all time, by medium. */
+  readonly buckets: readonly { readonly key: string; readonly counts: readonly MediumCount[] }[];
+  /** The works with the most writing, most first. */
+  readonly topWorks: readonly StatisticsWork[];
+  /** Creators and credited people of works with quotes, most quoted first. */
+  readonly voices: readonly StatisticsVoice[];
+  /** Book series, shows and albums, with how far through each the library goes. */
+  readonly progress: readonly StatisticsProgress[];
+  /** Threads whose writing spans more than one medium. */
+  readonly threads: readonly StatisticsThread[];
+  /** Dated finishes per year, each medium in its own unit. */
+  readonly finishedByYear: readonly { readonly year: number; readonly counts: readonly MediumCount[] }[];
+  /** A quote for today from this tab, the same all day. */
+  readonly today?: LibraryPassageStatistic & { readonly medium: import("./works").WorkMedium };
+  /** How much of this tab carries the data each panel relies on. */
+  readonly coverage: readonly StatisticsCoverage[];
+}
+
+export interface StatisticsWork {
+  readonly workId: BookId;
+  readonly medium: import("./works").WorkMedium;
+  readonly title: string;
+  readonly creators: readonly string[];
+  readonly coverUrl?: string;
+  readonly quotes: number;
+  readonly reflections: number;
+}
+
+export interface StatisticsVoice {
+  readonly name: string;
+  /** "Author", "Director", "Written by": every role they hold on the works counted. */
+  readonly roles: readonly string[];
+  /** Their media, most quoted first. */
+  readonly media: readonly import("./works").StatisticsMedium[];
+  readonly quotes: number;
+}
+
+export interface StatisticsProgress {
+  /** A book series by name, or a show or album by its work. */
+  readonly kind: "series" | "show" | "album";
+  readonly title: string;
+  readonly workId?: BookId;
+  readonly medium: import("./works").StatisticsMedium;
+  /** Books finished, or episodes or songs with quotes. */
+  readonly done: number;
+  readonly of: number;
+  /** Quotes and reflections on it, its books, episodes or songs. */
+  readonly writing: number;
+}
+
+export interface StatisticsThread {
+  readonly threadId: ThreadId;
+  readonly name: string;
+  readonly works: readonly { readonly workId: BookId; readonly title: string; readonly medium: import("./works").WorkMedium }[];
+  readonly media: readonly import("./works").StatisticsMedium[];
+}
+
+/**
+ * - `dates`: quotes with the day they were kept (a book's from its device, others saved in Leaflogue)
+ * - `finish-dates`: finished works with a known finish date
+ * - `series`: books in a series
+ * - `credits`: works with a creator or credit
+ * - `episodes`: shows with their episodes listed
+ * - `tracks`: albums with their songs listed
+ */
+export type StatisticsCoverageKey = "dates" | "finish-dates" | "series" | "credits" | "episodes" | "tracks";
+
+export interface StatisticsCoverage {
+  readonly key: StatisticsCoverageKey;
+  readonly have: number;
+  readonly of: number;
 }
 
 /** One passage as a statistic shows it; the text is shortened for long passages. */
