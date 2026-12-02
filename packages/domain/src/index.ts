@@ -110,6 +110,21 @@ export function assertUniqueImportIds(document: ImportDocument): void {
   }
 }
 
+/**
+ * The document as it will be written: opt-in works (such as films logged on
+ * Letterboxd without a review) and their writing stay out unless the reader
+ * asked for them in the review. Renderer counts and the commit share this.
+ */
+export function importedDocument(document: ImportDocument, includeOptIn: boolean): ImportDocument {
+  if (includeOptIn || !document.books.some(({ optIn }) => optIn)) return document;
+  const left = new Set(document.books.filter(({ optIn }) => optIn).map(({ providerRecordId }) => providerRecordId));
+  return {
+    ...document,
+    books: document.books.filter(({ providerRecordId }) => !left.has(providerRecordId)),
+    annotations: document.annotations.filter(({ bookProviderRecordId }) => !left.has(bookProviderRecordId)),
+  };
+}
+
 function assertUnique(values: readonly string[], label: string): void {
   const seen = new Set<string>();
   for (const value of values) {

@@ -8,3 +8,4 @@ export { looksLikeTolinoNotes, parseTolinoNotes } from "./tolino";
 
 export { parseGoodreadsCsv } from "./goodreads";
 export { MAX_LIBRARY_EXPORT_BYTES, parseLeaflogueJson } from "./leaflogue-library";
+export { LETTERBOXD_FILES, letterboxdFileName, looksLikeLetterboxdCsv, parseLetterboxdExport, type LetterboxdFile } from "./letterboxd";
