@@ -114,6 +114,7 @@ test.describe("appearance regression", () => {
     await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
     await page.getByRole("button", { name: "Explain this passage" }).first().click();
     const companion = page.getByRole("complementary", { name: "Reading context" });
+    await expect(page.locator("#context-reader")).toBeHidden();
     const consent = companion.getByRole("button", { name: /Send to / });
     if (await consent.isVisible()) await consent.click();
     await expect(companion.getByText(/living presence/u)).toBeVisible();
