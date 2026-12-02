@@ -404,7 +404,7 @@ export function HighlightList({
       });
       setHasMore(page.hasMore && page.entries.length > 0);
     } catch {
-      if (request.current === current) setError("Leaflogue could not load more passages. Scroll down or choose Load more highlights to try again.");
+      if (request.current === current) setError("Leaflogue could not load more passages. Choose Load more highlights to try again.");
     } finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
@@ -481,9 +481,9 @@ export function HighlightList({
             )}
             {hasMore && (
               <div className={styles.loadMore} ref={sentinel}>
-                <button className="ll-button-secondary" disabled={loadingMore} onClick={() => void loadMore()}>
-                  {loadingMore ? "Loading more…" : "Load more highlights"}
-                </button>
+                {/* More loads as the end comes into view; the button is only for when that can't happen or just failed. */}
+                {loadingMore ? <p className="ll-muted" role="status">Loading more…</p>
+                  : (error || typeof IntersectionObserver === "undefined") && <button className="ll-button-secondary" onClick={() => void loadMore()}>Load more highlights</button>}
               </div>
             )}
           </>

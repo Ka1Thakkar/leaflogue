@@ -82,13 +82,12 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
   const current = picks.find(({ medium }) => medium === chosen) ?? picks[0];
   if (!current) return null;
   const { work, quote } = current;
-  // A book opens at this quote; other works open their page, as the shelf's poster does.
-  const atQuote = work.medium === "book";
-  const open = atQuote ? href.book(work.id, quote.id) : href.work(work.id);
+  // The cover and Open both go to the work's page at this quote, lit for a moment.
+  const open = href.page(work, { highlightId: quote.id });
   const label = getWorkAdapter(work.medium).label;
   return (
     <section className={styles.spot} aria-label="Today's quote" style={artStyle(art)}>
-      <a className={styles.cover} href={open} aria-label={atQuote ? `Open this quote in ${work.title}` : `Open ${work.title}`}><Cover book={work} onArt={setArt} /></a>
+      <a className={styles.cover} href={open} aria-label={`Open this quote in ${work.title}`} tabIndex={-1}><Cover book={work} onArt={setArt} /></a>
       <div className={styles.body}>
         <p className={styles.eyebrow}>
           <span className={styles.chip}>Today's quote</span>
@@ -100,7 +99,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
           {(quote.location || creatorsLabel(work)) && <figcaption className={styles.cite}>{quote.location ? describeQuoteLocation(quote.location) : creatorsLabel(work)}</figcaption>}
         </figure>
         <div className={styles.actions} data-spot-actions>
-          <a className="ll-button" href={atQuote ? href.book(work.id) : href.work(work.id)}>Open {label.toLocaleLowerCase()}</a>
+          <a className="ll-button" href={open}>Open {label.toLocaleLowerCase()}</a>
           <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
           <Dialog label="Add to thread" title="Thematic threads" icon={Network} secondary>
             {(close) => current.entry ? <HighlightThreads highlight={current.entry} onClose={close} /> : <LeadThreads bookId={work.id} highlightId={quote.id} onClose={close} />}

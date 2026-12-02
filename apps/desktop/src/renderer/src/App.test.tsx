@@ -1151,7 +1151,9 @@ describe("library", () => {
     expect(Array.from(media?.querySelectorAll("button") ?? []).map((choice) => choice.getAttribute("aria-label"))).toEqual(["Book: Piranesi", "Film: Perfect Days"]);
     await click(media?.querySelector("button[aria-label='Film: Perfect Days']"));
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
-    expect(spotlight?.querySelector("a[aria-label='Open Perfect Days']")?.getAttribute("href")).toBe(`#/works/${filmId}`);
+    // The cover and Open go to the same place: the film's page at this quote.
+    expect(spotlight?.querySelector("a[aria-label='Open this quote in Perfect Days']")?.getAttribute("href")).toMatch(new RegExp(`^#/works/${filmId}\\?highlight=`));
+    expect(Array.from(spotlight?.querySelectorAll("a") ?? []).find((link) => link.textContent === "Open film")?.getAttribute("href")).toBe(spotlight?.querySelector("a[aria-label='Open this quote in Perfect Days']")?.getAttribute("href"));
     // Where the line comes from, and what to do with it, as in the mockup.
     expect(spotlight?.querySelector("figcaption")?.textContent).toBe("1:02:15 · Hirayama");
     expect(Array.from(spotlight?.querySelectorAll("[data-spot-actions] > a, [data-spot-actions] > button") ?? []).map((action) => action.textContent)).toEqual(["Open film", "Add quote", "Add to thread"]);
