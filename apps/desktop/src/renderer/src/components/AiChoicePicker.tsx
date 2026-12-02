@@ -1,6 +1,7 @@
-import { aiProviderName } from "@leaflogue/ai";
+import { aiModelName, aiProviderName } from "@leaflogue/ai";
 import type { AiChoice, AiConnectionSummary } from "@leaflogue/contracts";
 import { Select, SelectItem } from "@leaflogue/ui";
+import { ProviderIcon } from "./ProviderIcon";
 import styles from "./ai-choice-picker.module.css";
 
 /** How a connection reads in a list: its name, and its provider when the name does not already say it. */
@@ -29,14 +30,14 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
   const connection = usable.find(({ id }) => id === value.connectionId);
   return (
     <div className={`${styles.picker} ${compact ? styles.compact : ""}`} role="group" aria-label={label}>
-      <Select className={styles.select} {...connectionProps} aria-label="AI connection" value={value.connectionId} disabled={disabled} onValueChange={(connectionId) => {
+      <Select className={styles.select} {...connectionProps} aria-label="AI connection" aria-description={connection ? aiConnectionName(connection) : undefined} title={connection ? aiConnectionName(connection) : "Choose connection"} valueLabel={compact && connection ? <ProviderIcon provider={connection.provider} /> : undefined} value={value.connectionId} disabled={disabled} onValueChange={(connectionId) => {
         const next = usable.find(({ id }) => id === connectionId);
         if (next) onChange({ connectionId, model: next.selectedModel });
       }}>
-        {usable.map((item) => <SelectItem value={item.id} key={item.id}>{aiConnectionName(item)}</SelectItem>)}
+        {usable.map((item) => <SelectItem value={item.id} key={item.id}><span className={styles.connectionOption}><ProviderIcon provider={item.provider} />{aiConnectionName(item)}</span></SelectItem>)}
       </Select>
       <Select className={styles.select} aria-label="AI model" value={value.model} disabled={disabled || !connection} onValueChange={(model) => onChange({ connectionId: value.connectionId, model })}>
-        {connection?.models.map((model) => <SelectItem value={model} key={model}>{model}</SelectItem>)}
+        {connection?.models.map((model) => <SelectItem value={model} key={model} title={model}>{aiModelName(model)}</SelectItem>)}
       </Select>
     </div>
   );

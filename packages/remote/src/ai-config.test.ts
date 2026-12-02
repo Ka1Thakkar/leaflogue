@@ -23,7 +23,7 @@ const LOCAL_CLAUDE = {
   id: "claude-local",
   provider: "claude-local",
   label: "Claude subscription",
-  models: ["default", "sonnet", "opus", "haiku"],
+  models: ["default", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5-20251001", "sonnet", "opus", "haiku"],
   defaultModel: "default",
   selectedModel: "default",
   capabilities: ["chat"],
@@ -32,7 +32,7 @@ const LOCAL_CLAUDE = {
   removable: false,
 } as const;
 
-const LOCAL_CODEX = { id: "codex-local", provider: "codex-local", label: "Codex subscription", models: ["default", "gpt-6.2-sol", "gpt-6.2-astra"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local", consented: false, removable: false } as const;
+const LOCAL_CODEX = { id: "codex-local", provider: "codex-local", label: "Codex subscription", models: ["default", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-astra", "gpt-6-luna"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local", consented: false, removable: false } as const;
 
 const OPTIONS = [
   { id: "gemini", models: GEMINI.models, defaultModel: GEMINI.defaultModel },
@@ -70,6 +70,17 @@ describe("desktop AI connections", () => {
       expect(() => saveAiConnection(path, { provider: "codex-local", label: "Wrong", model: "default", codexConfigDirectory: "relative" }, {})).toThrow(/full path/);
       saveAiConnection(path, { id: connectionId, provider: "codex-local", label: "Personal", model: "default", codexConfigDirectory: null }, {});
       expect(runtime(path)).not.toHaveProperty("configDirectory");
+    });
+  });
+
+  it.each([
+    ["claude-local", "claude-opus-5-5"], ["claude-local", "claude-haiku-4-5-20251001"], ["codex-local", "gpt-6-luna"],
+  ])("sends explicit %s model %s unchanged", (provider, model) => {
+    withConfig({ version: 1 }, path => {
+      const { connectionId } = saveAiConnection(path, { provider, label: "Personal", model }, {});
+      writeAiSettings(path, { enabled: true, selectedConnection: connectionId }, {});
+      acceptAiConnectionTerms(path, connectionId, {}, 1);
+      expect(runtime(path)).toEqual({ id: provider, model });
     });
   });
 

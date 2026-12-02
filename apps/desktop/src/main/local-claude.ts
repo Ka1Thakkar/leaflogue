@@ -51,7 +51,8 @@ function sandboxArguments(claude: LocalClaude, request: LocalCliRequest): string
     "--tools", "",
     // One reply, thought through briefly: the sidebar wants a quick answer, and a
     // passage that tries to steer Claude cannot make it run long on the reader's plan.
-    "--max-turns", "1", "--effort", "low",
+    "--max-turns", "1",
+    ...(claude.model.startsWith("claude-haiku-4-5") ? [] : ["--effort", "low"]),
     "--system-prompt", request.system,
     ...(claude.model === "default" ? [] : ["--model", claude.model]),
   ];

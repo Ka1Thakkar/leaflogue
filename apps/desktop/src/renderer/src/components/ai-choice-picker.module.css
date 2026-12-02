@@ -14,3 +14,8 @@
 .compact { gap: 2px; align-items: center; }
 .compact .select { flex: 0 1 auto; max-width: 55%; border: 0; background: transparent; box-shadow: none; padding: 4px 6px; min-height: 28px; font-size: 12px; }
 .compact .select:hover { background: var(--ui-accent-wash); }
+
+.connectionOption { display: inline-flex; align-items: center; gap: 8px; }
+.connectionOption svg { flex: none; }
+.compact .select:first-child { flex: none; max-width: none; }
+.compact .select:first-child :global(.ui-control-chevron) { display: none; }

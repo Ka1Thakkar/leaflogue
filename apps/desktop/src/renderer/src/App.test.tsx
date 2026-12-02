@@ -2324,6 +2324,20 @@ describe("explaining a passage with AI", () => {
     notes: [],
   };
 
+  it("uses a provider icon while offering exact model names and preserving the wire ID", async () => {
+    const connection = { ...enabledAi.connections[0]!, id: "claude-personal", provider: "claude-local", label: "Personal", models: ["claude-opus-5-5", "claude-haiku-4-5-20251001"], selectedModel: "claude-opus-5-5", consented: true };
+    override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, selectedConnection: connection.id, connections: [connection] }) } });
+    await render("#/highlights"); await click(button("Open context panel")); await click(document.querySelector("#context-assistant-tab"));
+    const picker = labelledSelect("AI connection")!;
+    expect(picker.querySelector("[data-provider-icon='claude-local']")).not.toBeNull();
+    expect(picker.textContent).not.toContain("Personal");
+    expect(picker.getAttribute("title")).toContain("Personal");
+    expect((await selectOptions(labelledSelect("AI model"))).map(({text}) => text)).toEqual(["Opus 5.5", "Haiku 4.5"]);
+    await choose(labelledSelect("AI model"), "claude-haiku-4-5-20251001");
+    expect(labelledSelect("AI model")?.textContent).toContain("Haiku 4.5");
+    expect(JSON.parse(localStorage.getItem("leaflogue.chat-choice")!)).toEqual({ connectionId: connection.id, model: "claude-haiku-4-5-20251001" });
+  });
+
   it("starts an empty chat, switches models with one connection, and preserves a failed draft", async () => {
     const connection = { ...enabledAi.connections[0]!, models: ["model-a", "model-b"], selectedModel: "model-a", consented: true };
     const chat = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ explanation: "An answer", providerId: "gemini", model: "model-b" });

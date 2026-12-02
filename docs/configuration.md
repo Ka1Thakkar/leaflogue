@@ -353,8 +353,7 @@ changed but not removed: `gemini`, `claude-local` and `codex-local`.
 
 `claude-local` (**Claude subscription**, desktop only) runs the reader's own,
 unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
-it accepts only `label`, `model` (Claude Code's aliases: `default`, `sonnet`,
-`opus`, `haiku`), `claudeCommand` (a full path, when Claude Code is not in a
+it accepts only `label`, `model` (an offered explicit version or a CLI alias), `claudeCommand` (a full path, when Claude Code is not in a
 usual place) and `claudeConfigDirectory` (a full path, passed as
 `CLAUDE_CONFIG_DIR`). Leaflogue never handles the Claude sign-in. Each call runs
 with no tools, safe mode (no plugins, hooks, skills or MCP servers), no saved
@@ -362,8 +361,7 @@ session, one turn at low effort, from an empty temporary folder, with a trimmed
 environment that drops API keys, and with the prompt on standard input.
 
 `codex-local` (**Codex subscription**, desktop only) uses the installed Codex CLI
-signed in with ChatGPT. It accepts `label`, `model` (`default`, `gpt-6.2-sol`,
-`gpt-6.2-astra`), `codexCommand` (optional full executable path), and
+signed in with ChatGPT. It accepts `label`, an offered `model`, `codexCommand` (optional full executable path), and
 `codexConfigDirectory` (optional full path, passed as `CODEX_HOME`). Leave the
 folder blank to use the OS user's `~/.codex`, or add separate named connections
 for personal and work folders. Sign in to the chosen folder with
@@ -860,3 +858,22 @@ local SQLite layer.
 Exports contain reading data and a versioned settings allowlist. They exclude
 credentials, device tokens, local paths, temporary import copies, logs, and
 deployment configuration.
+
+### Model names in chat
+
+The compact chat control uses a provider icon. Its tooltip and menu retain the
+full connection name so Personal and Work accounts remain distinguishable.
+Versioned choices such as **Opus 5.5** send their full model ID unchanged.
+**Account default** and entries labelled **CLI alias** follow the CLI/account
+configuration; they do not promise a particular version.
+
+Claude subscription choices include Opus/Sonnet/Haiku 5.5, older Opus 5, Sonnet 5,
+Sonnet 4.6 and Haiku 4.5. Codex choices include the 6.2 models, 6.1 Sol/Terra,
+6 Sol/Astra and 6 Luna. Available access depends on the account and installed
+CLI. Existing API-provider model allowlists remain unchanged. Older models are
+not necessarily cheaper: choose a supported efficient model for lower usage.
+
+Catalog reviewed 2 December 2026 against the
+[Claude model catalog](https://platform.claude.com/docs/en/models/overview),
+[Claude Code model configuration](https://code.claude.com/docs/en/model-config)
+and [Codex model guidance](https://learn.chatgpt.com/docs/models?surface=app).

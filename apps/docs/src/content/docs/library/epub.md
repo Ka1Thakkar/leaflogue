@@ -252,3 +252,9 @@ connection and model controls sit inside the composer. If a connection's login
 expires, the chat explains how to recover; raw transport details stay under
 **Technical details**. Signing in again must use the same account folder saved
 for that connection. Changing models does not renew an expired login.
+
+The provider control uses its icon; hover it or open its menu to see the full
+connection name. The model control shows versioned names such as **Opus 5.5**.
+Choose a specific version to pin it. **Account default** and **CLI alias**
+choices follow your CLI's configuration instead. Older and efficient models
+are available where supported by your account.

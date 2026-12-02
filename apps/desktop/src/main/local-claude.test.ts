@@ -61,6 +61,15 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     expect(argv.join(" ")).not.toContain("I am a sick man.");
   });
 
+  it("pins an older Haiku version without sending its unsupported effort option", async () => {
+    const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ is_error: false, result: "OK" }));`);
+    await runLocalClaude({ command: claude.command, model: "claude-haiku-4-5-20251001" }, { system: "s", prompt: "p" });
+    const { argv } = await claude.recorded();
+    expect(argv[argv.indexOf("--model") + 1]).toBe("claude-haiku-4-5-20251001");
+    expect(argv).not.toContain("--effort");
+    expect(argv).toContain("--max-turns");
+  });
+
   it("reports Claude Code's own error instead of passing it off as an answer", async () => {
     const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: true, result: "Credit balance is too low" })); process.exit(1);`);
 
