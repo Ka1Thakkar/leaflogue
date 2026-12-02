@@ -54,6 +54,18 @@ whose mutations advance both the thread and highlight revisions atomically. A
 thread deletion removes only its joins and tombstones the container—the source
 passages and their notes remain in the library.
 
+### Side panel sources
+
+`work_sources` (schema 25) keeps one lyrics or transcript source per work: its
+kind, the format it came from (`lrc`, `srt`, `vtt` or `txt`), the file's base
+name, and its cues as a JSON array of `{ start?, end?, text, speaker? }` with
+times in seconds. A timed source lets a quote's time location find its cue; an
+untimed one is matched by the quote's words. `work_references` keeps a game's
+https reference links. Both are local to the device: they have no sync outbox
+triggers and are deleted with their work. A source whose kind no longer
+matches the work's medium (after a medium change) is kept but not shown, and
+returns if the medium changes back.
+
 ## Import provenance
 
 ```text

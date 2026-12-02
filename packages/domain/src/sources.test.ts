@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SourceCue } from "@leaflogue/contracts";
-import { detectSourceFormat, findSourceCue, getWorkAdapter, isTimedSource, normalizeSourceCues, parseLrc, parsePlainText, parseSource, parseSrt, parseVtt, quoteFromCues } from "./index";
+import { detectSourceFormat, findSourceCue, getWorkAdapter, isTimedSource, normalizeSourceCues, normalizeWorkReference, parseLrc, parsePlainText, parseSource, parseSrt, parseVtt, quoteFromCues } from "./index";
 
 describe("LRC lyrics", () => {
   it("keeps each stamped line with its time, sorted, ending where the next begins", () => {
@@ -137,4 +137,13 @@ describe("finding a quote's cue", () => {
 it("names each medium's side panel view through its adapter", () => {
   expect((["book", "film", "show", "episode", "album", "recording", "game"] as const).map((medium) => getWorkAdapter(medium).source.label))
     .toEqual(["Reader", "Transcript", "Episodes", "Transcript", "Tracks", "Lyrics", "References"]);
+});
+
+it("keeps https reference links only, titled by the site when left blank", () => {
+  expect(normalizeWorkReference({ url: " https://www.example.org/wiki/Hades " })).toEqual({ title: "example.org", url: "https://www.example.org/wiki/Hades" });
+  expect(normalizeWorkReference({ title: "  The  wiki ", url: "https://example.org" })).toEqual({ title: "The wiki", url: "https://example.org/" });
+  for (const url of ["", "http://example.org", "javascript:alert(1)", "https://user:pw@example.org", "not a url", 7]) {
+    expect(() => normalizeWorkReference({ url })).toThrow();
+  }
+  expect(() => normalizeWorkReference({ title: "x".repeat(301), url: "https://example.org" })).toThrow();
 });

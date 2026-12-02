@@ -207,3 +207,22 @@ export function quoteFromCues(cues: readonly SourceCue[], first: number, text: s
     ...(start !== undefined ? { location: { version: 1, kind: "time", at: Math.floor(start), ...(cue?.speaker ? { speaker: cue.speaker } : {}) } } : {}),
   };
 }
+
+const MAX_REFERENCE_TITLE = 300;
+const MAX_REFERENCE_URL = 2_048;
+
+/**
+ * A reference link as storage keeps it: https only (the one kind of link the
+ * app opens, after asking), no embedded sign-in, and a title that defaults
+ * to the site's name when left blank.
+ */
+export function normalizeWorkReference(input: { readonly title?: unknown; readonly url?: unknown }): { readonly title: string; readonly url: string } {
+  if (typeof input.url !== "string" || !input.url.trim() || input.url.length > MAX_REFERENCE_URL) throw new Error("Add the page's web address");
+  let url: URL;
+  try { url = new URL(input.url.trim()); } catch { throw new Error("That doesn't look like a web address"); }
+  if (url.protocol !== "https:" || !url.hostname || url.username || url.password) throw new Error("Only https:// links can be kept");
+  if (input.title !== undefined && typeof input.title !== "string") throw new Error("Reference title is invalid");
+  const title = (input.title ?? "").normalize("NFC").replace(/\s+/gu, " ").trim() || url.hostname.replace(/^www\./u, "");
+  if (title.length > MAX_REFERENCE_TITLE) throw new Error("That title is too long");
+  return { title, url: url.href };
+}

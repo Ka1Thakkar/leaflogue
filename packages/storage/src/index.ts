@@ -1,3 +1,4 @@
+import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSource, WorkReference, WorkSource, WorkSourceRepository } from "@leaflogue/contracts";
 import type {
   AnnotationDeletionReceipt,
   Book,
@@ -144,13 +145,14 @@ import { tombstoneBook } from "./tombstones";
 import { LocalWorkLinks } from "./work-links";
 import { getDailyMedia, setDailyMedia } from "./daily-media";
 import { LocalWorks, requireUniqueIsbn } from "./works";
+import { LocalWorkSources } from "./work-sources";
 
 export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
 const MAX_DAILY_PASSAGE_BYTES = 1024 * 1024;
 
-export class LocalLibrary implements Disposable, LibraryRepository, WorkRepository {
+export class LocalLibrary implements Disposable, LibraryRepository, WorkRepository, WorkSourceRepository {
   readonly schemaVersion: number;
   readonly #database: DatabaseSync;
   readonly #sync: LocalSync;
@@ -158,6 +160,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   readonly #mediumChanges: LocalMediumChanges;
   readonly #workLinks: LocalWorkLinks;
   readonly #noteMembership: LocalNoteMembership;
+  readonly #sources: LocalWorkSources;
 
   constructor(path: string, options: { readonly readOnly?: boolean } = {}) {
     if (options.readOnly) {
@@ -175,6 +178,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         this.#mediumChanges = new LocalMediumChanges(database, this.#works);
         this.#noteMembership = new LocalNoteMembership(database);
         this.#workLinks = new LocalWorkLinks(database, this.#works);
+        this.#sources = new LocalWorkSources(database, this.#works);
         this.#sync = new LocalSync(database, (id) => this.getBookOrganization(id));
         this.schemaVersion = version;
       } catch (error) { database.close(); throw error; }
@@ -216,6 +220,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     this.#mediumChanges = new LocalMediumChanges(database, this.#works);
     this.#noteMembership = new LocalNoteMembership(database);
     this.#workLinks = new LocalWorkLinks(database, this.#works);
+    this.#sources = new LocalWorkSources(database, this.#works);
     this.#sync = new LocalSync(database, (id) => this.getBookOrganization(id));
     this.schemaVersion = schemaVersion;
   }
@@ -316,6 +321,12 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   createWork(input: NewWork): Work { return this.#works.createWork(input); }
   getWork(id: WorkId): Work | undefined { return this.#works.getWork(id); }
   pinQuote(input: PinQuote): Work { return this.#works.pinQuote(input); }
+  getWorkSource(workId: WorkId): WorkSource | undefined { return this.#sources.getWorkSource(workId); }
+  saveWorkSource(input: SaveWorkSource): WorkSource { return this.#sources.saveWorkSource(input); }
+  removeWorkSource(input: RemoveWorkSource): void { this.#sources.removeWorkSource(input); }
+  listWorkReferences(workId: WorkId): readonly WorkReference[] { return this.#sources.listWorkReferences(workId); }
+  addWorkReference(input: NewWorkReference): WorkReference { return this.#sources.addWorkReference(input); }
+  removeWorkReference(input: RemoveWorkReference): void { this.#sources.removeWorkReference(input); }
   getWorkContents(id: WorkId): WorkContents | undefined {
     const work = this.getWork(id);
     return work ? { work, ...readAnnotations(this.#database, id) } : undefined;

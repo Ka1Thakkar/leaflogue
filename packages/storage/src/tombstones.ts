@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { deleteWorkSources } from "./work-sources";
 
 /** Shared deletion rules. The caller owns the transaction, including any outbox suppression. */
 export function nextTombstoneRevision(database: DatabaseSync, entityType: string, entityId: string, minimum: number): number {
@@ -28,6 +29,7 @@ export function tombstoneBook(database: DatabaseSync, id: string, currentRevisio
   database.prepare(
     "UPDATE work_links SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE deleted_at IS NULL AND (from_work_id = ? OR to_work_id = ?)",
   ).run(now, now, id, id);
+  deleteWorkSources(database, id);
   writeTombstone(database, "book", id, id, revision, now);
   return revision;
 }

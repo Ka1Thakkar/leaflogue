@@ -1354,6 +1354,30 @@ export const migrations: readonly Migration[] = [
     // quote of the work, so deleting the quote never has to reach back and edit the work.
     sql: "ALTER TABLE books ADD COLUMN pinned_highlight_id TEXT CHECK (pinned_highlight_id IS NULL OR length(pinned_highlight_id) = 36);",
   },
+  {
+    version: 25,
+    // What the side panel keeps beside a work: one lyrics or transcript source (its cues as JSON,
+    // timestamps kept) and a game's reference links. Local only, like a book's reader file: no
+    // outbox triggers, so nothing here syncs. Rows go with their work when it is deleted.
+    sql: `CREATE TABLE work_sources (
+        work_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('lyrics', 'transcript')),
+        format TEXT NOT NULL CHECK (format IN ('lrc', 'srt', 'vtt', 'txt')),
+        name TEXT CHECK (name IS NULL OR length(name) BETWEEN 1 AND 255),
+        cues_json TEXT NOT NULL CHECK (json_valid(cues_json) AND json_type(cues_json) = 'array'),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0)
+      ) STRICT;
+      CREATE TABLE work_references (
+        id TEXT PRIMARY KEY CHECK (length(id) = 36),
+        work_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 300),
+        url TEXT NOT NULL CHECK (length(url) BETWEEN 9 AND 2048 AND url LIKE 'https://%'),
+        created_at INTEGER NOT NULL
+      ) STRICT;
+      CREATE INDEX work_references_work ON work_references(work_id, created_at);`,
+  },
 ];
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0;
