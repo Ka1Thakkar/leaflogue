@@ -183,6 +183,7 @@ function mapHighlight(highlight: DocumentByName<DataModel, "highlights">) {
     text: highlight.text,
     ...(highlight.colour !== undefined ? { colour: highlight.colour } : {}),
     ...(highlight.sourceLocation !== undefined ? { sourceLocation: highlight.sourceLocation } : {}),
+    ...(highlight.location !== undefined ? { location: highlight.location } : {}),
     ...(highlight.sourceCreatedAt !== undefined ? { sourceCreatedAt: highlight.sourceCreatedAt } : {}),
     archived: highlight.archived,
     ...(highlight.deletedAt !== undefined ? { deletedAt: highlight.deletedAt } : {}),
