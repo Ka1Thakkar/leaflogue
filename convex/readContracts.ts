@@ -1,4 +1,4 @@
-import { highlightColourValidator } from "./libraryContracts";
+import { highlightColourValidator, quoteLocationValidator } from "./libraryContracts";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -39,6 +39,7 @@ export const highlightReadValidator = v.object({
   bookId: v.string(),
   text: v.string(),
   sourceLocation: v.optional(v.string()),
+  location: v.optional(quoteLocationValidator),
   colour: v.optional(highlightColourValidator),
   sourceCreatedAt: v.optional(v.number()),
   archived: v.boolean(),

@@ -26,8 +26,15 @@ Use the same one your computers sync with, so all of them share one library.
 The web app is the desktop app's own interface, so everything you know from
 your computer is where you expect it: the icons down the left (and the
 sidebar you can expand with <kbd>⌘</kbd> <kbd>B</kbd>, or <kbd>Ctrl</kbd>
-<kbd>B</kbd>), the library overview, book pages, Highlights, Threads, and
+<kbd>B</kbd>), the library overview, book pages, Writing, Threads, and
 Statistics.
+
+- **Films, shows, music and games.** With Convex, the library shows
+  everything your computers sync, not just books. Open a film, show, album,
+  song or game to read its quotes and reflections, find its quotes in Writing
+  and search, and see one as today's quote. In the browser these pages are for
+  reading: add, edit and link them on your computer. With PostgreSQL, the
+  browser shows your books.
 
 - **Search and commands.** Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd>
   <kbd>K</kbd>) or click the search bar at the top to find books, passages,
@@ -66,6 +73,7 @@ the desktop app:
 | [Custom widgets](/widgets/custom-widgets/) and [widget recipes](/widgets/plugins/) | Arrange Leaflogue's own widgets. |
 | [Offline English dictionary](/library/dictionary/) | Use Leaflogue desktop for bundled word definitions and synonyms. |
 | Your AI key in Settings | Whoever hosts it sets the key where the web app runs. |
+| Adding and editing films, shows, music and games, their episodes and tracks, related works, and pinning a quote | Read them in the browser (with Convex); make changes on your computer. |
 
 ## Who can sign in
 

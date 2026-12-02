@@ -315,3 +315,65 @@ describe("web parity with the other backends", () => {
     await expect(owner.query(highlights, { libraryId, dateFrom: 0.5, paginationOpts: page() })).rejects.toThrow("whole milliseconds");
   });
 });
+
+describe("works of every medium, read on the web", () => {
+  const works = q<Array<{ id: string; medium?: string; releaseYear?: number; details?: Record<string, unknown>; archived: boolean; collectionIds: string[] }>>("browse:works");
+  const work = q<{ id: string; medium?: string; details?: Record<string, unknown> } | null>("browse:work");
+  const readingHighlights = q<{ page: Array<{ id: string; location?: unknown }> }>("reading:listHighlights");
+  type Scoped = Page & { page: Array<Passage & { medium?: string; location?: unknown }> };
+  const scoped = q<Scoped>("browse:highlights");
+  const SCENE = { version: 1, kind: "time", at: 754, speaker: "Hirayama" } as const;
+
+  /** The orchard becomes a film with a timed quote; the atlas stays a book. */
+  async function mixed() {
+    const seeded = await library();
+    await seeded.t.run(async (ctx) => {
+      const orchard = await ctx.db.query("books").withIndex("by_library_and_id", (q) =>
+        q.eq("libraryId", seeded.libraryId).eq("id", ORCHARD)).unique();
+      const quote = await ctx.db.query("highlights").withIndex("by_library_and_id", (q) =>
+        q.eq("libraryId", seeded.libraryId).eq("id", id(1))).unique();
+      if (!orchard || !quote) throw new Error("Expected the seeded orchard");
+      await ctx.db.patch(orchard._id, { medium: "film", releaseYear: 2023, details: { durationSeconds: 7_440 } });
+      await ctx.db.patch(quote._id, { location: SCENE });
+    });
+    return seeded;
+  }
+
+  it("lists every medium with its year and details, archived works only when asked", async () => {
+    const { owner, libraryId } = await mixed();
+    const shelf = await owner.query(works, { libraryId });
+    expect(shelf.map(({ id: workId, medium }) => [workId, medium])).toEqual([[ORCHARD, "film"], [ATLAS, undefined]]);
+    expect(shelf[0]).toMatchObject({ releaseYear: 2023, details: { durationSeconds: 7_440 }, collectionIds: [] });
+    expect(shelf[1]).not.toHaveProperty("details");
+    expect((await owner.query(works, { libraryId, includeArchived: true })).map(({ id: workId }) => workId)).toEqual([ORCHARD, ATLAS, SHELVED]);
+    // The book shelf still holds books only.
+    expect((await owner.query(books, { libraryId })).map(({ id: bookId }) => bookId)).toEqual([ATLAS]);
+  });
+
+  it("opens one work of any medium, and the book read still refuses a film", async () => {
+    const { owner, libraryId } = await mixed();
+    expect(await owner.query(work, { libraryId, workId: ORCHARD })).toMatchObject({ id: ORCHARD, medium: "film" });
+    expect(await owner.query(work, { libraryId, workId: SHELVED })).toMatchObject({ id: SHELVED });
+    expect(await owner.query(book, { libraryId, bookId: ORCHARD })).toBeNull();
+    await expect(owner.query(work, { libraryId: "elsewhere", workId: ORCHARD })).rejects.toThrow();
+  });
+
+  it("keeps passages to books unless asked for a medium, and gives each quote its medium and place", async () => {
+    const { owner, libraryId } = await mixed();
+    const read = (args: Args) => owner.query(scoped, { libraryId, ...args, paginationOpts: page() });
+    expect((await read({})).page.map(({ id: quoteId }) => quoteId)).toEqual([id(3)]);
+    const films = await read({ medium: "film" });
+    expect(films.page.map(({ id: quoteId }) => quoteId)).toEqual([id(1), id(2)]);
+    expect(films.page[0]).toMatchObject({ medium: "film", location: SCENE });
+    expect((await read({ medium: "any" })).page.map(({ id: quoteId }) => quoteId)).toEqual([id(1), id(2), id(3)]);
+    expect((await read({ medium: "book" })).page[0]).not.toHaveProperty("medium");
+    // One work's page lists its own quotes, whatever its medium.
+    expect((await read({ bookId: ORCHARD })).page.map(({ id: quoteId }) => quoteId)).toEqual([id(1), id(2)]);
+    expect((await read({ medium: "film", search: "season" })).page.map(({ id: quoteId }) => quoteId)).toEqual([id(1)]);
+    // Threads and the daily pick still read books only.
+    expect(await owner.query(highlight, { libraryId, highlightId: id(1) })).toBeNull();
+    // A work's raw rows carry the place too.
+    const rows = await owner.query(readingHighlights, { libraryId, bookId: ORCHARD, paginationOpts: page() });
+    expect(rows.page.find(({ id: quoteId }) => quoteId === id(1))).toMatchObject({ location: SCENE });
+  });
+});

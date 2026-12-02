@@ -2528,7 +2528,8 @@ export interface LeaflogueBridge {
   };
   /**
    * Every medium's works: books, films, shows and episodes, albums and songs,
-   * games. Desktop only for now; the web lists books until the hosted upgrade.
+   * games. The web reads them on Convex (books only on apps/server) and leaves
+   * adding, editing, linking and pinning to the desktop until the hosted upgrade.
    */
   readonly works: {
     list(query?: WorkQuery): Promise<WorkPage>;

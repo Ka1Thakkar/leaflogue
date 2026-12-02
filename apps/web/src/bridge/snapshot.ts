@@ -5,17 +5,20 @@ import type {
   Note,
   ReadingStatusEvent,
   Thread,
+  WorkContents,
 } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
 import { allPages, type LibraryClient } from "./client";
-import { toBook, toHighlight, toThread, type WireBook, type WireHighlightRow, type WireNoteRow, type WireThread } from "./wire";
+import { toBook, toHighlight, toThread, toWork, type WireBook, type WireHighlightRow, type WireNoteRow, type WireThread } from "./wire";
 
 /**
  * The whole library read through `browse:exportPage`, for duplicate
  * suggestions and statistics, which the desktop computes from the same
  * document its export writes. Only what those two read is filled in: books
- * with their passages and notes, reading-status events, and threads.
- * Deleted rows are left out; archived books stay, as on the desktop.
+ * and other works with their passages and notes, reading-status events, and
+ * threads. Deleted rows are left out; archived ones stay, as on the desktop.
+ * Work links, reflection memberships and the daily-media setting are not on
+ * the backend yet.
  */
 
 const EXPORT_PAGE = 500;
@@ -68,6 +71,12 @@ export function assembleContents(book: WireBook, highlightRows: readonly WireHig
   return { book: toBook(book, highlights.length), highlights, standaloneNotes };
 }
 
+/** The same, for a work of any medium. */
+export function assembleWorkContents(work: WireBook, highlightRows: readonly WireHighlightRow[], noteRows: readonly WireNoteRow[]): WorkContents {
+  const { highlights, standaloneNotes } = assembleContents(work, highlightRows, noteRows);
+  return { work: toWork(work, highlights.length), highlights, standaloneNotes };
+}
+
 export async function librarySnapshot(client: LibraryClient): Promise<LibraryExportDocument> {
   const [books, highlights, notes, events, threads] = await Promise.all([
     exportTable<Deletable<WireBook>>(client, "books"),
@@ -78,18 +87,19 @@ export async function librarySnapshot(client: LibraryClient): Promise<LibraryExp
   ]);
   const highlightsByBook = Map.groupBy(highlights, (row) => row.bookId);
   const notesByBook = Map.groupBy(notes, (row) => row.bookId);
+  const live = books.filter((book) => book.deletedAt === undefined);
+  const rowsOf = (book: WireBook) => [book, highlightsByBook.get(book.id) ?? [], notesByBook.get(book.id) ?? []] as const;
+  // As in the desktop's export, `books` holds books and `works` every other medium.
+  const isBook = (book: WireBook) => (book.medium ?? "book") === "book";
   return {
     format: "leaflogue-library",
     formatVersion: 5,
     exportedAt: new Date().toISOString(),
-    // The web reads books only until the sync server carries other works.
-    works: [],
+    works: live.filter((book) => !isBook(book)).map((book) => assembleWorkContents(...rowsOf(book))),
     workLinks: [],
     noteMemberships: [],
     dailyMedia: { media: WORK_MEDIA },
-    books: books
-      .filter((book) => book.deletedAt === undefined)
-      .map((book) => assembleContents(book, highlightsByBook.get(book.id) ?? [], notesByBook.get(book.id) ?? [])),
+    books: live.filter(isBook).map((book) => assembleContents(...rowsOf(book))),
     collections: [],
     tags: [],
     organizations: [],

@@ -7,6 +7,7 @@ import { GitMerge, Pencil, RotateCcw, StickyNote } from "../components/icons";
 import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, Work } from "@leaflogue/contracts";
 import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
+import { useEditsEveryMedium } from "../host";
 import { href, navigate } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { NoteCard, NoteForm } from "./PassageForms";
@@ -221,7 +222,9 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   useEffect(() => {
     if (elsewhere) window.location.replace(href.work(bookId));
   }, [elsewhere, bookId]);
-  const pins = useWorkPins(book && !book.archived ? bookWork : undefined, highlights ?? NO_HIGHLIGHTS, setBookWork);
+  // Pins, medium changes and links live on the work record, which only the desktop app changes for now.
+  const worksEditable = useEditsEveryMedium();
+  const pins = useWorkPins(book && !book.archived && worksEditable ? bookWork : undefined, highlights ?? NO_HIGHLIGHTS, setBookWork);
   const timeline = useMemo(() => highlights ? bookTimeline(highlights) : undefined, [highlights]);
   const positions = useMemo(() => highlights ? bookPositions(highlights) : undefined, [highlights]);
   const needle = mergeSearch.trim().toLocaleLowerCase();
@@ -517,7 +520,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
               )}
             </details>
           )}
-          {bookWork && !readOnly && (
+          {bookWork && !readOnly && worksEditable && (
             <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${layout.quietAction}`}>
               {(close) => <ChangeMedium work={bookWork} onClose={close} />}
             </Dialog>
@@ -525,7 +528,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           </div>
         </aside>
         <ReadingStats book={book} contents={contents} statistics={statistics} timeline={timeline} positions={positions} />
-        {bookWork && <RelatedWorks work={bookWork} />}
+        {bookWork && worksEditable && <RelatedWorks work={bookWork} />}
         </div>
       </div>
       {confirmDialog}

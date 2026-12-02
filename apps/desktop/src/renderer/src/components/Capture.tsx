@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Work, WorkId } from "@leaflogue/contracts";
 import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
+import { useEditsEveryMedium } from "../host";
 import { parseRoute, useHash } from "../router";
 import { Pencil } from "./icons";
 import { HighlightForm, NoteForm } from "./PassageForms";
@@ -48,14 +49,16 @@ function CaptureForm({ onClose }: { readonly onClose: () => void }) {
   const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState<WorkId>();
   const [kind, setKind] = useState<Kind>("quote");
+  // Where other media only read (the web app, for now), capture saves to books.
+  const everyMedium = useEditsEveryMedium();
   useEffect(() => {
     let active = true;
     listAllWorks().then(
-      (all) => { if (active) setWorks([...all].sort((a, b) => b.updatedAt - a.updatedAt)); },
+      (all) => { if (active) setWorks(all.filter((work) => everyMedium || work.medium === "book").sort((a, b) => b.updatedAt - a.updatedAt)); },
       () => { if (active) setFailed(true); },
     );
     return () => { active = false; };
-  }, []);
+  }, [everyMedium]);
   if (failed) return <InlineError>Your library couldn't be read just now, so there is nowhere to save to. Close this and try again.</InlineError>;
   if (!works) return <Loading>Finding your works…</Loading>;
   if (works.length === 0) return <p className="ll-muted">Add a book, film or album to your library first, then capture what you want to keep from it.</p>;

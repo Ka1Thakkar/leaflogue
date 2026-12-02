@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { WORK_MEDIA, type DailyHighlight, type HighlightListEntry, type QuoteLocation, type ResolvedCoverImage, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
+import { useEditsEveryMedium } from "../host";
 import { href } from "../router";
 import { artStyle, Cover, creatorsLabel, Dialog, Loading } from "./shared";
 import { AddHighlight } from "./Highlights";
@@ -36,6 +37,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
   const [media, setMedia] = useState<readonly WorkMedium[]>(WORK_MEDIA);
   const [others, setOthers] = useState<readonly Pick[]>([]);
   const [chosen, setChosen] = useState<WorkMedium>();
+  const everyMedium = useEditsEveryMedium();
   const byId = useMemo(() => new Map(works.map((work) => [work.id, work])), [works]);
 
   useEffect(() => {
@@ -85,6 +87,8 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
   // The cover and Open both go to the work's page at this quote, lit for a moment.
   const open = href.page(work, { highlightId: quote.id });
   const label = getWorkAdapter(work.medium).label;
+  // Where this medium only reads (the web app, for now), the quote opens but takes no new writing.
+  const editable = everyMedium || work.medium === "book";
   return (
     <section className={styles.spot} aria-label="Today's quote" style={artStyle(art)}>
       <a className={styles.cover} href={open} aria-label={`Open this quote in ${work.title}`} tabIndex={-1}><Cover book={work} onArt={setArt} /></a>
@@ -100,10 +104,12 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
         </figure>
         <div className={styles.actions} data-spot-actions>
           <a className="ll-button" href={open}>Open {label.toLocaleLowerCase()}</a>
-          <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
-          <Dialog label="Add to thread" title="Thematic threads" icon={Network} secondary>
-            {() => current.entry ? <HighlightThreads highlight={current.entry} /> : <LeadThreads bookId={work.id} highlightId={quote.id} />}
-          </Dialog>
+          {editable && <>
+            <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
+            <Dialog label="Add to thread" title="Thematic threads" icon={Network} secondary>
+              {() => current.entry ? <HighlightThreads highlight={current.entry} /> : <LeadThreads bookId={work.id} highlightId={quote.id} />}
+            </Dialog>
+          </>}
         </div>
       </div>
       {picks.length > 1 && (

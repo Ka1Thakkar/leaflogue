@@ -11,12 +11,12 @@ import type {
 import type { Transport } from "../transport/transport";
 import { createAi } from "./ai";
 import { createAppearance } from "./appearance";
-import { createWorks } from "./works";
+import { booksAsWorks, createWorks, everyMediumReads } from "./works";
 import { desktopOnly, LibraryClient } from "./client";
 import { createDashboards, createWidgets } from "./dashboards";
 import { createLibrary } from "./library";
 import { createFileImports } from "./imports";
-import { createDaily, createOrganization, createThreads } from "./organization";
+import { createDaily, createOrganization, createThreads, shelfReads } from "./organization";
 import type { WireShelfBook } from "./wire";
 
 export interface WebBridgeOptions {
@@ -57,7 +57,10 @@ function annotation(json: string): ImportAnnotation {
 /** The interface's `window.leaflogue`, over a library on a hosted backend. */
 export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
   const client = new LibraryClient(options.transport, options.libraryId);
-  const { library, statistics } = createLibrary(client);
+  // Convex reads films, shows, music and games as well as books; apps/server holds books only.
+  const everyMedium = options.host.backend === "convex";
+  const shelf = shelfReads(client, everyMedium);
+  const { library, statistics } = createLibrary(client, everyMedium);
   const fileImports = createFileImports(client);
 
   const capabilities = (): SystemCapabilities => ({
@@ -99,7 +102,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       },
       cancel: async () => undefined,
     },
-    organization: createOrganization(client),
+    organization: createOrganization(client, shelf),
     threads: createThreads(client),
     daily: createDaily(client),
     imports: {
@@ -176,7 +179,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       check: () => desktopOnly("Connecting a sync database"),
       initialize: () => desktopOnly("Connecting a sync database"),
     },
-    works: createWorks(library),
+    works: createWorks(everyMedium ? everyMediumReads(client, shelf) : booksAsWorks(library)),
     ai: createAi(client),
     appearance: createAppearance(),
   };
