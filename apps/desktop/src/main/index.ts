@@ -1,6 +1,6 @@
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
-import { aiProviderName, aiTrainsOnFreeTier, chatRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isCustomAgentRuntime, isLocalClaudeRuntime, isLocalCodexRuntime, LOCAL_CLAUDE_PROVIDER_ID, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
+import { aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isCustomAgentRuntime, isLocalClaudeRuntime, isLocalCodexRuntime, LOCAL_CLAUDE_PROVIDER_ID, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
@@ -1116,8 +1116,10 @@ void app.whenReady().then(async () => {
     const request = validateAiChatRequest(input);
     const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, request.choice);
     return withAiRequest(request.requestId, async signal => {
-      const response = await generateText(provider, { ...chatRequest(request.question, request.history), signal });
-      return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false };
+      return answerInScope(provider, signal, {
+        scope: chatScopeRequest(request.question, request.history), outOfScope: CHAT_OUT_OF_SCOPE,
+        answer: chatRequest(request.question, request.history), saveable: false,
+      });
     });
   });
   handle(AI_EXPLAIN_CHANNEL, async (input: unknown) => {
@@ -2003,6 +2005,22 @@ interface ExplainTarget {
  * One way to ask for text whichever provider the reader chose: an API
  * provider over HTTPS, or a signed-in Claude Code or Codex subscription CLI.
  */
+/**
+ * One policy for every AI conversation: when a request may stray, a short
+ * classifier answers first, and an out-of-scope request gets a fixed reply
+ * instead of an answer on the reader's account.
+ */
+async function answerInScope(provider: AiRuntime, signal: AbortSignal, task: {
+  readonly scope?: AiTextRequest; readonly outOfScope: string; readonly answer: AiTextRequest; readonly saveable: boolean;
+}): Promise<PassageExplanation> {
+  if (task.scope) {
+    const verdict = await generateText(provider, { ...task.scope, signal });
+    if (!companionInScope(verdict.text)) return { providerId: verdict.provider, model: verdict.model, explanation: task.outOfScope, saveable: false };
+  }
+  const response = await generateText(provider, { ...task.answer, signal });
+  return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: task.saveable };
+}
+
 async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
   if (!isCustomAgentRuntime(provider) && !isLocalCodexRuntime(provider) && !isLocalClaudeRuntime(provider)) return generateAiText(provider, request);
   // Every program on this computer gets the same request: instructions, prompt, and a way to stop.
@@ -2131,12 +2149,10 @@ async function explainPassage(request: ExplainPassageRequest): Promise<PassageEx
       prompt: request.followUp.question,
       history: request.followUp.history,
     };
-    if (companionNeedsScopeCheck(input)) {
-      const verdict = await generateText(provider, { ...companionScopeRequest(input), signal });
-      if (!companionInScope(verdict.text)) return { providerId: verdict.provider, model: verdict.model, explanation: companionOutOfScope(input), saveable: false };
-    }
-    const response = await generateText(provider, { ...companionRequest(input), signal });
-    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: true };
+    return answerInScope(provider, signal, {
+      ...(companionNeedsScopeCheck(input) ? { scope: companionScopeRequest(input) } : {}),
+      outOfScope: companionOutOfScope(input), answer: companionRequest(input), saveable: true,
+    });
   });
 }
 
