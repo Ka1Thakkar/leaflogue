@@ -1,6 +1,6 @@
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
-import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isCustomAgentRuntime, isLocalClaudeRuntime, isLocalCodexRuntime, LOCAL_CLAUDE_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
+import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
@@ -2021,17 +2021,29 @@ async function answerInScope(provider: AiRuntime, signal: AbortSignal, task: {
   return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: task.saveable };
 }
 
+type LocalRuntime = Exclude<AiRuntime, AiRuntimeProvider>;
+type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal };
+/** The program that answers for each provider that runs on this computer. */
+const LOCAL_RUNNERS: { readonly [R in LocalRuntime as R["id"]]: (runtime: R, request: LocalRequest) => Promise<string> } = {
+  [CUSTOM_AGENT_PROVIDER_ID]: runCustomAgent,
+  [LOCAL_CODEX_PROVIDER_ID]: runLocalCodex,
+  [LOCAL_CLAUDE_PROVIDER_ID]: (runtime, request) => {
+    const command = locateLocalClaude(runtime.command);
+    if (!command) throw new AiFailure("not-found", "Claude Code was not found on this computer. Install it or choose where it is in Settings.");
+    return runLocalClaude({ command, model: runtime.model, ...(runtime.configDirectory ? { configDirectory: runtime.configDirectory } : {}) }, request);
+  },
+};
+
 async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
-  if (!isCustomAgentRuntime(provider) && !isLocalCodexRuntime(provider) && !isLocalClaudeRuntime(provider)) return generateAiText(provider, request);
+  if (!isLocalRuntime(provider)) return generateAiText(provider, request);
   // Every program on this computer gets the same request: instructions, prompt, and a way to stop.
   const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) };
-  const answered = (text: string) => ({ provider: provider.id, model: provider.model, text });
-  if (isCustomAgentRuntime(provider)) return answered(await runCustomAgent(provider, local));
-  if (isLocalCodexRuntime(provider)) return answered(await runLocalCodex(provider, local));
-  const command = locateLocalClaude(provider.command);
-  if (!command) throw new AiFailure("not-found", "Claude Code was not found on this computer. Install it or choose where it is in Settings.");
-  return answered(await runLocalClaude({ command, model: provider.model, ...(provider.configDirectory ? { configDirectory: provider.configDirectory } : {}) }, local));
+  const run = LOCAL_RUNNERS[provider.id] as (runtime: LocalRuntime, request: LocalRequest) => Promise<string>;
+  return { provider: provider.id, model: provider.model, text: await run(provider, local) };
 }
+
+/** One rule for what runs on this computer: the provider table's. */
+function isLocalRuntime(runtime: AiRuntime): runtime is LocalRuntime { return isLocalAiProvider(runtime.id); }
 
 function validateExplainTarget(bookId: unknown, highlightId: unknown, includeNotes: unknown): ExplainTarget {
   if (typeof bookId !== "string" || !isUuid(bookId) || typeof highlightId !== "string" || !isUuid(highlightId) ||

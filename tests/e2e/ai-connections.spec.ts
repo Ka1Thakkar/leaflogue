@@ -26,7 +26,7 @@ test("saves home shortcuts through real IPC without opening the account folders"
 
 test("runs a user-defined local agent and stores a separate API connection without exposing its key", async () => {
   const script = join(profile.files, "agent.cjs");
-  writeFileSync(script, `let input = ''; process.stdin.on('data', chunk => input += chunk); process.stdin.on('end', () => { const request = JSON.parse(input); if (request.version !== 1 || !request.system.includes('Leaflogue')) process.exit(2); process.stdout.write(request.model + ': ' + request.prompt.slice(-100)); });`);
+  writeFileSync(script, `let input = ''; process.stdin.on('data', chunk => input += chunk); process.stdin.on('end', () => { const request = JSON.parse(input); if (request.version !== 1) process.exit(2); if (request.system.includes('IN_SCOPE')) { process.stdout.write('IN_SCOPE'); return; } if (!request.system.includes('Leaflogue')) process.exit(2); process.stdout.write(request.model + ': ' + request.prompt.slice(-100)); });`);
   const session = await launch(profile);
   await session.page.getByRole("button", { name: "Set up later" }).click();
   const result = await session.page.evaluate(async ({ command, script }) => {

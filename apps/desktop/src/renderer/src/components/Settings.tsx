@@ -1,4 +1,4 @@
-import { aiModelName, aiProviderName as providerName, aiTrainsOnFreeTier, CUSTOM_AGENT_PROVIDER_ID, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID } from "@leaflogue/ai";
+import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
@@ -502,21 +502,29 @@ interface ConnectionDraft {
   readonly model: string;
   readonly apiKey: string;
   readonly clearSavedApiKey: boolean;
-  readonly codexCommand: string;
-  readonly codexConfigDirectory: string;
   readonly models: string;
   readonly endpoint: string;
   readonly agentCommand: string;
   readonly agentArgs: string;
-  readonly claudeCommand: string;
-  readonly claudeConfigDirectory: string;
+  /** A subscription CLI's program and account folder, whichever CLI the provider is. */
+  readonly command: string;
+  readonly configDirectory: string;
 }
+
+/** A blank draft for a provider, starting from its catalog. */
+function newDraft(option: AiProviderOption): ConnectionDraft {
+  return { provider: option.id, label: "", model: option.defaultModel, models: option.models.join("\n"), endpoint: "", agentCommand: "", agentArgs: "", apiKey: "", clearSavedApiKey: false, command: "", configDirectory: "" };
+}
+
+/** The fields a provider's connection asks for, as the catalog describes it. */
+const connectionFields = (provider: string) => new Set<AiConnectionField>(aiProvider(provider)?.fields ?? []);
 
 function draftFor(connection: AiConnectionSummary): ConnectionDraft {
   return {
     id: connection.id, provider: connection.provider, label: connection.label, model: connection.selectedModel,
     models: connection.models.join("\n"), endpoint: connection.endpoint ?? "", agentCommand: connection.agentCommand ?? "", agentArgs: (connection.agentArgs ?? []).join("\n"),
-    apiKey: "", clearSavedApiKey: false, codexCommand: connection.codexCommand ?? "", codexConfigDirectory: connection.codexConfigDirectory ?? "", claudeCommand: connection.claudeCommand ?? "", claudeConfigDirectory: connection.claudeConfigDirectory ?? "",
+    apiKey: "", clearSavedApiKey: false,
+    command: connection.claudeCommand ?? connection.codexCommand ?? "", configDirectory: connection.claudeConfigDirectory ?? connection.codexConfigDirectory ?? "",
   };
 }
 
@@ -573,21 +581,22 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
   }
 
   async function saveDraft(next: ConnectionDraft): Promise<void> {
-    const custom = next.provider === CUSTOM_AGENT_PROVIDER_ID;
-    const local = isLocalAiProvider(next.provider);
+    // Send only what this provider uses, as its catalog entry lists it.
+    const fields = connectionFields(next.provider);
+    const cli = aiProvider(next.provider)?.cli;
     const models = next.models.split(/\r?\n/u).map(model => model.trim()).filter(Boolean);
     const saved = await run(async () => (await window.leaflogue.ai.saveConnection({
       ...(next.id ? { id: next.id } : {}),
       provider: next.provider,
       label: next.label,
-      model: custom || !local ? (models.includes(next.model) ? next.model : models[0] ?? "") : next.model,
-      ...(desktop && (!local || custom) ? { models } : {}),
-      ...(desktop && next.provider === "openai-compatible" ? { endpoint: next.endpoint.trim() } : {}),
-      ...(custom ? { agentCommand: next.agentCommand.trim(), agentArgs: next.agentArgs.split(/\r?\n/u).filter(Boolean) } : {}),
-      ...(!local && next.apiKey.trim() ? { apiKey: next.apiKey } : {}),
-      ...(!local && next.clearSavedApiKey ? { clearSavedApiKey: true } : {}),
-      ...(next.provider === LOCAL_CODEX_PROVIDER_ID && desktop ? { codexCommand: next.codexCommand.trim() || null, codexConfigDirectory: next.codexConfigDirectory.trim() || null } : {}),
-      ...(next.provider === LOCAL_CLAUDE_PROVIDER_ID && desktop ? { claudeCommand: next.claudeCommand.trim() || null, claudeConfigDirectory: next.claudeConfigDirectory.trim() || null } : {}),
+      model: fields.has("models") ? (models.includes(next.model) ? next.model : models[0] ?? "") : next.model,
+      ...(desktop && fields.has("models") ? { models } : {}),
+      ...(desktop && fields.has("endpoint") ? { endpoint: next.endpoint.trim() } : {}),
+      ...(fields.has("agentCommand") ? { agentCommand: next.agentCommand.trim() } : {}),
+      ...(fields.has("agentArgs") ? { agentArgs: next.agentArgs.split(/\r?\n/u).filter(Boolean) } : {}),
+      ...(fields.has("apiKey") && next.apiKey.trim() ? { apiKey: next.apiKey } : {}),
+      ...(fields.has("apiKey") && next.clearSavedApiKey ? { clearSavedApiKey: true } : {}),
+      ...(desktop && cli ? { [cli.commandKey]: next.command.trim() || null, [cli.directoryKey]: next.configDirectory.trim() || null } : {}),
     })).summary, desktop ? "Connection saved. Keys are never shown again." : "Connection saved.");
     if (saved) setDraft(undefined);
   }
@@ -629,7 +638,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
                   <strong>{aiConnectionName(connection)}</strong>
                   <small>{!desktop && `${connection.selectedModel} · `}{connection.provider === LOCAL_CLAUDE_PROVIDER_ID && desktop
                     ? <LocalClaudeStatusLine connectionId={connection.id} />
-                    : connection.provider === CUSTOM_AGENT_PROVIDER_ID ? "user-defined executable" : credentialLabel(connection.credential)}{connection.consented ? " · terms accepted" : ""}</small>
+                    : aiProvider(connection.provider)?.kind === "agent" ? "user-defined executable" : credentialLabel(connection.credential)}{connection.consented ? " · terms accepted" : ""}</small>
                 </div>
                 {(desktop || connection.models.length > 1) && <button className="ll-button-secondary" disabled={pending} onClick={() => setDraft(draftFor(connection))}>Edit</button>}
                 {desktop && connection.removable && <button className="ll-button-secondary" disabled={pending} onClick={() => void run(() => window.leaflogue.ai.removeConnection(connection.id), "Connection removed.")}>Remove</button>}
@@ -639,7 +648,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
           {desktop && !draft && config.providers.length > 0 && (
             <button className="ll-button-secondary" disabled={pending} onClick={() => {
               const option = config.providers.find(({ id }) => id === LOCAL_CLAUDE_PROVIDER_ID) ?? config.providers[0]!;
-              setDraft({ provider: option.id, label: "", model: option.defaultModel, models: option.models.join("\n"), endpoint: "", agentCommand: "", agentArgs: "", apiKey: "", clearSavedApiKey: false, claudeCommand: "", claudeConfigDirectory: "", codexCommand: "", codexConfigDirectory: "" });
+              setDraft(newDraft(option));
             }}>Add connection</button>
           )}
           {draft && <ConnectionForm draft={draft} providers={config.providers} credential={config.connections.find(({ id }) => id === draft.id)?.credential}
@@ -678,41 +687,42 @@ function ConnectionForm({ draft, providers, credential, desktop, pending, onChan
   readonly onSave: (draft: ConnectionDraft) => void;
 }) {
   const option = providers.find(({ id }) => id === draft.provider);
-  const codex = draft.provider === LOCAL_CODEX_PROVIDER_ID;
-  const custom = draft.provider === CUSTOM_AGENT_PROVIDER_ID;
+  // The form shows what this provider's catalog entry asks for, and nothing else.
+  const fields = connectionFields(draft.provider);
+  const cli = aiProvider(draft.provider)?.cli;
   const local = isLocalAiProvider(draft.provider);
   const update = (change: Partial<ConnectionDraft>) => onChange({ ...draft, ...change });
-  // What the form still needs before it can be saved. On the desktop API providers and custom agents list
-  // their own models; subscriptions pick one of Leaflogue's. The web server only ever picks a model.
+  // What the form still needs before it can be saved. On the desktop a provider that lists its own models needs
+  // them; one with a fixed list needs a choice. The web server only ever picks a model.
   const incomplete = desktop
-    ? ((!local || custom) && !draft.models.trim()) || !draft.label.trim() || (custom && !draft.agentCommand.trim()) || (local && !custom && !draft.model)
+    ? (fields.has("models") ? !draft.models.trim() : !draft.model) || !draft.label.trim() || (fields.has("agentCommand") && !draft.agentCommand.trim())
     : !draft.model;
   return (
     <form className={styles.form} aria-label={draft.id ? "Edit AI connection" : "Add AI connection"} onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
       <div className={styles.fields}>
         {!draft.id && <label className="ll-label">Provider<Select className="ll-field" aria-label="Connection provider" value={draft.provider} onValueChange={(provider) => {
           const next = providers.find(({ id }) => id === provider);
-          update({ provider, model: next?.defaultModel ?? "", models: next?.models.join("\n") ?? "", endpoint: "", agentCommand: "", agentArgs: "", apiKey: "", claudeCommand: "", claudeConfigDirectory: "", codexCommand: "", codexConfigDirectory: "" });
+          if (next) onChange({ ...newDraft(next), label: draft.label });
         }}>{providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}{isLocalAiProvider(item.id) ? "" : " · API key"}</SelectItem>)}</Select></label>}
         {desktop && <label className="ll-label">Name<input className="ll-field" aria-label="Connection name" value={draft.label} maxLength={60} placeholder={local ? "Personal, Work…" : providerName(draft.provider)} onChange={(event) => update({ label: event.target.value })} /></label>}
         {!desktop && <label className="ll-label">Model<Select className="ll-field" aria-label="Connection model" value={draft.model} onValueChange={(model) => update({ model })}>{option?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>}
-        {desktop && !local && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(credential)})</span><input className="ll-field" aria-label="AI API key" type="password" value={draft.apiKey} autoComplete="off" spellCheck={false}
+        {desktop && fields.has("apiKey") && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(credential)})</span><input className="ll-field" aria-label="AI API key" type="password" value={draft.apiKey} autoComplete="off" spellCheck={false}
           placeholder={credential === "saved" ? SAVED_SECRET : "Paste a key"} onChange={(event) => update({ apiKey: event.target.value, clearSavedApiKey: false })} /></label>}
-        {desktop && (!local || custom) && <label className="ll-label">Available models<textarea className="ll-field" aria-label="Available models" rows={3} value={draft.models} spellCheck={false} placeholder="One exact model ID per line" onChange={event => update({ models: event.target.value })} /><small className="ll-muted">One model ID per line. Choose the model for each conversation in the Assistant.</small></label>}
-        {desktop && draft.provider === "openai-compatible" && <label className="ll-label">API endpoint<input className="ll-field" aria-label="AI endpoint" value={draft.endpoint} placeholder="https://your-provider.example/v1" onChange={event => update({ endpoint: event.target.value })} /></label>}
-        {desktop && custom && <>
+        {desktop && fields.has("models") && <label className="ll-label">Available models<textarea className="ll-field" aria-label="Available models" rows={3} value={draft.models} spellCheck={false} placeholder="One exact model ID per line" onChange={event => update({ models: event.target.value })} /><small className="ll-muted">One model ID per line. Choose the model for each conversation in the Assistant.</small></label>}
+        {desktop && fields.has("endpoint") && <label className="ll-label">API endpoint<input className="ll-field" aria-label="AI endpoint" value={draft.endpoint} placeholder="https://your-provider.example/v1" onChange={event => update({ endpoint: event.target.value })} /></label>}
+        {desktop && fields.has("agentCommand") && <>
           <label className="ll-label">Executable<input className="ll-field" aria-label="Agent executable" value={draft.agentCommand} placeholder="~/.local/bin/my-agent-wrapper" onChange={event => update({ agentCommand: event.target.value })} /></label>
           <label className="ll-label">Arguments<textarea className="ll-field" aria-label="Agent arguments" value={draft.agentArgs} rows={2} placeholder="One literal argument per line" onChange={event => update({ agentArgs: event.target.value })} /></label>
           <p className="ll-muted">Connect a program you trust. It runs with your user account and may access your files. Leaflogue sends one JSON object on stdin with <code>version: 1</code>, <code>system</code>, <code>prompt</code> and <code>model</code>; the program must write its answer as plain text on stdout. Use a wrapper for agents with another protocol.</p>
         </>}
-        {desktop && local && !custom && <>
-          <label className="ll-label">{codex ? "Codex folder" : "Claude folder"} <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={codex ? "Codex folder" : "Claude folder"} value={codex ? draft.codexConfigDirectory : draft.claudeConfigDirectory} spellCheck={false} placeholder={codex ? "Default ~/.codex" : "Default ~/.claude"} onChange={(event) => update(codex ? { codexConfigDirectory: event.target.value } : { claudeConfigDirectory: event.target.value })} /></label>
-          <label className="ll-label">{codex ? "Codex location" : "Claude Code location"} <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={codex ? "Codex location" : "Claude Code location"} value={codex ? draft.codexCommand : draft.claudeCommand} spellCheck={false} placeholder="Found automatically" onChange={(event) => update(codex ? { codexCommand: event.target.value } : { claudeCommand: event.target.value })} /></label>
-          <p className="ll-muted">Uses your signed-in {codex ? "Codex" : "Claude Code"} account. Leave the folder blank for {codex ? "~/.codex" : "~/.claude"}, or enter another account’s folder, such as ~/.claude_personal. Paths beginning with ~/ work for folders and executables. Leaflogue sends the selected passage and conversation for an answer.</p>
+        {desktop && cli && <>
+          <label className="ll-label">{cli.account} folder <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={`${cli.account} folder`} value={draft.configDirectory} spellCheck={false} placeholder={`Default ${cli.folder}`} onChange={(event) => update({ configDirectory: event.target.value })} /></label>
+          <label className="ll-label">{cli.program} location <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={`${cli.program} location`} value={draft.command} spellCheck={false} placeholder="Found automatically" onChange={(event) => update({ command: event.target.value })} /></label>
+          <p className="ll-muted">Uses your signed-in {cli.program} account. Leave the folder blank for {cli.folder}, or enter another account’s folder, such as {cli.folder}_personal. Paths beginning with ~/ work for folders and executables. Leaflogue sends the selected passage and conversation for an answer.</p>
         </>}
       </div>
       <div className={styles.formActions}>
-        {desktop && !local && credential === "saved" && <label className={styles.checkRow}><input type="checkbox" checked={draft.clearSavedApiKey} disabled={Boolean(draft.apiKey)} onChange={(event) => update({ clearSavedApiKey: event.target.checked })} />Remove saved key</label>}
+        {desktop && fields.has("apiKey") && credential === "saved" && <label className={styles.checkRow}><input type="checkbox" checked={draft.clearSavedApiKey} disabled={Boolean(draft.apiKey)} onChange={(event) => update({ clearSavedApiKey: event.target.checked })} />Remove saved key</label>}
         <button type="button" className="ll-button-secondary" onClick={onCancel}>Cancel</button>
         <button className="ll-button" disabled={pending || incomplete}>Save connection</button>
       </div>

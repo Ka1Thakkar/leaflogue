@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { userInfo } from "node:os";
 import { statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
-import { aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
+import { aiProvider, aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
 import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSaved, AiConnectionSummary, AiProviderOption, AiSettingsInput } from "@leaflogue/contracts";
 import { activeConfigPath, ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, type ConfigFile } from "./config-file";
 
@@ -163,8 +163,10 @@ function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection
   const capabilities = stringList(merged.capabilities ?? [], "AI provider capabilities", 10, 40);
   if (capabilities.some((capability) => !AI_CAPABILITIES.has(capability)) || new Set(capabilities).size !== capabilities.length) throw new Error("AI provider capabilities are invalid");
   const endpoint = merged.endpoint === undefined ? undefined : validateAiEndpoint(merged.endpoint);
-  if (provider === "openai-compatible" && !endpoint) throw new Error("OpenAI-compatible endpoint is required");
-  if (provider !== "openai-compatible" && endpoint) throw new Error("Built-in AI providers cannot override their endpoint");
+  // Only a provider the catalog gives an endpoint field takes one, and it must.
+  const takesEndpoint = aiProvider(provider)?.fields.includes("endpoint") === true;
+  if (takesEndpoint && !endpoint) throw new Error(`${aiProviderName(provider)} endpoint is required`);
+  if (!takesEndpoint && endpoint) throw new Error("Built-in AI providers cannot override their endpoint");
   const consentAcceptedAt = consentRecord(merged.consentAcceptedAt);
   return {
     provider,
@@ -178,9 +180,15 @@ function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection
   };
 }
 
+/** How each provider that runs on this computer stores its connection; API providers share one shape. */
+const LOCAL_PARSERS: Readonly<Record<string, (raw: RawConnection) => Omit<Connection, "label" | "model">>> = {
+  [CUSTOM_AGENT_PROVIDER_ID]: parseCustomAgent, [LOCAL_CODEX_PROVIDER_ID]: parseLocalCodex, [LOCAL_CLAUDE_PROVIDER_ID]: parseLocalClaude,
+};
+
 function parseConnection(id: string, raw: RawConnection): Connection {
   if (!CONNECTION_ID.test(id) || typeof raw.provider !== "string") throw new Error("AI connection configuration is invalid");
-  const parsed = raw.provider === CUSTOM_AGENT_PROVIDER_ID ? parseCustomAgent(raw) : raw.provider === LOCAL_CODEX_PROVIDER_ID ? parseLocalCodex(raw) : raw.provider === LOCAL_CLAUDE_PROVIDER_ID ? parseLocalClaude(raw) : parseApiProvider(raw.provider, raw);
+  const parse = LOCAL_PARSERS[raw.provider];
+  const parsed = parse ? parse(raw) : parseApiProvider(raw.provider, raw);
   if (raw.model !== undefined && (typeof raw.model !== "string" || !parsed.models.includes(raw.model))) throw new Error("Selected AI model is unavailable");
   return { ...parsed, label: label(raw.label, raw.provider), ...(typeof raw.model === "string" ? { model: raw.model } : {}) };
 }
@@ -330,24 +338,35 @@ export function writeAiSettings(path: string, input: AiSettingsInput, environmen
 /** A new connection's id: its provider and a short random suffix, so ids never collide or repeat. */
 const newConnectionId = (provider: string) => `${provider}-${randomUUID().slice(0, 8)}`;
 
+type InputUse = { readonly field: AiConnectionField; readonly what: string } | { readonly cli: true; readonly what: string };
+/** Each optional connection input, and what it is for, in the words a refusal uses. */
+const INPUT_USES: Readonly<Partial<Record<keyof AiConnectionInput, InputUse>>> = {
+  apiKey: { field: "apiKey", what: "an API key" }, clearSavedApiKey: { field: "apiKey", what: "an API key" },
+  endpoint: { field: "endpoint", what: "an endpoint" }, models: { field: "models", what: "its own model list" },
+  agentCommand: { field: "agentCommand", what: "an executable" }, agentArgs: { field: "agentArgs", what: "arguments" },
+  claudeCommand: { cli: true, what: "a Claude Code location" }, claudeConfigDirectory: { cli: true, what: "a Claude folder" },
+  codexCommand: { cli: true, what: "a Codex location" }, codexConfigDirectory: { cli: true, what: "a Codex folder" },
+};
+
 export function saveAiConnection(path: string, input: AiConnectionInput, environment: NodeJS.ProcessEnv = process.env): AiConnectionSaved {
   let connectionId = input.id ?? "";
   const summary = update(path, environment, (ai) => {
     const existing = input.id === undefined ? undefined : ai.connections.get(input.id);
     if (input.id !== undefined && (!existing || existing.provider !== input.provider)) throw new Error("That AI connection is unavailable");
     // A new connection copies its provider's catalog from a connection that already has it.
+    const descriptor = aiProvider(input.provider);
     const template = existing ?? [...ai.connections.values()].find(({ provider }) => provider === input.provider)
-      ?? (isAiProviderId(input.provider) ? { models: [], defaultModel: "", capabilities: ["chat"] } : input.provider === CUSTOM_AGENT_PROVIDER_ID ? { models: ["default"], defaultModel: "default", capabilities: ["chat"] } : undefined);
-    if (!template) throw new Error("Selected AI provider is unavailable");
+      ?? (descriptor && { models: (descriptor.models ?? []).map(({ id }) => id), defaultModel: descriptor.defaultModel ?? "", capabilities: [...(descriptor.capabilities ?? ["chat"])] });
+    if (!template || !descriptor) throw new Error("Selected AI provider is unavailable");
     if (!(input.models ?? template.models).includes(input.model)) throw new Error("Selected AI model is unavailable");
     connectionId = input.id ?? newConnectionId(input.provider);
-    const custom = input.provider === CUSTOM_AGENT_PROVIDER_ID;
     const local = isLocalAiProvider(input.provider);
-    if (local && (input.apiKey !== undefined || input.clearSavedApiKey)) throw new Error(`${aiProviderName(input.provider)} does not use an API key`);
-    if (input.provider !== LOCAL_CLAUDE_PROVIDER_ID && (input.claudeCommand !== undefined || input.claudeConfigDirectory !== undefined)) throw new Error("Only Claude subscription has a location");
-    if (input.provider !== LOCAL_CODEX_PROVIDER_ID && (input.codexCommand !== undefined || input.codexConfigDirectory !== undefined)) throw new Error("Only Codex subscription has a Codex location");
-    if (!custom && (input.agentCommand !== undefined || input.agentArgs !== undefined)) throw new Error("Only custom agents have an executable and arguments");
-    if (local && !custom && (input.models !== undefined || input.endpoint !== undefined)) throw new Error("Subscription models are supplied by Leaflogue");
+    // A connection accepts only what its provider's catalog entry lists.
+    for (const [key, use] of Object.entries(INPUT_USES) as [keyof AiConnectionInput, InputUse][]) {
+      if (input[key] === undefined || input[key] === false) continue;
+      const allowed = "field" in use ? descriptor.fields.includes(use.field) : descriptor.cli?.commandKey === key || descriptor.cli?.directoryKey === key;
+      if (!allowed) throw new Error(`${descriptor.name} does not use ${use.what}`);
+    }
     if (input.models?.some((model) => !isAiModelId(model))) throw new Error("AI provider models are invalid");
     if (input.apiKey !== undefined && input.clearSavedApiKey) throw new Error("Choose either a replacement key or key removal");
     const apiKey = input.apiKey?.trim();
@@ -364,26 +383,22 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
         };
     if (input.models !== undefined) {
       stored.models = [...input.models];
-      if (!custom) stored.defaultModel = input.models.includes(template.defaultModel) ? template.defaultModel : input.model;
+      if (descriptor.kind !== "agent") stored.defaultModel = input.models.includes(template.defaultModel) ? template.defaultModel : input.model;
     }
     if (input.endpoint !== undefined) stored.endpoint = input.endpoint;
     if (!local && isAiProviderId(input.provider) && !stored.apiKeyEnv && !PROVIDER_DEFAULTS[input.provider]) stored.apiKeyEnv = AI_PROVIDER_KEY_VARIABLES[input.provider];
-    if (custom) {
-      if (input.agentCommand !== undefined) stored.agentCommand = localPath(input.agentCommand, "Agent executable");
-      if (input.agentArgs !== undefined) stored.agentArgs = [...input.agentArgs];
-    }
+    if (input.agentCommand !== undefined) stored.agentCommand = localPath(input.agentCommand, "Agent executable");
+    if (input.agentArgs !== undefined) stored.agentArgs = [...input.agentArgs];
     stored.label = label(input.label, input.provider);
     stored.model = input.model;
     if (apiKey) stored.apiKey = apiKey;
     if (input.clearSavedApiKey) delete stored.apiKey;
-    if (input.codexCommand === null) delete stored.codexCommand;
-    else if (input.codexCommand !== undefined) stored.codexCommand = localPath(input.codexCommand, "Codex location");
-    if (input.codexConfigDirectory === null) delete stored.codexConfigDirectory;
-    else if (input.codexConfigDirectory !== undefined) stored.codexConfigDirectory = localPath(input.codexConfigDirectory, "Codex folder");
-    if (input.claudeCommand === null) delete stored.claudeCommand;
-    else if (input.claudeCommand !== undefined) stored.claudeCommand = localPath(input.claudeCommand, "Claude Code location");
-    if (input.claudeConfigDirectory === null) delete stored.claudeConfigDirectory;
-    else if (input.claudeConfigDirectory !== undefined) stored.claudeConfigDirectory = localPath(input.claudeConfigDirectory, "Claude folder");
+    // A subscription CLI's program and account folder, under the keys its catalog entry names; null clears one.
+    const cli = descriptor.cli;
+    if (cli) for (const [key, what] of [[cli.commandKey, `${cli.program} location`], [cli.directoryKey, `${cli.account} folder`]] as const) {
+      if (input[key] === null) delete stored[key];
+      else if (input[key] !== undefined) stored[key] = localPath(input[key], what);
+    }
     return { raw: { ...ai.raw, [connectionId]: stored } };
   });
   return { connectionId, summary };

@@ -12,7 +12,7 @@ test("defines selected words through the real offline bridge and preserves keybo
   await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
   await page.getByRole("combobox", { name: "Search books, passages, settings, and commands" }).fill("offline dictionary");
   await page.getByRole("option", { name: /Open offline dictionary/ }).click();
-  const dialog = page.getByRole("region", { name: "Dictionary", exact: true });
+  const dialog = page.getByRole("tabpanel", { name: "Dictionary", exact: true });
   const field = dialog.getByRole("textbox", { name: "Word or phrase" });
   await expect(field).toBeFocused();
   await field.fill("serendipity");
