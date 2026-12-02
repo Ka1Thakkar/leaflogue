@@ -69,6 +69,26 @@ export interface CompanionInput {
 }
 
 /** Check the reader's side of a conversation is within bounds, before any work. */
+/**
+ * The most recent history that still fits the limits validateCompanionInput
+ * enforces: whole messages only, newest kept, an over-long answer shortened
+ * rather than ending the conversation.
+ */
+export function fitCompanionHistory<T extends CompanionMessage>(history: readonly T[], prompt: string): T[] {
+  const encoder = new TextEncoder();
+  let bytes = encoder.encode(prompt.trim()).byteLength;
+  const kept: T[] = [];
+  for (const message of [...history].reverse()) {
+    if (kept.length === MAX_COMPANION_HISTORY) break;
+    const text = message.text.length > MAX_COMPANION_MESSAGE_CHARACTERS ? `${message.text.slice(0, MAX_COMPANION_MESSAGE_CHARACTERS - 1)}…` : message.text;
+    const size = encoder.encode(text).byteLength;
+    if (!text.trim() || bytes + size > MAX_COMPANION_CONVERSATION_BYTES) break;
+    bytes += size;
+    kept.unshift(text === message.text ? message : { ...message, text });
+  }
+  return kept;
+}
+
 export function validateCompanionInput(input: Pick<CompanionInput, "prompt" | "history">): void {
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error("Write a question about the passage");

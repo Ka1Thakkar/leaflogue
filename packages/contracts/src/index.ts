@@ -1914,6 +1914,15 @@ export function chosenAiConnection(summary: AiConfigurationSummary, connectionId
   return id === undefined ? summary.connections[0] : summary.connections.find((connection) => connection.id === id);
 }
 
+/**
+ * The connection AI features answer with: the chosen one when it can answer,
+ * otherwise the first that can. One rule for the sidebar, Explain and the palette.
+ */
+export function usableAiConnection(summary: AiConfigurationSummary): AiConnectionSummary | undefined {
+  const chosen = chosenAiConnection(summary);
+  return chosen && chosen.credential !== "missing" ? chosen : summary.connections.find((connection) => connection.credential !== "missing");
+}
+
 /** What one AI task would transmit, shown before the reader's first request. */
 export interface AiTaskDisclosure {
   /** Opaque, short-lived binding for the exact connection, model, and material shown. */

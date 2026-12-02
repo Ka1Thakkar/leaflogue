@@ -1,7 +1,6 @@
 import { runCustomAgent } from "./custom-agent";
-import { chatRequest } from "@leaflogue/ai";
 import { runLocalCodex } from "./local-codex";
-import { aiProviderName, isCustomAgentRuntime, isLocalCodexRuntime, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
+import { aiProviderName, aiTrainsOnFreeTier, chatRequest, isCustomAgentRuntime, isLocalCodexRuntime, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
@@ -1993,7 +1992,6 @@ function describeAi(): AiConfigurationSummary {
 }
 
 /** Providers whose free tier may use what is sent to improve their products. */
-const AI_FREE_TIER_TRAINING = new Set(["gemini"]);
 const MAX_ACTIVE_AI_REQUESTS = 4;
 const aiRequests = new Map<string, AbortController>();
 const aiDisclosures = new AiDisclosureLedger<ExplainPassageDisclosure>();
@@ -2112,7 +2110,7 @@ function describeExplainTask(request: ExplainTarget, choice?: AiChoice): AiTaskD
     providerId: connection.provider,
     providerName: aiProviderName(connection.provider),
     model,
-    trainsOnFreeTier: AI_FREE_TIER_TRAINING.has(connection.provider),
+    trainsOnFreeTier: aiTrainsOnFreeTier(connection.provider),
     consented: connection.consented,
     bookTitle: disclosure.bookTitle,
     authors: disclosure.authors,

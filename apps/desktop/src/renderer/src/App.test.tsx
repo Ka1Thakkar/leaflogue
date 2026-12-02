@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work } from "@leaflogue/contracts";
+import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { App } from "./App";
 
@@ -91,6 +91,19 @@ async function typeArea(label: string, value: string): Promise<void> {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true })); await tick();
   });
+}
+
+/** AI settings that remember what the sidebar saves, as the main process does. */
+function statefulAi(initial: AiConfigurationSummary) {
+  let config = initial;
+  return {
+    describe: vi.fn(async () => config),
+    save: vi.fn(async ({ enabled, selectedConnection }: { enabled: boolean; selectedConnection: string }) => (config = { ...config, enabled, selectedConnection })),
+    saveConnection: vi.fn(async ({ id, model }: { id?: string; model: string }) => {
+      config = { ...config, connections: config.connections.map((connection) => connection.id === id ? { ...connection, selectedModel: model } : connection) };
+      return { connectionId: id!, summary: config };
+    }),
+  };
 }
 
 async function selectSidebar(tool: "reader" | "assistant" | "dictionary"): Promise<void> {
@@ -621,13 +634,13 @@ describe("settings", () => {
     await render("#/settings");
     expect(labelledSelect("AI connection")).toBeUndefined();
     expect(labelledSelect("AI model")).toBeUndefined();
-    expect(document.body.textContent).toContain("Choose a connection and model in the Assistant sidebar");
-    expect(document.body.textContent).not.toContain("Google may use free-tier Gemini prompts");
+    expect(document.body.textContent).toContain("Switch it from the Assistant tab in the side panel");
+    expect(document.body.textContent).not.toContain("Google Gemini may use free-tier prompts");
     await click(document.querySelector('input[aria-label="Enable AI features"]'));
     await click(button("Save AI settings"));
-    expect(confirmation()?.textContent).toContain("Google may use free-tier Gemini prompts");
+    expect(confirmation()?.textContent).toContain("Google Gemini may use free-tier prompts");
     expect(save).not.toHaveBeenCalled();
-    await click(button("Continue with Gemini", confirmation()));
+    await click(button("Continue with Google Gemini", confirmation()));
     expect(save).toHaveBeenCalledWith({ enabled: true, selectedConnection: "gemini" });
   });
 
@@ -2378,7 +2391,8 @@ describe("explaining a passage with AI", () => {
 
   it("uses a provider icon while offering exact model names and preserving the wire ID", async () => {
     const connection = { ...enabledAi.connections[0]!, id: "claude-personal", provider: "claude-local", label: "Personal", models: ["claude-opus-5-5", "claude-haiku-4-5-20251001"], selectedModel: "claude-opus-5-5", consented: true };
-    override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, selectedConnection: connection.id, connections: [connection] }) } });
+    const ai = statefulAi({ ...enabledAi, selectedConnection: connection.id, connections: [connection] } as AiConfigurationSummary);
+    override({ ai });
     await render("#/highlights"); await click(button("Open context panel")); await selectSidebar("assistant");
     const picker = labelledSelect("AI connection")!;
     expect(picker.querySelector("[data-provider-icon='claude-local']")).not.toBeNull();
@@ -2386,28 +2400,31 @@ describe("explaining a passage with AI", () => {
     expect(picker.getAttribute("title")).toContain("Personal");
     expect((await selectOptions(labelledSelect("AI model"))).map(({text}) => text)).toEqual(["Opus 5.5", "Haiku 4.5"]);
     await choose(labelledSelect("AI model"), "claude-haiku-4-5-20251001");
+    await act(async () => { await tick(); await tick(); });
+    // The choice is the library's: saved once, so Explain and the palette answer with it too.
+    expect(ai.saveConnection).toHaveBeenCalledWith(expect.objectContaining({ id: connection.id, model: "claude-haiku-4-5-20251001" }));
     expect(labelledSelect("AI model")?.textContent).toContain("Haiku 4.5");
-    expect(JSON.parse(localStorage.getItem("leaflogue.chat-choice")!)).toEqual({ connectionId: connection.id, model: "claude-haiku-4-5-20251001" });
   });
 
-  it("starts an empty chat, switches models with one connection, and preserves a failed draft", async () => {
+  it("starts an empty chat, switches models with one connection, and retries a failed reply", async () => {
     const connection = { ...enabledAi.connections[0]!, models: ["model-a", "model-b"], selectedModel: "model-a", consented: true };
     const chat = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ explanation: "An answer", providerId: "gemini", model: "model-b" });
     const describeExplainTask = vi.fn();
-    override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, connections: [connection] }), chat, describeExplainTask } });
+    override({ ai: { ...statefulAi({ ...enabledAi, connections: [connection] } as AiConfigurationSummary), chat, describeExplainTask } });
     await render("#/highlights");
     await click(button("Open context panel"));
     await selectSidebar("assistant");
     expect(document.querySelector("#assistant-draft")).not.toBeNull();
     expect(describeExplainTask).not.toHaveBeenCalled();
     await choose(labelledSelect("AI model"), "model-b");
+    await act(async () => { await tick(); await tick(); });
     const textarea = document.querySelector<HTMLTextAreaElement>("#assistant-draft")!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "A question"); textarea.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
     await click(button("Send question"));
     expect(chat).toHaveBeenCalledWith({ requestId: expect.any(String), choice: { connectionId: "gemini", model: "model-b" }, question: "A question", history: [] });
-    expect(textarea.value).toBe("A question");
+    // A failed reply keeps the question in the conversation and offers to try it again.
     expect(document.querySelector("#context-assistant")?.textContent).toContain("Offline");
-    await click(button("Send question"));
+    await click(button("Try again"));
     expect(document.querySelector("#context-assistant")?.textContent).toContain("An answer");
     await click(button("New chat"));
     expect(document.querySelector("#context-assistant")?.textContent).not.toContain("An answer");
@@ -2418,14 +2435,15 @@ describe("explaining a passage with AI", () => {
     const personal = { ...enabledAi.connections[0]!, id: "personal", label: "Personal", consented: true };
     const work = { ...personal, id: "work", label: "Work", consented: false };
     const acceptTerms = vi.fn().mockResolvedValue(undefined);
-    override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, selectedConnection: "personal", connections: [personal, work] }), acceptTerms } });
+    override({ ai: { ...statefulAi({ ...enabledAi, selectedConnection: "personal", connections: [personal, work] } as AiConfigurationSummary), acceptTerms } });
     await render("#/highlights");
     await click(button("Open context panel")); await selectSidebar("assistant");
     await choose(labelledSelect("AI connection"), "work");
-    expect(button("Use Work")).toBeDefined();
-    await click(button("Use Work"));
+    await act(async () => { await tick(); await tick(); });
+    expect(button("Use Work · Google Gemini")).toBeDefined();
+    await click(button("Use Work · Google Gemini"));
     expect(acceptTerms).toHaveBeenCalledWith("work");
-    expect(button("Use Work")).toBeUndefined();
+    expect(button("Use Work · Google Gemini")).toBeUndefined();
   });
 
   it("offers no AI action at all while AI is switched off", async () => {
@@ -2467,10 +2485,11 @@ describe("explaining a passage with AI", () => {
     await render("#/highlights");
     await click(button("Open context panel"));
     await selectSidebar("assistant");
-    expect(button("Enable AI")).toBeDefined();
+    // Switching AI on happens in one place, Settings; the Assistant points there.
+    expect(document.querySelector("#context-assistant")?.textContent).toContain("AI is off. Turn it on in Settings");
     describe.mockResolvedValue(enabledAi);
     await act(async () => { window.dispatchEvent(new Event("leaflogue:ai-saved")); await tick(); });
-    expect(button("Enable AI")).toBeUndefined();
+    expect(document.querySelector("#context-assistant")?.textContent).not.toContain("AI is off");
     expect(document.querySelector("textarea[placeholder='Message Assistant…']")).not.toBeNull();
     expect(document.querySelector("#context-assistant")?.textContent).not.toContain("AI is disabled.");
   });
@@ -2498,7 +2517,7 @@ describe("explaining a passage with AI", () => {
       disclosureId: disclosure.disclosureId,
     }));
     expect(dialog.textContent).toContain("A house read as a presence.");
-    expect(dialog.textContent).toContain("Check answers against the source");
+    expect(dialog.textContent).toContain("Check answers against the book");
   });
 
   it("lists the book details it would send alongside the passage before a provider's first use", async () => {
@@ -2539,8 +2558,8 @@ describe("explaining a passage with AI", () => {
     expect(explainPassage.mock.calls[0]?.[0]).not.toHaveProperty("followUp");
     expect(dialog.textContent).toContain("A house read as a presence.");
 
-    const field = dialog.querySelector<HTMLTextAreaElement>("textarea[name='question']")!;
-    await act(async () => { field.value = "What do the tides mean?"; await tick(); });
+    const field = dialog.querySelector<HTMLTextAreaElement>(`#ai-question-${highlightId}`)!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "What do the tides mean?"); field.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
     await click(button("Send question", dialog));
     expect(explainPassage).toHaveBeenLastCalledWith(expect.objectContaining({
       disclosureId: followUpDisclosure.disclosureId,

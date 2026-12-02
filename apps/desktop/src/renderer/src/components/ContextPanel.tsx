@@ -4,7 +4,7 @@ import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
-import type { AiChoice, AiConfigurationSummary, BookId, HighlightId, HighlightListEntry, Work } from "@leaflogue/contracts";
+import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type Work } from "@leaflogue/contracts";
 import { BookOpen, X } from "./icons";
 import { Cover } from "./shared";
 import { Reader } from "./Reader";
@@ -115,14 +115,6 @@ function useOpenWork(id: BookId | undefined): Work | undefined {
 export function ContextPanel() {
   const context = useContextWorkspace();
   const [width, setWidth] = useState(initialWidth);
-  const [choice, setChoice] = useState<AiChoice | undefined>(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem("leaflogue.chat-choice") ?? "null");
-      if (typeof saved === "object" && saved !== null && "connectionId" in saved && "model" in saved && typeof saved.connectionId === "string" && typeof saved.model === "string") return { connectionId: saved.connectionId, model: saved.model };
-    } catch { /* Session choice still works when storage is unavailable. */ }
-    return undefined;
-  });
-  useEffect(() => { if (choice) { try { localStorage.setItem("leaflogue.chat-choice", JSON.stringify(choice)); } catch { /* Session-only choice. */ } } }, [choice]);
   const [ai, setAi] = useState<AiConfigurationSummary>();
   const work = useOpenWork(context?.book?.id);
   const onOtherMedium = parseRoute(useHash()).name === "work";
@@ -134,12 +126,18 @@ export function ContextPanel() {
     window.addEventListener("leaflogue:ai-saved", refresh);
     return () => { active = false; window.removeEventListener("leaflogue:ai-saved", refresh); };
   }, [context?.open, context?.tab]);
-  useEffect(() => {
-    if (!ai) return;
-    const usable = ai.connections.filter(item => item.credential !== "missing");
-    const connection = usable.find(item => item.id === choice?.connectionId) ?? usable.find(item => item.id === ai.selectedConnection) ?? usable[0];
-    if (connection && (choice?.connectionId !== connection.id || !connection.models.includes(choice.model))) setChoice({ connectionId: connection.id, model: connection.selectedModel });
-  }, [ai, choice]);
+  // The conversation answers with the library's AI choice; switching it here changes it everywhere.
+  const current = ai && usableAiConnection(ai);
+  const choice: AiChoice | undefined = current && { connectionId: current.id, model: current.selectedModel };
+  const setChoice = (next: AiChoice) => {
+    const connection = ai?.connections.find(({ id }) => id === next.connectionId);
+    if (!ai || !connection) return;
+    void (async () => {
+      if (next.model !== connection.selectedModel) await window.leaflogue.ai.saveConnection({ id: connection.id, provider: connection.provider, label: connection.label, model: next.model });
+      await window.leaflogue.ai.save({ enabled: ai.enabled, selectedConnection: connection.id });
+      window.dispatchEvent(new Event("leaflogue:ai-saved"));
+    })().catch(() => undefined);
+  };
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     try { localStorage.setItem("leaflogue.context-width.v2", String(width)); } catch { /* session-only preference */ }
@@ -200,7 +198,7 @@ export function ContextPanel() {
     </section>
     <section role="tabpanel" id="context-assistant" aria-labelledby="context-assistant-tab" data-context-view="assistant" hidden={tab !== "assistant"} className={styles.body}>
       {passage ? <PassageContext.Provider value={{ tags: [], reload: passage.reload, readOnly: passage.readOnly, aiEnabled: true }}>
-        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} selection={choice} onChoiceChange={setChoice} onClose={context.close} />
+        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} choice={choice} onChoiceChange={setChoice} />
       </PassageContext.Provider> : <AssistantChat key={context.chatId} summary={ai} choice={choice} onChoice={setChoice} />}
     </section>
     <section role="tabpanel" id="context-dictionary" aria-labelledby="context-dictionary-tab" data-context-view="dictionary" hidden={tab !== "dictionary"} className={styles.body}>

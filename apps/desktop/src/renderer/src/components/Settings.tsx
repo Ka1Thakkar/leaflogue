@@ -1,4 +1,4 @@
-import { aiProviderName as providerName, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID } from "@leaflogue/ai";
+import { aiModelName, aiProviderName as providerName, aiTrainsOnFreeTier, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
 import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
 
@@ -563,10 +563,10 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
 
   async function saveDefaults(): Promise<void> {
     if (!chosen) return;
-    if (enabled && chosen.provider === "gemini" && !await confirm({
-      title: "Use Gemini?",
-      message: "Google may use free-tier Gemini prompts and responses to improve its products, and free-tier requests are rate limited.",
-      confirmLabel: "Continue with Gemini",
+    if (enabled && aiTrainsOnFreeTier(chosen.provider) && !await confirm({
+      title: `Use ${providerName(chosen.provider)}?`,
+      message: `${providerName(chosen.provider)} may use free-tier prompts and responses to improve its products, and free-tier requests are rate limited.`,
+      confirmLabel: `Continue with ${providerName(chosen.provider)}`,
     })) return;
     await run(async () => {
       if (!desktop && choice.model !== chosen.selectedModel) {
@@ -619,7 +619,9 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
             {!desktop ? (<div className={styles.fields}>
               <span className="ll-label">Answer with, unless you switch in the sidebar</span>
               <AiChoicePicker connections={config.connections} value={choice} onChange={setChoice} disabled={pending} label="Default AI connection" usableOnly={false} connectionProps={settingAnchor("ai-provider")} />
-            </div>) : <p className="ll-muted" {...settingAnchor("ai-provider")}>Choose a connection and model in the Assistant sidebar. Manage connection names, credentials and account folders below.</p>}
+            </div>) : <p className="ll-muted" {...settingAnchor("ai-provider")}>{chosen
+              ? `Answers with ${aiConnectionName(chosen)} · ${aiModelName(chosen.selectedModel)}. Switch it from the Assistant tab in the side panel; it changes everywhere.`
+              : "Add a connection below, then choose it from the Assistant tab in the side panel."}</p>}
             <div className={styles.formActions}>
               <button className="ll-button-secondary" disabled={pending || !chosen || !choice.model}>Save AI settings</button>
             </div>

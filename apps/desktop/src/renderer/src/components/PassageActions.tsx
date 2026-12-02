@@ -1,4 +1,3 @@
-import { Icon } from "@leaflogue/ui";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiChoice, AiConnectionSummary, AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
@@ -7,9 +6,9 @@ import { ChatError } from "./ChatError";
 import chatStyles from "./chat-frame.module.css";
 import { ChatFrame } from "./ChatFrame";
 import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
-import { ArrowRight, Check, Sparkles, StickyNote } from "./icons";
+import { Check, StickyNote } from "./icons";
+import { ChatComposer, ChatTranscript, useChatSession, type ChatMessage } from "./chat-session";
 import { href } from "../router";
-import { MarkdownText } from "./MarkdownText";
 import { useConfirm } from "./Confirm";
 import { InlineError, Loading, PassageText, SearchableMultiSelect } from "./shared";
 import styles from "./knowledge.module.css";
@@ -128,39 +127,44 @@ export function HighlightThreads({ highlight, onClose }: { readonly highlight: H
   );
 }
 
-interface CompanionMessage {
-  readonly id: string;
-  readonly role: "reader" | "companion";
-  readonly text: string;
-  readonly saveable?: boolean;
-  readonly saved?: boolean;
-}
-
 const OPENING_QUESTION = "Explain this passage.";
 
 /**
- * The one AI entry point on a passage, matching the web companion: it explains
- * straight away, then takes follow-up questions. The only stop before anything
- * is sent is a provider's first use, where the reader sees exactly what leaves
- * this computer and accepts the provider's terms.
+ * Explain a quote, then answer follow-ups about it. The first explanation to a
+ * connection is that connection's first use, where the reader sees exactly
+ * what leaves this computer and accepts its terms.
  */
-export function ExplainPassage({ highlight, selection, onChoiceChange }: { readonly highlight: HighlightListEntry; readonly onClose: () => void; readonly selection?: AiChoice; readonly onChoiceChange?: (choice: AiChoice) => void }) {
+export function ExplainPassage({ highlight, choice, onChoiceChange }: {
+  readonly highlight: HighlightListEntry;
+  readonly choice?: AiChoice;
+  readonly onChoiceChange: (choice: AiChoice) => void;
+}) {
   const { reload, readOnly } = useContext(PassageContext);
   // The desktop can switch connection and model for this conversation; the web server answers with one.
   const desktop = useDesktop();
   const [connections, setConnections] = useState<readonly AiConnectionSummary[]>([]);
-  const [localChoice, setLocalChoice] = useState<AiChoice>();
-  const choice = selection ?? localChoice;
-  const setChoice = onChoiceChange ?? setLocalChoice;
   const [disclosure, setDisclosure] = useState<AiTaskDisclosure | null>();
-  const [messages, setMessages] = useState<readonly CompanionMessage[]>([]);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const [retry, setRetry] = useState<{ readonly question: string; readonly history: readonly CompanionMessage[] }>();
-  const request = useRef<string | undefined>(undefined);
   const started = useRef(false);
+  // The send reads the latest disclosure, including one accepted a moment ago in the same click.
+  const latest = useRef(disclosure);
+  useEffect(() => { latest.current = disclosure; }, [disclosure]);
   // What the quote came from, in the words the reader sees: "book", "film", "song"…
   const source = highlight.medium ? getWorkAdapter(highlight.medium).label.toLocaleLowerCase() : "book";
+  const session = useChatSession(async (question, history, requestId) => {
+    const disclosure = latest.current;
+    if (!disclosure?.consented) throw new Error("Choose who answers first.");
+    // Disclosures are short-lived; a follow-up asks for a fresh one so a long
+    // conversation keeps going, and still sends only this passage.
+    const current = history.length
+      ? await window.leaflogue.ai.describeExplainTask(highlight.bookId, highlight.id, false, { connectionId: disclosure.connectionId, model: disclosure.model })
+      : disclosure;
+    const answer = await window.leaflogue.ai.explainPassage({
+      requestId,
+      disclosureId: current.disclosureId,
+      ...(history.length ? { followUp: { question, history: history.map(({ role, text }) => ({ role, text })) } } : {}),
+    });
+    return { text: answer.explanation, saveable: answer.saveable !== false };
+  });
 
   useEffect(() => {
     if (!desktop) return;
@@ -174,179 +178,103 @@ export function ExplainPassage({ highlight, selection, onChoiceChange }: { reado
       () => {
         if (!active) return;
         setDisclosure(null);
-        setError("AI is not ready. Choose a provider and add a key in Settings, then try again.");
+        session.setError("AI is not ready. Choose a provider and add a key in Settings, then try again.");
       },
     );
     return () => { active = false; };
+    // session.setError is a state setter and never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [highlight.bookId, highlight.id, choice]);
 
-  useEffect(() => () => {
-    if (request.current) void window.leaflogue.ai.cancel(request.current).catch(() => undefined);
-  }, []);
-
-
-  /** The reader agrees, once per connection, to what it receives. Nothing is sent before this. */
-  async function accept(): Promise<AiTaskDisclosure | undefined> {
-    if (!disclosure || disclosure.consented) return disclosure ?? undefined;
-    await window.leaflogue.ai.acceptTerms(disclosure.connectionId);
-    const accepted = { ...disclosure, consented: true };
-    setDisclosure(accepted);
-    return accepted;
-  }
-
-  async function ask(question: string, history: readonly CompanionMessage[], using: AiTaskDisclosure | null | undefined = disclosure): Promise<void> {
-    if (!using?.consented) return;
-    const disclosure = using;
-    const requestId = crypto.randomUUID();
-    request.current = requestId;
-    setPending(true);
-    setError("");
-    setRetry(undefined);
-    setMessages([...history, { id: crypto.randomUUID(), role: "reader", text: question }]);
-    try {
-      // Disclosures are short-lived; a follow-up asks for a fresh one so a long
-      // conversation keeps going, and still sends only this passage.
-      const current = history.length
-        ? await window.leaflogue.ai.describeExplainTask(highlight.bookId, highlight.id, false, { connectionId: disclosure.connectionId, model: disclosure.model })
-        : disclosure;
-      const answer = await window.leaflogue.ai.explainPassage({
-        requestId,
-        disclosureId: current.disclosureId,
-        ...(history.length ? { followUp: { question, history: history.map(({ role, text }) => ({ role, text })) } } : {}),
-      });
-      if (request.current !== requestId) return;
-      setMessages((existing) => [...existing, { id: crypto.randomUUID(), role: "companion", text: answer.explanation, saveable: answer.saveable !== false }]);
-    } catch (cause) {
-      if (request.current === requestId) {
-        setError(cause instanceof Error && cause.message ? cause.message : "That answer could not be finished.");
-        setRetry({ question, history });
-      }
-    } finally {
-      if (request.current === requestId) {
-        request.current = undefined;
-        setPending(false);
-      }
-    }
-  }
-
+  // A connection already accepted explains at once; otherwise the reader sends from the disclosure below.
   useEffect(() => {
     if (disclosure?.consented && !started.current) {
       started.current = true;
-      void ask(OPENING_QUESTION, []);
+      void session.ask(OPENING_QUESTION, []);
     }
-    // ask reads the disclosure it is given; this only runs the opening once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [disclosure]);
 
-  async function save(message: CompanionMessage): Promise<void> {
+  /** The reader agrees, once per connection, to what it receives. Nothing is sent before this. */
+  async function accept(): Promise<void> {
+    if (!disclosure || disclosure.consented) return;
+    try {
+      await window.leaflogue.ai.acceptTerms(disclosure.connectionId);
+      latest.current = { ...disclosure, consented: true };
+      setDisclosure(latest.current);
+    } catch {
+      session.setError("Leaflogue could not record your choice. Try again.");
+    }
+  }
+
+  async function save(message: ChatMessage): Promise<void> {
     if (message.saved) return;
-    setError("");
+    session.setError("");
     try {
       await window.leaflogue.library.createNote({ bookId: highlight.bookId, highlightId: highlight.id, markdown: message.text, origin: "ai" });
     } catch {
-      setError("That answer could not be saved as a reflection. The passage may have changed; close this and try again.");
+      session.setError("That answer could not be saved as a reflection. The passage may have changed; close this and try again.");
       return;
     }
-    setMessages((existing) => existing.map((candidate) => candidate.id === message.id ? { ...candidate, saved: true } : candidate));
-    try {
-      await reload();
-    } catch {
-      setError("The answer was saved as a reflection, but this view could not refresh yet.");
-    }
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
-    if (pending) return;
-    const form = event.currentTarget;
-    const question = String(new FormData(form).get("question") ?? "").trim();
-    if (!question) return;
-    form.reset();
-    await ask(question, messages);
+    session.update(message.id, { saved: true });
+    try { await reload(); } catch { session.setError("The answer was saved as a reflection, but this view could not refresh yet."); }
   }
 
   if (disclosure === undefined) return <Loading>Checking your AI settings…</Loading>;
-  if (disclosure === null) return <InlineError>{error}</InlineError>;
+  if (disclosure === null) return <InlineError>{session.error}</InlineError>;
 
   const answeredBy = aiConnectionName({ label: disclosure.connectionLabel, provider: disclosure.providerId });
   const picker = desktop && connections.some(({ credential }) => credential !== "missing") && (
-    <AiChoicePicker compact connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model }} disabled={pending} onChange={setChoice} />
+    <AiChoicePicker compact connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model }} disabled={session.pending} onChange={onChoiceChange} />
+  );
+  // Before a connection's first use the reader sees exactly what would be sent, and sends it themselves.
+  const firstUse = !disclosure.consented && (
+    <div className={styles.explain}>
+      <p className="ll-muted">{session.messages.length ? `Your next question goes to ${answeredBy} for the first time. It receives this passage, its ${source} details and this conversation:` : `Leaflogue has not sent anything to ${answeredBy} yet. Asking about this passage transmits:`}</p>
+      <blockquote className={styles.quote}><PassageText text={disclosure.passage} /></blockquote>
+      <p className="ll-muted">
+        {disclosure.bookTitle}{disclosure.authors.length > 0 ? ` — ${disclosure.authors.join(", ")}` : ""}
+        {disclosure.series && <><br />{disclosure.series}{disclosure.seriesNumber ? `, book ${disclosure.seriesNumber}` : ""}</>}
+        {disclosure.publisher && <><br />{disclosure.publisher}</>}
+      </p>
+      {disclosure.description && (
+        <details className={styles.sentDescription}>
+          <summary>The {source}&apos;s description is sent too</summary>
+          <PassageText text={disclosure.description} />
+        </details>
+      )}
+      {disclosure.trainsOnFreeTier && (
+        <p className="ll-muted">
+          On {disclosure.providerName}&apos;s free tier, what you send may be used to improve their products. Use a paid
+          key or another provider for passages you would rather keep out of that.
+        </p>
+      )}
+      <p className="ll-muted">You&apos;ll only be asked this once for {answeredBy}.</p>
+      <div className={styles.actions}>
+        <button className="ll-button" onClick={() => void accept().then(() => {
+          if (session.messages.length || started.current) return;
+          started.current = true;
+          void session.ask(OPENING_QUESTION, []);
+        })}>{session.messages.length ? `Use ${answeredBy}` : `Send to ${answeredBy}`}</button>
+      </div>
+    </div>
   );
 
-  if (!disclosure.consented && messages.length === 0) {
-    return (
-      <ChatFrame revision="consent" controls={<>
-        <textarea className="ll-field" rows={2} placeholder="Ask about this passage…" aria-label="Ask about this passage" disabled />
-        {picker}
-      </>}><div className={styles.explain}>
-        <p className="ll-muted">Leaflogue has not sent anything to {answeredBy} yet. Asking about this passage transmits:</p>
-        <blockquote className={styles.quote}><PassageText text={disclosure.passage} /></blockquote>
-        <p className="ll-muted">
-          {disclosure.bookTitle}{disclosure.authors.length > 0 ? ` — ${disclosure.authors.join(", ")}` : ""}
-          {disclosure.series && <><br />{disclosure.series}{disclosure.seriesNumber ? `, book ${disclosure.seriesNumber}` : ""}</>}
-          {disclosure.publisher && <><br />{disclosure.publisher}</>}
-        </p>
-        {disclosure.description && (
-          <details className={styles.sentDescription}>
-            <summary>The {source}&apos;s description is sent too</summary>
-            <PassageText text={disclosure.description} />
-          </details>
-        )}
-        {disclosure.trainsOnFreeTier && (
-          <p className="ll-muted">
-            On {disclosure.providerName}&apos;s free tier, what you send may be used to improve their products. Use a paid
-            key or another provider for passages you would rather keep out of that.
-          </p>
-        )}
-        <p className="ll-muted">You&apos;ll only be asked this once for {answeredBy}.</p>
-        <div className={styles.actions}>
-          <button className="ll-button" onClick={() => {
-            started.current = true;
-            void accept().then((accepted) => ask(OPENING_QUESTION, [], accepted), () => setError("Leaflogue could not record your choice. Try again."));
-          }}>Send to {answeredBy}</button>
-        </div>
-        {error && <InlineError>{error}</InlineError>}
-      </div></ChatFrame>
-    );
-  }
-
   return (
-    <ChatFrame revision={`${messages.length}:${pending}`} controls={<>
-      <form className={styles.companionComposer} onSubmit={(event) => void submit(event)}>
-        <label className="sr-only" htmlFor={`ai-question-${highlight.id}`}>Ask about this passage</label>
-        <textarea id={`ai-question-${highlight.id}`} name="question" rows={2} maxLength={2000} disabled={pending || !disclosure.consented} placeholder="Ask a follow-up…"
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-        <button className="ll-button" type={pending ? "button" : "submit"} aria-label={pending ? "Stop response" : "Send question"} title={pending ? "Stop response" : "Send question"} onClick={pending ? () => { if (request.current) void window.leaflogue.ai.cancel(request.current).catch(() => undefined); } : undefined}>{pending ? <Icon name="stop" size={14} aria-hidden="true" /> : <ArrowRight size={16} aria-hidden="true" />}</button>
-      </form>
+    <ChatFrame revision={`${session.messages.length}:${session.pending}:${disclosure.consented}`} controls={<>
+      <ChatComposer session={session} id={`ai-question-${highlight.id}`} label="Ask about this passage" placeholder="Ask a follow-up…" disabled={!disclosure.consented || session.messages.length === 0} />
       {picker}
-      <p className={styles.companionFooter}>Temporary chat · Check answers against the source</p>
+      <p className={styles.companionFooter}>Temporary chat · Check answers against the {source}</p>
     </>}>
-
-      <details className={chatStyles.source}><summary><span>Context · {highlight.bookTitle}</span><span className={chatStyles.sourcePreview}>{highlight.text}</span></summary><blockquote>{highlight.text}</blockquote></details>
-      <div className={styles.conversation} aria-live="polite">
-        {messages.map((message) => (
-          <article key={message.id} className={message.role === "companion" ? "ui-companion-answer" : styles.companionQuestion}>
-            <p className="ui-companion-label">{message.role === "companion" ? <><Sparkles size={15} aria-hidden="true" />Companion</> : "You"}</p>
-            <MarkdownText className="ui-companion-markdown" text={message.text} />
-            {message.role === "companion" && message.saveable && !readOnly && (
-              <button className={styles.companionSave} disabled={message.saved} onClick={() => void save(message)}>
-                {message.saved ? <Check size={16} aria-hidden="true" /> : <StickyNote size={16} aria-hidden="true" />}
-                {message.saved ? "Saved to this highlight" : "Save as reflection"}
-              </button>
-            )}
-          </article>
-        ))}
-        {pending && <p className={styles.companionThinking} role="status"><Sparkles size={16} aria-hidden="true" />Thinking about the passage…</p>}
-
-      </div>
-      {error && <ChatError message={error} actions={retry && <button className="ll-button-secondary" onClick={() => void ask(retry.question, retry.history)}>Try again</button>} />}
-      {!disclosure.consented && (
-        // Switched mid-conversation to a connection never used before: ask first, as at the start.
-        <div className={styles.companionError} role="status">
-          <p className="ll-muted">Your next question goes to {answeredBy} for the first time. It receives this passage, its {source} details and this conversation.</p>
-          <button className="ll-button-secondary" onClick={() => void accept().catch(() => setError("Leaflogue could not record your choice. Try again."))}>Use {answeredBy}</button>
-        </div>
-      )}
+      {disclosure.consented && <details className={chatStyles.source}><summary><span>Context · {highlight.bookTitle}</span><span className={chatStyles.sourcePreview}>{highlight.text}</span></summary><blockquote>{highlight.text}</blockquote></details>}
+      <ChatTranscript session={session} thinking="Thinking about the passage…" actions={(message) => message.saveable && !readOnly && (
+        <button className={styles.companionSave} disabled={message.saved} onClick={() => void save(message)}>
+          {message.saved ? <Check size={16} aria-hidden="true" /> : <StickyNote size={16} aria-hidden="true" />}
+          {message.saved ? "Saved to this highlight" : "Save as reflection"}
+        </button>
+      )} />
+      {firstUse}
+      {session.error && <ChatError message={session.error} actions={session.retry && <button type="button" className="ll-button-secondary" onClick={session.retry}>Try again</button>} />}
     </ChatFrame>
   );
 }

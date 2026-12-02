@@ -62,6 +62,10 @@ export const AI_PROVIDER_NAMES: Readonly<Record<AiProviderId, string>> = {
  * not an API provider: no key, no endpoint, and servers never offer it. Its
  * models are Claude Code's aliases; "default" leaves the choice to Claude Code.
  */
+/** Providers whose free tier may use what is sent to improve their products; readers are told before sending. */
+const FREE_TIER_TRAINING: ReadonlySet<string> = new Set(["gemini"]);
+export function aiTrainsOnFreeTier(provider: string): boolean { return FREE_TIER_TRAINING.has(provider); }
+
 export const LOCAL_CLAUDE_PROVIDER_ID = "claude-local";
 export const LOCAL_CLAUDE_MODELS: readonly string[] = Object.freeze(["default", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5-20251001", "sonnet", "opus", "haiku"]);
 export const LOCAL_CLAUDE_NAME = "Claude subscription";

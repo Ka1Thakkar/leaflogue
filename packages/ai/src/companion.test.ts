@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   COMPANION_PROMPTS,
   companionInScope,
+  fitCompanionHistory,
   companionNeedsScopeCheck,
   companionOutOfScope,
   companionRequest,
@@ -86,5 +87,17 @@ describe("companion on another medium", () => {
     const request = companionRequest({ primary: { kind: "film", bookTitle: "Perfect Days", authors: ["Wim Wenders"], passage: "Next time is next time." }, prompt: "What does he mean?", history: [] });
     expect(request.prompt).toContain("Film: Perfect Days\nMade by: Wim Wenders");
     expect(request.prompt).not.toContain("Book:");
+  });
+});
+
+describe("fitting a long conversation", () => {
+  it("keeps the newest messages within every limit and shortens an over-long answer", () => {
+    const history = Array.from({ length: 20 }, (_, index) => ({ role: index % 2 ? "companion" as const : "reader" as const, text: `message ${index}` }));
+    history[19] = { role: "companion", text: "x".repeat(9_000) };
+    const fitted = fitCompanionHistory(history, "Next?");
+    expect(fitted).toHaveLength(12);
+    expect(fitted[0]!.text).toBe("message 8");
+    expect(fitted.at(-1)!.text.length).toBe(8_000);
+    expect(() => validateCompanionInput({ prompt: "Next?", history: fitted })).not.toThrow();
   });
 });
