@@ -80,6 +80,57 @@ Artwork** sets how strongly.
   title, creators, quotes and reflections, and tells you first what the new
   medium can't keep (a running time, a quote's time mark, a book file's link).
 
+## The side panel
+
+Open the side panel (the rightmost button in the header) on any film, show,
+album, song or game, and its first tab shows what goes with that work:
+
+| Work | First tab | What it shows |
+| --- | --- | --- |
+| Song | **Lyrics** | The song's words |
+| Album | **Tracks** | Its songs, by disc and track |
+| Film or episode | **Transcript** | Subtitles or a transcript |
+| Show | **Episodes** | Its episodes, by season |
+| Game | **References** | Links you keep, like a wiki page or the script |
+
+The **Assistant** and **Dictionary** tabs are there too. If you have a book
+open in the Reader, its tab stays as well, so you can keep reading beside any
+page.
+
+### Lyrics and transcripts
+
+Leaflogue doesn't fetch lyrics or subtitles. Bring your own:
+
+- **Import file** takes lyrics as `.lrc` or `.txt`, and subtitles or a
+  transcript as `.srt`, `.vtt` or `.txt`.
+- **Paste lyrics** (or **Paste transcript**) takes text you copied. Timed
+  lines, like `[01:02.50]` or `00:01:02,500 --> 00:01:04,000`, keep their times.
+
+Timed lines show their time beside them. Once there's one, use **Replace from
+file** or **Paste instead** to swap it, or the bin to remove it. Your quotes
+stay either way. Lyrics and transcripts stay on this computer; they aren't
+synced or sent anywhere.
+
+**Keep a line as a quote.** Select words in the lyrics or transcript, then
+choose **Keep as quote**. The quote form opens with the words and, for timed
+lines, the moment they start.
+
+**Find a quote's line.** On the work's page, choose **Show in lyrics** (or
+**Show in transcript**) on a quote, or click the quote's text. The panel
+scrolls to its line and lights it for a moment. A quote marked with a time
+finds the line playing then; otherwise its words are matched. Opening a quote
+from **Writing** does the same when its line is there.
+
+### Tracks and episodes
+
+These list the album's songs or the show's episodes; choose one to open its
+page. Add them on the work's page, with **Add song** or **Add episode**.
+
+### References
+
+Choose **Add link**, paste an `https://` address and, if you like, a title.
+Choosing a link asks before opening it in your browser.
+
 ## Archive or delete
 
 The details panel shows the running time, version, platforms and description
