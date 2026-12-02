@@ -227,3 +227,21 @@ sync and database backups. Keep the `.articles` directory beside your library,
 along with reader state, if you make a separate file-level recovery copy.
 The hosted web app can show synced writing but cannot capture or open full local
 articles. Old desktop builds do not understand the new local article format.
+
+## Chat in the Assistant
+
+Open the Assistant tab to start a conversation, even before selecting a quote.
+The message composer stays visible while the conversation scrolls. If you scroll
+up to read an earlier answer, use **Jump to latest** to return to the bottom.
+
+Choose the named connection and its model below the composer. You can switch
+models even with one connection, or use several named connections for the same
+provider. Desktop Settings manages account folders, executable locations and API keys;
+it does not choose the model for your conversation. Each connection requires
+consent before its first request. Model and connection choices apply to your
+next message; switching preserves the current conversation.
+
+A new desktop chat sends only your messages and previous replies, without
+attaching your library. **Explain this passage** starts a conversation with the
+selected quote and its disclosed details instead. **New chat** clears that
+conversation and its source context. Conversations are not saved.

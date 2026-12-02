@@ -639,6 +639,7 @@ export function installPreviewBridge(): void {
         }),
       }),
       ai: Object.freeze({
+        chat: async () => { await new Promise(resolve => setTimeout(resolve, 300)); return { providerId: "anthropic", model: "preview", explanation: "A **preview reply**. This conversation contains only your messages.", saveable: false }; },
         describe: async () => previewAiConfig,
         acceptTerms: async (connectionId: string) => {
           updatePreviewConnection(connectionId, (connection) => ({ ...connection, consented: true }));

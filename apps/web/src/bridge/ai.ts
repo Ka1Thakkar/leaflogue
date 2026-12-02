@@ -109,6 +109,8 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
   }
 
   return {
+    chat: async () => { throw new Error("General chat is currently available in the desktop app."); },
+
     describe,
 
     async save(input) {

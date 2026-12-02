@@ -2,6 +2,7 @@ import { getWorkAdapter } from "@leaflogue/domain";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiChoice, AiConnectionSummary, AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
 import { useDesktop } from "../host";
+import { ChatFrame } from "./ChatFrame";
 import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
 import { ArrowRight, Check, Sparkles, StickyNote } from "./icons";
 import { href } from "../router";
@@ -140,12 +141,14 @@ const OPENING_QUESTION = "Explain this passage.";
  * is sent is a provider's first use, where the reader sees exactly what leaves
  * this computer and accepts the provider's terms.
  */
-export function ExplainPassage({ highlight }: { readonly highlight: HighlightListEntry; readonly onClose: () => void }) {
+export function ExplainPassage({ highlight, selection, onChoiceChange }: { readonly highlight: HighlightListEntry; readonly onClose: () => void; readonly selection?: AiChoice; readonly onChoiceChange?: (choice: AiChoice) => void }) {
   const { reload, readOnly } = useContext(PassageContext);
   // The desktop can switch connection and model for this conversation; the web server answers with one.
   const desktop = useDesktop();
   const [connections, setConnections] = useState<readonly AiConnectionSummary[]>([]);
-  const [choice, setChoice] = useState<AiChoice>();
+  const [localChoice, setLocalChoice] = useState<AiChoice>();
+  const choice = selection ?? localChoice;
+  const setChoice = onChoiceChange ?? setLocalChoice;
   const [disclosure, setDisclosure] = useState<AiTaskDisclosure | null>();
   const [messages, setMessages] = useState<readonly CompanionMessage[]>([]);
   const [pending, setPending] = useState(false);
@@ -153,7 +156,6 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
   const [retry, setRetry] = useState<{ readonly question: string; readonly history: readonly CompanionMessage[] }>();
   const request = useRef<string | undefined>(undefined);
   const started = useRef(false);
-  const end = useRef<HTMLDivElement>(null);
   // What the quote came from, in the words the reader sees: "book", "film", "song"…
   const source = highlight.medium ? getWorkAdapter(highlight.medium).label.toLocaleLowerCase() : "book";
 
@@ -179,7 +181,6 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
     if (request.current) void window.leaflogue.ai.cancel(request.current).catch(() => undefined);
   }, []);
 
-  useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [messages, pending]);
 
   /** The reader agrees, once per connection, to what it receives. Nothing is sent before this. */
   async function accept(): Promise<AiTaskDisclosure | undefined> {
@@ -265,14 +266,16 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
   if (disclosure === null) return <InlineError>{error}</InlineError>;
 
   const answeredBy = aiConnectionName({ label: disclosure.connectionLabel, provider: disclosure.providerId });
-  const picker = desktop && connections.filter(({ credential }) => credential !== "missing").length > 1 && (
+  const picker = desktop && connections.some(({ credential }) => credential !== "missing") && (
     <AiChoicePicker connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model }} disabled={pending} onChange={setChoice} />
   );
 
   if (!disclosure.consented && messages.length === 0) {
     return (
-      <div className={styles.explain}>
+      <ChatFrame revision="consent" controls={<>
+        <textarea className="ll-field" rows={2} placeholder="Ask about this passage…" aria-label="Ask about this passage" disabled />
         {picker}
+      </>}><div className={styles.explain}>
         <p className="ll-muted">Leaflogue has not sent anything to {answeredBy} yet. Asking about this passage transmits:</p>
         <blockquote className={styles.quote}><PassageText text={disclosure.passage} /></blockquote>
         <p className="ll-muted">
@@ -300,12 +303,23 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
           }}>Send to {answeredBy}</button>
         </div>
         {error && <InlineError>{error}</InlineError>}
-      </div>
+      </div></ChatFrame>
     );
   }
 
   return (
-    <div className={styles.companion} aria-busy={pending}>
+    <ChatFrame revision={`${messages.length}:${pending}`} controls={<>
+      <form className={styles.companionComposer} onSubmit={(event) => void submit(event)}>
+        <label className="sr-only" htmlFor={`ai-question-${highlight.id}`}>Ask about this passage</label>
+        <textarea id={`ai-question-${highlight.id}`} name="question" rows={2} maxLength={2000} disabled={pending || !disclosure.consented} placeholder="Ask a follow-up…"
+          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
+        <button className="ll-button" disabled={pending} aria-label="Send question"><ArrowRight size={16} aria-hidden="true" /></button>
+      </form>
+      {picker}
+      <p className={styles.companionFooter}>Conversation is not saved · Written by {answeredBy} ({disclosure.model}); check it against the {source}.</p>
+    </>}>
+
+      <details><summary>Selected passage</summary><blockquote className={styles.quote}>{highlight.text}</blockquote></details>
       <div className={styles.conversation} aria-live="polite">
         {messages.map((message) => (
           <article key={message.id} className={message.role === "companion" ? "ui-companion-answer" : styles.companionQuestion}>
@@ -320,7 +334,7 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
           </article>
         ))}
         {pending && <p className={styles.companionThinking} role="status"><Sparkles size={16} aria-hidden="true" />Thinking about the passage…</p>}
-        <div ref={end} aria-hidden="true" />
+
       </div>
       {error && (
         <div className={styles.companionError} role="alert">
@@ -335,15 +349,7 @@ export function ExplainPassage({ highlight }: { readonly highlight: HighlightLis
           <button className="ll-button-secondary" onClick={() => void accept().catch(() => setError("Leaflogue could not record your choice. Try again."))}>Use {answeredBy}</button>
         </div>
       )}
-      <form className={styles.companionComposer} onSubmit={(event) => void submit(event)}>
-        <label className="sr-only" htmlFor={`ai-question-${highlight.id}`}>Ask about this passage</label>
-        <textarea id={`ai-question-${highlight.id}`} name="question" rows={2} maxLength={2000} disabled={pending || !disclosure.consented} placeholder="Ask a follow-up…"
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} />
-        <button className="ll-button" disabled={pending} aria-label="Send question"><ArrowRight size={16} aria-hidden="true" /></button>
-      </form>
-      {picker}
-      <p className={styles.companionFooter}>Conversation is not saved · Written by {answeredBy} ({disclosure.model}); check it against the {source}.</p>
-    </div>
+    </ChatFrame>
   );
 }
 

@@ -1,3 +1,4 @@
+import { chatRequest } from "@leaflogue/ai";
 import { runLocalCodex } from "./local-codex";
 import { aiProviderName, isLocalCodexRuntime, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
@@ -115,7 +116,7 @@ import {
   AI_SAVE_CHANNEL,
   AI_ACCEPT_TERMS_CHANNEL,
   AI_DESCRIBE_TASK_CHANNEL,
-  AI_EXPLAIN_CHANNEL,
+  AI_EXPLAIN_CHANNEL, AI_CHAT_CHANNEL,
   AI_CANCEL_CHANNEL,
   AI_LOCAL_CLAUDE_CHANNEL,
   AI_SAVE_CONNECTION_CHANNEL,
@@ -216,7 +217,7 @@ import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
 import { explainPassageDisclosure, explainPassageRequest, generateAiText, type CompanionInput, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, parseCompanionAnswer, validateCompanionInput, parseExplanation } from "@leaflogue/ai";
-import { readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
@@ -1112,6 +1113,14 @@ void app.whenReady().then(async () => {
   });
   handle(AI_DESCRIBE_TASK_CHANNEL, (bookId: unknown, highlightId: unknown, includeNotes: unknown, choice: unknown) => {
     return describeExplainTask(validateExplainTarget(bookId, highlightId, includeNotes), validateAiChoice(choice));
+  });
+  handle(AI_CHAT_CHANNEL, async (input: unknown) => {
+    const request = validateAiChatRequest(input);
+    const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, request.choice);
+    return withAiRequest(request.requestId, async signal => {
+      const response = await generateText(provider, { ...chatRequest(request.question, request.history), signal });
+      return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false };
+    });
   });
   handle(AI_EXPLAIN_CHANNEL, async (input: unknown) => {
     return explainPassage(validateExplainRequest(input));
@@ -2112,18 +2121,20 @@ function describeExplainTask(request: ExplainTarget, choice?: AiChoice): AiTaskD
   };
 }
 
-async function explainPassage(request: ExplainPassageRequest): Promise<PassageExplanation> {
-  if (aiRequests.has(request.requestId)) throw new Error("That AI request is already running");
+async function withAiRequest<T>(requestId: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (aiRequests.has(requestId)) throw new Error("That AI request is already running");
   if (aiRequests.size >= MAX_ACTIVE_AI_REQUESTS) throw new Error("Too many AI requests are already running");
-  // The send uses exactly the connection, model and material that were shown.
-  // Resolving the connection enforces enabled, credential, and accepted terms.
+  const controller = new AbortController();
+  aiRequests.set(requestId, controller);
+  try { return await run(controller.signal); } finally { aiRequests.delete(requestId); }
+}
+
+async function explainPassage(request: ExplainPassageRequest): Promise<PassageExplanation> {
   const bound = aiDisclosures.resolve(request.disclosureId);
   const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, { connectionId: bound.connectionId, model: bound.model });
-  const controller = new AbortController();
-  aiRequests.set(request.requestId, controller);
-  try {
+  return withAiRequest(request.requestId, async signal => {
     if (!request.followUp) {
-      const response = await generateText(provider, { ...explainPassageRequest(bound.material), signal: controller.signal });
+      const response = await generateText(provider, { ...explainPassageRequest(bound.material), signal });
       return { providerId: response.provider, model: response.model, explanation: parseExplanation(response.text), saveable: true };
     }
     // Follow-ups reuse the web companion's bounded prompts, so both apps hold
@@ -2135,14 +2146,12 @@ async function explainPassage(request: ExplainPassageRequest): Promise<PassageEx
       history: request.followUp.history,
     };
     if (companionNeedsScopeCheck(input)) {
-      const verdict = await generateText(provider, { ...companionScopeRequest(input), signal: controller.signal });
+      const verdict = await generateText(provider, { ...companionScopeRequest(input), signal });
       if (!companionInScope(verdict.text)) return { providerId: verdict.provider, model: verdict.model, explanation: companionOutOfScope(input), saveable: false };
     }
-    const response = await generateText(provider, { ...companionRequest(input), signal: controller.signal });
+    const response = await generateText(provider, { ...companionRequest(input), signal });
     return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: true };
-  } finally {
-    aiRequests.delete(request.requestId);
-  }
+  });
 }
 
 function activeConfigPath(): string {

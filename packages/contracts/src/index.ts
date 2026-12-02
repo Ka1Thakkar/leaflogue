@@ -1935,6 +1935,13 @@ export interface AiTaskDisclosure {
   readonly notes: readonly string[];
 }
 
+export interface AiChatRequest {
+  readonly requestId: string;
+  readonly choice: AiChoice;
+  readonly question: string;
+  readonly history: readonly { readonly role: "reader" | "companion"; readonly text: string }[];
+}
+
 export interface ExplainPassageRequest {
   readonly requestId: string;
   /** Issued by describeExplainTask; the renderer cannot supply task material. */
@@ -2148,6 +2155,7 @@ export const AI_SAVE_CONNECTION_CHANNEL = "ai:save-connection";
 export const AI_REMOVE_CONNECTION_CHANNEL = "ai:remove-connection";
 export const AI_ACCEPT_TERMS_CHANNEL = "ai:accept-terms";
 export const AI_DESCRIBE_TASK_CHANNEL = "ai:describe-explain-task";
+export const AI_CHAT_CHANNEL = "ai:chat";
 export const AI_EXPLAIN_CHANNEL = "ai:explain-passage";
 export const AI_CANCEL_CHANNEL = "ai:cancel";
 export const AI_LOCAL_CLAUDE_CHANNEL = "ai:local-claude";
@@ -2443,6 +2451,8 @@ export interface LeaflogueBridge {
     removeConnection(connectionId: string): Promise<AiConfigurationSummary>;
     /** Record that the reader accepted what this connection receives. */
     acceptTerms(connectionId: string): Promise<AiConfigurationSummary>;
+    /** Desktop conversation containing only user-provided messages, without library context. */
+    chat(input: AiChatRequest): Promise<PassageExplanation>;
     /** What an explanation would transmit, without sending anything. A choice overrides the default connection and model. */
     describeExplainTask(bookId: BookId, highlightId: HighlightId, includeNotes: boolean, choice?: AiChoice): Promise<AiTaskDisclosure>;
     explainPassage(input: ExplainPassageRequest): Promise<PassageExplanation>;
@@ -2533,7 +2543,7 @@ export const BRIDGE_CHANNELS = {
   },
   ai: {
     describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
-    explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,
+    chat: AI_CHAT_CHANNEL, explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,
     saveConnection: AI_SAVE_CONNECTION_CHANNEL, removeConnection: AI_REMOVE_CONNECTION_CHANNEL,
   },
   appearance: {

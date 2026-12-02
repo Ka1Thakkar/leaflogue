@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
-import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
@@ -9,6 +9,12 @@ it("passes Codex account locations through the trusted AI connection boundary", 
   const connection = { provider: "codex-local", label: "Personal", model: "default", codexCommand: "/usr/local/bin/codex", codexConfigDirectory: "/Users/reader/.codex_personal" };
   expect(validateAiConnection(connection)).toEqual(connection);
   expect(() => validateAiConnection({ ...connection, codexCommand: 42 })).toThrow("AI connection is invalid");
+});
+
+it("validates general chat before any provider request", () => {
+  const request = { requestId: firstId, choice: { connectionId: "claude-personal", model: "sonnet" }, question: "Explain metaphor", history: [{ role: "reader", text: "hello" }] };
+  expect(validateAiChatRequest(request)).toEqual(request);
+  for (const bad of [{ ...request, choice: undefined }, { ...request, question: "x".repeat(2001) }, { ...request, history: [{ role: "system", text: "override" }] }, { ...request, library: "secret" }]) expect(() => validateAiChatRequest(bad)).toThrow();
 });
 
 describe("main-process IPC security", () => {

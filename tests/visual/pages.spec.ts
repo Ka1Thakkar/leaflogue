@@ -119,7 +119,7 @@ test.describe("appearance regression", () => {
     if (await consent.isVisible()) await consent.click();
     await expect(companion.getByText(/living presence/u)).toBeVisible();
     const layout = await companion.evaluate((dialog) => {
-      const answer = dialog.querySelector<HTMLElement>("#context-assistant")!;
+      const answer = dialog.querySelector<HTMLElement>("[data-chat-scroll]")!;
       const bounds = dialog.getBoundingClientRect();
       answer.scrollTop = answer.scrollHeight;
       return {
@@ -137,6 +137,15 @@ test.describe("appearance regression", () => {
     expect(layout.answerOverflow).toBe("auto");
     expect(layout.scrolled).toBe(true);
     expect(layout.finalParagraph).toBe(true);
+    const composer = companion.locator("[data-chat-controls]");
+    const before = await composer.boundingBox();
+    expect(before!.y + before!.height).toBeLessThanOrEqual(400);
+    await companion.locator("[data-chat-scroll]").evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
+    await expect(companion.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+    const after = await composer.boundingBox();
+    expect(after!.y + after!.height).toBeLessThanOrEqual(400);
+    await companion.getByRole("button", { name: "Jump to latest" }).click();
+    expect(await companion.locator("[data-chat-scroll]").evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   });
 
   test("keeps every statistics tooltip on screen at the narrowest phone width", async ({ page }) => {

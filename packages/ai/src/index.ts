@@ -7,3 +7,5 @@ export * from "./ai";
 export * from "./ai-tasks";
 export * from "./catalog";
 export * from "./companion";
+
+export * from "./chat";

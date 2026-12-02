@@ -136,7 +136,7 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.dashboards).sort()).toEqual(["describe", "save"]);
     expect(Object.isFrozen(bridge.widgets)).toBe(true);
     expect(Object.keys(bridge.widgets).sort()).toEqual(["delete", "evaluate", "export", "import", "save"]);
-    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "describe", "describeExplainTask", "explainPassage", "localClaude", "removeConnection", "save", "saveConnection"]);
+    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "chat", "describe", "describeExplainTask", "explainPassage", "localClaude", "removeConnection", "save", "saveConnection"]);
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate"]);

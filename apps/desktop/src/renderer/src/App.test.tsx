@@ -266,6 +266,7 @@ beforeEach(() => {
       removeConnection: vi.fn(),
       localClaude: vi.fn().mockResolvedValue({ state: "missing" }),
       acceptTerms: vi.fn(),
+      chat: vi.fn(),
       describeExplainTask: vi.fn(),
       explainPassage: vi.fn(),
       cancel: vi.fn(),
@@ -606,8 +607,9 @@ describe("settings", () => {
     const save = vi.fn().mockResolvedValue({ ...summary, enabled: true, selectedConnection: "gemini" });
     override({ ai: { describe: vi.fn().mockResolvedValue(summary), save } });
     await render("#/settings");
-    expect((await selectOptions(labelledSelect("AI connection"))).map(({ text }) => text)).toEqual(["Google Gemini"]);
-    expect((await selectOptions(labelledSelect("AI model"))).map(({ value }) => value)).toEqual(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
+    expect(labelledSelect("AI connection")).toBeUndefined();
+    expect(labelledSelect("AI model")).toBeUndefined();
+    expect(document.body.textContent).toContain("Choose a connection and model in the Assistant sidebar");
     expect(document.body.textContent).not.toContain("Google may use free-tier Gemini prompts");
     await click(document.querySelector('input[aria-label="Enable AI features"]'));
     await click(button("Save AI settings"));
@@ -632,10 +634,9 @@ describe("settings", () => {
     expect(form.querySelector("input[aria-label='AI API key']")).toBeNull();
     await type(form.querySelector("input[aria-label='Connection name']"), "Personal");
     await type(form.querySelector("input[aria-label='Claude folder']"), "/Users/reader/.claude_personal");
-    await choose(labelledSelect("Connection model"), "sonnet");
     await click(button("Save connection", form));
     expect(saveConnection).toHaveBeenCalledWith({
-      provider: "claude-local", label: "Personal", model: "sonnet", claudeCommand: null, claudeConfigDirectory: "/Users/reader/.claude_personal",
+      provider: "claude-local", label: "Personal", model: "default", claudeCommand: null, claudeConfigDirectory: "/Users/reader/.claude_personal",
     });
     expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("Personal · Claude subscription");
     expect(button("Remove")).toBeDefined();
@@ -2323,6 +2324,44 @@ describe("explaining a passage with AI", () => {
     notes: [],
   };
 
+  it("starts an empty chat, switches models with one connection, and preserves a failed draft", async () => {
+    const connection = { ...enabledAi.connections[0]!, models: ["model-a", "model-b"], selectedModel: "model-a", consented: true };
+    const chat = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ explanation: "An answer", providerId: "gemini", model: "model-b" });
+    const describeExplainTask = vi.fn();
+    override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, connections: [connection] }), chat, describeExplainTask } });
+    await render("#/highlights");
+    await click(button("Open context panel"));
+    await click(document.querySelector("#context-assistant-tab"));
+    expect(document.querySelector("#assistant-draft")).not.toBeNull();
+    expect(describeExplainTask).not.toHaveBeenCalled();
+    await choose(labelledSelect("AI model"), "model-b");
+    const textarea = document.querySelector<HTMLTextAreaElement>("#assistant-draft")!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "A question"); textarea.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
+    await click(button("Send question"));
+    expect(chat).toHaveBeenCalledWith({ requestId: expect.any(String), choice: { connectionId: "gemini", model: "model-b" }, question: "A question", history: [] });
+    expect(textarea.value).toBe("A question");
+    expect(document.querySelector("#context-assistant")?.textContent).toContain("Offline");
+    await click(button("Send question"));
+    expect(document.querySelector("#context-assistant")?.textContent).toContain("An answer");
+    await click(button("New chat"));
+    expect(document.querySelector("#context-assistant")?.textContent).not.toContain("An answer");
+    expect(labelledSelect("AI model")?.textContent).toContain("model-b");
+  });
+
+  it("requires consent separately when switching between named instances of a provider", async () => {
+    const personal = { ...enabledAi.connections[0]!, id: "personal", label: "Personal", consented: true };
+    const work = { ...personal, id: "work", label: "Work", consented: false };
+    const acceptTerms = vi.fn().mockResolvedValue(undefined);
+    override({ ai: { describe: vi.fn().mockResolvedValue({ ...enabledAi, selectedConnection: "personal", connections: [personal, work] }), acceptTerms } });
+    await render("#/highlights");
+    await click(button("Open context panel")); await click(document.querySelector("#context-assistant-tab"));
+    await choose(labelledSelect("AI connection"), "work");
+    expect(button("Use Work")).toBeDefined();
+    await click(button("Use Work"));
+    expect(acceptTerms).toHaveBeenCalledWith("work");
+    expect(button("Use Work")).toBeUndefined();
+  });
+
   it("offers no AI action at all while AI is switched off", async () => {
     override({ library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) } });
     await render("#/highlights");
@@ -2362,10 +2401,11 @@ describe("explaining a passage with AI", () => {
     await render("#/highlights");
     await click(button("Open context panel"));
     await click(document.querySelector("#context-assistant-tab"));
-    expect(document.querySelector("#context-assistant")?.textContent).toContain("AI is disabled.");
+    expect(button("Enable AI")).toBeDefined();
     describe.mockResolvedValue(enabledAi);
     await act(async () => { window.dispatchEvent(new Event("leaflogue:ai-saved")); await tick(); });
-    expect(document.querySelector("#context-assistant")?.textContent).toContain("Your AI provider is ready.");
+    expect(button("Enable AI")).toBeUndefined();
+    expect(document.querySelector("textarea[placeholder='Message Assistant…']")).not.toBeNull();
     expect(document.querySelector("#context-assistant")?.textContent).not.toContain("AI is disabled.");
   });
 

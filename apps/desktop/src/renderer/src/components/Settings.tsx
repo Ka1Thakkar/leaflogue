@@ -564,7 +564,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
       confirmLabel: "Continue with Gemini",
     })) return;
     await run(async () => {
-      if (choice.model !== chosen.selectedModel) {
+      if (!desktop && choice.model !== chosen.selectedModel) {
         await window.leaflogue.ai.saveConnection({ id: chosen.id, provider: chosen.provider, label: chosen.label, model: choice.model });
       }
       return window.leaflogue.ai.save({ enabled, selectedConnection: chosen.id });
@@ -606,10 +606,10 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
               <span><strong>Enable AI features</strong><small>Explains a passage you choose and answers questions about it. Nothing is sent until you ask.</small></span>
               <input type="checkbox" role="switch" {...settingAnchor("ai-enabled")} aria-label="Enable AI features" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
             </label>
-            <div className={styles.fields}>
+            {!desktop ? (<div className={styles.fields}>
               <span className="ll-label">Answer with, unless you switch in the sidebar</span>
               <AiChoicePicker connections={config.connections} value={choice} onChange={setChoice} disabled={pending} label="Default AI connection" usableOnly={false} connectionProps={settingAnchor("ai-provider")} />
-            </div>
+            </div>) : <p className="ll-muted" {...settingAnchor("ai-provider")}>Choose a connection and model in the Assistant sidebar. Manage connection names, credentials and account folders below.</p>}
             <div className={styles.formActions}>
               <button className="ll-button-secondary" disabled={pending || !chosen || !choice.model}>Save AI settings</button>
             </div>
@@ -619,7 +619,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
               <li key={connection.id} className={styles.connection}>
                 <div>
                   <strong>{aiConnectionName(connection)}</strong>
-                  <small>{connection.selectedModel} · {connection.provider === LOCAL_CLAUDE_PROVIDER_ID && desktop
+                  <small>{!desktop && `${connection.selectedModel} · `}{connection.provider === LOCAL_CLAUDE_PROVIDER_ID && desktop
                     ? <LocalClaudeStatusLine connectionId={connection.id} />
                     : credentialLabel(connection.credential)}{connection.consented ? " · terms accepted" : ""}</small>
                 </div>
@@ -681,7 +681,7 @@ function ConnectionForm({ draft, providers, credential, desktop, pending, onChan
           update({ provider, model: next?.defaultModel ?? "", apiKey: "", claudeCommand: "", claudeConfigDirectory: "", codexCommand: "", codexConfigDirectory: "" });
         }}>{providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}</SelectItem>)}</Select></label>}
         {desktop && <label className="ll-label">Name<input className="ll-field" aria-label="Connection name" value={draft.label} maxLength={60} placeholder={local ? "Personal, Work…" : providerName(draft.provider)} onChange={(event) => update({ label: event.target.value })} /></label>}
-        <label className="ll-label">Model<Select className="ll-field" aria-label="Connection model" value={draft.model} onValueChange={(model) => update({ model })}>{option?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>
+        {!desktop && <label className="ll-label">Model<Select className="ll-field" aria-label="Connection model" value={draft.model} onValueChange={(model) => update({ model })}>{option?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>}
         {desktop && !local && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(credential)})</span><input className="ll-field" aria-label="AI API key" type="password" value={draft.apiKey} autoComplete="off" spellCheck={false}
           placeholder={credential === "saved" ? SAVED_SECRET : "Paste a key"} onChange={(event) => update({ apiKey: event.target.value, clearSavedApiKey: false })} /></label>}
         {desktop && local && <>

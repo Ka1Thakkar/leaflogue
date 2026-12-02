@@ -1,8 +1,9 @@
+import { AssistantChat } from "./AssistantChat";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Icon } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
-import type { AiConfigurationSummary, BookId, HighlightId, HighlightListEntry, Work } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, BookId, HighlightId, HighlightListEntry, Work } from "@leaflogue/contracts";
 import { BookOpen, Sparkles, X } from "./icons";
 import { Cover } from "./shared";
 import { Reader } from "./Reader";
@@ -29,6 +30,8 @@ interface Workspace {
   selectTab: (tab: Tab) => void;
   toggle: () => void;
   close: () => void;
+  newChat: () => void;
+  chatId: number;
 }
 const ContextWorkspace = createContext<Workspace | undefined>(undefined);
 export function useContextWorkspace() { return useContext(ContextWorkspace); }
@@ -37,6 +40,7 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("reader");
   const [book, setBook] = useState<Workspace["book"]>();
+  const [chatId, setChatId] = useState(0);
   const [passage, setPassage] = useState<PassageSelection>();
   const [readerTarget, setReaderTarget] = useState<Workspace["readerTarget"]>();
   const readerRequest = useRef(0);
@@ -52,7 +56,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     return () => { active = false; };
   }, [routeBookId]);
   return <ContextWorkspace.Provider value={{
-    open, tab, book, passage, readerTarget, expanded, setExpanded,
+    open, tab, book, passage, readerTarget, expanded, setExpanded, chatId,
+    newChat: () => { setPassage(undefined); setChatId(value => value + 1); setTab("assistant"); },
     showPassage: (highlight) => { setBook({ id: highlight.bookId, title: highlight.bookTitle }); setReaderTarget({ highlightId: highlight.id, requestId: ++readerRequest.current }); setTab("reader"); setOpen(true); },
     showReader: (id, title) => { setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
@@ -96,6 +101,14 @@ function useOpenWork(id: BookId | undefined): Work | undefined {
 export function ContextPanel() {
   const context = useContextWorkspace();
   const [width, setWidth] = useState(initialWidth);
+  const [choice, setChoice] = useState<AiChoice | undefined>(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem("leaflogue.chat-choice") ?? "null");
+      if (typeof saved === "object" && saved !== null && "connectionId" in saved && "model" in saved && typeof saved.connectionId === "string" && typeof saved.model === "string") return { connectionId: saved.connectionId, model: saved.model };
+    } catch { /* Session choice still works when storage is unavailable. */ }
+    return undefined;
+  });
+  useEffect(() => { if (choice) { try { localStorage.setItem("leaflogue.chat-choice", JSON.stringify(choice)); } catch { /* Session-only choice. */ } } }, [choice]);
   const [ai, setAi] = useState<AiConfigurationSummary>();
   const work = useOpenWork(context?.book?.id);
   const onOtherMedium = parseRoute(useHash()).name === "work";
@@ -107,6 +120,12 @@ export function ContextPanel() {
     window.addEventListener("leaflogue:ai-saved", refresh);
     return () => { active = false; window.removeEventListener("leaflogue:ai-saved", refresh); };
   }, [context?.open, context?.tab]);
+  useEffect(() => {
+    if (!ai) return;
+    const usable = ai.connections.filter(item => item.credential !== "missing");
+    const connection = usable.find(item => item.id === choice?.connectionId) ?? usable.find(item => item.id === ai.selectedConnection) ?? usable[0];
+    if (connection && (choice?.connectionId !== connection.id || !connection.models.includes(choice.model))) setChoice({ connectionId: connection.id, model: connection.selectedModel });
+  }, [ai, choice]);
   const tabs = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -144,6 +163,7 @@ export function ContextPanel() {
         <Cover book={work} />
         <b>{work.title}</b>
       </span>}
+      {tab === "assistant" && <button type="button" className="ll-button-secondary" onClick={context.newChat}>New chat</button>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
       <button className="ll-icon-button" aria-label="Collapse context panel" title="Collapse context panel" onClick={() => { context.close(); document.querySelector<HTMLButtonElement>('button[aria-controls="reading-context"]')?.focus(); }}><X size={16} aria-hidden="true" /></button>
     </header>
@@ -156,9 +176,8 @@ export function ContextPanel() {
     </section>
     <section role="tabpanel" id="context-assistant" aria-labelledby="context-assistant-tab" hidden={tab !== "assistant"} className={styles.body}>
       {passage ? <PassageContext.Provider value={{ tags: [], reload: passage.reload, readOnly: passage.readOnly, aiEnabled: true }}>
-        <p className="ui-label">Selected passage</p><blockquote className={styles.quote}>{passage.highlight.text}</blockquote>
-        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} onClose={context.close} />
-      </PassageContext.Provider> : <div className={styles.empty}><Sparkles size={28} aria-hidden="true" /><h2>Think through a quote</h2><p>Choose Explain this passage on a quote to open your companion here.</p><p className="ll-muted">{ai === undefined ? "Checking AI settings…" : aiAvailable(ai) ? "Your AI provider is ready. Nothing is sent until you choose a passage." : ai.enabled ? "Add a provider key in Settings to use the assistant." : "AI is disabled. Enable it in Settings to use the assistant."}</p><a className="ll-button-secondary" href={href.settings()}>AI settings</a></div>}
+        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} selection={choice} onChoiceChange={setChoice} onClose={context.close} />
+      </PassageContext.Provider> : <AssistantChat key={context.chatId} summary={ai} choice={choice} onChoice={setChoice} />}
     </section>
   </aside>;
 }
