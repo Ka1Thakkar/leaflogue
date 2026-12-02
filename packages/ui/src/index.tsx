@@ -282,12 +282,43 @@ export function TitleRow({ title, meta, actions, level = 1 }: {
   );
 }
 
+/** One part of a stacked bar, such as the films in a month's quotes. */
+export interface BarSegment {
+  /** The series it belongs to, as the legend and the table name it: "Films". */
+  readonly label: string;
+  readonly value: number;
+  /** A mark colour, such as `var(--ui-medium-film)`; never used for text. */
+  readonly color: string;
+}
+
 export interface Bar {
   readonly label: string;
   readonly value: number;
   readonly highlight?: boolean;
   /** The full name for the hover card, e.g. "August 2026" for the label "Aug". */
   readonly detail?: string;
+  /** Stacks the bar from these parts, bottom first; they add up to `value`. */
+  readonly segments?: readonly BarSegment[];
+}
+
+/** A coloured square that keys a series to its colour. */
+export function Dot({ color }: { readonly color: string }) {
+  return <i className="ui-dot" style={{ background: color }} aria-hidden="true" />;
+}
+
+/** Names each colour in a chart; the colours mark, the names stay in ink. */
+export function Legend({ items }: { readonly items: readonly { readonly label: string; readonly color: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="ui-legend">
+      {items.map(({ label, color }) => <li key={label}><Dot color={color} />{label}</li>)}
+    </ul>
+  );
+}
+
+/** The series a set of stacked bars uses, in the order they first appear. */
+function seriesOf(bars: readonly Bar[]): string[] {
+  return [...new Set(bars.flatMap(({ segments }) => segments?.map(({ label }) => label) ?? []))];
 }
 
 /** "1 passage", "848 passages". */
@@ -314,7 +345,9 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
 }) {
   const max = Math.max(1, ...bars.map(({ value }) => value));
   const total = bars.reduce((sum, { value }) => sum + value, 0);
+  const series = seriesOf(bars);
   const { handlers, tip } = useChartTip();
+  const parts = (bar: Bar) => bar.segments?.filter(({ value }) => value > 0).map(({ label, value }) => `${label} ${format(value)}`).join(", ");
   return (
     <figure className="ui-bars" style={{ "--ui-bars-height": `${height}px`, "--ui-bars-gap": `${gap}px` } as CSSProperties}>
       <div className="ui-bars-plot" aria-hidden="true" {...handlers}>
@@ -324,10 +357,14 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
             className="ui-bars-col"
             data-highlight={bar.highlight ? "" : undefined}
             data-tip-title={bar.detail ?? bar.label}
-            data-tip-value={`${counted(bar.value, unit, format)}${share && total > 0 ? ` · ${Math.round((bar.value / total) * 100)}%` : ""}`}
+            data-tip-value={`${counted(bar.value, unit, format)}${share && total > 0 ? ` · ${Math.round((bar.value / total) * 100)}%` : ""}${parts(bar) ? ` · ${parts(bar)}` : ""}`}
           >
             {showValues && bar.value > 0 && <b>{format(bar.value)}</b>}
-            <i style={{ height: `${(bar.value / max) * 100}%` }} />
+            {bar.segments ? (
+              <i data-stack="" style={{ height: `${(bar.value / max) * 100}%` }}>
+                {bar.segments.filter(({ value }) => value > 0).map((segment) => <span key={segment.label} style={{ flexGrow: segment.value, background: segment.color }} />)}
+              </i>
+            ) : <i style={{ height: `${(bar.value / max) * 100}%` }} />}
           </div>
         ))}
       </div>
@@ -337,9 +374,16 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
       {tip}
       <table className="ui-visually-hidden">
         <caption>{title}</caption>
+        {series.length > 0 && (
+          <thead><tr><td />{series.map((name) => <th key={name} scope="col">{name}</th>)}<th scope="col">Total</th></tr></thead>
+        )}
         <tbody>
           {bars.map((bar, index) => (
-            <tr key={`${index}:${bar.label}`}><th scope="row">{bar.detail ?? bar.label}</th><td>{format(bar.value)}</td></tr>
+            <tr key={`${index}:${bar.label}`}>
+              <th scope="row">{bar.detail ?? bar.label}</th>
+              {series.map((name) => <td key={name}>{format(bar.segments?.find(({ label }) => label === name)?.value ?? 0)}</td>)}
+              <td>{format(bar.value)}</td>
+            </tr>
           ))}
         </tbody>
       </table>
@@ -347,11 +391,18 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
   );
 }
 
-export function Meter({ value, max, label, tone }: { readonly value: number; readonly max: number; readonly label?: string; readonly tone?: "mark" | "good" }) {
+export function Meter({ value, max, label, tone, color }: {
+  readonly value: number;
+  readonly max: number;
+  readonly label?: string;
+  readonly tone?: "mark" | "good";
+  /** A mark colour of its own, such as a medium's. */
+  readonly color?: string;
+}) {
   const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
     <div className="ui-meter" data-tone={tone} role={label ? "meter" : undefined} aria-label={label} aria-valuenow={label ? value : undefined} aria-valuemin={label ? 0 : undefined} aria-valuemax={label ? max : undefined} aria-hidden={label ? undefined : true}>
-      <span style={{ width: `${share * 100}%` }} />
+      <span style={{ width: `${share * 100}%`, ...(color ? { background: color } : {}) }} />
     </div>
   );
 }
@@ -361,6 +412,14 @@ export interface RankedEntry {
   readonly label: ReactNode;
   readonly value: number;
   readonly href?: string;
+  /** Shown before the name, such as a small cover. */
+  readonly lead?: ReactNode;
+  /** A quieter line under the name: who made it, in what role. */
+  readonly sub?: ReactNode;
+  /** The figure as shown, when it says more than the value: "12 · 3". */
+  readonly shown?: ReactNode;
+  /** The meter's colour, such as the entry's medium. */
+  readonly color?: string;
 }
 
 /** A short leaderboard: name, figure, and a meter scaled to the leader. */
@@ -374,11 +433,15 @@ export function Ranked({ entries, format = (value) => value.toLocaleString(), nu
   return (
     <ol className="ui-rank" data-numbered={numbered ? "" : undefined}>
       {entries.map((entry, index) => (
-        <li key={entry.key} className="ui-rank-row">
+        <li key={entry.key} className="ui-rank-row" data-lead={entry.lead !== undefined ? "" : undefined}>
           {numbered && <span className="ui-rank-place" data-top={index < 3 ? "" : undefined} aria-hidden="true">{index + 1}</span>}
-          <span>{entry.href ? <a href={entry.href} {...externalLinkProps(entry.href)}>{entry.label}</a> : entry.label}</span>
-          <span className="ui-number">{format(entry.value)}</span>
-          <Meter value={entry.value} max={max} />
+          {entry.lead !== undefined && <span className="ui-rank-lead">{entry.lead}</span>}
+          <span className="ui-rank-label">
+            {entry.href ? <a href={entry.href} {...externalLinkProps(entry.href)}>{entry.label}</a> : entry.label}
+            {entry.sub !== undefined && <small className="ui-sub">{entry.sub}</small>}
+          </span>
+          <span className="ui-number">{entry.shown ?? format(entry.value)}</span>
+          <Meter value={entry.value} max={max} {...(entry.color ? { color: entry.color } : {})} />
         </li>
       ))}
     </ol>
@@ -441,6 +504,8 @@ export interface HeatmapDay {
   /** A local calendar day, `YYYY-MM-DD`. */
   readonly day: string;
   readonly value: number;
+  /** More about the day for its hover card: "mostly films". */
+  readonly detail?: string;
 }
 
 function parseDay(day: string): Date {
@@ -491,10 +556,12 @@ export function FillHeatmap({ cell = 16, weeks: fixedWeeks, ...props }: Omit<Par
   return <div ref={box} className="ui-heatmap-fill"><Heatmap {...props} cell={fixedWeeks ? size : cell} maxWeeks={fixedWeeks ?? weeks} fullSpan /></div>;
 }
 
-export function Heatmap({ days, title, unit = "passage", maxWeeks = 53, through, fullSpan = false, cell }: {
+export function Heatmap({ days, title, unit = "passage", units, maxWeeks = 53, through, fullSpan = false, cell }: {
   readonly days: readonly HeatmapDay[];
   readonly title: string;
   readonly unit?: string;
+  /** The plural, where adding "s" to `unit` would be wrong: "quotes and reflections". */
+  readonly units?: string;
   readonly maxWeeks?: number;
   /** End the calendar on this day (`YYYY-MM-DD`) instead of the last day with activity, e.g. today. */
   readonly through?: string;
@@ -505,6 +572,7 @@ export function Heatmap({ days, title, unit = "passage", maxWeeks = 53, through,
 }) {
   if (days.length === 0) return <p className="ui-sub">Nothing to show yet.</p>;
   const values = new Map(days.map(({ day, value }) => [day, value]));
+  const details = new Map(days.flatMap(({ day, detail }) => (detail ? [[day, detail] as const] : [])));
   const sorted = [...values.keys()].sort();
   const last = parseDay(through && through > sorted.at(-1)! ? through : sorted.at(-1)!);
   const end = new Date(last);
@@ -527,16 +595,18 @@ export function Heatmap({ days, title, unit = "passage", maxWeeks = 53, through,
     weeks.push({ days: week });
   }
   const level = (value: number) => value === 0 ? 0 : Math.min(4, Math.ceil((value / max) * 4));
-  const plural = (count: number) => `${count.toLocaleString()} ${unit}${count === 1 ? "" : "s"}`;
-  return <HeatmapBody weeks={weeks} title={title} cell={cell} days={days} plural={plural} level={level} />;
+  const plural = (count: number) => `${count.toLocaleString()} ${count === 1 ? unit : units ?? `${unit}s`}`;
+  const describe = (day: string, value: number) => (details.has(day) && value > 0 ? `${plural(value)} · ${details.get(day)}` : plural(value));
+  return <HeatmapBody weeks={weeks} title={title} cell={cell} days={days} plural={plural} describe={describe} level={level} />;
 }
 
-function HeatmapBody({ weeks, title, cell, days, plural, level }: {
+function HeatmapBody({ weeks, title, cell, days, plural, describe, level }: {
   readonly weeks: readonly { readonly days: readonly { readonly key: string; readonly value: number; readonly inRange: boolean; readonly date: Date }[] }[];
   readonly title: string;
   readonly cell: number | undefined;
   readonly days: readonly HeatmapDay[];
   readonly plural: (count: number) => string;
+  readonly describe: (day: string, count: number) => string;
   readonly level: (value: number) => number;
 }) {
   const { handlers, tip } = useChartTip();
@@ -563,7 +633,7 @@ function HeatmapBody({ weeks, title, cell, days, plural, level }: {
                   key={day.key}
                   data-level={day.inRange ? level(day.value) : undefined}
                   data-tip-title={day.inRange ? day.date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : undefined}
-                  data-tip-value={day.inRange ? plural(day.value) : undefined}
+                  data-tip-value={day.inRange ? describe(day.key, day.value) : undefined}
                 />
               ))}
             </div>
@@ -578,7 +648,7 @@ function HeatmapBody({ weeks, title, cell, days, plural, level }: {
   );
 }
 
-export { contrastRatio, toneProperties, type ToneInputs } from "./tones";
+export { colourDistance, contrastRatio, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTones, toneProperties, type MediumTone, type ToneInputs } from "./tones";
 export { Icon, type IconName } from "./icons";
 
 export { Select, SelectItem, Menu, MenuItem, MenuSeparator } from "./controls";

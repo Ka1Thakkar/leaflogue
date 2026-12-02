@@ -37,6 +37,13 @@
   /* Marks: bars, calendars, meters, the current tab. A theme's optional chart
      colour, else its pen. */
   --ui-chart: var(--chart, var(--ui-accent));
+  /* One mark colour per medium, derived from the theme by toneProperties;
+     these fallbacks hold only until a theme is applied. */
+  --ui-medium-book: var(--medium-book, var(--ui-accent));
+  --ui-medium-film: var(--medium-film, var(--ui-danger));
+  --ui-medium-show: var(--medium-show, color-mix(in oklch, var(--ui-accent), var(--ui-danger)));
+  --ui-medium-music: var(--medium-music, color-mix(in oklch, var(--ui-accent) 60%, #2f8a6b));
+  --ui-medium-game: var(--medium-game, var(--kraft, var(--ui-dim)));
 
   --ui-header-height: 44px;
   --ui-rail-width: 52px;
@@ -437,6 +444,16 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-bars-axis > span { flex: 1; min-width: 0; max-width: var(--ui-bars-max, 140px); overflow: hidden; text-align: center; white-space: nowrap; text-overflow: ellipsis; font: 600 10.5px/1 var(--ui-font-condensed); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ui-dim); }
 
 .ui-rank { display: grid; gap: 8px; }
+.ui-rank-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-rank-label > small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.ui-rank-row[data-lead] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.ui-rank-row[data-lead] > .ui-rank-lead { grid-row: span 2; display: grid; place-items: end center; width: 34px; }
+.ui-rank-row[data-lead] > .ui-meter { grid-column: 2 / 3; }
+.ui-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.ui-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--ui-dim); }
+.ui-legend > li { display: inline-flex; align-items: center; gap: 5px; }
+.ui-bars-col > i[data-stack] { display: flex; flex-direction: column-reverse; gap: 1px; overflow: hidden; background: none; }
+.ui-bars-col > i[data-stack] > span { display: block; min-height: 1px; }
 .ui-rank-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; }
 .ui-rank-row > .ui-meter { grid-column: 1 / -1; }
 .ui-rank-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
