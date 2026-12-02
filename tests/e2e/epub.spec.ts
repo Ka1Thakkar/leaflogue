@@ -466,3 +466,37 @@ test("persists a per-highlight colour across passage and reader views", async ()
     await session.close();
   } finally { await removeProfile(profile); }
 });
+
+test("keeps saved-highlight popovers inside a short reader and repositions after resize", async () => {
+  const profile = createProfile();
+  try {
+    const session = await launch(profile); const { page } = session;
+    await page.getByRole("button", { name: "Set up later" }).click();
+    const saved = await page.evaluate(async () => {
+      const book = await window.leaflogue.library.createBook({ title: "Popover fixture", authors: [] });
+      const highlight = await window.leaflogue.library.createHighlight({ bookId: book.id, text: "We read deliberately." });
+      await window.leaflogue.library.createNote({ bookId: book.id, highlightId: highlight.id, markdown: "A substantial reflection that needs space. ".repeat(100) });
+      return highlight;
+    });
+    await page.evaluate(id => { location.hash = `#/library/${id}`; }, saved.bookId);
+    await page.getByRole("button", { name: "Read", exact: true }).click();
+    await session.chooseFile(resolve(__dirname, "../fixtures/local-reader.epub"));
+    await page.getByRole("button", { name: "Attach book file", exact: true }).click();
+    const marker = page.getByRole("button", { name: /^1 reflection: We read deliberately/ });
+    await expect(marker).toBeVisible();
+    await marker.click();
+    const popover = page.getByRole("dialog", { name: "Saved highlight actions", exact: true });
+    await expect(popover).toBeVisible();
+    for (const height of [600, 460, 780]) {
+      await session.resize(1200, height);
+      await expect.poll(async () => {
+        const box = await popover.boundingBox();
+        const reader = await page.locator('iframe[title="EPUB pages"]').boundingBox();
+        return !!box && !!reader && box.y >= reader.y && box.y + box.height <= reader.y + reader.height && box.x >= reader.x && box.x + box.width <= reader.x + reader.width;
+      }).toBe(true);
+    }
+    await popover.getByRole("button", { name: "Add reflection", exact: true }).click();
+    await expect(popover.getByRole("button", { name: "Save reflection", exact: true })).toBeVisible();
+    await session.close();
+  } finally { await removeProfile(profile); }
+});
