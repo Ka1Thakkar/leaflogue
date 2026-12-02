@@ -94,9 +94,7 @@ async function typeArea(label: string, value: string): Promise<void> {
 }
 
 async function selectSidebar(tool: "reader" | "assistant" | "dictionary"): Promise<void> {
-  const picker = labelledSelect("Sidebar tool");
-  if (picker) await choose(picker, tool);
-  else await click([...document.querySelectorAll<HTMLElement>("[data-tool-choice]")].find(item => item.textContent?.startsWith(tool === "reader" ? "Reader" : tool === "assistant" ? "Assistant" : "Dictionary")));
+  await click(document.querySelector<HTMLElement>(`#context-${tool}-tab`));
 }
 
 async function choose(select: HTMLElement | null | undefined, value: string): Promise<void> {
@@ -681,7 +679,7 @@ describe("settings", () => {
     const lookupWord = vi.fn(async (word: string) => ({ word, definitions: [{ partOfSpeech: "noun" as const, definition: `Meaning of ${word}`, synonyms: ["shelter"] }] }));
     override({ system: { lookupWord } }); await render();
     await click(document.querySelector('button[aria-label="Open context panel"]'));
-    expect(document.querySelector('#reading-context')?.textContent).toContain("Open a tool");
+    expect(document.querySelector("#context-reader-tab")?.getAttribute("aria-selected")).toBe("true");
     await selectSidebar("dictionary");
     await type(document.querySelector('#dictionary-word'), "haven");
     await click(button("Define", document.querySelector('#context-dictionary')!));
@@ -1959,11 +1957,11 @@ describe("work page", () => {
     expect(document.body.textContent).toContain("Statistics count books for now.");
   });
 
-  it("opens the tool chooser on a film's page, and says books open in the reader", async () => {
+  it("opens the side panel on its assistant on a film's page, and says books open in the reader", async () => {
     installWork();
     await render(`#/works/${filmId}`);
     await click(button("Open context panel"));
-    expect(document.querySelector("#reading-context")?.textContent).toContain("Open a tool");
+    expect(document.querySelector("#context-assistant-tab")?.getAttribute("aria-selected")).toBe("true");
     await selectSidebar("reader");
     expect(document.querySelector("#context-reader")?.textContent).toContain("Films, shows, music and games have no reader");
   });
@@ -3517,7 +3515,7 @@ describe("command palette", () => {
     await type(">explain");
     expect(titles()).toContain("Explain this passage");
     await press("Enter");
-    expect(labelledSelect("Sidebar tool")?.textContent).toContain("Assistant");
+    expect(document.querySelector("#context-assistant-tab")?.getAttribute("aria-selected")).toBe("true");
     expect(document.querySelector("#reading-context")?.hasAttribute("hidden")).toBe(false);
   });
 

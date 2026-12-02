@@ -1,7 +1,7 @@
 import { AssistantChat } from "./AssistantChat";
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
-import { Icon, Select, SelectItem } from "@leaflogue/ui";
+import { Icon, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
 import type { AiChoice, AiConfigurationSummary, BookId, HighlightId, HighlightListEntry, Work } from "@leaflogue/contracts";
@@ -12,7 +12,13 @@ import { ExplainPassage, PassageContext } from "./PassageActions";
 import styles from "./context-panel.module.css";
 
 type Tab = "reader" | "assistant" | "dictionary";
-const TOOLS = [{ id: "reader", label: "Reader", description: "Keep your book beside you", icon: "library" }, { id: "assistant", label: "Assistant", description: "Talk about books, films, music and games", icon: "explain" }, { id: "dictionary", label: "Dictionary", description: "Look up a word, entirely offline", icon: "library" }] as const;
+/** The panel's tabs, in order; the dictionary only where the host can look words up. */
+const TABS: readonly { readonly id: Tab; readonly label: string; readonly icon: IconName }[] = [
+  { id: "reader", label: "Reader", icon: "reader" },
+  { id: "assistant", label: "Assistant", icon: "explain" },
+  { id: "dictionary", label: "Dictionary", icon: "book" },
+];
+const availableTabs = () => TABS.filter((item) => item.id !== "dictionary" || Boolean(window.leaflogue.system.lookupWord));
 interface PassageSelection {
   highlight: HighlightListEntry;
   reload: () => Promise<void>;
@@ -20,7 +26,7 @@ interface PassageSelection {
 }
 interface Workspace {
   open: boolean;
-  tab: Tab | undefined;
+  tab: Tab;
   dictionaryTarget?: DictionaryTarget;
   showDictionary: (word?: string) => void;
   book?: { id: BookId; title: string };
@@ -31,7 +37,7 @@ interface Workspace {
   setExpanded: (value: boolean) => void;
   showReader: (id: BookId, title: string) => void;
   showAssistant: (selection: PassageSelection) => void;
-  selectTab: (tab: Tab | undefined) => void;
+  selectTab: (tab: Tab) => void;
   toggle: () => void;
   close: () => void;
   newChat: () => void;
@@ -42,7 +48,7 @@ export function useContextWorkspace() { return useContext(ContextWorkspace); }
 
 export function ContextWorkspaceProvider({ children }: { readonly children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>();
+  const [tab, setTab] = useState<Tab>("reader");
   const [dictionaryTarget, setDictionaryTarget] = useState<DictionaryTarget>();
   const dictionaryRequest = useRef(0);
   const [book, setBook] = useState<Workspace["book"]>();
@@ -70,7 +76,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
     // A film, show, album, song or game has no book to read, so the panel opens on its assistant.
-    toggle: () => { setOpen((value) => !value); setExpanded(false); },
+    // A film, show, album, song or game has no book to read, so the panel opens on its assistant.
+    toggle: () => { if (!open && !book && route.name === "work") setTab("assistant"); setOpen((value) => !value); setExpanded(false); },
     close: () => { setOpen(false); setExpanded(false); },
   }}>{children}</ContextWorkspace.Provider>;
 }
@@ -138,7 +145,7 @@ export function ContextPanel() {
     try { localStorage.setItem("leaflogue.context-width.v2", String(width)); } catch { /* session-only preference */ }
   }, [width]);
   useEffect(() => {
-    if (context?.open) panel.current?.querySelector<HTMLElement>('[aria-label="Sidebar tool"], [data-tool-choice]')?.focus();
+    if (context?.open) panel.current?.querySelector<HTMLElement>(`[role="tab"][aria-selected="true"]`)?.focus();
   }, [context?.open, context?.tab]);
   if (!context) return null;
   // Remain mounted when collapsed so tab changes and reopening preserve work.
@@ -156,10 +163,25 @@ export function ContextPanel() {
       onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     />
     <header className={styles.header}>
-      {tab ? <Select className={styles.toolPicker} aria-label="Sidebar tool" value={tab} onValueChange={value => context.selectTab(TOOLS.find(tool => tool.id === value)?.id)}>
-        {TOOLS.filter(tool => tool.id !== "dictionary" || window.leaflogue.system.lookupWord).map(tool => <SelectItem key={tool.id} value={tool.id}>{tool.label}</SelectItem>)}
-      </Select> : <span className={styles.toolsTitle}>Tools</span>}
-      {tab && <button type="button" className="ll-icon-button" aria-label="Choose a sidebar tool" onClick={() => context.selectTab(undefined)}><Icon name="plus" size={16} /></button>}
+      <div role="tablist" aria-label="Context views" className={styles.tabs} onKeyDown={(event) => {
+        const tabs = availableTabs();
+        const at = tabs.findIndex((item) => item.id === tab);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (at + 1) % tabs.length : event.key === "ArrowLeft" ? (at - 1 + tabs.length) % tabs.length : undefined;
+        if (next === undefined) return;
+        event.preventDefault();
+        context.selectTab(tabs[next]!.id);
+      }}>
+        {availableTabs().map((item) => (
+          <button key={item.id} role="tab" id={`context-${item.id}-tab`} aria-controls={`context-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
+            onClick={(event) => {
+              context.selectTab(item.id);
+              // A click on Reader hands the keys to the book, so page turns work at once.
+              if (item.id === "reader" && event.detail > 0) requestAnimationFrame(() => panel.current?.querySelector<HTMLIFrameElement>("iframe")?.contentWindow?.focus());
+            }}>
+            <Icon name={item.icon} size={15} aria-hidden="true" />{item.label}
+          </button>
+        ))}
+      </div>
       {/* The work title appears when the panel expands over the work page. */}
       {work && <span className={styles.contextTitle} data-context-title {...(expanded ? {} : { "aria-hidden": true })}>
         <Cover book={work} />
@@ -169,20 +191,19 @@ export function ContextPanel() {
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
       <button className="ll-icon-button" aria-label="Collapse context panel" title="Collapse context panel" onClick={() => { context.close(); document.querySelector<HTMLButtonElement>('button[aria-controls="reading-context"]')?.focus(); }}><X size={16} aria-hidden="true" /></button>
     </header>
-    {!tab && <div className={styles.chooser}><h2>Open a tool</h2><p>Choose what you want beside your library.</p><div>{TOOLS.filter(tool => tool.id !== "dictionary" || window.leaflogue.system.lookupWord).map(tool => <button type="button" data-tool-choice aria-label={`Open ${tool.label}`} key={tool.id} onClick={() => context.selectTab(tool.id)}><Icon name={tool.icon} size={18} /><span><b>{tool.label}</b><small>{tool.description}</small></span><span aria-hidden="true">→</span></button>)}</div></div>}
-    <section role="region" id="context-reader" aria-label="Reader" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
+    <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
         context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { window.dispatchEvent(new Event("leaflogue:annotations-changed")); } });
       } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
         ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
         : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}
     </section>
-    <section role="region" id="context-assistant" aria-label="Assistant" data-context-view="assistant" hidden={tab !== "assistant"} className={styles.body}>
+    <section role="tabpanel" id="context-assistant" aria-labelledby="context-assistant-tab" data-context-view="assistant" hidden={tab !== "assistant"} className={styles.body}>
       {passage ? <PassageContext.Provider value={{ tags: [], reload: passage.reload, readOnly: passage.readOnly, aiEnabled: true }}>
         <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} selection={choice} onChoiceChange={setChoice} onClose={context.close} />
       </PassageContext.Provider> : <AssistantChat key={context.chatId} summary={ai} choice={choice} onChoice={setChoice} />}
     </section>
-    <section role="region" id="context-dictionary" aria-label="Dictionary" data-context-view="dictionary" hidden={tab !== "dictionary"} className={styles.body}>
+    <section role="tabpanel" id="context-dictionary" aria-labelledby="context-dictionary-tab" data-context-view="dictionary" hidden={tab !== "dictionary"} className={styles.body}>
       <DictionaryPanel target={context.dictionaryTarget} active={open && tab === "dictionary"} />
     </section>
   </aside>;

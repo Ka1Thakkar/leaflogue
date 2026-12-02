@@ -34,13 +34,7 @@
 .body[data-context-view="assistant"] > [role="status"], .body[data-context-view="assistant"] > [role="alert"] { padding: 16px; }
 
 .body[data-context-view="dictionary"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
-.toolPicker { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; }
-.toolsTitle { flex: 1; padding: 8px; font-weight: 500; }
-.chooser { flex: 1; padding: 32px 20px; overflow: auto; display: flex; flex-direction: column; justify-content: center; min-height: 0; }
-.chooser h2 { font: 500 22px var(--ui-font-reading); margin: 0 0 8px; }
-.chooser p { color: var(--ui-dim); font-size: 13px; margin: 0 0 24px; }
-.chooser button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; border-radius: 8px; background: transparent; color: var(--ui-text); padding: 14px 8px; cursor: pointer; }
-.chooser button:hover { background: var(--ui-accent-wash); }
-.chooser button > span:first-of-type { flex: 1; }
-.chooser b { display: block; font-size: 14px; font-weight: 500; }
-.chooser small { display: block; margin-top: 3px; color: var(--ui-dim); line-height: 1.5; }
+.tabs { display: flex; flex: 1; gap: 4px; min-width: 0; }
+.tabs button { display: inline-flex; gap: 6px; align-items: center; padding: 8px; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-dim); font: 500 13px var(--ui-font); cursor: pointer; white-space: nowrap; }
+.tabs button[aria-selected="true"] { background: var(--ui-raised); color: var(--ui-text); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
+.tabs button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }

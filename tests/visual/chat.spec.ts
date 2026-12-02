@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("empty chat keeps model controls and its composer visible through a conversation", async ({ page }) => {
   await page.goto("/#/highlights");
   await page.getByRole("button", { name: "Open context panel", exact: true }).click();
-  await page.getByRole("button", { name: "Open Assistant", exact: true }).click();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "Reading context" });
   const draft = panel.getByRole("textbox", { name: "Message Assistant", exact: true });
   await expect(draft).toBeVisible();
@@ -65,24 +65,21 @@ test("keeps quote context and expired-login errors compact", async ({ page }, te
 });
 
 
-test("sidebar starts with a chooser and preserves dictionary results across tools", async ({ page }, testInfo) => {
+test("sidebar keeps its tools as tabs and preserves dictionary results across them", async ({ page }, testInfo) => {
   await page.goto("/#/library");
   await page.getByRole("button", { name: "Open context panel", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "Reading context" });
-  await expect(panel.getByRole("heading", { name: "Open a tool", exact: true })).toBeVisible();
-  await expect(panel.locator("#context-reader")).toBeHidden();
-  await expect(panel.locator("#context-assistant")).toBeHidden();
-  await page.screenshot({ path: testInfo.outputPath("sidebar-chooser.png") });
-  await panel.getByRole("button", { name: "Open Dictionary", exact: true }).click();
+  await expect(panel.getByRole("tab", { name: "Reader", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(panel.getByRole("tab", { name: "Assistant", exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("sidebar-tabs.png") });
+  await panel.getByRole("tab", { name: "Dictionary", exact: true }).click();
   const field = panel.getByRole("textbox", { name: "Word or phrase", exact: true });
   await field.fill("haven"); await field.press("Enter");
   await expect(panel.getByRole("heading", { name: "haven", exact: true })).toBeVisible();
-  await panel.getByRole("combobox", { name: "Sidebar tool", exact: true }).click();
-  await page.getByRole("option", { name: "Assistant", exact: true }).click();
+  await panel.getByRole("tab", { name: "Assistant", exact: true }).click();
   await expect(panel.getByRole("textbox", { name: "Message Assistant", exact: true })).toBeVisible();
   await expect(panel.locator("#context-dictionary")).toBeHidden();
-  await panel.getByRole("combobox", { name: "Sidebar tool", exact: true }).click();
-  await page.getByRole("option", { name: "Dictionary", exact: true }).click();
+  await panel.getByRole("tab", { name: "Dictionary", exact: true }).click();
   await expect(panel.getByRole("heading", { name: "haven", exact: true })).toBeVisible();
   await expect(field).toHaveValue("haven");
   await expect(panel.locator("#context-reader")).toBeHidden();
