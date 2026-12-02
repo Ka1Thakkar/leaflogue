@@ -71,6 +71,7 @@ const bridge: LeaflogueBridge = Object.freeze({
   }),
   remote: Object.freeze(invokers("remote")),
   works: Object.freeze(invokers("works")),
+  sources: Object.freeze(invokers("sources")),
   ai: Object.freeze(invokers("ai")),
   appearance: Object.freeze({
     ...invokers("appearance"),

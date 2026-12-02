@@ -1256,6 +1256,7 @@ export { IMPORT_PROVIDERS, IMPORT_PROVIDER_NAMES, isImportProvider, suggestedImp
 export { causallySuperseded, isCanonicalUuid, isUuid, optionalText, requiredNote, requiredText, requireRevision } from "./validation";
 import { isCanonicalUuid, isUuid, requiredNote, requiredText } from "./validation";
 export type { ImportProvider } from "./import-providers";
+import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSourceText, WorkReference, WorkSource } from "./sources";
 import type { ImportProvider } from "./import-providers";
 import type {
   ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
@@ -2173,6 +2174,13 @@ export const WORKS_UPDATE_LINK_CHANNEL = "works:update-link";
 export const WORKS_DELETE_LINK_CHANNEL = "works:delete-link";
 export const WORKS_DAILY_MEDIA_CHANNEL = "works:daily-media";
 export const WORKS_SET_DAILY_MEDIA_CHANNEL = "works:set-daily-media";
+export const SOURCES_GET_CHANNEL = "sources:get";
+export const SOURCES_IMPORT_FILE_CHANNEL = "sources:import-file";
+export const SOURCES_SAVE_TEXT_CHANNEL = "sources:save-text";
+export const SOURCES_REMOVE_CHANNEL = "sources:remove";
+export const SOURCES_LIST_REFERENCES_CHANNEL = "sources:list-references";
+export const SOURCES_ADD_REFERENCE_CHANNEL = "sources:add-reference";
+export const SOURCES_REMOVE_REFERENCE_CHANNEL = "sources:remove-reference";
 export const AI_SAVE_CHANNEL = "ai:save";
 export const AI_SAVE_CONNECTION_CHANNEL = "ai:save-connection";
 export const AI_REMOVE_CONNECTION_CHANNEL = "ai:remove-connection";
@@ -2467,6 +2475,21 @@ export interface LeaflogueBridge {
     getDailyMedia(): Promise<DailyMediaSetting>;
     setDailyMedia(media: readonly WorkMedium[], expectedRevision: number): Promise<DailyMediaSetting>;
   };
+  /**
+   * Desktop only: the lyrics, transcript or reference links kept beside a
+   * work on this device. Not synced; the web has none yet.
+   */
+  readonly sources?: {
+    get(workId: WorkId): Promise<WorkSource | undefined>;
+    /** Choose a file in the system dialog; undefined when the reader cancels. Null revision adds the first one. */
+    importFile(workId: WorkId, expectedRevision: number | null): Promise<WorkSource | undefined>;
+    /** Keep pasted lyrics or a pasted transcript. */
+    saveText(input: SaveWorkSourceText): Promise<WorkSource>;
+    remove(input: RemoveWorkSource): Promise<void>;
+    listReferences(workId: WorkId): Promise<readonly WorkReference[]>;
+    addReference(input: NewWorkReference): Promise<WorkReference>;
+    removeReference(input: RemoveWorkReference): Promise<void>;
+  };
   readonly ai: {
     describe(): Promise<AiConfigurationSummary>;
     save(input: AiSettingsInput): Promise<AiConfigurationSummary>;
@@ -2563,6 +2586,10 @@ export const BRIDGE_CHANNELS = {
     previewMediumChange: WORKS_PREVIEW_MEDIUM_CHANNEL, changeMedium: WORKS_CHANGE_MEDIUM_CHANNEL,
     listLinks: WORKS_LIST_LINKS_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, createContained: WORKS_CREATE_CONTAINED_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
     getDailyMedia: WORKS_DAILY_MEDIA_CHANNEL, setDailyMedia: WORKS_SET_DAILY_MEDIA_CHANNEL,
+  },
+  sources: {
+    get: SOURCES_GET_CHANNEL, importFile: SOURCES_IMPORT_FILE_CHANNEL, saveText: SOURCES_SAVE_TEXT_CHANNEL, remove: SOURCES_REMOVE_CHANNEL,
+    listReferences: SOURCES_LIST_REFERENCES_CHANNEL, addReference: SOURCES_ADD_REFERENCE_CHANNEL, removeReference: SOURCES_REMOVE_REFERENCE_CHANNEL,
   },
   ai: {
     describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,

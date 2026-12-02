@@ -2,6 +2,8 @@ import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
 import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
+import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
+import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
   WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_CONTAINED_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
@@ -190,7 +192,7 @@ import {
   WIDGETS_IMPORT_CHANNEL,
   WIDGETS_SAVE_CHANNEL,
 } from "@leaflogue/contracts";
-import { evaluateWidget, findLibraryDuplicates, libraryStatistics, parseCustomWidget, widgetDataset, workLabel } from "@leaflogue/domain";
+import { evaluateWidget, findLibraryDuplicates, getWorkAdapter, libraryStatistics, parseCustomWidget, widgetDataset, workLabel } from "@leaflogue/domain";
 import { assertSafeExportDestination, createLibraryExport, writeLibraryExport } from "./library-export";
 import { exportableThemeManifest } from "@leaflogue/appearance";
 import { applyNativeAppearance, nativeAppearanceBackground } from "./native-appearance";
@@ -725,6 +727,34 @@ void app.whenReady().then(async () => {
     const request = validateDailyMedia(media, expectedRevision);
     return works().setDailyMedia(request.media, request.expectedRevision);
   });
+  // Lyrics, transcripts and reference links: parsed here from the reader's own files or paste, kept locally.
+  const sourceFormats = (id: WorkId) => {
+    const work = works().getWork(id);
+    if (!work) throw new Error("Work no longer exists");
+    return getWorkAdapter(work.medium).source.formats;
+  };
+  handle(SOURCES_GET_CHANNEL, (id: unknown) => works().getWorkSource(validateSourceWorkId(id)));
+  handle(SOURCES_IMPORT_FILE_CHANNEL, async (id: unknown, expectedRevision: unknown) => {
+    const workId = validateSourceWorkId(id);
+    const revision = validateSourceRevision(expectedRevision);
+    const formats = sourceFormats(workId);
+    const options = { title: formats.includes("lrc") ? "Choose lyrics" : "Choose a transcript or subtitles", properties: ["openFile" as const],
+      filters: [{ name: formats.includes("lrc") ? "Lyrics" : "Transcripts and subtitles", extensions: [...formats] }] };
+    const chosen = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const path = chosen.filePaths[0];
+    if (chosen.canceled || !path) return undefined;
+    if (statSync(path).size > SOURCE_LIMITS.inputBytes) throw new Error("That file is too large to keep");
+    const text = readFileSync(path, "utf8");
+    return works().saveWorkSource(sourceFromText({ workId, text, expectedRevision: revision, fileName: basename(path) }, formats));
+  });
+  handle(SOURCES_SAVE_TEXT_CHANNEL, (input: unknown) => {
+    const request = validateSaveWorkSourceText(input);
+    return works().saveWorkSource(sourceFromText(request, sourceFormats(request.workId)));
+  });
+  handle(SOURCES_REMOVE_CHANNEL, (input: unknown) => works().removeWorkSource(validateRemoveWorkSource(input)));
+  handle(SOURCES_LIST_REFERENCES_CHANNEL, (id: unknown) => works().listWorkReferences(validateSourceWorkId(id)));
+  handle(SOURCES_ADD_REFERENCE_CHANNEL, (input: unknown) => works().addWorkReference(validateNewWorkReference(input)));
+  handle(SOURCES_REMOVE_REFERENCE_CHANNEL, (input: unknown) => works().removeWorkReference(validateRemoveWorkReference(input)));
   handle(LIBRARY_CREATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createBook(validateNewBook(input));
