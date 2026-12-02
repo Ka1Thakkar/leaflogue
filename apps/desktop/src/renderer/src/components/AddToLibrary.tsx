@@ -44,12 +44,13 @@ export function AddToLibrary({ onClose }: { readonly onClose: () => void }) {
     }] : []),
   ];
   return <div className={styles.capture}>
-    <label className={`ll-label ${styles.typeField}`}>What are you adding?
+    {/* With one thing to add (books, on the web), there is nothing to choose. */}
+    {formats.length > 1 && <label className={`ll-label ${styles.typeField}`}>What are you adding?
       <Select aria-label="What are you adding?" value={kind} disabled={busy} onValueChange={(next) => {
         if (!formats.some(({ id }) => id === next)) return;
         setKind(next); setVisited((current) => current.includes(next) ? current : [...current, next]);
       }}>{formats.map(({ id, label }) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</Select>
-    </label>
+    </label>}
     {formats.filter(({ id }) => visited.includes(id)).map(({ id, label, form }) => <div className={styles.entry} key={id} hidden={kind !== id} role="region" aria-label={`Add ${label.toLowerCase()}`}>
       {form({ onClose, onBusyChange: setBusy })}
     </div>)}

@@ -24,11 +24,16 @@ test("keeps a first book and passage in the hosted library", async ({ page }) =>
   const passage = page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." });
   await expect(passage).toContainText("Rooms as promises.");
 
+  // Pins, medium changes and links between works wait for the hosted backend, so a book page leaves them out.
+  await expect(passage.getByRole("button", { name: "Pin to the top of this page" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change medium" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Related works" })).toHaveCount(0);
+
   // A reload reads everything back from the server.
   await page.reload();
   await expect(page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." })).toContainText("Rooms as promises.");
 
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Highlights/u }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Writing/u }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
   await expect(page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." })).toBeVisible();
 
