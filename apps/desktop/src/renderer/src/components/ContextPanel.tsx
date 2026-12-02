@@ -6,7 +6,7 @@ import { Icon, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
 import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type Work } from "@leaflogue/contracts";
-import { BookOpen, X } from "./icons";
+import { BookOpen } from "./icons";
 import { Cover } from "./shared";
 import { Reader } from "./Reader";
 import { ExplainPassage, PassageContext } from "./PassageActions";
@@ -186,7 +186,6 @@ export function ContextPanel() {
       </span>}
       {tab === "assistant" && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
-      <button className="ll-icon-button" aria-label="Collapse context panel" title="Collapse context panel" onClick={() => { context.close(); document.querySelector<HTMLButtonElement>('button[aria-controls="reading-context"]')?.focus(); }}><X size={16} aria-hidden="true" /></button>
     </header>
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {

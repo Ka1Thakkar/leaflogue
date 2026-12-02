@@ -22,10 +22,11 @@
 }
 /* The pin in the corner unpins: hidden until the card is pointed at or tabbed into; touch screens always see it. */
 .pull { position: relative; }
-.unpin { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity 0.15s; }
-.pull:hover .unpin, .pull:focus-within .unpin { opacity: 1; }
-@media (hover: none) { .unpin { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .unpin { transition: none; } }
+.reveal { position: absolute; top: 6px; right: 6px; opacity: 0; transition: opacity 0.15s; }
+.pull:hover .reveal, .pull:focus-within .reveal { opacity: 1; }
+.pull[data-opens] { cursor: pointer; }
+@media (hover: none) { .reveal { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .reveal { transition: none; } }
 /* The first line leaves room for the pin. */
 .pull:not([data-empty]) blockquote { padding-right: 24px; }
 .pull[data-empty] { border-style: dashed; background: color-mix(in srgb, var(--ui-panel) 30%, transparent); }

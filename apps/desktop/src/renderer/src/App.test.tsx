@@ -1822,7 +1822,7 @@ describe("work page", () => {
     expect(page?.style.getPropertyValue("--tint")).toBe("#2f5d62");
   });
 
-  it("pins one of the film's quotes to the top of its page, and unpins it", async () => {
+  it("pins one of the film's quotes to the top of its page, shows it in the list, and unpins it there", async () => {
     const quote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], text: "Next time is next time. Now is now." });
     installWork(film({ highlightCount: 1 }), [quote]);
     const pinQuote = vi.fn().mockImplementation(async ({ highlightId: pinned, expectedRevision }: { highlightId: HighlightId | null; expectedRevision: number }) =>
@@ -1838,7 +1838,11 @@ describe("work page", () => {
     expect(pinQuote).toHaveBeenCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 1 });
     expect(pull()?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
     expect(button("Unpin from the top of this page")?.getAttribute("aria-pressed")).toBe("true");
-    await click(button("Unpin", pull() ?? document));
+    // The pinned card takes you to the quote in the list, where its own pin unpins it: one way to unpin.
+    expect(button("Unpin", pull() ?? document)).toBeUndefined();
+    await click(pull()?.querySelector("blockquote"));
+    expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
+    await click(button("Unpin from the top of this page"));
     expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: null, expectedRevision: 2 });
     expect(pull()?.textContent).toContain("No pinned quote");
   });

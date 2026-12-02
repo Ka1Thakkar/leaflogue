@@ -80,3 +80,7 @@
 
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 20px; }
 .pagination p { margin: 0; }
+
+/* Shown only where the side rail hides the same action (phones). */
+.phoneOnly { display: none; }
+@media (max-width: 640px) { .phoneOnly { display: inline-flex; } }

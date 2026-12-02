@@ -1,6 +1,7 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { Highlight, HighlightId, Work } from "@leaflogue/contracts";
-import { Pin } from "./icons";
+import { ChevronDown, Pin } from "./icons";
+import { navigate } from "../router";
 import { InlineError } from "./shared";
 import styles from "./quote-pins.module.css";
 
@@ -78,13 +79,26 @@ export function useWorkPins(work: Work | undefined, highlights: readonly Highlig
  * The quote the reader keeps at the top of a work. Pass `emptyHint` to keep
  * its place visible, with that invitation, while nothing is pinned.
  */
+/**
+ * Bring a quote on this page into view and light it, through the same
+ * `?highlight=` link Writing uses; again in place when it is already the target.
+ */
+export function revealQuote(id: HighlightId): void {
+  const [path = ""] = window.location.hash.split("?");
+  const target = `${path}?highlight=${id}`;
+  if (window.location.hash !== target) { navigate(target); return; }
+  const element = document.getElementById(`highlight-${id}`);
+  element?.scrollIntoView?.({ block: "center" });
+  element?.focus({ preventScroll: true });
+  for (const animation of element?.getAnimations?.() ?? []) { animation.currentTime = 0; animation.play(); }
+}
+
 export function PinnedQuote({ pins, emptyHint, className }: {
   readonly pins: WorkPins;
   readonly emptyHint?: string;
   readonly className?: string;
 }) {
   const { quote } = pins;
-  const [pending, setPending] = useState(false);
   // A long quote scrolls inside a box of a few lines, so the page never moves.
   // Only then is it a tab stop, so the keyboard can scroll it too.
   const text = useRef<HTMLQuoteElement>(null);
@@ -100,15 +114,15 @@ export function PinnedQuote({ pins, emptyHint, className }: {
     if (element) setAtEnd(element.scrollTop + element.clientHeight >= element.scrollHeight - 1);
   };
   if (!quote && emptyHint === undefined && !pins.error) return null;
-  const unpin = async () => { setPending(true); await pins.pin(null); setPending(false); };
   const classes = [styles.pull, className].filter(Boolean).join(" ");
+  // The pinned quote is a way to its place in the list, where its own pin unpins it: one way to unpin.
+  const reveal = () => { if (quote && window.getSelection()?.isCollapsed !== false) revealQuote(quote.id); };
   return (
-    <figure className={classes} aria-label="Pinned quote" {...(quote ? {} : { "data-empty": "" })}>
+    <figure className={classes} aria-label="Pinned quote" {...(quote ? { "data-opens": "", onClick: (event: MouseEvent<HTMLElement>) => { if (!(event.target as Element).closest("button")) reveal(); } } : { "data-empty": "" })}>
       {quote ? (
         <>
-          {/* The card itself is named "Pinned quote"; its pin, shown on hover or focus, takes it down. */}
-          <button type="button" className={`ll-icon-button ${styles.unpin}`} aria-label="Unpin" title="Unpin" disabled={pending} onClick={() => void unpin()}>
-            <Pin size={14} aria-hidden="true" />
+          <button type="button" className={`ll-icon-button ${styles.reveal}`} aria-label="Show this quote in the list" title="Show this quote in the list" onClick={reveal}>
+            <ChevronDown size={14} aria-hidden="true" />
           </button>
           <blockquote ref={text} className="font-reader" {...(scrolls ? { "data-scrolls": atEnd ? "end" : "", tabIndex: 0, onScroll } : {})}>{quote.text}</blockquote>        </>
       ) : (

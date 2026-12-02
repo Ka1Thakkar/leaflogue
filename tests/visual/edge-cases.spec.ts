@@ -70,12 +70,12 @@ test("keeps a work's header where it is, however long its pinned quote", async (
   const cover = await page.locator('[class*="heroCover"]').first().boundingBox();
   const card = await pull.boundingBox();
   if (card!.y < cover!.y + cover!.height) expect(card!.height).toBeLessThanOrEqual(cover!.height + 24);
-  // The pin that unpins hides until the card is pointed at or tabbed into.
-  const unpin = pull.getByRole("button", { name: "Unpin" });
+  // The way to the quote in the list hides until the card is pointed at or tabbed into.
+  const reveal = pull.getByRole("button", { name: "Show this quote in the list" });
   await page.mouse.move(0, 0);
-  await expect(unpin).toHaveCSS("opacity", "0");
+  await expect(reveal).toHaveCSS("opacity", "0");
   await pull.hover();
-  await expect(unpin).toHaveCSS("opacity", "1");
+  await expect(reveal).toHaveCSS("opacity", "1");
   const quote = pull.locator("blockquote");
   await expect(quote).toHaveAttribute("tabindex", "0");
   await quote.focus();

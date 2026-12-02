@@ -42,7 +42,7 @@ test("attaches an inert local EPUB and resumes the same edition after restart", 
     await expect(page.locator("#content")).toBeHidden();
     await page.getByRole("button", { name: "Restore split view", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Reader fixture", exact: true }).first()).toBeVisible();
-    await page.getByRole("button", { name: "Collapse context panel", exact: true }).click();
+    await page.getByRole("button", { name: "Close context panel", exact: true }).click();
     await expect(panel).toBeHidden();
     await page.getByRole("button", { name: "Open context panel", exact: true }).click();
     await expect(page.frameLocator('iframe[title="EPUB pages"]').getByRole("article", { name: "A second chapter" })).toBeInViewport();
@@ -50,7 +50,7 @@ test("attaches an inert local EPUB and resumes the same edition after restart", 
     await expect(panel).toBeVisible();
     const bounds = await panel.boundingBox();
     expect(bounds!.width).toBeLessThanOrEqual(600);
-    await expect(page.getByRole("button", { name: "Collapse context panel", exact: true })).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Close context panel", exact: true })).toBeInViewport();
     await session.close();
     session = await launch(profile);
     page = session.page;

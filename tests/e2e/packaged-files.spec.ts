@@ -49,8 +49,8 @@ test("the packaged app imports, backs up, restores, and exports through system f
     await completeLocalSetup(page);
 
     await test.step("import a Kobo database", async () => {
-      await openRail(page, "Library");
-      await page.getByRole("button", { name: "Import", exact: true }).click();
+      // Import lives in the side rail on wide windows.
+      await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Import/u }).click();
       await expect(page.getByRole("heading", { level: 1, name: "Import" })).toBeVisible();
       const dialog = page.locator("main");
       await throughDialog(() => dialog.getByRole("button", { name: /^Choose (file|a different file)$/u }).click(), "Choose reading annotations", kobo, "open");

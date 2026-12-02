@@ -21,7 +21,7 @@ test("defines selected words through the real offline bridge and preserves keybo
   await field.fill("zzzznotaword");
   await field.press("Enter");
   await expect(dialog).toContainText("No entry found");
-  await page.getByRole("button", { name: "Collapse context panel", exact: true }).click();
+  await page.getByRole("button", { name: "Close context panel", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.getByRole("button", { name: "Open context panel", exact: true })).toBeFocused();
 
