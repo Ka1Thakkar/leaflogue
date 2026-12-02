@@ -1947,11 +1947,17 @@ export interface AiTaskDisclosure {
   readonly notes: readonly string[];
 }
 
+/** One turn of a conversation with an AI connection, as sent back for context. */
+export interface AiChatTurn {
+  readonly role: "reader" | "companion";
+  readonly text: string;
+}
+
 export interface AiChatRequest {
   readonly requestId: string;
   readonly choice: AiChoice;
   readonly question: string;
-  readonly history: readonly { readonly role: "reader" | "companion"; readonly text: string }[];
+  readonly history: readonly AiChatTurn[];
 }
 
 export interface ExplainPassageRequest {
@@ -1965,7 +1971,7 @@ export interface ExplainPassageRequest {
    */
   readonly followUp?: {
     readonly question: string;
-    readonly history: readonly { readonly role: "reader" | "companion"; readonly text: string }[];
+    readonly history: readonly AiChatTurn[];
   };
 }
 

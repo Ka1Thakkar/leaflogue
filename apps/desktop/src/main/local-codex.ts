@@ -1,16 +1,11 @@
-import { userInfo } from "node:os";
 import type { LocalCodexRuntime } from "@leaflogue/ai";
-import { locateLocalCli, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
+import { baseCliEnvironment, locateLocalCli, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
 
 /** Reuse the bounded, cancellable CLI process with a Codex-specific wire adapter. */
 export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCliRequest): Promise<string> {
   const command = locateLocalCli("codex", runtime.command);
   if (!command) throw new Error("Codex was not found. Choose its executable in AI connections.");
-  const user = userInfo();
-  const environment: NodeJS.ProcessEnv = { HOME: user.homedir, USER: user.username, LOGNAME: user.username };
-  for (const key of ["PATH", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"]) {
-    if (process.env[key] !== undefined) environment[key] = process.env[key];
-  }
+  const environment = baseCliEnvironment();
   if (runtime.configDirectory) environment.CODEX_HOME = runtime.configDirectory;
   const args = [
     "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--json",

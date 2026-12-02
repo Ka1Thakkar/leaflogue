@@ -1,6 +1,6 @@
 import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
-import { chatRequest, isAiModelId, MAX_COMPANION_HISTORY } from "@leaflogue/ai";
-import type { AiChatRequest, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
+import { isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
+import type { AiChatRequest, AiChatTurn, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
@@ -304,16 +304,22 @@ export function validateAiConnection(value: unknown): AiConnectionInput {
   };
 }
 
+/** Conversation turns sent back for context: only a role and its text, nothing else. */
+export function validateChatHistory(value: unknown): AiChatTurn[] {
+  if (!Array.isArray(value)) throw new Error("AI request is invalid");
+  return value.map((item: unknown) => {
+    if (!plainObject(item) || !onlyKeys(item, ["role", "text"]) || (item.role !== "reader" && item.role !== "companion") || typeof item.text !== "string") throw new Error("AI request is invalid");
+    return { role: item.role, text: item.text };
+  });
+}
+
 export function validateAiChatRequest(value: unknown): AiChatRequest {
   if (!plainObject(value) || !onlyKeys(value, ["requestId", "choice", "question", "history"]) ||
       typeof value.requestId !== "string" || !isUuid(value.requestId) || typeof value.question !== "string" || !Array.isArray(value.history) || value.history.length > MAX_COMPANION_HISTORY) throw new Error("AI request is invalid");
   const choice = validateAiChoice(value.choice);
   if (!choice) throw new Error("Choose an AI connection and model");
-  const history = value.history.map((item: unknown) => {
-    if (!plainObject(item) || !onlyKeys(item, ["role", "text"]) || (item.role !== "reader" && item.role !== "companion") || typeof item.text !== "string") throw new Error("AI request is invalid");
-    return { role: item.role as "reader" | "companion", text: item.text };
-  });
-  chatRequest(value.question, history);
+  const history = validateChatHistory(value.history);
+  validateCompanionInput({ prompt: value.question, history });
   return { requestId: value.requestId, choice, question: value.question, history };
 }
 

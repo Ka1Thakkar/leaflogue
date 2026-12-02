@@ -1,19 +1,25 @@
 import { aiModelName, aiProviderName } from "@leaflogue/ai";
-import type { AiChoice, AiConnectionSummary } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, AiConnectionSummary } from "@leaflogue/contracts";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { ProviderIcon } from "./ProviderIcon";
 import styles from "./ai-choice-picker.module.css";
 
 /** How a connection reads in a list: its name, and its provider when the name does not already say it. */
+/** Make a connection and model the library's AI choice: the model is kept on the connection, then the connection is selected. */
+export async function saveAiChoice(connection: AiConnectionSummary, model: string, enabled: boolean): Promise<AiConfigurationSummary> {
+  if (model !== connection.selectedModel) await window.leaflogue.ai.saveConnection({ id: connection.id, provider: connection.provider, label: connection.label, model });
+  return window.leaflogue.ai.save({ enabled, selectedConnection: connection.id });
+}
+
 export function aiConnectionName(connection: Pick<AiConnectionSummary, "label" | "provider">): string {
   const provider = aiProviderName(connection.provider);
   return connection.label === provider ? provider : `${connection.label} · ${provider}`;
 }
 
 /**
- * Which connection and model to use: the sidebar's per-conversation switch and
- * Settings' default share it. The sidebar leaves out connections without a key;
- * Settings lists them all, since a key can be added after choosing.
+ * Which connection and model answer: the Assistant composer and Settings share
+ * it. The composer leaves out connections without a key; Settings lists them
+ * all, since a key can be added after choosing.
  */
 export function AiChoicePicker({ connections, value, onChange, disabled, compact = false, label = "Answer with", usableOnly = true, connectionProps }: {
   readonly connections: readonly AiConnectionSummary[];

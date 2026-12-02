@@ -39,7 +39,6 @@ export interface DashboardState {
   readonly importWidgets: () => Promise<void>;
 }
 
-const message = (error: unknown, fallback: string) => ipcErrorMessage(error, fallback);
 
 /** The layout for one page, and the editing session while the reader customises it. */
 export function useDashboard(id: DashboardPage): DashboardState {
@@ -117,7 +116,7 @@ export function useDashboard(id: DashboardPage): DashboardState {
         const bySlot = apply(await window.leaflogue.widgets.save(widget));
         if (isNew) setDraft((current) => add(current ?? saved ?? DEFAULT_LAYOUTS[id], customWidgetSlot(widget.id), bySlot));
       } catch (failure) {
-        throw new Error(message(failure, "The widget could not be saved."), { cause: failure });
+        throw new Error(ipcErrorMessage(failure, "The widget could not be saved."), { cause: failure });
       }
     },
     deleteWidget: async (widgetId) => {
@@ -125,7 +124,7 @@ export function useDashboard(id: DashboardPage): DashboardState {
       try {
         apply(await window.leaflogue.widgets.delete(widgetId));
       } catch (failure) {
-        setError(message(failure, "The widget could not be deleted."));
+        setError(ipcErrorMessage(failure, "The widget could not be deleted."));
       }
     },
     exportWidget: async (widgetId) => {
@@ -135,7 +134,7 @@ export function useDashboard(id: DashboardPage): DashboardState {
         const receipt = await window.leaflogue.widgets.export(widgetId);
         if (receipt) setNotice(`Saved “${receipt.title}” as ${receipt.fileName}. Share the file, and anyone can import it.`);
       } catch (failure) {
-        setError(message(failure, "The widget could not be exported."));
+        setError(ipcErrorMessage(failure, "The widget could not be exported."));
       }
     },
     importWidgets: async () => {
@@ -149,7 +148,7 @@ export function useDashboard(id: DashboardPage): DashboardState {
         const unchanged = receipt.unchanged === 0 ? "" : `${receipt.unchanged === 1 ? "One widget was" : `${receipt.unchanged} widgets were`} already here.`;
         setNotice([added, unchanged].filter(Boolean).join(" "));
       } catch (failure) {
-        setError(`Nothing was imported. ${message(failure, "Those files are not Leaflogue widgets.")}`);
+        setError(`Nothing was imported. ${ipcErrorMessage(failure, "Those files are not Leaflogue widgets.")}`);
       }
     },
   };

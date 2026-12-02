@@ -13,6 +13,7 @@ export function readerPopoverPosition(anchor: PopoverAnchor, size: { width: numb
 
 /** Measure actual content, including expanded notes, instead of assuming a fixed height. */
 export function useReaderPopover(panel: RefObject<HTMLDivElement | null>, frame: RefObject<HTMLIFrameElement | null>, anchor: PopoverAnchor | undefined) {
+  // Set up once per anchor, not on every reader render: the observer and listeners re-place it when sizes change.
   useLayoutEffect(() => {
     const element = panel.current;
     if (!element || !anchor) return;
@@ -33,5 +34,5 @@ export function useReaderPopover(panel: RefObject<HTMLDivElement | null>, frame:
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => { observer.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
-  });
+  }, [panel, frame, anchor]);
 }

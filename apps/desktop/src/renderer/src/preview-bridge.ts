@@ -1,6 +1,6 @@
 import { CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
-import { aiProviderName } from "@leaflogue/ai";
+import { aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
 import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work, WorkMedium } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
@@ -655,7 +655,7 @@ export function installPreviewBridge(): void {
             providerId: connection.provider,
             providerName: aiProviderName(connection.provider),
             model: choice?.model ?? connection.selectedModel,
-            trainsOnFreeTier: connection.provider === "gemini",
+            trainsOnFreeTier: aiTrainsOnFreeTier(connection.provider),
             consented: connection.consented,
             bookTitle: previewBook.title,
             authors: previewBook.authors,
@@ -683,7 +683,7 @@ export function installPreviewBridge(): void {
           const option = previewAiConfig.providers.find(({ id }) => id === input.provider)!;
           const existing = previewAiConfig.connections.find(({ id }) => id === connectionId);
           const saved: AiConnectionSummary = {
-            ...(existing ?? previewConnection({ id: connectionId, provider: input.provider, models: option.models, defaultModel: option.defaultModel, selectedModel: input.model, capabilities: ["chat"], credential: input.provider === "claude-local" ? "local" : "missing", consented: false })),
+            ...(existing ?? previewConnection({ id: connectionId, provider: input.provider, models: option.models, defaultModel: option.defaultModel, selectedModel: input.model, capabilities: ["chat"], credential: isLocalAiProvider(input.provider) ? "local" : "missing", consented: false })),
             label: input.label,
             selectedModel: input.model,
             ...(input.apiKey ? { credential: "saved" as const } : input.clearSavedApiKey ? { credential: "missing" as const } : {}),

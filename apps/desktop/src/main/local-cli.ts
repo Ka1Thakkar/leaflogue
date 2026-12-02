@@ -24,6 +24,17 @@ interface ProcessOutput {
  * CLAUDE.md or settings come along), with a trimmed environment, bounded
  * output, a time limit and cancellation.
  */
+/** Variables a CLI may see: the user's identity and locale, paths and temp folders; never keys or tokens from Leaflogue's own environment. */
+const PASSED_THROUGH = ["PATH", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"] as const;
+
+/** The trimmed environment every local CLI adapter starts from; adapters add only what they need. */
+export function baseCliEnvironment(): NodeJS.ProcessEnv {
+  const user = userInfo();
+  const environment: NodeJS.ProcessEnv = { HOME: user.homedir, USER: user.username, LOGNAME: user.username };
+  for (const key of PASSED_THROUGH) if (process.env[key] !== undefined) environment[key] = process.env[key];
+  return environment;
+}
+
 export function runLocalCliProcess(command: string, args: readonly string[], options: { readonly input?: string; readonly signal?: AbortSignal; readonly timeoutMs: number; readonly providerName: string; readonly environment: NodeJS.ProcessEnv }): Promise<ProcessOutput> {
   if (options.signal?.aborted) return Promise.reject(new Error("The AI request was cancelled"));
   const workingDirectory = mkdtempSync(join(tmpdir(), "leaflogue-ai-"));

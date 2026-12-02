@@ -1,6 +1,6 @@
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
-import { aiProviderName, aiTrainsOnFreeTier, chatRequest, isCustomAgentRuntime, isLocalCodexRuntime, isLocalClaudeRuntime, LOCAL_CLAUDE_PROVIDER_ID, type AiRuntime, type AiTextRequest, type AiTextResponse } from "@leaflogue/ai";
+import { aiProviderName, aiTrainsOnFreeTier, chatRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isCustomAgentRuntime, isLocalClaudeRuntime, isLocalCodexRuntime, LOCAL_CLAUDE_PROVIDER_ID, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
@@ -216,13 +216,11 @@ import {
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
-import { explainPassageDisclosure, explainPassageRequest, generateAiText, type CompanionInput, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, parseCompanionAnswer, validateCompanionInput, parseExplanation } from "@leaflogue/ai";
-import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
 import { AiDisclosureLedger } from "./ai-disclosures";
-import type { ExplainPassageDisclosure } from "@leaflogue/ai";
 import { createDesktopSyncService } from "./desktop-sync-service";
 import { createSyncStatusTracker } from "./sync-status";
 import { rendererContentPolicyForRequest, validateDevelopmentRendererUrl } from "./content-policy";
@@ -1991,7 +1989,6 @@ function describeAi(): AiConfigurationSummary {
   return summarizeAiConfig({ defaultConfigPath: remoteConfigPath() });
 }
 
-/** Providers whose free tier may use what is sent to improve their products. */
 const MAX_ACTIVE_AI_REQUESTS = 4;
 const aiRequests = new Map<string, AbortController>();
 const aiDisclosures = new AiDisclosureLedger<ExplainPassageDisclosure>();
@@ -2007,21 +2004,15 @@ interface ExplainTarget {
  * provider over HTTPS, or a signed-in Claude Code or Codex subscription CLI.
  */
 async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
-  if (isCustomAgentRuntime(provider)) {
-    return { provider: provider.id, model: provider.model, text: await runCustomAgent(provider, { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) }) };
-  }
-  if (isLocalCodexRuntime(provider)) {
-    const text = await runLocalCodex(provider, { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) });
-    return { provider: provider.id, model: provider.model, text };
-  }
-  if (!isLocalClaudeRuntime(provider)) return generateAiText(provider, request);
+  if (!isCustomAgentRuntime(provider) && !isLocalCodexRuntime(provider) && !isLocalClaudeRuntime(provider)) return generateAiText(provider, request);
+  // Every program on this computer gets the same request: instructions, prompt, and a way to stop.
+  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) };
+  const answered = (text: string) => ({ provider: provider.id, model: provider.model, text });
+  if (isCustomAgentRuntime(provider)) return answered(await runCustomAgent(provider, local));
+  if (isLocalCodexRuntime(provider)) return answered(await runLocalCodex(provider, local));
   const command = locateLocalClaude(provider.command);
   if (!command) throw new Error("Claude Code was not found on this computer. Install it or choose where it is in Settings.");
-  const text = await runLocalClaude(
-    { command, model: provider.model, ...(provider.configDirectory ? { configDirectory: provider.configDirectory } : {}) },
-    { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) },
-  );
-  return { provider: provider.id, model: provider.model, text };
+  return answered(await runLocalClaude({ command, model: provider.model, ...(provider.configDirectory ? { configDirectory: provider.configDirectory } : {}) }, local));
 }
 
 function validateExplainTarget(bookId: unknown, highlightId: unknown, includeNotes: unknown): ExplainTarget {
@@ -2045,14 +2036,7 @@ function validateExplainRequest(value: unknown): ExplainPassageRequest {
       typeof followUp.question !== "string" || !Array.isArray(followUp.history)) {
     throw new Error("AI request is invalid");
   }
-  const history = followUp.history.map((entry: unknown) => {
-    const message = annotationRecord(entry);
-    if (Object.keys(message).some((key) => !["role", "text"].includes(key)) ||
-        (message.role !== "reader" && message.role !== "companion") || typeof message.text !== "string") {
-      throw new Error("AI request is invalid");
-    }
-    return { role: message.role, text: message.text } as const;
-  });
+  const history = validateChatHistory(followUp.history);
   validateCompanionInput({ prompt: followUp.question, history });
   return { requestId: input.requestId, disclosureId: input.disclosureId, followUp: { question: followUp.question, history } };
 }

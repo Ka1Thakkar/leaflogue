@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { userInfo } from "node:os";
 import { join, isAbsolute } from "node:path";
-import { aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
+import { aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
 import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSaved, AiConnectionSummary, AiProviderOption, AiSettingsInput } from "@leaflogue/contracts";
 import { activeConfigPath, ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, type ConfigFile } from "./config-file";
 
@@ -224,7 +224,7 @@ function readAiDocument(path: string, platform: NodeJS.Platform): { document: Co
 // --- summarizing -------------------------------------------------------------
 
 function credential(connection: Connection, environment: NodeJS.ProcessEnv): AiConnectionSummary["credential"] {
-  if (connection.provider === CUSTOM_AGENT_PROVIDER_ID || connection.provider === LOCAL_CLAUDE_PROVIDER_ID || connection.provider === LOCAL_CODEX_PROVIDER_ID) return "local";
+  if (isLocalAiProvider(connection.provider)) return "local";
   if (connection.apiKey) return "saved";
   return connection.apiKeyEnv && environment[connection.apiKeyEnv]?.trim() ? "environment" : "missing";
 }
@@ -317,7 +317,7 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
     if (!(input.models ?? template.models).includes(input.model)) throw new Error("Selected AI model is unavailable");
     connectionId = input.id ?? newConnectionId(input.provider);
     const custom = input.provider === CUSTOM_AGENT_PROVIDER_ID;
-    const local = custom || input.provider === LOCAL_CLAUDE_PROVIDER_ID || input.provider === LOCAL_CODEX_PROVIDER_ID;
+    const local = isLocalAiProvider(input.provider);
     if (local && (input.apiKey !== undefined || input.clearSavedApiKey)) throw new Error(`${aiProviderName(input.provider)} does not use an API key`);
     if (input.provider !== LOCAL_CLAUDE_PROVIDER_ID && (input.claudeCommand !== undefined || input.claudeConfigDirectory !== undefined)) throw new Error("Only Claude subscription has a location");
     if (input.provider !== LOCAL_CODEX_PROVIDER_ID && (input.codexCommand !== undefined || input.codexConfigDirectory !== undefined)) throw new Error("Only Codex subscription has a Codex location");

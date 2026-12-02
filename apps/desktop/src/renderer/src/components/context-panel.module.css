@@ -9,11 +9,9 @@
 .contextTitle[aria-hidden="true"] { position: absolute; visibility: hidden; pointer-events: none; }
 .body { flex: 1; overflow: auto; padding: 20px; min-height: 0; }
 .body[hidden] { display: none; }
-.title { font: 600 18px var(--ui-font); margin: 0 0 16px; overflow-wrap: anywhere; }
 .empty { display: grid; justify-items: start; gap: 12px; padding-block: 24px; color: var(--ui-dim); line-height: 1.6; }
 .empty h2 { color: var(--ui-text); font: 600 19px var(--ui-font); margin: 0; }
 .empty p { margin: 0; }
-.quote { font: 17px/1.6 var(--ui-font-reading); border-left: 2px solid var(--ui-line-strong); margin: 12px 0 24px; padding-left: 12px; max-height: 12rem; overflow: auto; }
 .resize { position: absolute; inset: 0 auto 0 -4px; width: 8px; cursor: col-resize; touch-action: none; z-index: 2; }
 .resize:hover, .resize:focus-visible { background: var(--ui-accent-wash); }
 .panel[data-expanded="true"] { flex: 1; width: auto; }

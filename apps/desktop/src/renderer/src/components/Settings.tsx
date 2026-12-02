@@ -1,6 +1,6 @@
-import { aiModelName, aiProviderName as providerName, aiTrainsOnFreeTier, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID } from "@leaflogue/ai";
+import { aiModelName, aiProviderName as providerName, aiTrainsOnFreeTier, CUSTOM_AGENT_PROVIDER_ID, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
-import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
+import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -569,17 +569,12 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
       message: `${providerName(chosen.provider)} may use free-tier prompts and responses to improve its products, and free-tier requests are rate limited.`,
       confirmLabel: `Continue with ${providerName(chosen.provider)}`,
     })) return;
-    await run(async () => {
-      if (!desktop && choice.model !== chosen.selectedModel) {
-        await window.leaflogue.ai.saveConnection({ id: chosen.id, provider: chosen.provider, label: chosen.label, model: choice.model });
-      }
-      return window.leaflogue.ai.save({ enabled, selectedConnection: chosen.id });
-    }, "AI preferences saved.");
+    await run(() => saveAiChoice(chosen, choice.model, enabled), "AI preferences saved.");
   }
 
   async function saveDraft(next: ConnectionDraft): Promise<void> {
     const custom = next.provider === CUSTOM_AGENT_PROVIDER_ID;
-    const local = custom || next.provider === LOCAL_CLAUDE_PROVIDER_ID || next.provider === LOCAL_CODEX_PROVIDER_ID;
+    const local = isLocalAiProvider(next.provider);
     const models = next.models.split(/\r?\n/u).map(model => model.trim()).filter(Boolean);
     const saved = await run(async () => (await window.leaflogue.ai.saveConnection({
       ...(next.id ? { id: next.id } : {}),
@@ -685,15 +680,20 @@ function ConnectionForm({ draft, providers, credential, desktop, pending, onChan
   const option = providers.find(({ id }) => id === draft.provider);
   const codex = draft.provider === LOCAL_CODEX_PROVIDER_ID;
   const custom = draft.provider === CUSTOM_AGENT_PROVIDER_ID;
-  const local = custom || draft.provider === LOCAL_CLAUDE_PROVIDER_ID || codex;
+  const local = isLocalAiProvider(draft.provider);
   const update = (change: Partial<ConnectionDraft>) => onChange({ ...draft, ...change });
+  // What the form still needs before it can be saved. On the desktop API providers and custom agents list
+  // their own models; subscriptions pick one of Leaflogue's. The web server only ever picks a model.
+  const incomplete = desktop
+    ? ((!local || custom) && !draft.models.trim()) || !draft.label.trim() || (custom && !draft.agentCommand.trim()) || (local && !custom && !draft.model)
+    : !draft.model;
   return (
     <form className={styles.form} aria-label={draft.id ? "Edit AI connection" : "Add AI connection"} onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
       <div className={styles.fields}>
         {!draft.id && <label className="ll-label">Provider<Select className="ll-field" aria-label="Connection provider" value={draft.provider} onValueChange={(provider) => {
           const next = providers.find(({ id }) => id === provider);
           update({ provider, model: next?.defaultModel ?? "", models: next?.models.join("\n") ?? "", endpoint: "", agentCommand: "", agentArgs: "", apiKey: "", claudeCommand: "", claudeConfigDirectory: "", codexCommand: "", codexConfigDirectory: "" });
-        }}>{providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}{![LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, CUSTOM_AGENT_PROVIDER_ID].includes(item.id) ? " · API key" : ""}</SelectItem>)}</Select></label>}
+        }}>{providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}{isLocalAiProvider(item.id) ? "" : " · API key"}</SelectItem>)}</Select></label>}
         {desktop && <label className="ll-label">Name<input className="ll-field" aria-label="Connection name" value={draft.label} maxLength={60} placeholder={local ? "Personal, Work…" : providerName(draft.provider)} onChange={(event) => update({ label: event.target.value })} /></label>}
         {!desktop && <label className="ll-label">Model<Select className="ll-field" aria-label="Connection model" value={draft.model} onValueChange={(model) => update({ model })}>{option?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>}
         {desktop && !local && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(credential)})</span><input className="ll-field" aria-label="AI API key" type="password" value={draft.apiKey} autoComplete="off" spellCheck={false}
@@ -714,7 +714,7 @@ function ConnectionForm({ draft, providers, credential, desktop, pending, onChan
       <div className={styles.formActions}>
         {desktop && !local && credential === "saved" && <label className={styles.checkRow}><input type="checkbox" checked={draft.clearSavedApiKey} disabled={Boolean(draft.apiKey)} onChange={(event) => update({ clearSavedApiKey: event.target.checked })} />Remove saved key</label>}
         <button type="button" className="ll-button-secondary" onClick={onCancel}>Cancel</button>
-        <button className="ll-button" disabled={pending || ((!desktop || (local && !custom)) && !draft.model) || (desktop && ((!local || custom) && !draft.models.trim() || !draft.label.trim() || custom && !draft.agentCommand.trim()))}>Save connection</button>
+        <button className="ll-button" disabled={pending || incomplete}>Save connection</button>
       </div>
     </form>
   );

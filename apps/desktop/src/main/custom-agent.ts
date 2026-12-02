@@ -1,6 +1,5 @@
-import { userInfo } from "node:os";
 import type { CustomAgentRuntime } from "@leaflogue/ai";
-import { runLocalCliProcess, type LocalCliRequest } from "./local-cli";
+import { baseCliEnvironment, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
 
 /**
  * Explicit adapter protocol for user-owned programs. A wrapper reads one JSON
@@ -10,11 +9,7 @@ import { runLocalCliProcess, type LocalCliRequest } from "./local-cli";
  * Leaflogue cannot control tools that an arbitrary executable may enable.
  */
 export async function runCustomAgent(runtime: CustomAgentRuntime, request: LocalCliRequest): Promise<string> {
-  const user = userInfo();
-  const environment: NodeJS.ProcessEnv = { HOME: user.homedir, USER: user.username, LOGNAME: user.username };
-  for (const key of ["PATH", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"]) {
-    if (process.env[key] !== undefined) environment[key] = process.env[key];
-  }
+  const environment = baseCliEnvironment();
   const { stdout, exitCode } = await runLocalCliProcess(runtime.command, runtime.args, {
     input: JSON.stringify({ version: 1, system: request.system, prompt: request.prompt, model: runtime.model }),
     environment, providerName: "Custom local agent", timeoutMs: request.timeoutMs ?? 120_000,

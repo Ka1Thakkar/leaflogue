@@ -18,9 +18,10 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
   const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
   const connection = summary?.connections.find((item) => item.id === choice?.connectionId);
   const consented = Boolean(connection && (connection.consented || accepted.has(connection.id)));
-  const ready = Boolean(desktop && summary?.enabled && connection && choice && consented);
+  const ready = Boolean(summary?.enabled && consented);
   const session = useChatSession(async (question, history, requestId) => {
-    const answer = await window.leaflogue.ai.chat({ requestId, choice: choice!, question, history: history.map(({ role, text }) => ({ role, text })) });
+    if (!choice) throw new Error("Choose who answers first.");
+    const answer = await window.leaflogue.ai.chat({ requestId, choice, question, history: history.map(({ role, text }) => ({ role, text })) });
     return { text: answer.explanation, saveable: false };
   });
 

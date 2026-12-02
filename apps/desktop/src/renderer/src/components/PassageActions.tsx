@@ -134,15 +134,16 @@ const OPENING_QUESTION = "Explain this passage.";
  * connection is that connection's first use, where the reader sees exactly
  * what leaves this computer and accepts its terms.
  */
-export function ExplainPassage({ highlight, choice, onChoiceChange }: {
+export function ExplainPassage({ highlight, connections, choice, onChoiceChange }: {
   readonly highlight: HighlightListEntry;
+  /** The connections the panel already holds, for switching who answers. */
+  readonly connections: readonly AiConnectionSummary[];
   readonly choice?: AiChoice;
   readonly onChoiceChange: (choice: AiChoice) => void;
 }) {
   const { reload, readOnly } = useContext(PassageContext);
   // The desktop can switch connection and model for this conversation; the web server answers with one.
   const desktop = useDesktop();
-  const [connections, setConnections] = useState<readonly AiConnectionSummary[]>([]);
   const [disclosure, setDisclosure] = useState<AiTaskDisclosure | null>();
   const started = useRef(false);
   // The send reads the latest disclosure, including one accepted a moment ago in the same click.
@@ -165,11 +166,6 @@ export function ExplainPassage({ highlight, choice, onChoiceChange }: {
     });
     return { text: answer.explanation, saveable: answer.saveable !== false };
   });
-
-  useEffect(() => {
-    if (!desktop) return;
-    void window.leaflogue.ai.describe().then((summary) => setConnections(summary.connections), () => undefined);
-  }, [desktop]);
 
   useEffect(() => {
     let active = true;

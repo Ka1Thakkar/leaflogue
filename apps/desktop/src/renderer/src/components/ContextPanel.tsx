@@ -1,5 +1,6 @@
 import { AssistantChat } from "./AssistantChat";
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { saveAiChoice } from "./AiChoicePicker";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
@@ -76,7 +77,6 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
     // A film, show, album, song or game has no book to read, so the panel opens on its assistant.
-    // A film, show, album, song or game has no book to read, so the panel opens on its assistant.
     toggle: () => { if (!open && !book && route.name === "work") setTab("assistant"); setOpen((value) => !value); setExpanded(false); },
     close: () => { setOpen(false); setExpanded(false); },
   }}>{children}</ContextWorkspace.Provider>;
@@ -125,18 +125,17 @@ export function ContextPanel() {
     refresh();
     window.addEventListener("leaflogue:ai-saved", refresh);
     return () => { active = false; window.removeEventListener("leaflogue:ai-saved", refresh); };
-  }, [context?.open, context?.tab]);
+  }, [context?.open]);
   // The conversation answers with the library's AI choice; switching it here changes it everywhere.
   const current = ai && usableAiConnection(ai);
-  const choice: AiChoice | undefined = current && { connectionId: current.id, model: current.selectedModel };
+  // Stable while the choice is: Explain re-reads its disclosure only when the connection or model really changes.
+  const connectionId = current?.id;
+  const model = current?.selectedModel;
+  const choice = useMemo<AiChoice | undefined>(() => connectionId && model !== undefined ? { connectionId, model } : undefined, [connectionId, model]);
   const setChoice = (next: AiChoice) => {
     const connection = ai?.connections.find(({ id }) => id === next.connectionId);
     if (!ai || !connection) return;
-    void (async () => {
-      if (next.model !== connection.selectedModel) await window.leaflogue.ai.saveConnection({ id: connection.id, provider: connection.provider, label: connection.label, model: next.model });
-      await window.leaflogue.ai.save({ enabled: ai.enabled, selectedConnection: connection.id });
-      window.dispatchEvent(new Event("leaflogue:ai-saved"));
-    })().catch(() => undefined);
+    void saveAiChoice(connection, next.model, ai.enabled).then(() => window.dispatchEvent(new Event("leaflogue:ai-saved")), () => undefined);
   };
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -198,7 +197,7 @@ export function ContextPanel() {
     </section>
     <section role="tabpanel" id="context-assistant" aria-labelledby="context-assistant-tab" data-context-view="assistant" hidden={tab !== "assistant"} className={styles.body}>
       {passage ? <PassageContext.Provider value={{ tags: [], reload: passage.reload, readOnly: passage.readOnly, aiEnabled: true }}>
-        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} choice={choice} onChoiceChange={setChoice} />
+        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} connections={ai?.connections ?? []} choice={choice} onChoiceChange={setChoice} />
       </PassageContext.Provider> : <AssistantChat key={context.chatId} summary={ai} choice={choice} onChoice={setChoice} />}
     </section>
     <section role="tabpanel" id="context-dictionary" aria-labelledby="context-dictionary-tab" data-context-view="dictionary" hidden={tab !== "dictionary"} className={styles.body}>

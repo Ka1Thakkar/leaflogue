@@ -57,15 +57,15 @@ export const AI_PROVIDER_NAMES: Readonly<Record<AiProviderId, string>> = {
   xai: "xAI", deepseek: "DeepSeek", "openai-compatible": "OpenAI-compatible",
 };
 
+/** Providers whose free tier may use what is sent to improve their products; readers are told before sending. */
+const FREE_TIER_TRAINING: ReadonlySet<string> = new Set(["gemini"]);
+export function aiTrainsOnFreeTier(provider: string): boolean { return FREE_TIER_TRAINING.has(provider); }
+
 /**
  * The reader's own signed-in Claude Code on this computer, desktop only. It is
  * not an API provider: no key, no endpoint, and servers never offer it. Its
  * models are Claude Code's aliases; "default" leaves the choice to Claude Code.
  */
-/** Providers whose free tier may use what is sent to improve their products; readers are told before sending. */
-const FREE_TIER_TRAINING: ReadonlySet<string> = new Set(["gemini"]);
-export function aiTrainsOnFreeTier(provider: string): boolean { return FREE_TIER_TRAINING.has(provider); }
-
 export const LOCAL_CLAUDE_PROVIDER_ID = "claude-local";
 export const LOCAL_CLAUDE_MODELS: readonly string[] = Object.freeze(["default", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5-20251001", "sonnet", "opus", "haiku"]);
 export const LOCAL_CLAUDE_NAME = "Claude subscription";
@@ -96,6 +96,10 @@ export interface CustomAgentRuntime {
   readonly args: readonly string[];
 }
 export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime | LocalCodexRuntime | CustomAgentRuntime;
+/** A connection that runs a program on this computer (a subscription CLI or the reader's own agent) instead of an API key. */
+export function isLocalAiProvider(provider: string): boolean {
+  return provider === LOCAL_CLAUDE_PROVIDER_ID || provider === LOCAL_CODEX_PROVIDER_ID || provider === CUSTOM_AGENT_PROVIDER_ID;
+}
 export function isCustomAgentRuntime(runtime: AiRuntime): runtime is CustomAgentRuntime { return runtime.id === CUSTOM_AGENT_PROVIDER_ID; }
 export function isLocalCodexRuntime(runtime: AiRuntime): runtime is LocalCodexRuntime {
   return runtime.id === LOCAL_CODEX_PROVIDER_ID;

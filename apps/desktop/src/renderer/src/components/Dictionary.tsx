@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { BookOpen } from "./icons";
 import { useCommands } from "../palette/commands";
 import { useContextWorkspace } from "./ContextPanel";
+import { isDictionaryWord } from "./DictionaryPanel";
 import styles from "./dictionary.module.css";
 
 /** Local dictionary shared by every reading surface in the desktop renderer. */
@@ -17,7 +18,7 @@ export function Dictionary() {
       if (!(event.target instanceof Element) || event.target.closest('input, textarea, [contenteditable="true"], dialog, [data-dictionary-control]')) return;
       const selected = window.getSelection();
       const word = selected?.toString().trim() ?? "";
-      if (!selected?.rangeCount || !/^[\p{L}][\p{L}\p{M}'’-]{0,59}$/u.test(word) || !event.target.closest("#content, [data-reading-context]")) { setSelection(undefined); return; }
+      if (!selected?.rangeCount || !isDictionaryWord(word) || !event.target.closest("#content, [data-reading-context]")) { setSelection(undefined); return; }
       const rect = selected.getRangeAt(0).getBoundingClientRect();
       setSelection({ word, left: Math.max(8, Math.min(rect.left, innerWidth - 190)), top: Math.max(8, Math.min(rect.bottom + 8, innerHeight - 48)) });
     };
@@ -35,7 +36,7 @@ export function Dictionary() {
   useEffect(() => {
     const define = (event: Event) => {
       const word: unknown = (event as CustomEvent<unknown>).detail;
-      if (typeof word !== "string" || !/^[\p{L}][\p{L}\p{M}'’-]{0,59}$/u.test(word)) return;
+      if (typeof word !== "string" || !isDictionaryWord(word)) return;
       show(word);
     };
     window.addEventListener("leaflogue:reader-define", define);
