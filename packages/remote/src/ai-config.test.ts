@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -154,6 +154,17 @@ describe("desktop AI connections", () => {
     withConfig({ version: 1, ai: { enabled: false, providers: { "openai-compatible": { apiKey: "k", endpoint: "https://llm.example/v1", defaultModel: "@cf/meta/llama-3-8b-instruct", models: ["@cf/meta/llama-3-8b-instruct"] } } } }, (path) => {
       expect(summary(path).connections.find(({ provider }) => provider === "openai-compatible")?.models).toEqual(["@cf/meta/llama-3-8b-instruct"]);
       expect(() => saveAiConnection(path, { provider: "openai", label: "New", model: "@bad", models: ["@bad"], apiKey: "k" }, {})).toThrow("AI provider models are invalid");
+    });
+  });
+
+  it("reads the settings again when the file changes outside Leaflogue, and refuses it once loosened", () => {
+    withConfig({ version: 1, ai: { enabled: true } }, (path) => {
+      expect(summary(path).enabled).toBe(true);
+      writeFileSync(path, JSON.stringify({ version: 1, ai: { enabled: false } }), { mode: 0o600 });
+      utimesSync(path, new Date(), new Date(Date.now() + 5_000));
+      expect(summary(path).enabled).toBe(false);
+      chmodSync(path, 0o644);
+      expect(() => summary(path)).toThrow("permissions");
     });
   });
 

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { userInfo } from "node:os";
+import { statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
 import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSaved, AiConnectionSummary, AiProviderOption, AiSettingsInput } from "@leaflogue/contracts";
@@ -221,6 +222,29 @@ function readAiDocument(path: string, platform: NodeJS.Platform): { document: Co
   return { document, ai: parseAiDocument(document.ai) };
 }
 
+/**
+ * The parsed AI settings for reads, re-read only when the file changes. Every
+ * AI request and the sidebar ask for them, while the file changes rarely. The
+ * key covers what readConfigDocument checks (file identity, size, time, mode,
+ * owner), so a swapped or loosened file is read, and refused, again. Writes
+ * always read fresh and drop the cache.
+ */
+let cached: { readonly key: string; readonly ai: AiDocument } | undefined;
+function readAiSettings(path: string, platform: NodeJS.Platform): AiDocument {
+  let key: string;
+  try {
+    const info = statSync(path);
+    key = [path, platform, info.dev, info.ino, info.size, info.mtimeMs, info.mode, info.uid].join(":");
+  } catch {
+    cached = undefined;
+    return readAiDocument(path, platform).ai;
+  }
+  if (cached?.key === key) return cached.ai;
+  const ai = readAiDocument(path, platform).ai;
+  cached = { key, ai };
+  return ai;
+}
+
 // --- summarizing -------------------------------------------------------------
 
 function credential(connection: Connection, environment: NodeJS.ProcessEnv): AiConnectionSummary["credential"] {
@@ -264,8 +288,7 @@ function summarize(ai: AiDocument, environment: NodeJS.ProcessEnv): AiConfigurat
 
 export function summarizeAiConfig(options: ConfigLocation): AiConfigurationSummary {
   const environment = options.environment ?? process.env;
-  const { ai } = readAiDocument(activeConfigPath(options.defaultConfigPath, environment), options.platform ?? process.platform);
-  return summarize(ai, environment);
+  return summarize(readAiSettings(activeConfigPath(options.defaultConfigPath, environment), options.platform ?? process.platform), environment);
 }
 
 // --- writing -------------------------------------------------------------------
@@ -281,6 +304,7 @@ function update(
   environment: NodeJS.ProcessEnv,
   change: (ai: AiDocument) => { readonly enabled?: boolean; readonly selectedConnection?: string | null; readonly raw: Record<string, RawConnection> },
 ): AiConfigurationSummary {
+  cached = undefined;
   const { document, ai } = readAiDocument(path, process.platform);
   const next = change(ai);
   const selected = next.selectedConnection === undefined ? ai.selectedConnection : next.selectedConnection ?? undefined;
@@ -292,6 +316,7 @@ function update(
   };
   const parsed = parseAiDocument(stored);
   writeConfigDocument(path, { ...document, version: 1, ai: stored });
+  cached = undefined;
   return summarize(parsed, environment);
 }
 
@@ -390,9 +415,7 @@ export function acceptAiConnectionTerms(path: string, connectionId: string, envi
  */
 export function loadAiRuntime(options: ConfigLocation, choice?: AiChoice): AiRuntime {
   const environment = options.environment ?? process.env;
-  const document = readConfigDocument(activeConfigPath(options.defaultConfigPath, environment), options.platform ?? process.platform);
-  if (!document?.ai) throw new Error("AI is not configured");
-  const ai = parseAiDocument(document.ai);
+  const ai = readAiSettings(activeConfigPath(options.defaultConfigPath, environment), options.platform ?? process.platform);
   if (!ai.enabled) throw new Error("AI features are disabled");
   const connectionId = choice?.connectionId ?? ai.selectedConnection;
   if (!connectionId) throw new Error("An AI connection has not been selected");
