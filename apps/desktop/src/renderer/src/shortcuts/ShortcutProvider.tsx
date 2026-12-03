@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ariaKeyShortcut, chordFromKeyPress, formatChord, resolveShortcuts, SHORTCUTS, shortcutDefinition, shortcutOverridesFrom,
   type ShortcutBindings, type ShortcutId,
@@ -61,11 +61,12 @@ export function shortcutForEvent(event: KeyboardEvent, bindings: ShortcutBinding
 export function ShortcutProvider({ children }: { readonly children: ReactNode }) {
   const mac = isMac();
   const customisable = Boolean(window.leaflogue?.system.describeShortcuts && window.leaflogue.system.saveShortcuts);
-  const [bindings, setBindings] = useState<ShortcutBindings>(() => resolveShortcuts());
+  const [bindings, setShown] = useState<ShortcutBindings>(() => resolveShortcuts());
   const registrations = useRef<Registration[]>([]);
   const counter = useRef(0);
+  // The dispatcher reads this, so new keys work from the moment they are shown.
   const latestBindings = useRef(bindings);
-  useEffect(() => { latestBindings.current = bindings; }, [bindings]);
+  const setBindings = useCallback((next: ShortcutBindings) => { latestBindings.current = next; setShown(next); }, []);
 
   useEffect(() => {
     const describe = window.leaflogue?.system.describeShortcuts;
@@ -74,7 +75,7 @@ export function ShortcutProvider({ children }: { readonly children: ReactNode })
     // Unreadable keys leave the defaults in place.
     describe().then((overrides) => { if (active) setBindings(resolveShortcuts(overrides)); }, () => undefined);
     return () => { active = false; };
-  }, []);
+  }, [setBindings]);
 
   const register = useCallback((registration: Omit<Registration, "order">) => {
     const entry = { ...registration, order: ++counter.current };
@@ -105,7 +106,7 @@ export function ShortcutProvider({ children }: { readonly children: ReactNode })
     if (!store) throw new Error("Keyboard shortcuts can only be changed in the desktop app");
     const saved = await store(shortcutOverridesFrom(next));
     setBindings(resolveShortcuts(saved));
-  }, []);
+  }, [setBindings]);
 
   const value = useMemo(() => ({ mac, bindings, customisable, save, register, dispatch }), [mac, bindings, customisable, save, register, dispatch]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
@@ -123,9 +124,11 @@ export function useShortcuts(): ShortcutContext {
 export function useShortcut(id: ShortcutId, handler: ShortcutHandler | undefined, layer: Layer = LAYER.app): void {
   const { register } = useShortcuts();
   const latest = useRef(handler);
-  useEffect(() => { latest.current = handler; });
   const present = handler !== undefined;
-  useEffect(() => {
+  // Layout effects run before the next key press can arrive, so a panel that
+  // has just opened already answers ⌘W.
+  useLayoutEffect(() => { latest.current = handler; });
+  useLayoutEffect(() => {
     if (!present) return;
     return register({ id, layer, run: () => latest.current?.() });
   }, [register, id, layer, present]);
