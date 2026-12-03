@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import { validateAddCatalogEpisodes, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 
 describe("work requests from the renderer", () => {
+  it("adds TVmaze episodes only for a show id and a whole TVmaze id", () => {
+    expect(validateAddCatalogEpisodes({ showId: ID, tvmazeId: 3521 })).toEqual({ showId: ID, tvmazeId: 3521 });
+    for (const invalid of [null, { showId: ID }, { showId: "nope", tvmazeId: 1 }, { showId: ID, tvmazeId: 0 }, { showId: ID, tvmazeId: 1.5 },
+      { showId: ID, tvmazeId: "3521" }, { showId: ID, tvmazeId: 1, url: "https://example.com" }]) {
+      expect(() => validateAddCatalogEpisodes(invalid)).toThrow("Episode request is invalid");
+    }
+    expect(validateShowSearch("Mushishi", 2005)).toEqual({ query: "Mushishi", year: 2005 });
+    expect(validateShowSearch("Mushishi", undefined)).toEqual({ query: "Mushishi" });
+    for (const [query, year] of [[1, undefined], ["x", 0], ["x", "2005"]]) expect(() => validateShowSearch(query, year)).toThrow();
+  });
+
   it("accepts a new work in its medium's shape, normalized, and refuses fields its medium lacks", () => {
     expect(validateNewWork({ medium: "film", title: "  Arrival ", authors: ["Denis Villeneuve"], releaseYear: 2016, details: { durationSeconds: 6960 } }))
       .toEqual({ medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], releaseYear: 2016, details: { durationSeconds: 6960 } });

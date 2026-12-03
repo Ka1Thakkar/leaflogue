@@ -4,7 +4,7 @@ import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatR
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
 import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
-import { validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import { validateAddCatalogEpisodes, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
   WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_CONTAINED_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
   WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
@@ -16,8 +16,8 @@ import { ArticleCapture } from "./article-capture";
 import { chosenAiConnection, normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
-import { searchCatalog, searchWorkCatalog } from "@leaflogue/catalog";
-import { CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
+import { fetchTvmazeEpisodes, findTvmazeShows, searchCatalog, searchWorkCatalog } from "@leaflogue/catalog";
+import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { ReaderStore } from "./reader-store";
 import { mcpAccessEnabled, mcpAccessFile, saveMcpAccess } from "./mcp-access";
@@ -565,6 +565,19 @@ void app.whenReady().then(async () => {
   handle(CATALOG_SEARCH_WORKS_CHANNEL, (medium: unknown, query: unknown) => {
     if (!CATALOG_WORK_MEDIA.includes(medium as CatalogWorkMedium) || typeof query !== "string") throw new Error("Enter a title to look up.");
     return searchWorkCatalog(medium as CatalogWorkMedium, query);
+  });
+  // TVmaze is asked only when the reader adds a show's episodes, and only for that show.
+  handle(CATALOG_FIND_SHOWS_CHANNEL, (query: unknown, year: unknown) => {
+    const search = validateShowSearch(query, year);
+    return findTvmazeShows(search.query, search.year);
+  });
+  handle(CATALOG_ADD_EPISODES_CHANNEL, async (input: unknown) => {
+    const request = validateAddCatalogEpisodes(input);
+    if (!library) throw new Error("Local library unavailable");
+    const show = library.getWork(request.showId);
+    if (!show || show.medium !== "show" || show.archived) throw new Error("Show changed elsewhere or no longer exists");
+    const episodes = await fetchTvmazeEpisodes(request.tvmazeId);
+    return library.addEpisodes({ showId: request.showId, episodes });
   });
   // One store per library keeps its parsed-edition cache across position saves.
   let readerStoreInstance: { root: string; store: ReaderStore } | undefined;
