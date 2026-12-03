@@ -174,7 +174,8 @@ export function validateReflectionQuery(value: unknown): ReflectionQuery {
   const input = value as Record<string, unknown>;
   const integer = (key: string, minimum: number, maximum: number) => input[key] === undefined ||
     (typeof input[key] === "number" && Number.isSafeInteger(input[key]) && input[key] >= minimum && input[key] <= maximum);
-  if (Object.keys(input).some((key) => !["medium", "bookId", "offset", "limit"].includes(key)) ||
+  if (Object.keys(input).some((key) => !["medium", "bookId", "includeContained", "offset", "limit"].includes(key)) ||
+      (input.includeContained !== undefined && typeof input.includeContained !== "boolean") ||
       (input.medium !== undefined && (typeof input.medium !== "string" || !["any", ...WORK_MEDIA].includes(input.medium))) ||
       (input.bookId !== undefined && (typeof input.bookId !== "string" || !isUuid(input.bookId))) ||
       !integer("offset", 0, 1_000_000) || !integer("limit", 1, MAX_HIGHLIGHT_PAGE)) {
@@ -188,7 +189,7 @@ export function validateHighlightQuery(value: unknown): HighlightQuery {
     throw new Error("Highlight query is invalid");
   }
   const input = value as Record<string, unknown>;
-  const allowedKeys = new Set(["bookId", "medium", "search", "source", "notes", "tagId", "dateKind", "dateFrom", "dateBefore", "sort", "offset", "limit"]);
+  const allowedKeys = new Set(["bookId", "includeContained", "medium", "search", "source", "notes", "tagId", "dateKind", "dateFrom", "dateBefore", "sort", "offset", "limit"]);
   const optionalUuid = (key: string) => input[key] === undefined || (typeof input[key] === "string" && isUuid(input[key]));
   const optionalChoice = (key: string, choices: readonly string[]) =>
     input[key] === undefined || (typeof input[key] === "string" && choices.includes(input[key]));
@@ -196,6 +197,7 @@ export function validateHighlightQuery(value: unknown): HighlightQuery {
     (typeof input[key] === "number" && Number.isSafeInteger(input[key]) && input[key] >= minimum && input[key] <= maximum);
   if (Object.keys(input).some((key) => !allowedKeys.has(key)) ||
       !optionalUuid("bookId") || !optionalUuid("tagId") ||
+      (input.includeContained !== undefined && typeof input.includeContained !== "boolean") ||
       (input.search !== undefined && (typeof input.search !== "string" || input.search.length > MAX_HIGHLIGHT_SEARCH_LENGTH)) ||
       !optionalChoice("medium", ["any", ...WORK_MEDIA]) ||
       !optionalChoice("source", ["imported", "manual"]) ||

@@ -70,3 +70,17 @@ export function settleWorkLinkSlot(
   const keepsSlot = holders.every((holder) => earlierCreatedWins(claim, holder));
   return { keepsSlot, retire: keepsSlot ? holders.map(({ id }) => id) : [claim.id] };
 }
+
+/**
+ * Where a contained work sits in its parent, in a few characters: "S1·E2"
+ * for an episode, "Special 3" for one in season 0, "Track 4" or "2·4" (disc
+ * and track) for a song. Undefined when the link names no place.
+ */
+export function containedPlace(link: { readonly season?: number; readonly number?: number; readonly disc?: number; readonly position?: number }): string | undefined {
+  if (link.number !== undefined) {
+    if (link.season === 0) return `Special ${link.number}`;
+    return link.season !== undefined ? `S${link.season}·E${link.number}` : `E${link.number}`;
+  }
+  if (link.position !== undefined) return link.disc !== undefined && link.disc > 1 ? `${link.disc}·${link.position}` : `Track ${link.position}`;
+  return undefined;
+}

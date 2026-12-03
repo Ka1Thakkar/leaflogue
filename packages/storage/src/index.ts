@@ -155,6 +155,22 @@ export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./fi
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
 const MAX_DAILY_PASSAGE_BYTES = 1024 * 1024;
 
+/**
+ * A condition on `column` for one work, or with `contained` also the works
+ * inside it by their live `contains` links (a show's episodes, an album's
+ * songs), so a parent's page can list its children's writing while every
+ * entry stays counted at its own work.
+ */
+function workAndContained(column: string, contained: boolean | undefined): string {
+  return contained
+    ? `(${column} = ? OR ${column} IN (SELECT to_work_id FROM work_links WHERE from_work_id = ? AND kind = 'contains' AND deleted_at IS NULL))`
+    : `${column} = ?`;
+}
+
+function workAndContainedParameters(id: string, contained: boolean | undefined): string[] {
+  return contained ? [id, id] : [id];
+}
+
 export class LocalLibrary implements Disposable, LibraryRepository, WorkRepository, WorkSourceRepository {
   readonly schemaVersion: number;
   readonly #database: DatabaseSync;
@@ -1413,7 +1429,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     }
     const conditions = ["notes.highlight_id IS NULL", "notes.deleted = 0", "books.deleted_at IS NULL", "books.archived = 0"];
     const parameters: (string | number)[] = [];
-    if (query.bookId) { conditions.push("notes.book_id = ?"); parameters.push(query.bookId); }
+    if (query.bookId) { conditions.push(workAndContained("notes.book_id", query.includeContained)); parameters.push(...workAndContainedParameters(query.bookId, query.includeContained)); }
     if (query.medium !== undefined && query.medium !== "any") { conditions.push("books.medium = ?"); parameters.push(query.medium); }
     const rows = this.#database.prepare(
       `SELECT notes.id, notes.book_id, notes.highlight_id, notes.markdown, notes.origin, notes.created_at, notes.updated_at, notes.revision,
@@ -1469,8 +1485,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     }
     const imported = "EXISTS (SELECT 1 FROM source_annotations WHERE source_annotations.highlight_id = highlights.id)";
     if (query.bookId) {
-      conditions.push("highlights.book_id = ?");
-      parameters.push(query.bookId);
+      conditions.push(workAndContained("highlights.book_id", query.includeContained));
+      parameters.push(...workAndContainedParameters(query.bookId, query.includeContained));
     }
     let escapedSearch = "";
     if (search) {

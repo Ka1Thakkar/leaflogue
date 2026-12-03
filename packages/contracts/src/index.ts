@@ -543,6 +543,11 @@ export const WEB_DEVICE_ID = "00000000-0000-4000-8000-000000000001";
 export interface HighlightQuery {
   readonly bookId?: BookId;
   /**
+   * With `bookId`, also the works inside it by their containment links: a
+   * show's episodes, an album's songs. Each entry stays its own work's.
+   */
+  readonly includeContained?: boolean;
+  /**
    * Whose quotes the shared list holds: one medium, or `any` for every one.
    * Left out, it keeps to books, as the web server does. A `bookId` overrides it.
    */
@@ -573,6 +578,11 @@ export interface HighlightListEntry extends Highlight {
 export interface ReflectionQuery {
   readonly medium?: WorkMedium | "any";
   readonly bookId?: BookId;
+  /**
+   * With `bookId`, also the works inside it by their containment links: a
+   * show's episodes, an album's songs. Each entry stays its own work's.
+   */
+  readonly includeContained?: boolean;
   readonly offset?: number;
   readonly limit?: number;
 }
@@ -1882,7 +1892,7 @@ export interface StatisticsProgress {
   readonly title: string;
   readonly workId?: BookId;
   readonly medium: import("./works").StatisticsMedium;
-  /** Books finished, or episodes or songs with quotes. */
+  /** Books finished, episodes watched, or songs with quotes. */
   readonly done: number;
   readonly of: number;
   /** Quotes and reflections on it, its books, episodes or songs. */

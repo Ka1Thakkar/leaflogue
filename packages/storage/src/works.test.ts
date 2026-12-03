@@ -974,3 +974,26 @@ describe("episodes and their show", () => {
     expect(library.listWorks({ medium: "episode", includeArchived: true }).items).toEqual([]);
   });
 });
+
+it("lists a show's or album's own writing with its episodes' or songs', each kept at its own work", () => {
+  using library = new LocalLibrary(":memory:");
+  const show = library.createWork({ medium: "show", title: "Mushishi" });
+  const { work: episode } = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "The Green Seat" }, season: 1, number: 1 });
+  const other = library.createWork({ medium: "film", title: "Perfect Days" });
+  library.createHighlight({ bookId: show.id, text: "On the show as a whole." });
+  library.createHighlight({ bookId: episode.id, text: "In the first episode." });
+  library.createHighlight({ bookId: other.id, text: "Somewhere else." });
+  library.createNote({ bookId: show.id, markdown: "The show stays with me." });
+  library.createNote({ bookId: episode.id, markdown: "That green seat." });
+
+  const quotes = (includeContained?: boolean) => library.listHighlights({ bookId: show.id, sort: "oldest", ...(includeContained ? { includeContained } : {}) })
+    .entries.map(({ text, bookId }) => [text, bookId]).sort();
+  expect(quotes()).toEqual([["On the show as a whole.", show.id]]);
+  expect(quotes(true)).toEqual([["In the first episode.", episode.id], ["On the show as a whole.", show.id]]);
+  const reflections = library.listReflections({ bookId: show.id, includeContained: true }).entries.map(({ markdown, bookId }) => [markdown, bookId]);
+  expect(reflections).toEqual(expect.arrayContaining([["The show stays with me.", show.id], ["That green seat.", episode.id]]));
+  expect(reflections).toHaveLength(2);
+  // Each quote is still counted once, at its own work.
+  expect(library.getWork(show.id)!.highlightCount).toBe(1);
+  expect(library.getWork(episode.id)!.highlightCount).toBe(1);
+});

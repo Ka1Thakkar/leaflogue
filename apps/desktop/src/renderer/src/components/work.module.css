@@ -54,6 +54,11 @@
 .trackActions { display: flex; gap: 2px; padding-right: 4px; opacity: 0; transition: opacity 120ms ease; }
 .tracks li:hover .trackActions, .tracks li:focus-within .trackActions, .trackActions:has(dialog[open]) { opacity: 1; }
 @media (hover: none) { .trackActions { opacity: 1; } }
+/* On the show's page each episode has its watched box before the link. */
+.watchable li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; }
+.watchBox { margin: 0 0 0 8px; accent-color: var(--work-tint, var(--ui-accent)); }
+.watchable li[data-watched] b { color: var(--ui-dim); }
+.panelActions { display: flex; gap: 6px; margin-left: auto; }
 .episodeNumber { color: var(--ui-dim); font: 600 var(--ui-text-sm) var(--ui-font-condensed); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* A rare action at the foot of a panel: present, never loud. */
@@ -113,3 +118,8 @@
   .hero { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: start; }
   .title { font-size: 32px; }
 }
+
+/* A reflection gathered from an episode or song onto its show's or album's page, under its place. */
+.containedEntry { display: grid; gap: 4px; }
+.containedPlace { justify-self: start; color: var(--ui-dim); font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.04em; text-decoration: none; }
+.containedPlace:hover, .containedPlace:focus-visible { color: var(--ui-text); text-decoration: underline; }
