@@ -5,7 +5,7 @@ import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArchiveRestore, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
+import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
 import { BUILT_IN_THEMES } from "@leaflogue/appearance";
 import { TitleRow } from "@leaflogue/ui";
 import type {
@@ -291,7 +291,7 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
                 <label key={value} className={styles.artworkOption} data-option={value} data-current={appearance.artwork === value ? "" : undefined}>
                   <input type="radio" name="Artwork" value={value} checked={appearance.artwork === value} onChange={() => void save(appearance.themeId, appearance.mode, value)} />
                   <span className={styles.artworkPreview} aria-hidden="true"><span /><span /><span /></span>
-                  <span><span><strong>{title}</strong>{value === "subtle" && <span className={styles.default}>Default</span>}</span><small>{body}</small></span>
+                  <span><span>{appearance.artwork === value && <Check size={14} className={styles.check} aria-hidden="true" />}<strong>{title}</strong>{value === "subtle" && <span className={styles.default}>Default</span>}</span><small>{body}</small></span>
                 </label>
               ))}
             </div>
