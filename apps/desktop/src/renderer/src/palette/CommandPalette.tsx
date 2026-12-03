@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { MAX_HIGHLIGHT_SEARCH_LENGTH, type HighlightListEntry } from "@leaflogue/contracts";
+import { formatChord, MAX_HIGHLIGHT_SEARCH_LENGTH, type HighlightListEntry, type ShortcutId } from "@leaflogue/contracts";
 import { Icon } from "@leaflogue/ui";
 import { aiAvailable } from "./actions";
 import { usePageCommands } from "./commands";
@@ -9,6 +9,7 @@ import { actionItems, workItems, EMPTY_SOURCES, GROUPS, organizationItems, pageI
 import { readMemory, remember, usageBoost } from "./recent";
 import { useBackdropDismiss } from "../components/dismiss";
 import { listAllWorks } from "../components/works-list";
+import { useShortcut, useShortcutKeys, useShortcuts } from "../shortcuts/ShortcutProvider";
 import styles from "./palette.module.css";
 
 /** Typed first, these narrow the palette to one kind of thing. */
@@ -85,9 +86,8 @@ function rank(items: readonly PaletteItem[], text: string, field: "author" | und
  * tags, threads, collections, pages, every setting, and the app's actions,
  * in one keyboard-first list. Everything is read and ranked on this device.
  */
-export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mod"> }) {
-  const mac = navigator.platform?.toLowerCase().includes("mac") ?? false;
-  const mod = mac ? "⌘" : "Ctrl ";
+export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "keys"> }) {
+  const { bindings, mac } = useShortcuts();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -133,16 +133,8 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
   const backdrop = useBackdropDismiss(hide);
 
   // ⌘K (Ctrl K) opens it from anywhere, and closes it again.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if ((event.key !== "k" && event.key !== "K") || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      if (dialog.current?.open) hide();
-      else show();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [show, hide]);
+  useShortcut("palette.toggle", () => { if (dialog.current?.open) hide(); else show(); });
+  const paletteKeys = useShortcutKeys("palette.toggle");
 
   const { prefix, text } = parse(query);
 
@@ -162,12 +154,15 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
   }, [wantsPassages, text]);
   const passagesFor = wantsPassages && found?.text === text.slice(0, MAX_HIGHLIGHT_SEARCH_LENGTH) ? found.entries : undefined;
 
-  const shellState: ShellState = useMemo(() => ({ ...shell, mod }), [shell, mod]);
+  const shellState: ShellState = useMemo(() => ({
+    ...shell,
+    keys: (id: ShortcutId) => { const chord = bindings[id]; return chord ? formatChord(chord, mac) : undefined; },
+  }), [shell, bindings, mac]);
   const everything = useMemo(() => [
     ...actionItems(sources, shellState, pageCommands),
     ...workItems(sources.works),
     ...organizationItems(sources),
-    ...pageItems(shellState.host),
+    ...pageItems(shellState),
     ...settingItems(shellState.host),
   ], [sources, shellState, pageCommands]);
 
@@ -271,7 +266,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
           readOnly
           aria-label="Search and commands"
           aria-haspopup="dialog"
-          aria-keyshortcuts="Meta+K Control+K"
+          aria-keyshortcuts={paletteKeys?.aria}
           placeholder="Search or run a command"
           onFocus={(event) => {
             // Tabbing here opens the palette; returning focus from it, or to the window, does not.
@@ -284,7 +279,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
             }
           }}
         />
-        <kbd aria-hidden="true">{mac ? "⌘K" : "Ctrl K"}</kbd>
+        {paletteKeys && <kbd aria-hidden="true">{paletteKeys.label}</kbd>}
       </div>
       {createPortal(
         <dialog

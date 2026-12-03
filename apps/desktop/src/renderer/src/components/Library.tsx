@@ -225,7 +225,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
           <span className={styles.srOnly}>Search your library</span>
-          <input className="ll-field" type="search" placeholder={`Title or ${creatorWord.toLocaleLowerCase()}`} value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input data-page-search className="ll-field" type="search" placeholder={`Title or ${creatorWord.toLocaleLowerCase()}`} value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
         <label className={styles.iconField}>
           <ArrowDownWideNarrow size={18} aria-hidden="true" />

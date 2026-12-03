@@ -136,6 +136,9 @@ import {
   SYSTEM_OPEN_EXTERNAL_CHANNEL,
   DICTIONARY_LOOKUP_CHANNEL,
   MCP_DESCRIBE_CHANNEL,
+  SHORTCUTS_DESCRIBE_CHANNEL,
+  SHORTCUTS_SAVE_CHANNEL,
+  WINDOW_CLOSE_CHANNEL,
   MCP_CONFIGURE_CHANNEL,
   MAX_NOTE_BYTES,
   type NewBook,
@@ -222,7 +225,7 @@ import {
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
-import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
+import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
@@ -672,6 +675,10 @@ void app.whenReady().then(async () => {
     saveMcpAccess(mcpAccessFile(desktopPaths.configDirectory), enabled);
     return describeMcp();
   });
+  handle(SHORTCUTS_DESCRIBE_CHANNEL, () => loadShortcutOverrides({ defaultConfigPath: remoteConfigPath() }));
+  handle(SHORTCUTS_SAVE_CHANNEL, (overrides: unknown) => writeShortcutOverrides(activeConfigPath(), overrides));
+  // The renderer answers ⌘W first (a dialog, then the side panel) and asks for this only when nothing else is open.
+  handle(WINDOW_CLOSE_CHANNEL, () => { mainWindow?.close(); });
   handle(DICTIONARY_LOOKUP_CHANNEL, (word: unknown) => lookupWord(word));
   handle(SYSTEM_CAPABILITIES_CHANNEL, () => {
     return capabilities();

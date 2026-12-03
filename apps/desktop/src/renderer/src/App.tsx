@@ -23,6 +23,9 @@ import { href, navigate, parseRoute, useHash, type Route } from "./router";
 import { Dictionary } from "./components/Dictionary";
 import { CommandPalette } from "./palette/CommandPalette";
 import { CommandRegistryProvider } from "./palette/commands";
+import { ShortcutProvider, useShortcutKeys } from "./shortcuts/ShortcutProvider";
+import { useAppShortcuts } from "./shortcuts/app-shortcuts";
+import { HelpSheet } from "./shortcuts/HelpSheet";
 
 
 const links = [
@@ -81,26 +84,14 @@ function useSidebar() {
   useEffect(() => {
     try { localStorage.setItem(RAIL_KEY, JSON.stringify(state)); } catch { /* storage unavailable: the choice lasts this session */ }
   }, [state]);
-  // ⌘B (Ctrl B) folds or opens the sidebar from anywhere.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key.toLowerCase() !== "b" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      setState((current) => ({ ...current, expanded: !current.expanded }));
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-  return {
-    ...state,
-    setExpanded: (expanded: boolean) => setState((current) => ({ ...current, expanded })),
-    toggle: () => setState((current) => ({ ...current, expanded: !current.expanded })),
-    setWidth: (width: number) => setState((current) => ({ ...current, width })),
-  };
+  const setExpanded = useCallback((expanded: boolean) => setState((current) => ({ ...current, expanded })), []);
+  const toggle = useCallback(() => setState((current) => ({ ...current, expanded: !current.expanded })), []);
+  const setWidth = useCallback((width: number) => setState((current) => ({ ...current, width })), []);
+  return { ...state, setExpanded, toggle, setWidth };
 }
 
 export function App() {
-  return <ContextWorkspaceProvider><Application /></ContextWorkspaceProvider>;
+  return <ShortcutProvider><ContextWorkspaceProvider><Application /></ContextWorkspaceProvider></ShortcutProvider>;
 }
 
 function Application() {
@@ -200,8 +191,14 @@ function Application() {
   const syncOn = sync !== undefined && sync.state !== "off";
 
 
+  const [helpOpen, setHelpOpen] = useState(false);
+  const toggleHelp = useCallback(() => setHelpOpen((current) => !current), []);
+  const showHelp = useCallback(() => setHelpOpen(true), []);
+  useAppShortcuts({ toggleSidebar, syncOn, toggleHelp });
+  const sidebarKeys = useShortcutKeys("sidebar.toggle");
+
   const host = hostOf(capabilities?.host);
-  const paletteShell = useMemo(() => ({ host, sidebarExpanded, toggleSidebar, syncOn }), [host, sidebarExpanded, toggleSidebar, syncOn]);
+  const paletteShell = useMemo(() => ({ host, sidebarExpanded, toggleSidebar, syncOn, showShortcuts: showHelp }), [host, sidebarExpanded, toggleSidebar, syncOn, showHelp]);
   const mac = document.documentElement.dataset.platform === "darwin";
 
   return (
@@ -213,7 +210,7 @@ function Application() {
       <AppHeader brand="Leaflogue" brandHref={href.library()} brandIcon={<Leaf size={16} strokeWidth={1.8} aria-hidden="true" />} crumbs={crumbs} {...(mac ? { inset: "traffic-lights" as const } : {})}>
         <Dictionary />
         <CommandPalette shell={paletteShell} />
-        <CaptureButton shortcut={mac ? "⇧⌘N" : "Ctrl+Shift+N"} />
+        <CaptureButton />
         <LocalState capabilities={capabilities} failed={failed} sync={sync} />
         <ImportNotifications
           history={notifications}
@@ -231,7 +228,7 @@ function Application() {
           width={sidebar.width}
           onExpandedChange={sidebar.setExpanded}
           onWidthChange={sidebar.setWidth}
-          toggleShortcut={document.documentElement.dataset.platform === "darwin" ? "⌘B" : "Ctrl+B"}
+          {...(sidebarKeys ? { toggleShortcut: sidebarKeys.label, toggleAriaShortcut: sidebarKeys.aria } : {})}
           items={[
             ...links.map(({ href: target, label, icon, matches }) => ({ href: target, label, icon: <Icon name={icon} />, current: matches(route) })),
             { href: href.import(), label: "Import", icon: <Icon name="import" />, current: route.name === "import" || route.name === "conflicts", placement: "gap" as const, hideOnPhone: true },
@@ -261,6 +258,7 @@ function Application() {
           <ContextPanel />
         </ArtworkWorkspace>
       </div>
+      <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
       {capabilities?.setupRequired && (
         <FirstRunSetup capabilities={capabilities} onComplete={completeSetup} />
       )}

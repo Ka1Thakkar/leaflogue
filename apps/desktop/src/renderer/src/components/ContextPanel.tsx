@@ -1,6 +1,6 @@
 import { AssistantChat } from "./AssistantChat";
 import { saveAiChoice } from "./AiChoicePicker";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
@@ -12,6 +12,7 @@ import { Reader } from "./Reader";
 import { WorkSourcePanel, type SourceTarget } from "./WorkSourcePanel";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { ExplainPassage, PassageContext } from "./PassageActions";
+import { LAYER, useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvider";
 import styles from "./context-panel.module.css";
 
 /** `source` is the open work's own view (Lyrics, Tracks, Transcript, Episodes or References); `reader` is a book's. */
@@ -59,6 +60,8 @@ interface Workspace {
   showReader: (id: BookId, title: string) => void;
   showAssistant: (selection: PassageSelection) => void;
   selectTab: (tab: Tab) => void;
+  /** Open the panel on this tab. */
+  show: (tab: Tab) => void;
   toggle: () => void;
   close: () => void;
   newChat: () => void;
@@ -108,6 +111,7 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     showReader: (id, title) => { setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
+    show: (next) => { setTab(next); setOpen(true); },
     // A film, show, album, song or game page opens the panel on that work's own source.
     toggle: () => { if (!open && route.name === "work") setTab("source"); setOpen((value) => !value); setExpanded(false); },
     close: () => { setOpen(false); setExpanded(false); },
@@ -116,7 +120,9 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
 
 export function ContextPanelToggle() {
   const context = useContextWorkspace();
-  return <button className="ll-icon-button" aria-label={context?.open ? "Close context panel" : "Open context panel"} aria-expanded={context?.open ?? false} title={context?.open ? "Close context panel" : "Open context panel"} aria-controls="reading-context" onClick={() => context?.toggle()}>
+  const keys = useShortcutKeys("panel.toggle");
+  const label = context?.open ? "Close context panel" : "Open context panel";
+  return <button className="ll-icon-button" aria-label={label} aria-expanded={context?.open ?? false} title={keys ? `${label} (${keys.label})` : label} aria-keyshortcuts={keys?.aria} aria-controls="reading-context" onClick={() => context?.toggle()}>
     <Icon name="sidebar-right" size={17} aria-hidden="true" />
   </button>;
 }
@@ -182,6 +188,7 @@ export function ContextPanel() {
   useEffect(() => {
     if (context?.open) panel.current?.querySelector<HTMLElement>(`[role="tab"][aria-selected="true"]`)?.focus();
   }, [context?.open, context?.tab]);
+  usePanelShortcuts(context, tabs, panel);
   if (!context) return null;
   // Remain mounted when collapsed so tab changes and reopening preserve work.
   const { open, book, passage, readerTarget, sourceTarget, expanded } = context;
@@ -248,4 +255,27 @@ export function ContextPanel() {
       <DictionaryPanel target={context.dictionaryTarget} active={open && tab === "dictionary"} />
     </section>
   </aside>;
+}
+
+/**
+ * The panel's own shortcuts: open or close it, go straight to a tab, fill the
+ * workspace, and close it when ⌘W finds no dialog above it.
+ */
+function usePanelShortcuts(context: Workspace | undefined, tabs: readonly TabItem[], panel: RefObject<HTMLElement | null>) {
+  const has = (tab: Tab) => tabs.some(({ id }) => id === tab);
+  const open = context?.open ?? false;
+  useShortcut("panel.toggle", context && (() => context.toggle()));
+  useShortcut("panel.first", context && (() => context.show(tabs[0]!.id)));
+  useShortcut("panel.assistant", context && has("assistant") ? () => context.show("assistant") : undefined);
+  useShortcut("panel.dictionary", context && has("dictionary") ? () => context.show("dictionary") : undefined);
+  useShortcut("panel.expand", context && (() => {
+    if (!open) { context.show(context.tab); context.setExpanded(true); return; }
+    context.setExpanded(!context.expanded);
+  }));
+  useShortcut("close", context && open ? () => {
+    // Focus inside the panel would be left nowhere once it hides.
+    const hadFocus = panel.current?.contains(document.activeElement) ?? false;
+    context.close();
+    if (hadFocus) document.getElementById("content")?.focus();
+  } : undefined, LAYER.panel);
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvider";
 import type { Work, WorkId } from "@leaflogue/contracts";
 import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
@@ -19,36 +20,38 @@ function useOpenWorkId(): WorkId | undefined {
 }
 
 /**
- * Keep a quote or a reflection on any work, from anywhere: the header's Capture
- * button, or ⇧⌘N (Ctrl+Shift+N). It saves to the work on screen unless told otherwise.
+ * Keep a quote or a reflection on any work, from anywhere: the header's
+ * Capture button, or its shortcuts (⇧⌘N for a quote; ⌥⌘N for a reflection on
+ * the work on screen). It saves to the work on screen unless told otherwise.
  */
-export function CaptureButton({ shortcut }: { readonly shortcut: string }) {
+export function CaptureButton() {
   const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key.toLowerCase() !== "n" || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-      event.preventDefault();
-      trigger.current?.click();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  const openId = useOpenWorkId();
+  const [kind, setKind] = useState<Kind>("quote");
+  const open = (next: Kind) => { setKind(next); trigger.current?.click(); };
+  // However the dialog closes, the Capture button itself opens on a quote.
+  const resetKind = useCallback(() => setKind("quote"), []);
+  useShortcut("capture.quote", () => open("quote"));
+  // A reflection needs a work to be about.
+  useShortcut("capture.reflection", openId ? () => open("reflection") : undefined);
+  const keys = useShortcutKeys("capture.quote");
   return (
     <span className={styles.trigger}>
       <Dialog label="Capture" title="Capture" icon={Pencil} secondary triggerRef={trigger}>
-        {(close) => <CaptureForm onClose={close} />}
+        {(close) => <CaptureForm initialKind={kind} onClose={close} onGone={resetKind} />}
       </Dialog>
-      <kbd aria-hidden="true">{shortcut}</kbd>
+      {keys && <kbd aria-hidden="true">{keys.label}</kbd>}
     </span>
   );
 }
 
-function CaptureForm({ onClose }: { readonly onClose: () => void }) {
+function CaptureForm({ initialKind, onClose, onGone }: { readonly initialKind: Kind; readonly onClose: () => void; readonly onGone: () => void }) {
+  useEffect(() => onGone, [onGone]);
   const openId = useOpenWorkId();
   const [works, setWorks] = useState<readonly Work[]>();
   const [failed, setFailed] = useState(false);
   const [chosen, setChosen] = useState<WorkId>();
-  const [kind, setKind] = useState<Kind>("quote");
+  const [kind, setKind] = useState<Kind>(initialKind);
   // Where other media only read (the web app, for now), capture saves to books.
   const everyMedium = useEditsEveryMedium();
   useEffect(() => {

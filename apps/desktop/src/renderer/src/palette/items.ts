@@ -1,5 +1,5 @@
 import { IMPORT_PROVIDER_NAMES } from "@leaflogue/contracts";
-import type { AppearanceConfiguration, Collection, ConnectedReader, HighlightListEntry, SystemHost, Tag, Thread } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, Collection, ConnectedReader, HighlightListEntry, ShortcutId, SystemHost, Tag, Thread } from "@leaflogue/contracts";
 import type { IconName } from "@leaflogue/ui";
 import type { Work } from "@leaflogue/contracts";
 import { workLabel } from "@leaflogue/domain";
@@ -51,12 +51,15 @@ export interface PaletteSources {
 export const EMPTY_SOURCES: PaletteSources = { works: [], tags: [], collections: [], threads: [], readers: [], ai: false };
 
 export interface ShellState {
-  readonly mod: string;
+  /** An action's keys as this computer writes them, if it has any. */
+  readonly keys: (id: ShortcutId) => string | undefined;
   /** The desktop app or the web app: each offers only what it can do. */
   readonly host: SystemHost;
   readonly sidebarExpanded: boolean;
   readonly toggleSidebar: () => void;
   readonly syncOn: boolean;
+  /** Open the sheet listing every keyboard shortcut. */
+  readonly showShortcuts: () => void;
 }
 
 const plural = (count: number, noun: string) => `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
@@ -124,27 +127,31 @@ export function organizationItems({ tags, threads, collections }: PaletteSources
   ];
 }
 
-const PAGES: readonly { readonly id: string; readonly title: string; readonly href: string; readonly icon: IconName; readonly keywords: string; readonly host?: SystemHost["kind"] }[] = [
-  { id: "library", title: "Library", href: href.library(), icon: "library", keywords: "books shelf home" },
-  { id: "highlights", title: "Highlights", href: href.highlights(), icon: "passages", keywords: "passages quotes notes reflections" },
-  { id: "threads", title: "Threads", href: href.threads(), icon: "threads", keywords: "themes thematic" },
-  { id: "statistics", title: "Statistics", href: href.statistics(), icon: "statistics", keywords: "reading numbers charts stats" },
+const PAGES: readonly { readonly id: string; readonly title: string; readonly href: string; readonly icon: IconName; readonly keywords: string; readonly host?: SystemHost["kind"]; readonly shortcut?: ShortcutId }[] = [
+  { id: "library", title: "Library", href: href.library(), icon: "library", keywords: "books shelf home", shortcut: "go.library" },
+  { id: "highlights", title: "Highlights", href: href.highlights(), icon: "passages", keywords: "passages quotes notes reflections writing", shortcut: "go.writing" },
+  { id: "threads", title: "Threads", href: href.threads(), icon: "threads", keywords: "themes thematic", shortcut: "go.threads" },
+  { id: "statistics", title: "Statistics", href: href.statistics(), icon: "statistics", keywords: "reading numbers charts stats", shortcut: "go.statistics" },
   { id: "import", title: "Import", href: href.import(), icon: "import", keywords: "kobo kindle koreader reader file" },
-  { id: "settings", title: "Settings", href: href.settings(), icon: "settings", keywords: "preferences options" },
+  { id: "settings", title: "Settings", href: href.settings(), icon: "settings", keywords: "preferences options", shortcut: "go.settings" },
   { id: "conflicts", title: "Review import changes", href: href.conflicts(), icon: "history", keywords: "conflicts import" },
   { id: "sync-conflicts", title: "Review synced changes", href: href.syncConflicts(), icon: "sync", keywords: "conflicts sync", host: "desktop" },
 ];
 
-export function pageItems(host: SystemHost): PaletteItem[] {
-  return PAGES.filter((page) => onHost(page, host)).map((page) => ({
-    key: `page:${page.id}`,
-    group: "Pages",
-    title: page.title,
-    keywords: page.keywords,
-    icon: page.icon,
-    run: go(page.href),
-    remember: { key: `page:${page.id}`, title: page.title, subtitle: "Page", href: page.href },
-  }));
+export function pageItems({ host, keys }: Pick<ShellState, "host" | "keys">): PaletteItem[] {
+  return PAGES.filter((page) => onHost(page, host)).map((page) => {
+    const shortcut = page.shortcut && keys(page.shortcut);
+    return {
+      key: `page:${page.id}`,
+      group: "Pages",
+      title: page.title,
+      keywords: page.keywords,
+      icon: page.icon,
+      ...(shortcut ? { shortcut } : {}),
+      run: go(page.href),
+      remember: { key: `page:${page.id}`, title: page.title, subtitle: "Page", href: page.href },
+    };
+  });
 }
 
 export function settingItems(host: SystemHost): PaletteItem[] {
@@ -175,8 +182,9 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
       remember: false,
     });
   }
-  action("import-file", { title: "Import highlights from a file", keywords: "import kobo kindle koreader clippings", icon: "import", run: () => startImport({ kind: "file" }), secondary: { label: "Open the import page", run: go(href.import()) } });
-  action("add-to-library", { title: "Add to library", keywords: "new create book article capture", icon: "plus", run: addToLibrary });
+  const keys = (id: ShortcutId) => { const shortcut = shell.keys(id); return shortcut ? { shortcut } : {}; };
+  action("import-file", { ...keys("import.file"), title: "Import highlights from a file", keywords: "import kobo kindle koreader clippings", icon: "import", run: () => startImport({ kind: "file" }), secondary: { label: "Open the import page", run: go(href.import()) } });
+  action("add-to-library", { ...keys("add.library"), title: "Add to library", keywords: "new create book article capture", icon: "plus", run: addToLibrary });
   if (shell.host.kind === "desktop") {
     // Files saved on this computer, backups, and updates are the desktop app's own.
     action("export", { title: "Export your library", keywords: "markdown json obsidian download", icon: "upload", run: () => openSetting({ id: "export", activate: true }), secondary: { label: "Show in Settings", run: () => openSetting({ id: "export" }) } });
@@ -185,7 +193,7 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
   } else {
     action("sign-out", { title: "Sign out", keywords: "account log out leave", icon: "sign-out", run: () => openSetting({ id: "sign-out", activate: true }), secondary: { label: "Show in Settings", run: () => openSetting({ id: "sign-out" }) } });
   }
-  if (shell.syncOn) action("sync", { title: "Sync now", keywords: "synchronise synchronize remote", icon: "cloud", run: () => { void window.leaflogue.sync.run().catch(() => undefined); } });
+  if (shell.syncOn) action("sync", { ...keys("sync.now"), title: "Sync now", keywords: "synchronise synchronize remote", icon: "cloud", run: () => { void window.leaflogue.sync.run().catch(() => undefined); } });
   const appearance = sources.appearance;
   if (appearance) {
     const other = shownMode(appearance) === "dark" ? "light" : "dark";
@@ -202,9 +210,10 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
     title: shell.sidebarExpanded ? "Collapse the sidebar" : "Expand the sidebar",
     keywords: "navigation rail labels",
     icon: "sidebar",
-    shortcut: `${shell.mod}B`,
+    ...keys("sidebar.toggle"),
     run: shell.toggleSidebar,
   });
+  action("shortcuts", { ...keys("help.shortcuts"), title: "Show keyboard shortcuts", keywords: "keys keyboard hotkeys help", icon: "keyboard", run: shell.showShortcuts });
   const pageItems = pageCommands
     .filter((command) => !command.ai || sources.ai)
     .map((command): PaletteItem => ({
