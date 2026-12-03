@@ -602,12 +602,13 @@ textarea.ll-field {
 /* The page column: its header on top, the page scrolling beneath it. */
 .ll-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 /*
- * The header is frosted in the theme's own colours: a 3% ink tint over a
- * translucent layer of its paper, blurring what is behind. On plain pages
- * that is simply a 3% tint; over a work's artwork it keeps the header
- * readable as its own band while the art still shows through softly.
+ * The page's header and the side panel's are frosted in the theme's own
+ * colours: a 3% ink tint over a translucent layer of its paper, blurring
+ * what is behind. On plain pages that is simply a 3% tint; over a work's
+ * artwork it keeps each header readable as its own band while the art
+ * still shows through softly.
  */
-.ll-center > .ui-header {
+.ll-center > .ui-header, [data-reading-context] > header {
   background:
     linear-gradient(color-mix(in srgb, var(--ui-text) 3%, transparent), color-mix(in srgb, var(--ui-text) 3%, transparent)),
     color-mix(in srgb, var(--ui-bg) 55%, transparent);
