@@ -884,3 +884,93 @@ it("restores the daily media preference after reopening and queues only changed 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+describe("episodes and their show", () => {
+  /** A show with `count` episodes in season 1, through the same step a reader uses. */
+  function showWith(library: LocalLibrary, count: number, status?: "unread" | "reading" | "finished" | "paused") {
+    let show = library.createWork({ medium: "show", title: "Mushishi" });
+    if (status && status !== "unread") show = library.setWorkReadingStatus({ id: show.id, expectedRevision: show.revision, status }).work;
+    const episodes = Array.from({ length: count }, (_, index) =>
+      library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: `Episode ${index + 1}` }, season: 1, number: index + 1 }).work);
+    return { show, episodes };
+  }
+  const watch = (library: LocalLibrary, id: import("@leaflogue/contracts").WorkId, status: "unread" | "finished" = "finished") =>
+    library.setWorkReadingStatus({ id, expectedRevision: library.getWork(id)!.revision, status });
+
+  it("keeps each episode's own watched status and dated history", () => {
+    using library = new LocalLibrary(":memory:");
+    const { episodes: [pilot] } = showWith(library, 2);
+    expect(pilot).toMatchObject({ status: "unread" });
+    const change = watch(library, pilot!.id);
+    expect(change.work).toMatchObject({ status: "finished", completedOn: new Date().toISOString().slice(0, 10) });
+    expect(library.listReadingStatusHistory(pilot!.id)).toEqual([change.event]);
+    expect(change.event).toMatchObject({ status: "finished", source: "reader" });
+    expect(() => library.setWorkReadingStatus({ id: pilot!.id, expectedRevision: change.work.revision, status: "reading" })).toThrow("unsupported");
+  });
+
+  it("starts a show you want to watch with its first episode, and finishes it with the last", () => {
+    using library = new LocalLibrary(":memory:");
+    const { show, episodes: [first, second] } = showWith(library, 2);
+    const started = watch(library, first!.id);
+    expect(started.parent?.work).toMatchObject({ id: show.id, status: "reading" });
+    expect(started.parent?.event).toMatchObject({ status: "reading", source: "reader", changedAt: started.event!.changedAt });
+    const finished = watch(library, second!.id);
+    expect(finished.parent?.work).toMatchObject({ status: "finished", completedOn: finished.event!.completedOn });
+    expect(library.listReadingStatusHistory(show.id).map(({ status }) => status)).toEqual(["finished", "reading"]);
+    // The show's own change syncs with its history, like any status the reader sets.
+    expect(library.listPendingSyncChanges().filter(({ entityId }) => entityId === show.id).length).toBeGreaterThan(0);
+  });
+
+  it("never moves a show back, and leaves a show on hold until every episode is watched", () => {
+    using library = new LocalLibrary(":memory:");
+    const watched = showWith(library, 2, "finished");
+    watch(library, watched.episodes[0]!.id);
+    expect(watch(library, watched.episodes[0]!.id, "unread").parent).toBeUndefined();
+    expect(library.getWork(watched.show.id)).toMatchObject({ status: "finished" });
+
+    const held = showWith(library, 2, "paused");
+    expect(watch(library, held.episodes[0]!.id).parent).toBeUndefined();
+    expect(library.getWork(held.show.id)).toMatchObject({ status: "paused" });
+    expect(watch(library, held.episodes[1]!.id).parent?.work).toMatchObject({ status: "finished" });
+  });
+
+  it("leaves an archived show as it was, and does not wait for archived episodes", () => {
+    using library = new LocalLibrary(":memory:");
+    const { show, episodes: [first, second] } = showWith(library, 2);
+    library.setBookArchived({ id: second!.id, archived: true, expectedRevision: second!.revision });
+    expect(watch(library, first!.id).parent?.work).toMatchObject({ status: "finished" });
+
+    const other = showWith(library, 1);
+    library.setBookArchived({ id: other.show.id, archived: true, expectedRevision: other.show.revision });
+    expect(watch(library, other.episodes[0]!.id).parent).toBeUndefined();
+    expect(library.getWork(show.id)).toMatchObject({ status: "finished" });
+  });
+
+  it("adds a listing's episodes in their places once, however often it is added", () => {
+    using library = new LocalLibrary(":memory:");
+    const { show, episodes: [pilot] } = showWith(library, 1);
+    const listing = [
+      { season: 1, number: 1, title: "The Green Seat" },
+      { season: 1, number: 2, title: "The Light of the Eyelid", airdate: "2005-10-29", durationSeconds: 1_500 },
+      { season: 0, title: "Drops of Bells" },
+    ];
+    expect(library.addEpisodes({ showId: show.id, episodes: listing })).toEqual({ added: 2, kept: 1 });
+    expect(library.addEpisodes({ showId: show.id, episodes: listing })).toEqual({ added: 0, kept: 3 });
+    const links = library.listWorkLinks(show.id).items;
+    expect(links.map(({ season, number }) => [season, number])).toEqual([[0, 1], [1, 1], [1, 2]]);
+    // The reader's own episode is kept with its title.
+    expect(library.getWork(pilot!.id)).toMatchObject({ title: "Episode 1" });
+    const second = library.getWork(links[2]!.toWorkId);
+    expect(second).toMatchObject({ medium: "episode", title: "The Light of the Eyelid", releaseYear: 2005, details: { durationSeconds: 1_500 }, status: "unread" });
+  });
+
+  it("adds nothing to a show that is gone or archived, or to anything but a show", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Perfect Days" });
+    expect(() => library.addEpisodes({ showId: film.id, episodes: [{ season: 1, number: 1, title: "Pilot" }] })).toThrow("Show changed");
+    const { show } = showWith(library, 0);
+    library.setBookArchived({ id: show.id, archived: true, expectedRevision: show.revision });
+    expect(() => library.addEpisodes({ showId: show.id, episodes: [{ season: 1, number: 1, title: "Pilot" }] })).toThrow("Show changed");
+    expect(library.listWorks({ medium: "episode", includeArchived: true }).items).toEqual([]);
+  });
+});

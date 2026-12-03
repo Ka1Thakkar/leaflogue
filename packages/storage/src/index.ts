@@ -1,5 +1,7 @@
 import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSource, WorkReference, WorkSource, WorkSourceRepository } from "@leaflogue/contracts";
 import type {
+  AddEpisodes,
+  EpisodesAdded,
   AnnotationDeletionReceipt,
   Book,
   BookArchiveChange,
@@ -99,7 +101,7 @@ import {
   assertUniqueImportIds,
   chooseDailyHighlightId,
   normalizeBookMetadata,
-  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, resolveLocalDay,
+  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, planEpisodeAdditions, resolveLocalDay,
   validateCompletionDate
 } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
@@ -347,6 +349,28 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         ...(input.position !== undefined ? { position: input.position } : {}),
       });
       return { work: this.#works.getWork(work.id)!, link };
+    });
+  }
+  /**
+   * Add the listed episodes the show lacks in one write, each through the
+   * same create-and-link step as a typed episode, so a failure leaves the
+   * show as it was and adding the listing again adds nothing new.
+   */
+  addEpisodes(input: AddEpisodes): EpisodesAdded {
+    if (!Array.isArray(input.episodes)) throw new Error("Episode listing is invalid");
+    return writeTransaction(this.#database, () => {
+      const show = this.#works.getWork(input.showId);
+      if (!show || show.medium !== "show" || show.archived) throw new Error("Show changed elsewhere or no longer exists");
+      const existing = this.#database.prepare(
+        `SELECT link.season, link.number, episode.title FROM work_links AS link
+         JOIN books AS episode ON episode.id = link.to_work_id AND episode.deleted_at IS NULL
+         WHERE link.from_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL`,
+      ).all(input.showId) as unknown as { season: number | null; number: number | null; title: string }[];
+      const plan = planEpisodeAdditions(existing.map((row) => ({
+        title: row.title, ...(row.season === null ? {} : { season: row.season }), ...(row.number === null ? {} : { number: row.number }),
+      })), input.episodes);
+      for (const { season, number, work } of plan.add) this.createContainedWork({ parentId: input.showId, work, season, number });
+      return { added: plan.add.length, kept: plan.kept };
     });
   }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }

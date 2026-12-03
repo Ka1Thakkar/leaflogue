@@ -1,6 +1,6 @@
 import type { HighlightId, NewWork, PinQuote, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
-import { requireRevision, type ReadingStatusEventId, type SetBookReadingStatus, type UpdateBookMetadata, type UpdateWorkMetadata, type WorkMetadata, type WorkReadingStatusChange } from "@leaflogue/contracts";
-import { getWorkAdapter, normalizeBookMetadata, normalizeWorkDetails, normalizeWorkMetadata, type NormalizedBookMetadata } from "@leaflogue/domain";
+import { requireRevision, type ReadingStatus, type ReadingStatusEvent, type ReadingStatusEventId, type SetBookReadingStatus, type UpdateBookMetadata, type UpdateWorkMetadata, type WorkMetadata, type WorkReadingStatusChange } from "@leaflogue/contracts";
+import { getWorkAdapter, showStatusAfterEpisode, normalizeBookMetadata, normalizeWorkDetails, normalizeWorkMetadata, type NormalizedBookMetadata } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { bookSelect, mapBook, type BookRow } from "./rows";
@@ -97,37 +97,62 @@ export class LocalWorks  {
     }
     if (current.status === input.status) return { changed: false, work: current };
     const now = Date.now();
-    const completedOn = input.status === "finished" ? new Date(now).toISOString().slice(0, 10) : undefined;
+    return writeTransaction(this.database, () => {
+      const event = this.recordStatus(input.id, input.status, input.expectedRevision, now, label);
+      const parent = current.medium === "episode" ? this.followShow(input.id, input.status, now) : undefined;
+      const work = this.getWork(input.id);
+      if (!work) throw new Error(`${label} no longer exists`);
+      return { changed: true, work, event, ...(parent ? { parent } : {}) };
+    });
+  }
+
+  /**
+   * Set one work's status at the revision the caller read and add the dated
+   * history entry for it, as the reader's own change. Call inside a write.
+   */
+  private recordStatus(id: WorkId, status: ReadingStatus, expectedRevision: number, now: number, label: string): ReadingStatusEvent {
+    const completedOn = status === "finished" ? new Date(now).toISOString().slice(0, 10) : undefined;
     const eventId = randomUUID() as ReadingStatusEventId;
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
-      requireStatusHistoryCapacity(this.database, [input.id], 1);
-      const updated = this.database.prepare(
-        `UPDATE books
-         SET status = ?, completed_on = ?, updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0
-         RETURNING revision`,
-      ).get(input.status, completedOn ?? null, now, input.id, input.expectedRevision) as
-        | { revision: number }
-        | undefined;
-      if (!updated) throw new Error(`${label} changed elsewhere or no longer exists`);
-      this.database.prepare(
-        `INSERT INTO reading_status_events
-          (id, book_id, status, source, changed_at, completed_on, book_revision)
-         VALUES (?, ?, ?, 'reader', ?, ?, ?)`,
-      ).run(eventId, input.id, input.status, now, completedOn ?? null, updated.revision);
-      const book = this.getWork(input.id);
-      if (!book) throw new Error(`${label} no longer exists`);
-      this.database.exec("COMMIT");
-      return {
-        changed: true,
-        work: book,
-        event: { id: eventId, bookId: input.id, status: input.status, source: "reader", changedAt: now, ...(completedOn ? { completedOn } : {}), bookRevision: updated.revision },
-      };
-    } catch (error) {
-      this.database.exec("ROLLBACK");
-      throw error;
-    }
+    requireStatusHistoryCapacity(this.database, [id], 1);
+    const updated = this.database.prepare(
+      `UPDATE books
+       SET status = ?, completed_on = ?, updated_at = ?, revision = revision + 1
+       WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL
+       RETURNING revision`,
+    ).get(status, completedOn ?? null, now, id, expectedRevision) as { revision: number } | undefined;
+    if (!updated) throw new Error(`${label} changed elsewhere or no longer exists`);
+    this.database.prepare(
+      `INSERT INTO reading_status_events
+        (id, book_id, status, source, changed_at, completed_on, book_revision)
+       VALUES (?, ?, ?, 'reader', ?, ?, ?)`,
+    ).run(eventId, id, status, now, completedOn ?? null, updated.revision);
+    return { id: eventId, bookId: id, status, source: "reader", changedAt: now, ...(completedOn ? { completedOn } : {}), bookRevision: updated.revision };
+  }
+
+  /**
+   * Move an episode's show along with it, by `showStatusAfterEpisode`, in the
+   * same write and at the same moment: the show's history then shows the
+   * reader's own action. An archived show is kept as it was.
+   */
+  private followShow(episodeId: WorkId, status: ReadingStatus, now: number): WorkReadingStatusChange["parent"] {
+    const show = this.database.prepare(
+      `SELECT show.id, show.status, show.revision FROM work_links AS link
+       JOIN books AS show ON show.id = link.from_work_id
+       WHERE link.to_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL
+         AND show.medium = 'show' AND show.archived = 0 AND show.deleted_at IS NULL
+       LIMIT 1`,
+    ).get(episodeId) as { id: WorkId; status: ReadingStatus; revision: number } | undefined;
+    if (!show) return undefined;
+    const episodes = (this.database.prepare(
+      `SELECT episode.status FROM work_links AS link
+       JOIN books AS episode ON episode.id = link.to_work_id
+       WHERE link.from_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL
+         AND episode.archived = 0 AND episode.deleted_at IS NULL`,
+    ).all(show.id) as unknown as { status: ReadingStatus }[]).map((row) => row.status);
+    const next = showStatusAfterEpisode(show.status, status, episodes);
+    if (!next) return undefined;
+    const event = this.recordStatus(show.id, next, show.revision, now, "Show");
+    return { work: this.getWork(show.id)!, event };
   }
 
   pinQuote(input: PinQuote): Work {

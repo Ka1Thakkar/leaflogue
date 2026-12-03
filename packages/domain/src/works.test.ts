@@ -52,8 +52,8 @@ it("rejects prototype names and unknown media instead of selecting a book adapte
   }
 });
 
-it("gives child works no status while keeping parent-specific navigation", () => {
-  expect(getWorkAdapter("episode").statuses).toEqual([]);
+it("gives episodes a watched status, songs none, while keeping parent-specific navigation", () => {
+  expect(getWorkAdapter("episode").statuses).toEqual([{ value: "unread", label: "Not watched" }, { value: "finished", label: "Watched" }]);
   expect(getWorkAdapter("recording").statuses).toEqual([]);
   expect(getWorkAdapter("show").childMedium).toBe("episode");
   expect(getWorkAdapter("album").childMedium).toBe("recording");
