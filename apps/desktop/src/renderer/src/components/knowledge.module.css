@@ -165,8 +165,12 @@
 /* Game: a case whose band across the top is a darker shade of the artwork's own colour. */
 .cover[data-medium="game"] .coverFace { padding-top: 13%; border-radius: 5px; background: color-mix(in srgb, var(--kraft-ink) 28%, var(--kraft)); }
 .cover[data-medium="game"][data-accent] .coverFace { background: color-mix(in oklab, var(--cover-accent) 62%, black); }
-/* No cover art: bound in kraft, with the spine darker where it is creased. */
+/* No cover art: bound in kraft, with the spine darker where it is creased.
+   The lettering is sized by the face it is printed on, not the window, so a
+   long word fits a small cover and every medium's shape (a tall book, a square
+   sleeve, a wide still) keeps its title and its maker in view. */
 .cloth {
+  container-type: size;
   height: 100%;
   padding: 12% 10% 10% 14%;
   border-left: 4px solid var(--shade-strong);
@@ -175,22 +179,29 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 6%;
+  overflow: hidden;
 }
-/* A long title or author list ends in an ellipsis rather than a cut line. */
+/* A long title ends in an ellipsis rather than a cut line; a word too long for
+   the face breaks with a hyphen. The maker's line never gives way to it. */
 .cloth span {
-  font: 600 clamp(0.6rem, 1.4vw, 1.1rem)/1.25 var(--font-condensed);
+  flex: 0 1 auto;
+  min-height: 0;
+  font: 600 clamp(0.45rem, min(16cqi, 13cqh), 1.25rem)/1.2 var(--font-condensed);
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
+  -webkit-line-clamp: 4;
   overflow: hidden;
   overflow-wrap: break-word;
   hyphens: auto;
 }
 .cloth small {
+  flex: none;
+  font-size: clamp(0.45rem, min(10cqi, 6.5cqh), 0.8rem);
+  line-height: 1.3;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   opacity: 0.8;
   overflow: hidden;
 }
@@ -209,18 +220,20 @@
   flex-wrap: wrap;
   gap: 0.4rem;
 }
-/* A passage's controls float over its top-right corner and appear only while
-   the passage is hovered or holds keyboard focus, so the text can use the
-   whole width. Touch screens and narrow windows keep them underneath. */
+/* A passage's controls float in its top-right margin, level with the date
+   line above the text, and appear only while the passage is hovered or holds
+   keyboard focus: the text keeps the whole width and is never covered. They
+   are compact so the bar fits the height of that line. Touch screens and
+   narrow windows keep them underneath. */
 .record > .actions {
   position: absolute;
-  top: 6px;
+  top: 3px;
   right: 10px;
   z-index: 2;
   flex-wrap: wrap;
   max-width: calc(100% - 20px);
-  gap: 2px;
-  padding: 2px;
+  gap: 0;
+  padding: 1px;
   border: 1px solid var(--ui-line-strong);
   border-radius: var(--ui-radius);
   background: var(--ui-panel);
@@ -235,6 +248,11 @@
   opacity: 1;
   pointer-events: auto;
 }
+@media (hover: hover) and (min-width: 761px) {
+  .record > .actions :global(.ll-icon-button) { min-width: 26px; min-height: 26px; }
+  .record > .actions :global(.ll-icon-button) svg { width: 16px; height: 16px; }
+  .record > .actions label { width: 22px; height: 26px; }
+}
 @media (hover: none) {
   .record > .actions {
     position: static;
@@ -247,7 +265,7 @@
   }
 }
 .descriptionDetails summary:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: var(--ui-focus-ring);
   outline-offset: 4px;
 }
 .danger {
@@ -492,10 +510,10 @@
 }
 /* A Writing card opens its work; selecting its text still works as usual. */
 .annotation[data-opens] { cursor: pointer; }
-.annotation:hover { background: color-mix(in srgb, var(--muted) 40%, transparent); box-shadow: inset 2px 0 var(--passage-colour, var(--ui-chart)); }
+.annotation:hover { background: color-mix(in srgb, var(--muted) 40%, transparent); }
 /* The quote or reflection a link opened: lit, then fading back so the page settles. */
 .annotation[data-focused], .localNoteRecord[data-focused] { outline: none; animation: focused-passage 2.4s ease-out 1; }
-.annotation[data-focused]:focus-visible, .localNoteRecord[data-focused]:focus-visible { outline: 2px solid var(--ui-tone-mark); outline-offset: -2px; }
+.annotation[data-focused]:focus-visible, .localNoteRecord[data-focused]:focus-visible { outline: var(--ui-focus-ring); outline-offset: -2px; }
 @keyframes focused-passage {
   0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 3px 0 var(--ui-tone-mark); }
   100% { background: transparent; box-shadow: inset 3px 0 transparent; }
@@ -587,7 +605,7 @@
   text-underline-offset: 3px;
 }
 .expand:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--ui-focus-ring);
   outline-offset: 3px;
 }
 .note .expand {
@@ -828,7 +846,7 @@
 .export { display: grid; justify-items: start; gap: 0.75rem; }
 .exportChoices { display: grid; gap: 0.65rem; margin: 0; padding: 0; border: 0; }
 .exportChoice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0.8rem; padding: 10px 12px; border: 1px solid var(--control-border); border-radius: var(--ui-radius); cursor: pointer; }
-.exportChoice:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.exportChoice:has(input:checked) { background: var(--ui-selected); }
 .exportChoice input { margin-top: 0.2rem; accent-color: var(--accent); }
 .exportChoice span { display: grid; gap: 0.15rem; }
 .exportChoice strong { font-weight: 600; }
@@ -840,12 +858,12 @@
 .companionQuestion { min-width: 0; padding: 12px 14px; background: var(--ui-raised); border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
 .companionSave { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-text); font: 600 var(--ui-text-sm)/1.4 var(--ui-font); cursor: pointer; }
 .companionSave:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.companionSave:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.companionSave:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 .companionSave:disabled { color: var(--ui-dim); cursor: default; }
 .companionThinking { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
 .companionComposer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 0 0 8px; }
 .companionComposer textarea { min-width: 0; max-height: 8rem; resize: vertical; padding: 8px 10px; color: var(--ui-text); background: var(--ui-bg); border: 1px solid var(--ui-control); border-radius: var(--ui-radius-sm); font: inherit; }
-.companionComposer textarea:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.companionComposer textarea:focus { outline: 0; background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-panel)); }
 .companionFooter { margin: 8px 0 0; color: var(--ui-dim); font: var(--ui-text-xs)/1.4 var(--ui-font); }
 
 .catalogResults { display: grid; gap: 6px; max-height: 18rem; overflow-y: auto; margin-block: 10px 16px; }
