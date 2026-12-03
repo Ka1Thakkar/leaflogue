@@ -3,10 +3,15 @@ import type {
   Highlight,
   LibraryExportDocument,
   Note,
+  NoteMembership,
   ReadingStatusEvent,
+  TagId,
   Thread,
   ThreadHighlightMembership,
+  ThreadId,
   WorkContents,
+  WorkLink,
+  WorkMedium,
 } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
 import { allPages, type LibraryClient } from "./client";
@@ -18,8 +23,9 @@ import { toBook, toHighlight, toThread, toWork, type WireBook, type WireHighligh
  * document its export writes. Only what those two read is filled in: books
  * and other works with their passages and notes, reading-status events,
  * threads and the quotes in them. Deleted rows are left out; archived ones
- * stay, as on the desktop. Work links, reflection memberships and the
- * daily-media setting are not on the backend yet.
+ * stay, as on the desktop. With Convex it also holds work links, reflection
+ * memberships and the daily-media setting; apps/server holds none of them,
+ * so they are not read there.
  */
 
 const EXPORT_PAGE = 500;
@@ -78,18 +84,36 @@ export function assembleWorkContents(work: WireBook, highlightRows: readonly Wir
   return { work: toWork(work, highlights.length), highlights, standaloneNotes };
 }
 
-export async function librarySnapshot(client: LibraryClient): Promise<LibraryExportDocument> {
-  const [books, highlights, notes, events, threads, threadHighlights] = await Promise.all([
+/** Reflections with a tag or a thread, each once, as the desktop's export lists them. */
+function noteMemberships(notes: readonly WireNoteRow[], tagRows: readonly { noteId: string; tagId: TagId }[], threadRows: readonly { noteId: string; threadId: ThreadId }[]): NoteMembership[] {
+  const tags = Map.groupBy(tagRows, (row) => row.noteId);
+  const threads = Map.groupBy(threadRows, (row) => row.noteId);
+  return notes.filter((note) => note.deletedAt === undefined && !note.highlightId && (tags.has(note.id) || threads.has(note.id)))
+    .map((note) => ({
+      workId: note.bookId, noteId: note.id, revision: note.revision,
+      tagIds: (tags.get(note.id) ?? []).map(({ tagId }) => tagId).sort(),
+      threadIds: (threads.get(note.id) ?? []).map(({ threadId }) => threadId).sort(),
+    }));
+}
+
+export async function librarySnapshot(client: LibraryClient, everyMedium = false): Promise<LibraryExportDocument> {
+  const multimedia = <Record>(table: string) => everyMedium ? exportTable<Record>(client, table) : Promise.resolve([] as Record[]);
+  const [books, highlights, notes, events, threads, threadHighlights, links, noteTags, threadNotes, settings] = await Promise.all([
     exportTable<Deletable<WireBook>>(client, "books"),
     exportTable<WireHighlightRow>(client, "highlights"),
     exportTable<WireNoteRow>(client, "notes"),
     exportTable<Omit<ReadingStatusEvent, "bookRevision"> & { readonly bookRevision?: number }>(client, "readingStatusEvents"),
     exportTable<Deletable<Omit<WireThread, "passageCount">>>(client, "threads"),
     exportTable<Deletable<ThreadHighlightMembership>>(client, "threadHighlights"),
+    multimedia<Deletable<WorkLink>>("workLinks"),
+    multimedia<{ noteId: string; tagId: TagId }>("noteTags"),
+    multimedia<{ noteId: string; threadId: ThreadId }>("threadNotes"),
+    multimedia<{ key: string; value: readonly WorkMedium[] }>("librarySettings"),
   ]);
   const highlightsByBook = Map.groupBy(highlights, (row) => row.bookId);
   const notesByBook = Map.groupBy(notes, (row) => row.bookId);
   const live = books.filter((book) => book.deletedAt === undefined);
+  const liveIds = new Set(live.map(({ id }) => id));
   const rowsOf = (book: WireBook) => [book, highlightsByBook.get(book.id) ?? [], notesByBook.get(book.id) ?? []] as const;
   // As in the desktop's export, `books` holds books and `works` every other medium.
   const isBook = (book: WireBook) => (book.medium ?? "book") === "book";
@@ -98,9 +122,12 @@ export async function librarySnapshot(client: LibraryClient): Promise<LibraryExp
     formatVersion: 5,
     exportedAt: new Date().toISOString(),
     works: live.filter((book) => !isBook(book)).map((book) => assembleWorkContents(...rowsOf(book))),
-    workLinks: [],
-    noteMemberships: [],
-    dailyMedia: { media: WORK_MEDIA },
+    // A link counts while both its works are live, as on the desktop.
+    workLinks: links.filter((link) => link.deletedAt === undefined && liveIds.has(link.fromWorkId) && liveIds.has(link.toWorkId))
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out: only live links are kept.
+      .map(({ deletedAt, ...link }) => link as WorkLink),
+    noteMemberships: noteMemberships(notes, noteTags, threadNotes),
+    dailyMedia: { media: settings.find(({ key }) => key === "daily.media")?.value ?? WORK_MEDIA },
     books: live.filter(isBook).map((book) => assembleContents(...rowsOf(book))),
     collections: [],
     tags: [],

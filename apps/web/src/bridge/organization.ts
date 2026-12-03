@@ -133,7 +133,8 @@ export function createThreads(client: LibraryClient): LeaflogueBridge["threads"]
   };
 }
 
-export function createDaily(client: LibraryClient): LeaflogueBridge["daily"] {
+/** `everyMedium`: Convex picks from every medium the daily-media setting names, so the pick may be any work's quote. */
+export function createDaily(client: LibraryClient, everyMedium = false): LeaflogueBridge["daily"] {
   const ensure: LeaflogueBridge["daily"]["ensure"] = async ({ timezone, another }) => {
     const selection = await client.mutation<DailySelection>("dailyRuntime:ensureDailySelection", {
       id: newId<DailySelectionId>(),
@@ -141,7 +142,9 @@ export function createDaily(client: LibraryClient): LeaflogueBridge["daily"] {
       ...(another ? { another: true } : {}),
     });
     if (!selection.highlightId) return undefined;
-    const passage = await client.query<WirePassage | null>("browse:highlight", { highlightId: selection.highlightId });
+    const passage = await client.query<WirePassage | null>("browse:highlight", {
+      highlightId: selection.highlightId, ...(everyMedium ? { medium: "any" } : {}),
+    });
     if (!passage) return undefined;
     return {
       selection,

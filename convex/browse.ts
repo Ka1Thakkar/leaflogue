@@ -1,5 +1,5 @@
-import { MAX_NOTES_PER_HIGHLIGHT, type WorkMedium } from "@leaflogue/contracts";
-import { importedHighlightDiffers } from "@leaflogue/domain";
+import { LIBRARY_SETTING_IDS, MAX_NOTES_PER_HIGHLIGHT, WORK_MEDIA, type WorkMedium } from "@leaflogue/contracts";
+import { importedHighlightDiffers, normalizeLibrarySetting } from "@leaflogue/domain";
 import type {
   DataModelFromSchemaDefinition,
   DocumentByName,
@@ -68,6 +68,7 @@ function mapBook(book: Book, collectionIds: string[], tagIds: string[]) {
     ...(mediumOf(book) !== "book" ? { medium: mediumOf(book) } : {}),
     ...(book.releaseYear !== undefined ? { releaseYear: book.releaseYear } : {}),
     ...(book.details !== undefined && Object.keys(book.details).length > 0 ? { details: book.details } : {}),
+    ...(book.pinnedHighlightId !== undefined ? { pinnedHighlightId: book.pinnedHighlightId } : {}),
     status: book.status,
     ...(book.completedOn !== undefined ? { completedOn: book.completedOn } : {}),
     archived: book.archived,
@@ -407,13 +408,17 @@ export const highlights = query({
   },
 });
 
-/** One passage, or null once it (or its book) is gone. */
+/**
+ * One passage, or null once it (or its book) is gone. A book's passage unless
+ * `medium` names another medium or `any`, as the daily quote does now that it
+ * draws from every medium the daily-media setting names.
+ */
 export const highlight = query({
-  args: { libraryId: v.string(), highlightId: v.string() },
+  args: { libraryId: v.string(), highlightId: v.string(), medium: v.optional(v.union(workMediumValidator, v.literal("any"))) },
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "read");
     const found = await ctx.db.query("highlights").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", args.highlightId)).unique();
-    return found ? passageView(ctx, args.libraryId, found, new Map()) : null;
+    return found ? passageView(ctx, args.libraryId, found, new Map(), args.medium ?? "book") : null;
   },
 });
 
@@ -510,9 +515,97 @@ export const readingHistory = query({
   },
 });
 
+/** A work's links in both directions, between live works, in the desktop's order. Each link once. */
+export const workLinks = query({
+  args: { libraryId: v.string(), workId: v.string() },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const [outgoing, incoming] = await Promise.all([
+      ctx.db.query("workLinks").withIndex("by_library_from_and_deleted", (q) =>
+        q.eq("libraryId", args.libraryId).eq("fromWorkId", args.workId).eq("deletedAt", undefined)).take(MAX_LIST + 1),
+      ctx.db.query("workLinks").withIndex("by_library_to_and_deleted", (q) =>
+        q.eq("libraryId", args.libraryId).eq("toWorkId", args.workId).eq("deletedAt", undefined)).take(MAX_LIST + 1),
+    ]);
+    if (outgoing.length + incoming.length > MAX_LIST) tooLarge("links");
+    const live = new Map<string, boolean>();
+    const isLive = async (id: string) => {
+      if (!live.has(id)) {
+        const found = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", id)).unique();
+        live.set(id, found !== null && found.deletedAt === undefined);
+      }
+      return live.get(id)!;
+    };
+    const links = [];
+    for (const link of [...outgoing, ...incoming]) {
+      if (!(await isLive(link.fromWorkId)) || !(await isLive(link.toWorkId))) continue;
+      links.push({
+        id: link.id, kind: link.kind, fromWorkId: link.fromWorkId, toWorkId: link.toWorkId,
+        ...(link.season !== undefined ? { season: link.season } : {}), ...(link.number !== undefined ? { number: link.number } : {}),
+        ...(link.disc !== undefined ? { disc: link.disc } : {}), ...(link.position !== undefined ? { position: link.position } : {}),
+        createdAt: link.createdAt, updatedAt: link.updatedAt, revision: link.revision,
+      });
+    }
+    const order = (value: number | undefined) => value ?? -1;
+    return links.sort((a, b) => a.kind.localeCompare(b.kind) || order(a.season) - order(b.season) || order(a.number) - order(b.number) ||
+      order(a.disc) - order(b.disc) || order(a.position) - order(b.position) || a.id.localeCompare(b.id));
+  },
+});
+
+/**
+ * Reflections on whole works across the library, newest first, from works
+ * still on the shelf. A page may hold fewer than asked once reflections on
+ * archived or other-medium works are left out; keep reading until `isDone`.
+ */
+export const reflections = query({
+  args: {
+    libraryId: v.string(),
+    medium: v.optional(v.union(workMediumValidator, v.literal("any"))),
+    bookId: v.optional(v.string()),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const result = await ctx.db.query("notes")
+      .withIndex("by_library_highlight_deleted_and_created", (q) =>
+        q.eq("libraryId", args.libraryId).eq("highlightId", undefined).eq("deletedAt", undefined))
+      .order("desc")
+      .paginate(bounded(args.paginationOpts));
+    const books = new Map<string, Book | null>();
+    const page = [];
+    for (const note of result.page) {
+      if (args.bookId !== undefined && note.bookId !== args.bookId) continue;
+      if (!books.has(note.bookId)) {
+        books.set(note.bookId, await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", note.bookId)).unique());
+      }
+      const book = books.get(note.bookId);
+      if (!book || book.deletedAt !== undefined || book.archived || !inScope(book, args.medium ?? "any")) continue;
+      page.push({
+        id: note.id, bookId: note.bookId, markdown: note.markdown, origin: note.origin,
+        createdAt: note.createdAt, updatedAt: note.updatedAt, revision: note.revision,
+        bookTitle: book.title, authors: book.authors, ...(mediumOf(book) !== "book" ? { medium: mediumOf(book) } : {}),
+      });
+    }
+    return { page, isDone: result.isDone, continueCursor: result.continueCursor };
+  },
+});
+
+/** Which media the daily quote reads from: the synced choice, or every medium until one is made. */
+export const dailyMedia = query({
+  args: { libraryId: v.string() },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const setting = await ctx.db.query("librarySettings")
+      .withIndex("by_library_and_key", (q) => q.eq("libraryId", args.libraryId).eq("key", "daily.media")).unique();
+    return setting
+      ? { media: normalizeLibrarySetting("daily.media", LIBRARY_SETTING_IDS["daily.media"], setting.value), revision: setting.revision }
+      : { media: [...WORK_MEDIA], revision: 0 };
+  },
+});
+
 const EXPORT_TABLES = [
   "books", "highlights", "notes", "collections", "tags", "threads", "collectionBooks", "bookTags",
   "highlightTags", "threadHighlights", "readingStatusEvents", "dailySelections",
+  "workLinks", "noteTags", "threadNotes", "librarySettings",
 ] as const;
 type ExportTable = typeof EXPORT_TABLES[number];
 /** Bookkeeping that only this backend uses; an export leaves it out. */
@@ -533,6 +626,10 @@ function exportQuery(ctx: Reader, table: ExportTable, libraryId: string) {
     case "threads": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
     case "readingStatusEvents": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
     case "dailySelections": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
+    case "workLinks": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
+    case "noteTags": return db.query(table).withIndex("by_library_and_tag", (q) => q.eq("libraryId", libraryId));
+    case "threadNotes": return db.query(table).withIndex("by_library_and_thread", (q) => q.eq("libraryId", libraryId));
+    case "librarySettings": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
   }
 }
 

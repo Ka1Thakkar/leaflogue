@@ -370,10 +370,79 @@ describe("works of every medium, read on the web", () => {
     // One work's page lists its own quotes, whatever its medium.
     expect((await read({ bookId: ORCHARD })).page.map(({ id: quoteId }) => quoteId)).toEqual([id(1), id(2)]);
     expect((await read({ medium: "film", search: "season" })).page.map(({ id: quoteId }) => quoteId)).toEqual([id(1)]);
-    // Threads and the daily pick still read books only.
+    // One passage reads as a book's unless asked otherwise; the daily quote asks for any medium.
     expect(await owner.query(highlight, { libraryId, highlightId: id(1) })).toBeNull();
+    expect(await owner.query(highlight, { libraryId, highlightId: id(1), medium: "any" })).toMatchObject({ id: id(1), medium: "film", location: SCENE });
     // A work's raw rows carry the place too.
     const rows = await owner.query(readingHighlights, { libraryId, bookId: ORCHARD, paginationOpts: page() });
     expect(rows.page.find(({ id: quoteId }) => quoteId === id(1))).toMatchObject({ location: SCENE });
+  });
+});
+
+describe("links, reflections, pins and the daily-media setting, read on the web", () => {
+  const work = q<{ id: string; pinnedHighlightId?: string; details?: Record<string, unknown> } | null>("browse:work");
+  const workLinks = q<Array<{ id: string; kind: string; fromWorkId: string; toWorkId: string; number?: number }>>("browse:workLinks");
+  const reflections = q<{ page: Array<{ id: string; bookTitle: string; medium?: string }>; isDone: boolean; continueCursor: string }>("browse:reflections");
+  const dailyMedia = q<{ media: string[]; revision: number }>("browse:dailyMedia");
+  const createNote = m("runtime:createNote");
+  const credits = [{ role: "Director", name: "Wim Wenders" }];
+
+  async function synced() {
+    const seeded = await library();
+    const { t, libraryId } = seeded;
+    await t.run(async (ctx) => {
+      const orchard = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", ORCHARD)).unique();
+      await ctx.db.patch(orchard!._id, { medium: "film", details: { credits }, pinnedHighlightId: id(1) });
+      const link = (linkId: string, kind: "adaptation" | "sequel", fromWorkId: string, toWorkId: string, extra = {}) =>
+        ctx.db.insert("workLinks", { libraryId, id: linkId, kind, fromWorkId, toWorkId, revision: 1, createdAt: 1, updatedAt: 1, ...extra });
+      await link(id(201), "adaptation", ATLAS, ORCHARD);
+      await link(id(202), "sequel", ORCHARD, SHELVED);
+      // A deleted link, and a link to a work that is gone, are left out.
+      await link(id(203), "sequel", ORCHARD, ATLAS, { deletedAt: 2 });
+      await link(id(204), "sequel", ORCHARD, id(999));
+      await ctx.db.insert("librarySettings", { libraryId, id: "785ca8aa-f932-4861-8c2f-5c600575e904", key: "daily.media", value: ["film"], revision: 2, createdAt: 1, updatedAt: 1 });
+    });
+    return seeded;
+  }
+
+  it("reads a work's credits and pin, and its links in both directions between live works", async () => {
+    const { owner, libraryId } = await synced();
+    expect(await owner.query(work, { libraryId, workId: ORCHARD })).toMatchObject({ details: { credits }, pinnedHighlightId: id(1) });
+    expect((await owner.query(workLinks, { libraryId, workId: ORCHARD })).map(({ id: linkId, kind }) => [linkId, kind]))
+      .toEqual([[id(201), "adaptation"], [id(202), "sequel"]]);
+    expect((await owner.query(workLinks, { libraryId, workId: ATLAS })).map(({ id: linkId }) => linkId)).toEqual([id(201)]);
+  });
+
+  it("lists reflections on whole works across the library, newest first, from works on the shelf", async () => {
+    const { owner, libraryId } = await synced();
+    vi.setSystemTime(Date.UTC(2026, 0, 6, 12));
+    await owner.mutation(createNote, { libraryId, id: id(301), bookId: ATLAS, markdown: "Rain as memory" });
+    vi.setSystemTime(Date.UTC(2026, 0, 7, 12));
+    await owner.mutation(createNote, { libraryId, id: id(302), bookId: ATLAS, markdown: "Maps again" });
+    const read = (args: Args = {}) => owner.query(reflections, { libraryId, ...args, paginationOpts: page() });
+    const all = await read();
+    expect(all.page.map(({ id: noteId }) => noteId)).toEqual([id(302), id(301)]);
+    expect(all.page[0]).toMatchObject({ bookTitle: "An Atlas of Rain" });
+    expect(all.page[0]).not.toHaveProperty("medium");
+    // A passage's own note is not a reflection on the work.
+    expect(all.page.map(({ id: noteId }) => noteId)).not.toContain(id(101));
+    expect((await read({ medium: "film" })).page).toEqual([]);
+    expect((await read({ bookId: ORCHARD })).page).toEqual([]);
+  });
+
+  it("reads the synced daily-media choice, every medium until one is made", async () => {
+    const { owner, libraryId } = await synced();
+    expect(await owner.query(dailyMedia, { libraryId })).toEqual({ media: ["film"], revision: 2 });
+    const fresh = await library();
+    expect((await fresh.owner.query(dailyMedia, { libraryId: fresh.libraryId })).media).toEqual(["book", "film", "show", "episode", "album", "recording", "game"]);
+  });
+
+  it("exports links, reflection memberships and settings for statistics", async () => {
+    const { owner, libraryId } = await synced();
+    const rows = (table: string) => owner.query(exportPage, { libraryId, table, paginationOpts: { numItems: 100, cursor: null } });
+    expect((await rows("workLinks")).records).toHaveLength(4);
+    expect((await rows("librarySettings")).records).toEqual([expect.objectContaining({ key: "daily.media", value: ["film"] })]);
+    expect((await rows("noteTags")).records).toEqual([]);
+    expect((await rows("threadNotes")).records).toEqual([]);
   });
 });

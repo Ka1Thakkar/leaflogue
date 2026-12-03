@@ -40,6 +40,8 @@ export interface WireBook {
   readonly medium?: WorkMedium;
   readonly releaseYear?: number;
   readonly details?: WorkDetailsByMedium[WorkMedium];
+  /** The quote kept at the top of the work, when one is pinned. */
+  readonly pinnedHighlightId?: HighlightId;
   readonly status: ReadingStatus;
   readonly completedOn?: string;
   readonly archived: boolean;
@@ -160,7 +162,10 @@ export function toBook(book: WireBook, highlightCount = book.highlightCount ?? 0
 export function toWork(wire: WireBook, highlightCount = wire.highlightCount ?? 0): Work {
   const book = toBook(wire, highlightCount);
   const medium = wire.medium ?? "book";
-  const releaseYear = wire.releaseYear !== undefined ? { releaseYear: wire.releaseYear } : {};
+  const releaseYear = {
+    ...(wire.releaseYear !== undefined ? { releaseYear: wire.releaseYear } : {}),
+    ...(wire.pinnedHighlightId !== undefined ? { pinnedHighlightId: wire.pinnedHighlightId } : {}),
+  };
   if (medium === "book") return { ...book, ...releaseYear, medium, details: {} };
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out: only books have these.
   const { publisher, series, seriesNumber, isbn13, status, completedOn, ...shared } = book;

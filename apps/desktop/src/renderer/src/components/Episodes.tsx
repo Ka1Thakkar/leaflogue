@@ -57,21 +57,25 @@ export function EpisodeList({ episodes }: { readonly episodes: readonly Episode[
   </>;
 }
 
-/** A show's episodes by season, each its own page, with the next one a click away. */
-export function Episodes({ show }: { readonly show: Work }) {
+/**
+ * A show's episodes by season, each its own page, with the next one a click
+ * away. `readOnly` where episodes can't be added here: only those kept show.
+ */
+export function Episodes({ show, readOnly = false }: { readonly show: Work; readonly readOnly?: boolean }) {
   const { episodes, failed, reload } = useEpisodes(show);
   const last = episodes?.at(-1)?.link;
   const next = { season: last?.season ?? 1, number: (last?.number ?? 0) + 1 };
+  if (readOnly && !failed && episodes?.length === 0) return null;
   return (
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-episodes-heading">
       <div className={sheet.panelHead}>
         <h2 id="work-episodes-heading" className="ui-label">Episodes</h2>
-        <Dialog label="Add episode" title={`Add an episode of ${show.title}`} icon={Plus} secondary>
+        {!readOnly && <Dialog label="Add episode" title={`Add an episode of ${show.title}`} icon={Plus} secondary>
           {(close) => <EpisodeForm show={show} next={next} onClose={close} onAdded={reload} />}
-        </Dialog>
+        </Dialog>}
       </div>
       {failed && <InlineError>Leaflogue couldn't read this show's episodes just now.</InlineError>}
-      {episodes?.length === 0 && <p className="ll-muted">Add the episodes you watch to keep quotes and reflections on each one.</p>}
+      {!readOnly && episodes?.length === 0 && <p className="ll-muted">Add the episodes you watch to keep quotes and reflections on each one.</p>}
       <EpisodeList episodes={episodes ?? []} />
     </section>
   );
