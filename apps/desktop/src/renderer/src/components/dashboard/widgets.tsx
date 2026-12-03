@@ -162,12 +162,15 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       }
       // This year counts only known finish dates; all time counts everything marked finished.
       const when = period === "year" ? "this year" : "all time";
-      if (slice.finished.length === 1) {
-        const [{ medium, count }] = slice.finished as [typeof slice.finished[number]];
+      // Only the media with something finished are named; "0 games finished" says nothing.
+      const done = slice.finished.filter(({ count }) => count > 0);
+      if (done.length === 0) return <StatTile label="Finished" value="None yet" size={15} sub={when} />;
+      if (done.length === 1) {
+        const [{ medium, count }] = done as [typeof done[number]];
         const finished = statisticsPolicy(medium).finished!;
         return <StatTile label="Finished" value={count.toLocaleString()} sub={`${count === 1 ? finished.one : finished.other} ${when}`} />;
       }
-      return <StatTile label="Finished" value={<FinishedUnits slice={slice} />} size={15} sub={when} />;
+      return <StatTile label="Finished" value={<FinishedUnits finished={done} />} size={15} sub={when} />;
     },
   },
   "active-days": {

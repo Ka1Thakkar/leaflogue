@@ -198,7 +198,7 @@ export function ImportTool({ history, onImported }: {
       <form className={sheet.form} onSubmit={(event) => { event.preventDefault(); void commit(); }}>
         <fieldset disabled={busy} className={sheet.fieldset}>
           <legend className="sr-only">Import</legend>
-          <Panel title="1 · Choose your reader">
+          <Panel title="1 · Choose where it comes from">
             {readers.length > 0 && (
               <ul className={sheet.connected} aria-label="Connected readers">
                 {readers.map((reader) => (

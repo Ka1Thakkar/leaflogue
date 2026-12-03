@@ -23,10 +23,10 @@ export interface ScopeContext {
 export const scopedMedia = ({ media, scope }: ScopeContext) => scopeMedia(scope, media.media);
 
 /** The finishing media of a tab, in their own units: books finished, films watched. */
-export function FinishedUnits({ slice }: { readonly slice: ScopeStatistics }) {
+export function FinishedUnits({ finished }: { readonly finished: ScopeStatistics["finished"] }) {
   return (
     <span className={styles.units}>
-      {slice.finished.map(({ medium, count }) => (
+      {finished.map(({ medium, count }) => (
         <span key={medium}><Dot color={mediumColor(medium)} />{finishedIn(medium, count)}</span>
       ))}
     </span>
