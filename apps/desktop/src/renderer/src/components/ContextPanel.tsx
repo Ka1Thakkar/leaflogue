@@ -150,7 +150,8 @@ function useOpenWork(id: BookId | undefined): Work | undefined {
   return work;
 }
 
-export function ContextPanel() {
+/** `sidebarToggle`: shown first in the header while the panel is expanded, since the page header that otherwise carries it is hidden. */
+export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: ReactNode } = {}) {
   const context = useContextWorkspace();
   const [width, setWidth] = useState(initialWidth);
   const [ai, setAi] = useState<AiConfigurationSummary>();
@@ -210,6 +211,7 @@ export function ContextPanel() {
       onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     />
     <header className={styles.header}>
+      {expanded && sidebarToggle}
       <div role="tablist" aria-label="Context views" className={styles.tabs} onKeyDown={(event) => {
         const at = tabs.findIndex((item) => item.id === tab);
         const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (at + 1) % tabs.length : event.key === "ArrowLeft" ? (at - 1 + tabs.length) % tabs.length : undefined;

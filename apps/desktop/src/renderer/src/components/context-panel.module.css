@@ -5,8 +5,8 @@
 /* On macOS the panel's header is part of the title bar beside the page's. */
 :global(:root[data-platform="darwin"]) .header { -webkit-app-region: drag; }
 :global(:root[data-platform="darwin"]) .header :is(button, a, [role="tab"]) { -webkit-app-region: no-drag; }
-/* Expanded beside a collapsed sidebar, it starts after the traffic lights that spill past the sidebar. */
-:global(:root[data-platform="darwin"]:not([data-full-screen]) .ui-rail[data-inset]:not([data-expanded])) ~ * .panel[data-expanded="true"] .header { padding-left: 36px; }
+/* Expanded with the sidebar hidden, it starts after the traffic lights. */
+:global(:root[data-platform="darwin"]:not([data-full-screen]) .ui-rail[data-inset]:not([data-expanded])) ~ * .panel[data-expanded="true"] .header { padding-left: 82px; }
 .contextTitle { display: flex; flex: 0 1 auto; gap: 8px; align-items: center; min-width: 0; margin-right: 4px; font-size: var(--ui-text-sm); }
 .contextTitle > :first-child { flex: none; width: 18px; }
 .contextTitle b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

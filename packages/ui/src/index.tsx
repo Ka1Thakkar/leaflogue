@@ -34,8 +34,10 @@ export interface Crumb {
   readonly href?: string;
 }
 
-export function AppHeader({ crumbs = [], titleBar = false, children, link: Link = Anchor }: {
+export function AppHeader({ crumbs = [], titleBar = false, start, children, link: Link = Anchor }: {
   readonly link?: LinkComponent;
+  /** Placed before the breadcrumb, such as the sidebar toggle while the sidebar is hidden. */
+  readonly start?: ReactNode;
   readonly crumbs?: readonly Crumb[];
   /** The bar stands in for the window's title bar: its empty space drags the window. */
   readonly titleBar?: boolean;
@@ -44,6 +46,7 @@ export function AppHeader({ crumbs = [], titleBar = false, children, link: Link 
 }) {
   return (
     <header className="ui-header" data-title-bar={titleBar ? "" : undefined}>
+      {start && <div className="ui-header-start">{start}</div>}
       {crumbs.length > 0 && (
         <nav className="ui-crumbs" aria-label="Breadcrumb">
           {crumbs.map((crumb, index) => {
@@ -79,9 +82,34 @@ export interface RailItem {
 
 /** The icon rail on the left; on phones it becomes a labelled tab bar along the bottom. */
 /** How wide an expanded rail may be dragged, in pixels. */
-export const RAIL_WIDTH = { min: 160, max: 360, default: 208 } as const;
+export const RAIL_WIDTH = { min: 224, max: 360, default: 240 } as const;
 /** Dragging an expanded rail narrower than this folds it back to icons. */
 const RAIL_COLLAPSE_AT = 120;
+
+/** Shows or hides the sidebar; it sits in the sidebar's head, or in the page header while the sidebar is hidden. */
+export function RailToggle({ expanded, onExpandedChange, shortcut, ariaShortcut }: {
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
+  /** The shortcut as shown in the tooltip, e.g. "⌘B". */
+  readonly shortcut?: string;
+  /** The same keys as `aria-keyshortcuts` spells them, e.g. "Meta+B". */
+  readonly ariaShortcut?: string;
+}) {
+  const label = expanded ? "Hide sidebar" : "Show sidebar";
+  return (
+    <button
+      type="button"
+      className="ui-rail-toggle"
+      aria-expanded={expanded}
+      aria-label={label}
+      aria-keyshortcuts={ariaShortcut}
+      title={`${label}${shortcut ? ` (${shortcut})` : ""}`}
+      onClick={() => onExpandedChange(!expanded)}
+    >
+      <Icon name="sidebar" size={16} />
+    </button>
+  );
+}
 
 export interface RailBrand {
   readonly label: string;
@@ -104,7 +132,7 @@ export function NavRail({ items, label = "Main", brand, inset, onSelect, link: L
   readonly expanded?: boolean;
   /** The expanded rail's width in pixels, kept between `RAIL_WIDTH.min` and `.max`. */
   readonly width?: number;
-  /** Given, the rail offers a button at its top to expand and collapse it. */
+  /** Given, the rail offers a button at its top to hide it. Hidden, it is gone on wide screens (offer a `RailToggle` elsewhere); phones keep the tab bar. */
   readonly onExpandedChange?: (expanded: boolean) => void;
   /** Given, the expanded rail's edge can be dragged, or moved with the arrow keys, to resize it. */
   readonly onWidthChange?: (width: number) => void;
@@ -172,24 +200,12 @@ export function NavRail({ items, label = "Main", brand, inset, onSelect, link: L
       style={expanded ? { "--ui-rail-expanded": `${clamped}px` } as CSSProperties : undefined}
     >
       {(brand || onExpandedChange) && <div className="ui-rail-head">
+      {onExpandedChange && <RailToggle expanded={expanded} onExpandedChange={onExpandedChange} {...(toggleShortcut ? { shortcut: toggleShortcut } : {})} {...(toggleAriaShortcut ? { ariaShortcut: toggleAriaShortcut } : {})} />}
       {brand && (
         <Link className="ui-rail-brand" href={brand.href} aria-label={`${brand.label} home`} title={expanded ? undefined : brand.label}>
           {brand.icon}
           <span>{brand.label}</span>
         </Link>
-      )}
-      {onExpandedChange && (
-        <button
-          type="button"
-          className="ui-rail-toggle"
-          aria-expanded={expanded}
-          aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-          aria-keyshortcuts={toggleAriaShortcut}
-          title={`${expanded ? "Collapse sidebar" : "Expand sidebar"}${toggleShortcut ? ` (${toggleShortcut})` : ""}`}
-          onClick={() => onExpandedChange(!expanded)}
-        >
-          <Icon name="sidebar" size={16} />
-        </button>
       )}
       </div>}
       {items.map((item) => (

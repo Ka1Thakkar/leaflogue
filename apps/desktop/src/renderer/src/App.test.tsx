@@ -405,14 +405,18 @@ describe("application shell", () => {
   it("expands, resizes, and remembers the sidebar", async () => {
     await render();
     const navigation = () => document.querySelector<HTMLElement>("[aria-label='Main navigation']")!;
-    expect(navigation().hasAttribute("data-expanded")).toBe(false);
-    await click(button("Expand sidebar"));
+    // Shown by default; hiding it moves the toggle into the page header.
     expect(navigation().hasAttribute("data-expanded")).toBe(true);
-    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("208px");
+    await click(button("Hide sidebar"));
+    expect(navigation().hasAttribute("data-expanded")).toBe(false);
+    expect(document.querySelector(".ui-header [aria-label='Show sidebar']")).not.toBeNull();
+    await click(button("Show sidebar"));
+    expect(navigation().hasAttribute("data-expanded")).toBe(true);
+    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("240px");
     const edge = navigation().querySelector<HTMLElement>("[role='separator']")!;
     await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await tick(); });
-    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("224px");
-    expect(JSON.parse(localStorage.getItem("leaflogue.sidebar")!)).toEqual({ expanded: true, width: 224 });
+    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("256px");
+    expect(JSON.parse(localStorage.getItem("leaflogue.sidebar")!)).toEqual({ expanded: true, width: 256 });
     // Ctrl+B (⌘B on a Mac) folds it back from anywhere.
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true })); await tick(); });
     expect(navigation().hasAttribute("data-expanded")).toBe(false);
@@ -3639,7 +3643,7 @@ describe("command palette", () => {
     expect(groupNames()).toEqual(["This page", "Pages", "Actions"]);
     expect(titles()).toContain("Manage collections");
     // An action's shortcut is shown beside it.
-    const sidebar = options().find((option) => option.textContent?.includes("Expand the sidebar"));
+    const sidebar = options().find((option) => option.textContent?.includes("Hide the sidebar"));
     expect(sidebar?.querySelector("kbd")?.textContent).toBe("Ctrl+B");
 
     await type("pira");
@@ -3891,14 +3895,14 @@ describe("command palette", () => {
     });
   });
 
-  it("runs app actions: collapsing the sidebar and adding a book", async () => {
+  it("runs app actions: hiding the sidebar and adding a book", async () => {
     installPaletteLibrary();
     await render("#/highlights");
     await openPalette();
     await type(">sidebar");
-    expect(titles()[0]).toBe("Expand the sidebar");
+    expect(titles()[0]).toBe("Hide the sidebar");
     await press("Enter");
-    expect(document.querySelector("[aria-label='Main navigation']")?.hasAttribute("data-expanded")).toBe(true);
+    expect(document.querySelector("[aria-label='Main navigation']")?.hasAttribute("data-expanded")).toBe(false);
 
     await openPalette();
     await type(">add to library");

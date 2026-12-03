@@ -4,7 +4,7 @@ import { CaptureButton } from "./components/Capture";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Leaf, RefreshCw } from "./components/icons";
 import type { SyncStatus, SystemCapabilities } from "@leaflogue/contracts";
-import { AppHeader, Icon, NavRail, RAIL_WIDTH, Status, type Crumb, type IconName } from "@leaflogue/ui";
+import { AppHeader, Icon, NavRail, RAIL_WIDTH, RailToggle, Status, type Crumb, type IconName } from "@leaflogue/ui";
 import { activateAppearance } from "./appearance";
 import { describeSyncStatus, useSyncStatus, type SyncTone } from "./sync-status";
 import { HostContext, hostOf } from "./host";
@@ -74,11 +74,11 @@ function useSidebar() {
     try {
       const saved = JSON.parse(localStorage.getItem(RAIL_KEY) ?? "null") as { expanded?: unknown; width?: unknown } | null;
       return {
-        expanded: saved?.expanded === true,
+        expanded: saved?.expanded !== false,
         width: typeof saved?.width === "number" && Number.isFinite(saved.width) ? saved.width : RAIL_WIDTH.default,
       };
     } catch {
-      return { expanded: false, width: RAIL_WIDTH.default };
+      return { expanded: true, width: RAIL_WIDTH.default };
     }
   });
   useEffect(() => {
@@ -200,6 +200,8 @@ function Application() {
   const host = hostOf(capabilities?.host);
   const paletteShell = useMemo(() => ({ host, sidebarExpanded, toggleSidebar, syncOn, showShortcuts: showHelp }), [host, sidebarExpanded, toggleSidebar, syncOn, showHelp]);
   const mac = document.documentElement.dataset.platform === "darwin";
+  // Hidden, the sidebar's toggle moves to the header at the top of whatever is showing.
+  const showSidebar = sidebar.expanded ? undefined : <RailToggle expanded={false} onExpandedChange={sidebar.setExpanded} {...(sidebarKeys ? { shortcut: sidebarKeys.label, ariaShortcut: sidebarKeys.aria } : {})} />;
 
   return (
     <HostContext.Provider value={host}>
@@ -227,7 +229,7 @@ function Application() {
         <ArtworkWorkspace>
           {/* The page column: its header and the page. Expanding the context panel hides the whole column. */}
           <div className="ll-center">
-          <AppHeader crumbs={crumbs} titleBar={mac}>
+          <AppHeader crumbs={crumbs} titleBar={mac} start={showSidebar}>
             <CommandPalette shell={paletteShell} />
             <CaptureButton />
             <LocalState capabilities={capabilities} failed={failed} sync={sync} />
@@ -260,7 +262,7 @@ function Application() {
             </Page>
           </div>
           </div>
-          <ContextPanel />
+          <ContextPanel sidebarToggle={showSidebar} />
         </ArtworkWorkspace>
       </div>
       <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} />

@@ -24,9 +24,9 @@ Use the same one your computers sync with, so all of them share one library.
 ## What looks the same
 
 The web app is the desktop app's own interface, so everything you know from
-your computer is where you expect it: the icons down the left (and the
-sidebar you can expand with <kbd>⌘</kbd> <kbd>B</kbd>, or <kbd>Ctrl</kbd>
-<kbd>B</kbd>), the library overview, book pages, Writing, Threads, and
+your computer is where you expect it: the sidebar on the left (hide or show
+it with <kbd>⌘</kbd> <kbd>B</kbd>, or <kbd>Ctrl</kbd> <kbd>B</kbd>), the
+library overview, book pages, Writing, Threads, and
 Statistics.
 
 - **Films, shows, music and games.** With Convex, the library shows

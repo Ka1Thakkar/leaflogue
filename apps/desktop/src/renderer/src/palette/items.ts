@@ -207,7 +207,7 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
     }
   }
   action("sidebar", {
-    title: shell.sidebarExpanded ? "Collapse the sidebar" : "Expand the sidebar",
+    title: shell.sidebarExpanded ? "Hide the sidebar" : "Show the sidebar",
     keywords: "navigation rail labels",
     icon: "sidebar",
     ...keys("sidebar.toggle"),
