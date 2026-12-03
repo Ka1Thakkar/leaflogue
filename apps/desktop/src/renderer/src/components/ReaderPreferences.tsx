@@ -51,7 +51,7 @@ export function ReaderPreferenceControls({ tab, pdf, preferences: p, onChange, o
       {toggleOverride(override, onOverride)}
       <p className="ll-muted">Preferences stay on this device. Without separate preferences, changes apply to other books too. Turning separate preferences off keeps this book's settings, so turning them back on restores them.</p>
       {savedBookSettings && onForgetBookSettings && <button className="ll-button-secondary" onClick={onForgetBookSettings}>Forget this book's settings</button>}
-      <label className="ll-label">Preset name<input className="ll-input" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="ll-label">Preset name<input className="ll-field" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
       <button className="ll-button" disabled={!name.trim()} onClick={() => { onSavePreset(name); setName(""); }}>Save current preset</button>
       {presets.map((preset) => <div className={styles.presetRow} key={preset.name}><button className="ll-button-secondary" onClick={() => onChange(preset.preferences)}>Apply {preset.name}</button><button className="ll-button-secondary" aria-label={`Delete preset ${preset.name}`} onClick={() => onRemovePreset(preset.name)}>Delete</button></div>)}
       <button className="ll-button-secondary" onClick={() => onChange({ ...defaults })}>Reset all reading preferences</button>
@@ -66,7 +66,7 @@ function toggleOverride(checked: boolean, onChange: (value: boolean) => void) {
 function PreferenceNumber({ label, min, max, step, value, onChange }: { label: string; min: number; max: number; step: number; value: number; onChange: (value: number) => void }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => setDraft(String(value)), [value]);
-  return <input className="ll-input" type="number" aria-label={label} min={min} max={max} step={step} value={draft} onChange={(event) => {
+  return <input className="ll-field" type="number" aria-label={label} min={min} max={max} step={step} value={draft} onChange={(event) => {
     setDraft(event.target.value);
     const next = event.target.valueAsNumber;
     if (Number.isFinite(next) && next >= min && next <= max) onChange(next);

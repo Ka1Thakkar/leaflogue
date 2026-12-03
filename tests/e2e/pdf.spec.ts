@@ -107,7 +107,7 @@ test("reads PDF pages and shares highlights and notes with the library", async (
       return inner.CSS.highlights.get("leaflogue-saved")?.size ?? 0;
     })).toBe(1);
     await page.frameLocator('iframe[title="EPUB pages"]').locator("body").click({ button: "right" });
-    await expect(page.getByRole("dialog", { name: "Reader options", exact: true }).getByText("Highlights in this book (2)")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Reader options", exact: true }).locator("summary", { hasText: "Highlights in this book" })).toContainText("2"); await expect(page.getByRole("dialog", { name: "Reader options", exact: true })).toBeVisible();
     await session.close();
   } finally { await removeProfile(profile); }
 });

@@ -12,8 +12,25 @@
 .options p { margin: 0; }
 .options:focus { outline: none; }
 .options { gap: 20px; padding: 24px; border-radius: 12px; box-shadow: 0 20px 70px #0005; }
-.progress { display: flex; justify-content: space-between; font-size: 12px; color: var(--ui-dim); }
-.progressBar { width: 100%; height: 3px; accent-color: var(--work-tint, var(--ui-accent)); margin-top: -14px; }
+.progress { display: flex; justify-content: space-between; margin-top: 6px; font: 500 12px var(--ui-font-condensed); font-variant-numeric: tabular-nums; color: var(--ui-dim); }
+.progressBar { display: block; width: 100%; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--ui-raised); appearance: none; }
+.progressBar::-webkit-progress-bar { background: var(--ui-raised); }
+.progressBar::-webkit-progress-value { background: var(--work-tint, var(--ui-chart)); border-radius: 2px; }
+/* The Book tab: where you are, how to move, then what you kept, then the file itself. */
+.bookTab { display: grid; gap: 18px; }
+.bookTab[hidden] { display: none; }
+.whereabouts { display: grid; gap: 4px; }
+.whereabouts strong { font: 500 17px/1.3 var(--ui-font-reading); overflow-wrap: anywhere; }
+.goTo { display: grid; gap: 12px; }
+.field { display: grid; gap: 6px; min-width: 0; }
+.field input { width: 100%; }
+.count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--ui-raised); color: var(--ui-dim); font: 600 12px var(--ui-font-condensed); font-variant-numeric: tabular-nums; text-align: center; }
+.toolBody { display: grid; gap: 10px; padding-bottom: 14px; }
+.toolBody > button { justify-self: start; }
+.fileSection { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--ui-line); }
+.fileSection h3 { margin: 0; }
+.fileSection .readerTools { border-top: 0; }
+.fileActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .optionHeading h2 { font: 500 24px var(--ui-font-reading); }
 .selection { position: fixed; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; max-width: min(340px, calc(100vw - 24px)); background: var(--ui-panel); color: var(--ui-text); border: 1px solid var(--ui-line-strong); border-radius: 8px; box-shadow: 0 6px 24px #0003; }
 .selection[role="dialog"] { display: grid; width: 320px; }
@@ -45,13 +62,20 @@
 .calibreResults small { color: var(--ui-dim); }
 .calibreResults input { margin-top: 4px; accent-color: var(--ui-text); }
 
-.readerTools { display: grid; border-top: 1px solid var(--ui-line); padding-top: 14px; }
-.readerTools summary { cursor: pointer; font-weight: 500; margin-bottom: 12px; }
-.readerTools label { margin-block: 12px; }
-.locationList { display: grid; gap: 10px; list-style: none; padding: 0; margin: 12px 0 0; max-height: 18rem; overflow-y: auto; }
+.readerTools { display: grid; border-top: 1px solid var(--ui-line); }
+.readerTools summary { display: flex; align-items: center; gap: 8px; padding-block: 12px; cursor: pointer; font-weight: 500; list-style: none; }
+.readerTools summary::-webkit-details-marker { display: none; }
+.readerTools summary::before { content: ""; width: 6px; height: 6px; margin-inline: 2px 4px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform 120ms; color: var(--ui-dim); }
+.readerTools[open] > summary::before { transform: rotate(45deg); }
+.readerTools summary:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; border-radius: 4px; }
+.readerTools .count { margin-left: auto; }
+.fileSection .readerTools summary { padding-block: 6px; }
+.locationList { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; max-height: 18rem; overflow-y: auto; }
 .locationList li { display: flex; align-items: start; gap: 8px; min-width: 0; }
-.locationList li > button:first-child { display: grid; gap: 5px; flex: 1; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.locationList li > button:first-child { display: grid; justify-items: start; justify-content: stretch; gap: 3px; flex: 1; min-width: 0; padding: 8px 10px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .locationList span { font: 14px/1.5 var(--ui-font-reading); }
+.locationList strong { font: 600 11px var(--ui-font-condensed); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ui-dim); }
+.locationList:empty { display: none; }
 
 .preferenceTabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--ui-line); }
 .preferenceTabs button { flex: 1; padding: 10px 6px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--ui-dim); cursor: pointer; font: inherit; font-size: 13px; }
@@ -76,8 +100,8 @@
 .readingInfo > time { flex: none; }
 .preferencePanel [hidden] { display: none; }
 
-.preferenceTabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; gap: 0; }
-.preferenceTabs button { padding-inline: 2px; font-size: 12px; }
+.preferenceTabs { display: flex; overflow-x: auto; gap: 0; scrollbar-width: none; }
+.preferenceTabs button { flex: 1 0 auto; padding-inline: 8px; font-size: 12px; white-space: nowrap; }
 .options { width: min(100%, 36rem); padding: 18px; }
 .overlay { padding: 8px; }
 .preferenceToggle input { flex: none; }

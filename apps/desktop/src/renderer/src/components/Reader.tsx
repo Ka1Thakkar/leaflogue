@@ -754,36 +754,46 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
           }}>{tab}</button>)}</div>
           <div role="tabpanel" id="reader-preferences-panel" aria-labelledby={`reader-tab-${optionsTab}`} className={styles.preferencePanel}>
           <ReaderPreferenceControls tab={optionsTab} pdf={book.format === "pdf"} preferences={preferences} onChange={updatePreferences} override={override} onOverride={setOverride} savedBookSettings={savedBookSettings} onForgetBookSettings={forgetBookSettings} presets={presets} onSavePreset={savePreset} onRemovePreset={removePreset} />
-          <div hidden={optionsTab !== "Book"}>
-          <div className={styles.progress}><span>Page {page + 1} of {count}</span><span>{Math.round((page + 1) / count * 100)}%</span></div><progress className={styles.progressBar} value={page + 1} max={count} aria-label="Reading progress" />
-          <label className="ll-label">Contents<Select aria-label="Chapter" value={String(chapter)} onValueChange={(value) => { jump.current(Number(value)); setOptionsOpen(false); }}>{book.chapters.map((item, index) => <SelectItem value={String(index)} key={item.id}>{index + 1}. {item.title}</SelectItem>)}</Select></label>
+          <div hidden={optionsTab !== "Book"} className={styles.bookTab}>
+          <section className={styles.whereabouts} aria-label="Where you are">
+            <span className="ui-label">Now reading</span>
+            <strong>{book.chapters[chapter]?.title || `Section ${chapter + 1}`}</strong>
+            <div className={styles.progress}><span>Page {page + 1} of {count}</span><span>{Math.round((page + 1) / count * 100)}%</span></div>
+            <progress className={styles.progressBar} value={page + 1} max={count} aria-label="Reading progress" />
+          </section>
+          <div className={styles.goTo}>
+            <label className={styles.field}><span className="ui-label">Go to</span><Select aria-label="Chapter" value={String(chapter)} onValueChange={(value) => { jump.current(Number(value)); setOptionsOpen(false); }}>{book.chapters.map((item, index) => <SelectItem value={String(index)} key={item.id}>{index + 1}. {item.title}</SelectItem>)}</Select></label>
+            <label className={styles.field}><span className="ui-label">Find in this book</span><input className="ll-field" type="search" aria-label="Search this book" placeholder="A word or phrase" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
+            {query.trim() && <p role="status" className="ll-muted">{results.length === 100 ? "First 100 matches — narrow your search for more" : results.length === 1 ? "1 match" : `${results.length} matches`}</p>}
+            {query.trim() && results.length > 0 && <ol className={styles.locationList}>{results.map((result) => <li key={`${result.chapter}:${result.paragraph}:${result.offset}`}><button className="ll-button-secondary" onClick={() => visit(result, result.length)}><strong>{book.chapters[result.chapter]?.title}</strong><span>{result.excerpt}</span></button></li>)}</ol>}
+            {book.format === "pdf" && <><label className="ll-label">Zoom<Select aria-label="PDF zoom" value={pdfZoom} onValueChange={setPdfZoom}><SelectItem value="page">Fit page</SelectItem><SelectItem value="width">Fit width</SelectItem>{[100, 150, 200].map((value) => <SelectItem key={value} value={String(value)}>{value}%</SelectItem>)}</Select></label><p className="ll-muted">PDF pages keep their original layout.</p></>}
+          </div>
           <details className={styles.readerTools}>
-            <summary>Search this book</summary>
-            <label className="ll-label">Find text<input className="ll-input" type="search" aria-label="Search this book" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
-            {query.trim() && <p role="status" className="ll-muted">{results.length === 100 ? "First 100 matches — narrow your search for more" : `${results.length} matches`}</p>}
-            <ol className={styles.locationList}>{results.map((result) => <li key={`${result.chapter}:${result.paragraph}:${result.offset}`}><button className="ll-button-secondary" onClick={() => visit(result, result.length)}><strong>{book.chapters[result.chapter]?.title}</strong><span>{result.excerpt}</span></button></li>)}</ol>
-          </details>
-          <details className={styles.readerTools}>
-            <summary>Bookmarks ({bookmarks.length})</summary>
+            <summary><span>Bookmarks</span><span className={styles.count}>{bookmarks.length}</span></summary>
+            <div className={styles.toolBody}>
             <p className="ll-muted">Saved on this device for this edition.</p>
             <button className="ll-button-secondary" disabled={savingBookmark || bookmarks.length >= 500} onClick={() => {
               const current = { ...anchor.current };
               if (bookmarks.some((item) => item.chapter === current.chapter && item.paragraph === current.paragraph && (item.offset ?? 0) === (current.offset ?? 0))) { setSaved("This location is already bookmarked"); return; }
               void updateBookmarks([...bookmarks, current]);
-            }}>Bookmark this location</button>
-            {!bookmarks.length && <p className="ll-muted">No bookmarks yet.</p>}
+            }}>Bookmark this page</button>
             <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter]?.paragraphs ?? book.chapters[item.chapter]?.text.split("\n\n"))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks(bookmarks.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>
+            </div>
           </details>
-          {book.format === "pdf" && <><label className="ll-label">Zoom<Select aria-label="PDF zoom" value={pdfZoom} onValueChange={setPdfZoom}><SelectItem value="page">Fit page</SelectItem><SelectItem value="width">Fit width</SelectItem>{[100, 150, 200].map((value) => <SelectItem key={value} value={String(value)}>{value}%</SelectItem>)}</Select></label><p className="ll-muted">PDF pages keep their original layout.</p></>}
           <details className={styles.readerTools}>
-            <summary>Highlights in this book ({matchStatus.matched})</summary>
-            <p className="ll-muted">Choose a highlight to go to it and open its actions.</p>
-            {!matchStatus.matched && <p className="ll-muted">No saved highlights are shown in this book yet.</p>}
+            <summary><span>Highlights in this book</span><span className={styles.count}>{matchStatus.matched}</span></summary>
+            <div className={styles.toolBody}>
+            {matchStatus.matched ? <p className="ll-muted">Choose one to go to it and open its actions.</p> : <p className="ll-muted">No saved highlights are shown in this book yet.</p>}
             <ol className={styles.locationList} aria-label="Highlights in this book">{shownHighlights.map((highlight) => <li key={highlight.id}><button className="ll-button-secondary" onClick={() => openHighlight(highlight.id)}><span>{highlight.text.length > 140 ? `${highlight.text.slice(0, 140)}…` : highlight.text}</span>{highlight.notes.length > 0 && <small>{highlight.notes.length} reflection{highlight.notes.length === 1 ? "" : "s"}</small>}</button></li>)}</ol>
+            </div>
           </details>
-          <details className={styles.readerTools}>
-            <summary>Review highlight locations</summary>
-            <p className="ll-muted">Choose a passage and confirm where it belongs. Your imported text, source location and reflections stay unchanged. Reviews stay on this device.</p>
+          <section className={styles.fileSection} aria-labelledby="reader-file-heading">
+            <h3 id="reader-file-heading" className="ui-label">This edition</h3>
+            <p className="ll-muted">{matchStatus.matched} {matchStatus.matched === 1 ? "highlight" : "highlights"} shown{matchStatus.unmatched ? ` · ${matchStatus.unmatched} could not be matched to this edition` : ""}</p>
+            <details className={styles.readerTools}>
+              <summary><span>Review highlight locations</span></summary>
+              <div className={styles.toolBody}>
+              <p className="ll-muted">Choose a passage and confirm where it belongs. Your imported text, source location and reflections stay unchanged. Reviews stay on this device.</p>
             <ol className={styles.locationList}>{(contents?.highlights ?? []).map((highlight) => <li key={highlight.id}><button className="ll-button-secondary" onClick={() => {
               const doc = annotationDocument(book, frame.current);
               if (doc) setReview({ id: highlight.id, candidates: readerHighlightCandidates(doc, book, highlight.text) });
@@ -794,10 +804,13 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
               <ol className={styles.locationList}>{review.candidates.map((candidate) => <li key={candidate.location}><div><strong>{book.chapters[candidate.chapter]?.title}</strong><p>{candidate.excerpt}</p><button className="ll-button-secondary" onClick={() => { const location = parseReaderLocation(candidate.location); if (location) goTo.current(location.chapter, (doc) => readerLocationRange(doc, location)); setOptionsOpen(false); }}>Preview location</button><button className="ll-button-secondary" disabled={savingAnchor} onClick={() => void saveReviewedLocation(review.id, candidate.location)}>Use this location</button></div></li>)}</ol>
               {localAnchors[review.id] && <button className="ll-button-secondary" disabled={savingAnchor} onClick={() => void saveReviewedLocation(review.id, null)}>Reset reviewed location</button>}
             </div>}
-          </details>
-          <p className="ll-muted">{matchStatus.matched} highlights shown{matchStatus.unmatched ? ` · ${matchStatus.unmatched} could not be matched to this edition` : ""}</p>
-          {window.leaflogue.calibre && <button className="ll-button-secondary" onClick={() => setCalibreOpen(true)}>Manage Calibre link</button>}
-          {window.leaflogue.reader?.unlink && <button className="ll-button-secondary" onClick={() => void unlink()}>Unlink book file</button>}
+              </div>
+            </details>
+            {(window.leaflogue.calibre || window.leaflogue.reader?.unlink) && <div className={styles.fileActions}>
+              {window.leaflogue.calibre && <button className="ll-button-secondary" onClick={() => setCalibreOpen(true)}>Manage Calibre link</button>}
+              {window.leaflogue.reader?.unlink && <button className="ll-button-secondary" onClick={() => void unlink()}>Unlink book file</button>}
+            </div>}
+          </section>
           <details className={styles.shortcuts}><summary>Keyboard shortcuts</summary><dl><dt>Next page</dt><dd>→ / Space / Page Down</dd><dt>Previous page</dt><dd>← / Shift+Space / Page Up</dd><dt>Reader options</dt><dd>Shift+F10</dd></dl></details>
           </div></div>
         </div>
