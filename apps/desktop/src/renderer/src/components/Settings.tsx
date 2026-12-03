@@ -32,6 +32,7 @@ import { APPEARANCE_SAVED_EVENT } from "../palette/actions";
 import { describeSyncProgress, describeSyncResult, describeSyncStatus, useSyncStatus } from "../sync-status";
 import { useConfirm } from "./Confirm";
 import { ExportLibrary } from "./Library";
+import { ShortcutSettings } from "./ShortcutSettings";
 import { countOf, InlineError, Loading } from "./shared";
 import styles from "./settings.module.css";
 import { ipcErrorMessage } from "../ipc-error";
@@ -89,6 +90,7 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
         </nav>
         <div className={styles.sections}>
           <AppearancePanel configFile={capabilities?.storagePaths.configFile} />
+          {desktop && <ShortcutSettings />}
           {desktop
             ? <div id="settings-sync"><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
             : <AccountPanel />}

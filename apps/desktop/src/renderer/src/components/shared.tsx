@@ -204,6 +204,32 @@ export function Dialog({
   );
 }
 
+/**
+ * The same modal as `Dialog`, for one opened from somewhere other than its
+ * own button, such as a keyboard shortcut: the caller owns `open`.
+ */
+export function SheetDialog({ open, title, onClose, className, children }: {
+  readonly open: boolean;
+  readonly title: string;
+  readonly onClose: () => void;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  const id = useId();
+  const modal = useModalDialog(open, onClose);
+  return (
+    <dialog {...modal} className={`ll-dialog ${styles.dialog}${className ? ` ${className}` : ""}`} aria-labelledby={id} onClose={onClose}>
+      <div className={styles.dialogHeading}>
+        <h2 id={id}>{title}</h2>
+        <button type="button" className="ll-icon-button" onClick={onClose} aria-label="Close dialog" title="Close dialog">
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+      {open && children}
+    </dialog>
+  );
+}
+
 /** A cover's art and accent as the custom properties the art-led styles read (`--art`, `--tint`). */
 export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | undefined {
   if (!art) return undefined;

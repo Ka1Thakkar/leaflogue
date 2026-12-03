@@ -584,7 +584,7 @@ export function HighlightBrowser({
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
           <span className={styles.srOnly}>{fixedBookId ? "Search quotes and reflections on this page" : "Search quotes and reflections"}</span>
-          <input className="ll-field" type="search" maxLength={200} placeholder="Find a word you kept…" value={filters.search} onChange={(event) => change("search", event.target.value)} />
+          <input data-page-search className="ll-field" type="search" maxLength={200} placeholder="Find a word you kept…" value={filters.search} onChange={(event) => change("search", event.target.value)} />
         </label>
         <label className={styles.iconField}>
           <Rows3 size={16} aria-hidden="true" />

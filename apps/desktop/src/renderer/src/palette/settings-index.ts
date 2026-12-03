@@ -9,6 +9,7 @@ import { createChannel } from "./intents";
  */
 export const SETTINGS_SECTIONS = [
   { id: "settings-appearance", label: "Appearance" },
+  { id: "settings-shortcuts", label: "Keyboard shortcuts", host: "desktop" },
   { id: "settings-sync", label: "Sync", host: "desktop" },
   { id: "settings-account", label: "Account", host: "web" },
   { id: "settings-mcp", label: "Agent access", host: "desktop" },
@@ -36,6 +37,7 @@ export const SETTINGS = [
   { id: "themes-folder", label: "Themes folder", section: "settings-appearance", keywords: "custom theme json open folder", host: "desktop" },
   { id: "theme-import", label: "Import a theme", section: "settings-appearance", keywords: "theme file share", host: "desktop" },
   { id: "theme-export", label: "Export the theme in use", section: "settings-appearance", keywords: "theme file share", host: "desktop" },
+  { id: "shortcuts", label: "Keyboard shortcuts", section: "settings-shortcuts", keywords: "keys keyboard hotkeys bindings change record reset", host: "desktop" },
   { id: "sync-provider", label: "Sync database", section: "settings-sync", keywords: "remote library provider postgres postgresql convex server", host: "desktop" },
   { id: "sync-url", label: "Sync connection URL", section: "settings-sync", keywords: "remote server address deployment database url", host: "desktop" },
   { id: "sync-key", label: "Convex sync key", section: "settings-sync", keywords: "secret password LEAFLOGUE_SYNC_KEY", conditional: true, host: "desktop" },

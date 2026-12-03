@@ -399,8 +399,8 @@ describe("application shell", () => {
     await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await tick(); });
     expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("224px");
     expect(JSON.parse(localStorage.getItem("leaflogue.sidebar")!)).toEqual({ expanded: true, width: 224 });
-    // ⌘B folds it back from anywhere.
-    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", metaKey: true })); await tick(); });
+    // Ctrl+B (⌘B on a Mac) folds it back from anywhere.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true })); await tick(); });
     expect(navigation().hasAttribute("data-expanded")).toBe(false);
   });
 
@@ -513,6 +513,63 @@ describe("application shell", () => {
     await render();
     expect(document.querySelector(".ui-header [role='status']")?.textContent).toBe("Saved locally");
     expect(document.querySelector("button[aria-label='Sync now']")).toBeNull();
+  });
+});
+
+describe("keyboard shortcuts", () => {
+  const key = (init: KeyboardEventInit, target: EventTarget = window) => act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    await tick();
+    await tick();
+  });
+  const panel = () => document.querySelector<HTMLElement>("#reading-context")!;
+
+  it("opens the side panel and its tabs, fills the workspace, and closes what's on top with ⌘W", async () => {
+    const closeWindow = vi.fn().mockResolvedValue(undefined);
+    override({ system: { closeWindow } });
+    await render("#/library");
+    expect(panel().hidden).toBe(true);
+    await key({ key: "∫", code: "KeyB", ctrlKey: true, altKey: true });
+    expect(panel().hidden).toBe(false);
+    await key({ key: "2", code: "Digit2", ctrlKey: true, altKey: true });
+    expect(panel().querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("Assistant");
+    await key({ key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true });
+    expect(panel().dataset.expanded).toBe("true");
+    await key({ key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true });
+    expect(panel().dataset.expanded).toBe("false");
+    // ⌘W: the panel first, and the window only once nothing else is open.
+    await key({ key: "w", code: "KeyW", ctrlKey: true });
+    expect(panel().hidden).toBe(true);
+    expect(closeWindow).not.toHaveBeenCalled();
+    await key({ key: "w", code: "KeyW", ctrlKey: true });
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to pages, and leaves typing in a field alone", async () => {
+    await render("#/library");
+    const search = document.querySelector<HTMLInputElement>("#content [data-page-search]");
+    expect(search).not.toBeNull();
+    await key({ key: "3", code: "Digit3", ctrlKey: true }, search!);
+    expect(window.location.hash).toBe("#/library");
+    await key({ key: "3", code: "Digit3", ctrlKey: true });
+    expect(window.location.hash).toBe("#/threads");
+    await key({ key: ",", code: "Comma", ctrlKey: true });
+    expect(window.location.hash).toBe("#/settings");
+  });
+
+  it("lists every shortcut on ⌘/, even from a field, with the way to change them", async () => {
+    await render("#/library");
+    await key({ key: "/", code: "Slash", ctrlKey: true }, document.querySelector("#content [data-page-search]")!);
+    const sheet = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).find((dialog) => dialog.querySelector("h2")?.textContent === "Keyboard shortcuts");
+    expect(sheet).toBeDefined();
+    expect(sheet?.textContent).toContain("Open or close the side panel");
+    expect(sheet?.textContent).toContain("Ctrl+Alt+B");
+  });
+
+  it("offers Keyboard shortcuts in Settings and the palette", async () => {
+    await render("#/settings");
+    expect(document.querySelector("#settings-shortcuts h2")?.textContent).toBe("Keyboard shortcuts");
+    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((item) => item.textContent)).toContain("Keyboard shortcuts");
   });
 });
 
@@ -1679,6 +1736,23 @@ describe("work page", () => {
     });
     await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
     expect(createNote).toHaveBeenCalledWith({ bookId: filmId, markdown: "A film about the gift of routine." });
+  });
+
+  it("writes a reflection on the open film with ⌥⌘N, and offers nothing where no work is open", async () => {
+    installWork();
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [film()], hasMore: false }) } });
+    await render("#/library");
+    const reflect = () => new KeyboardEvent("keydown", { key: "n", code: "KeyN", altKey: true, ctrlKey: true, bubbles: true, cancelable: true });
+    const unused = reflect();
+    await act(async () => { window.dispatchEvent(unused); await tick(); });
+    expect(unused.defaultPrevented).toBe(false);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await visit(`#/works/${filmId}`);
+    await act(async () => { window.dispatchEvent(reflect()); await tick(); await tick(); });
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Capture");
+    expect(button("Reflection", dialog ?? document)?.getAttribute("aria-pressed")).toBe("true");
+    expect(labelledSelect("Saving to")?.textContent).toContain("Perfect Days");
   });
 
   it("manages album tracks using containment, without deleting songs", async () => {
@@ -3497,7 +3571,7 @@ describe("command palette", () => {
     expect(titles()).toContain("Manage collections");
     // An action's shortcut is shown beside it.
     const sidebar = options().find((option) => option.textContent?.includes("Expand the sidebar"));
-    expect(sidebar?.querySelector("kbd")?.textContent).toBe("Ctrl B");
+    expect(sidebar?.querySelector("kbd")?.textContent).toBe("Ctrl+B");
 
     await type("pira");
     expect(titles()[0]).toBe("Piranesi");

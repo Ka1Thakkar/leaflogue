@@ -1,0 +1,50 @@
+.panel { overflow: hidden; }
+.intro { margin: 0; padding: 10px 14px 0; }
+.group { padding: 12px 14px 4px; border-bottom: 1px solid var(--ui-line); }
+.group:last-of-type { border-bottom: 0; }
+.group > h3 { margin: 0 0 4px; }
+
+/* One action: its name, its keys, and Reset or Remove where they apply. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(9rem, auto);
+  gap: 4px 12px;
+  align-items: center;
+  padding: 4px 0;
+}
+.label { min-width: 0; font-size: var(--ui-text-sm); }
+.actions { display: flex; justify-content: flex-end; gap: 10px; }
+
+/* The keys are the button: a quiet tint shows it's being pointed at or recording. */
+.record {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 7.5rem;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text);
+  font: inherit;
+  cursor: pointer;
+}
+.record:hover:not(:disabled) { background: var(--ui-raised); }
+.record[data-recording] { background: var(--ui-accent-wash); }
+.record:disabled { cursor: default; opacity: 0.6; }
+.prompt { color: var(--ui-text); font-size: var(--ui-text-sm); }
+
+.notice, .clash { grid-column: 1 / -1; margin: 2px 0 6px; font-size: var(--ui-text-sm); line-height: 1.5; }
+.notice { color: var(--ui-danger); }
+.clash { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--ui-radius-sm); background: var(--ui-raised); }
+.clash p { margin: 0; }
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.status { margin: 0; padding: 10px 14px 12px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.status:empty { display: none; }
+
+@media (max-width: 640px) {
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .actions { grid-column: 1 / -1; justify-content: flex-start; }
+}

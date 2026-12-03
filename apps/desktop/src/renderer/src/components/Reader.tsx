@@ -20,6 +20,7 @@ import type { BookId, HighlightId, ReaderDocument, ReaderFailureKind, BookConten
 import { InlineError } from "./shared";
 import styles from "./epub-reader.module.css";
 import { ipcErrorMessage } from "../ipc-error";
+import { LAYER, useShortcut, useShortcuts } from "../shortcuts/ShortcutProvider";
 
 type Position = ReaderDocument["position"];
 const escape = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;");
@@ -89,6 +90,10 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [error, setError] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  // Key presses inside the book's pages go to the app's shortcuts through this.
+  const { dispatch: dispatchShortcut } = useShortcuts();
+  const shortcutKeys = useRef(dispatchShortcut);
+  useEffect(() => { shortcutKeys.current = dispatchShortcut; }, [dispatchShortcut]);
   const readerSection = useRef<HTMLElement>(null);
   const anchor = useRef<Position>({ chapter: 0, paragraph: 0 });
   const pageRef = useRef(0);
@@ -238,7 +243,14 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   }, [book, placed, loaded, annotationVersion, windowVersion]);
   const options = useRef<HTMLDivElement>(null);
   const jump = useRef<(chapter: number) => void>(() => undefined);
-  useEffect(() => { if (optionsOpen) options.current?.focus(); }, [optionsOpen]);
+  const findField = useRef<HTMLInputElement>(null);
+  const findRequested = useRef(false);
+  useEffect(() => {
+    if (!optionsOpen) return;
+    // ⌘F opens the options at the Book tab with the cursor in "Find in this book".
+    if (findRequested.current) { findRequested.current = false; findField.current?.focus(); findField.current?.select(); }
+    else options.current?.focus();
+  }, [optionsOpen]);
   useEffect(() => {
     if (!optionsOpen || calibreOpen) return;
     const close = (event: KeyboardEvent) => {
@@ -285,6 +297,12 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     const range = goTo.current(position.chapter, (doc) => readerTextRange(doc, position, length));
     if (!range) { setError("This location could not be opened in this edition."); return; }
     setOptionsOpen(false); save.current(position); frame.current?.focus();
+  };
+  const bookmarkHere = () => {
+    if (savingBookmark || bookmarks.length >= 500) return;
+    const current = { ...anchor.current };
+    if (bookmarks.some((item) => item.chapter === current.chapter && item.paragraph === current.paragraph && (item.offset ?? 0) === (current.offset ?? 0))) { setSaved("This location is already bookmarked"); return; }
+    void updateBookmarks([...bookmarks, current]);
   };
   const updateBookmarks = async (next: readonly Position[]) => {
     if (!book || savingBookmark) return;
@@ -520,7 +538,9 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     // PageDown, say) are that page's; in the app window the reader takes only
     // keys pressed on its own controls. Inside its pages, every key is its own.
     const appKey = (event: KeyboardEvent) => { if (readerSection.current?.contains(event.target as Node)) key(event); };
-    window.addEventListener("keydown", appKey, true); doc.addEventListener("keydown", key, true);
+    // Key presses inside the book's pages never reach the app window; hand them to its shortcuts.
+    const shortcut = (event: KeyboardEvent) => shortcutKeys.current(event);
+    window.addEventListener("keydown", appKey, true); doc.addEventListener("keydown", key, true); doc.addEventListener("keydown", shortcut);
     let accumulated = 0; let lastTurn = 0; let lastEvent = 0;
     const wheel = (event: WheelEvent) => {
       if (!visible() || event.ctrlKey || event.metaKey || (pdf && geometry.current.pdfZoom !== "page")) return;
@@ -582,7 +602,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     };
     doc.addEventListener("selectionchange", selectionChanged);
     doc.addEventListener("wheel", wheel, { passive: false }); doc.addEventListener("click", click); doc.addEventListener("mouseup", selection); doc.addEventListener("keyup", selection);
-    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); observer.disconnect(); window.removeEventListener("keydown", appKey, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
+    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); observer.disconnect(); window.removeEventListener("keydown", appKey, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("keydown", shortcut); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
   }, [book, opened, loaded]);
 
   // Typography first, then layout: each runs only for the preferences it uses.
@@ -697,6 +717,21 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     try { const next = await window.leaflogue.reader!.attach(bookId); if (next) { anchor.current = next.position; setBook(next); setChapter(0); setOpened(true); } }
     catch (failure) { setError(describeOpenFailure(failure).detail || "The book file could not be linked."); } finally { setBusy(false); }
   }
+  // The reader's shortcuts, only while its pages are on screen.
+  const reading = () => Boolean(opened && book && active && viewport.current?.clientWidth && !viewport.current.closest("[hidden]"));
+  useShortcut("reader.bookmark", () => (reading() ? bookmarkHere() : false), LAYER.panel);
+  useShortcut("reader.keep", () => {
+    if (!reading() || !selected || contents?.book.archived) return false;
+    void createHighlight();
+  }, LAYER.panel);
+  // ⌘F finds in this book while the reader has the keyboard; elsewhere it searches the page.
+  useShortcut("search.page", () => {
+    if (!reading() || !readerSection.current?.contains(document.activeElement)) return false;
+    setOptionsTab("Book");
+    if (optionsOpen) { findField.current?.focus(); findField.current?.select(); return; }
+    findRequested.current = true;
+    setOptionsOpen(true);
+  }, LAYER.panel);
   if (!window.leaflogue.reader) return null;
   return <section ref={readerSection} tabIndex={book ? 0 : undefined} className={styles.reader} aria-label={book?.format === "article" ? "Local article reader" : book?.format === "pdf" ? "Local PDF reader" : "Local EPUB reader"}>
     {confirmDialog}
@@ -763,7 +798,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
           </section>
           <div className={styles.goTo}>
             <label className={styles.field}><span className="ui-label">Go to</span><Select aria-label="Chapter" value={String(chapter)} onValueChange={(value) => { jump.current(Number(value)); setOptionsOpen(false); }}>{book.chapters.map((item, index) => <SelectItem value={String(index)} key={item.id}>{index + 1}. {item.title}</SelectItem>)}</Select></label>
-            <label className={styles.field}><span className="ui-label">Find in this book</span><input className="ll-field" type="search" aria-label="Search this book" placeholder="A word or phrase" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
+            <label className={styles.field}><span className="ui-label">Find in this book</span><input ref={findField} className="ll-field" type="search" aria-label="Search this book" placeholder="A word or phrase" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
             {query.trim() && <p role="status" className="ll-muted">{results.length === 100 ? "First 100 matches — narrow your search for more" : results.length === 1 ? "1 match" : `${results.length} matches`}</p>}
             {query.trim() && results.length > 0 && <ol className={styles.locationList}>{results.map((result) => <li key={`${result.chapter}:${result.paragraph}:${result.offset}`}><button className="ll-button-secondary" onClick={() => visit(result, result.length)}><strong>{book.chapters[result.chapter]?.title}</strong><span>{result.excerpt}</span></button></li>)}</ol>}
             {book.format === "pdf" && <><label className="ll-label">Zoom<Select aria-label="PDF zoom" value={pdfZoom} onValueChange={setPdfZoom}><SelectItem value="page">Fit page</SelectItem><SelectItem value="width">Fit width</SelectItem>{[100, 150, 200].map((value) => <SelectItem key={value} value={String(value)}>{value}%</SelectItem>)}</Select></label><p className="ll-muted">PDF pages keep their original layout.</p></>}
@@ -772,11 +807,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
             <summary><span>Bookmarks</span><span className={styles.count}>{bookmarks.length}</span></summary>
             <div className={styles.toolBody}>
             <p className="ll-muted">Saved on this device for this edition.</p>
-            <button className="ll-button-secondary" disabled={savingBookmark || bookmarks.length >= 500} onClick={() => {
-              const current = { ...anchor.current };
-              if (bookmarks.some((item) => item.chapter === current.chapter && item.paragraph === current.paragraph && (item.offset ?? 0) === (current.offset ?? 0))) { setSaved("This location is already bookmarked"); return; }
-              void updateBookmarks([...bookmarks, current]);
-            }}>Bookmark this page</button>
+            <button className="ll-button-secondary" disabled={savingBookmark || bookmarks.length >= 500} onClick={bookmarkHere}>Bookmark this page</button>
             <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter]?.paragraphs ?? book.chapters[item.chapter]?.text.split("\n\n"))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks(bookmarks.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>
             </div>
           </details>

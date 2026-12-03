@@ -90,7 +90,7 @@ export const RAIL_WIDTH = { min: 160, max: 360, default: 208 } as const;
 /** Dragging an expanded rail narrower than this folds it back to icons. */
 const RAIL_COLLAPSE_AT = 120;
 
-export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, expanded = false, width = RAIL_WIDTH.default, onExpandedChange, onWidthChange, toggleShortcut }: {
+export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, expanded = false, width = RAIL_WIDTH.default, onExpandedChange, onWidthChange, toggleShortcut, toggleAriaShortcut }: {
   readonly link?: LinkComponent;
   readonly items: readonly RailItem[];
   readonly label?: string;
@@ -106,6 +106,8 @@ export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, 
   readonly onWidthChange?: (width: number) => void;
   /** The toggle's shortcut as shown in its tooltip, e.g. "⌘B". */
   readonly toggleShortcut?: string;
+  /** The same keys as `aria-keyshortcuts` spells them, e.g. "Meta+B". */
+  readonly toggleAriaShortcut?: string;
 }) {
   const clamped = Math.round(Math.min(RAIL_WIDTH.max, Math.max(RAIL_WIDTH.min, width)));
   const [dragging, setDragging] = useState(false);
@@ -170,7 +172,7 @@ export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, 
           className="ui-rail-toggle"
           aria-expanded={expanded}
           aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-          aria-keyshortcuts={toggleShortcut ? "Meta+B Control+B" : undefined}
+          aria-keyshortcuts={toggleAriaShortcut}
           title={`${expanded ? "Collapse sidebar" : "Expand sidebar"}${toggleShortcut ? ` (${toggleShortcut})` : ""}`}
           onClick={() => onExpandedChange(!expanded)}
         >

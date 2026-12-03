@@ -1,4 +1,4 @@
-import { CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
+import { CONVEX_SCHEMA_VERSION, validateShortcutOverrides, type ShortcutOverrides } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
 import { AiFailure, aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider, markAiFailure } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
@@ -183,6 +183,7 @@ export function installPreviewBridge(): void {
     hasAlternatives: false,
   };
   let mcpEnabled = false;
+  let previewShortcuts: ShortcutOverrides = {};
   const mcpClient = JSON.stringify({ mcpServers: { leaflogue: { command: "/opt/leaflogue/leaflogue", args: ["--mcp"] } } }, null, 2);
   Object.defineProperty(window, "leaflogue", {
     value: Object.freeze({
@@ -191,6 +192,8 @@ export function installPreviewBridge(): void {
         lookupWord: async (word: string) => ({ word: word.toLocaleLowerCase(), definitions: word.toLocaleLowerCase() === "unknownword" ? [] : [{ partOfSpeech: "noun", definition: "A place that provides protection from danger or bad weather.", synonyms: ["refuge", "protection"] }, { partOfSpeech: "verb", definition: "To provide protection or a safe place.", synonyms: ["protect"] }] }),
         describeMcp: async () => ({ enabled: mcpEnabled, clientConfiguration: mcpClient }),
         configureMcp: async (enabled: boolean) => { mcpEnabled = enabled; return { enabled, clientConfiguration: mcpClient }; },
+        describeShortcuts: async () => previewShortcuts,
+        saveShortcuts: async (overrides: ShortcutOverrides) => { previewShortcuts = validateShortcutOverrides(overrides); return previewShortcuts; },
         getCapabilities: async () => ({
           appVersion: "0.0.0-dev",
           databaseSchemaVersion: 10,
