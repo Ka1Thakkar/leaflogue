@@ -267,7 +267,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
           aria-label="Search and commands"
           aria-haspopup="dialog"
           aria-keyshortcuts={paletteKeys?.aria}
-          placeholder="Search or run a command"
+          placeholder="Search"
           onFocus={(event) => {
             // Tabbing here opens the palette; returning focus from it, or to the window, does not.
             if (!ignoreBarFocus.current && event.relatedTarget !== null) show();

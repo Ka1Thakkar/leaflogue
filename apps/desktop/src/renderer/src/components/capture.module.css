@@ -1,7 +1,5 @@
-/* The header's Capture button with its shortcut beside it. */
-.trigger { display: inline-flex; align-items: center; gap: 6px; }
-.trigger > kbd { color: var(--ui-dim); font: 500 var(--ui-text-xs) var(--ui-font); white-space: nowrap; }
-@media (max-width: 900px) { .trigger > kbd { display: none; } }
+/* The header's Capture button; its shortcut is in the tooltip. */
+.trigger { display: inline-flex; align-items: center; }
 
 .capture { display: grid; gap: 14px; min-width: 0; }
 /* Quote or reflection: a two-way switch. */

@@ -21,7 +21,7 @@
 
 .workspace { display: flex; flex: 1; min-width: 0; min-height: 0; position: relative; isolation: isolate; background: var(--ui-bg); }
 .workspace > .stage { inset: 0 0 auto; }
-.workspace > :global(.ui-main), .workspace > :global([data-reading-context]) { background: transparent; }
+.workspace > :global(.ll-center), .workspace > :global([data-reading-context]) { background: transparent; }
 @media (max-width: 900px) {
   .workspace { height: 100%; }
 }

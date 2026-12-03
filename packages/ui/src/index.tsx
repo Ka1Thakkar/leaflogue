@@ -34,30 +34,23 @@ export interface Crumb {
   readonly href?: string;
 }
 
-export function AppHeader({ brand, brandHref, brandIcon, crumbs = [], inset, children, link: Link = Anchor }: {
+export function AppHeader({ crumbs = [], titleBar = false, children, link: Link = Anchor }: {
   readonly link?: LinkComponent;
-  readonly brand: string;
-  readonly brandHref: string;
-  readonly brandIcon?: ReactNode;
   readonly crumbs?: readonly Crumb[];
-  /** Leaves room for window controls drawn over the header, such as macOS traffic lights. */
-  readonly inset?: "traffic-lights";
+  /** The bar stands in for the window's title bar: its empty space drags the window. */
+  readonly titleBar?: boolean;
   /** Search, status, and actions, placed at the end of the bar. */
   readonly children?: ReactNode;
 }) {
   return (
-    <header className="ui-header" data-inset={inset}>
-      <Link className="ui-brand" href={brandHref} aria-label={`${brand} home`}>
-        {brandIcon}
-        {brand}
-      </Link>
+    <header className="ui-header" data-title-bar={titleBar ? "" : undefined}>
       {crumbs.length > 0 && (
         <nav className="ui-crumbs" aria-label="Breadcrumb">
           {crumbs.map((crumb, index) => {
             const last = index === crumbs.length - 1;
             return (
               <span key={`${index}:${crumb.label}`} style={{ display: "contents" }}>
-                <span aria-hidden="true">/</span>
+                {index > 0 && <span aria-hidden="true">/</span>}
                 {last || !crumb.href
                   ? <span aria-current={last ? "page" : undefined}>{crumb.label}</span>
                   : <Link href={crumb.href}>{crumb.label}</Link>}
@@ -90,8 +83,19 @@ export const RAIL_WIDTH = { min: 160, max: 360, default: 208 } as const;
 /** Dragging an expanded rail narrower than this folds it back to icons. */
 const RAIL_COLLAPSE_AT = 120;
 
-export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, expanded = false, width = RAIL_WIDTH.default, onExpandedChange, onWidthChange, toggleShortcut, toggleAriaShortcut }: {
+export interface RailBrand {
+  readonly label: string;
+  readonly href: string;
+  /** The mark shown alone while the rail is collapsed. */
+  readonly icon: ReactNode;
+}
+
+export function NavRail({ items, label = "Main", brand, inset, onSelect, link: Link = Anchor, expanded = false, width = RAIL_WIDTH.default, onExpandedChange, onWidthChange, toggleShortcut, toggleAriaShortcut }: {
   readonly link?: LinkComponent;
+  /** The app's name and mark at the top of the rail; the mark alone while collapsed. */
+  readonly brand?: RailBrand;
+  /** Leaves room for window controls drawn over the rail's top, such as macOS traffic lights. */
+  readonly inset?: "traffic-lights";
   readonly items: readonly RailItem[];
   readonly label?: string;
   /** Called on click; return true to handle it in place of following the link (for example, to open a dialog). */
@@ -164,8 +168,16 @@ export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, 
       aria-label={label}
       data-expanded={expanded ? "" : undefined}
       data-resizing={dragging ? "" : undefined}
+      data-inset={inset}
       style={expanded ? { "--ui-rail-expanded": `${clamped}px` } as CSSProperties : undefined}
     >
+      {(brand || onExpandedChange) && <div className="ui-rail-head">
+      {brand && (
+        <Link className="ui-rail-brand" href={brand.href} aria-label={`${brand.label} home`} title={expanded ? undefined : brand.label}>
+          {brand.icon}
+          <span>{brand.label}</span>
+        </Link>
+      )}
       {onExpandedChange && (
         <button
           type="button"
@@ -179,6 +191,7 @@ export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, 
           <Icon name="sidebar" size={16} />
         </button>
       )}
+      </div>}
       {items.map((item) => (
         <span key={item.href} style={{ display: "contents" }}>
           {item.placement === "gap" && <span className="ui-rail-gap" aria-hidden="true" />}

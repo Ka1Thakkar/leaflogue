@@ -207,23 +207,12 @@ function Application() {
     <CrumbProvider value={setCrumb}>
     <CommandRegistryProvider>
       <a href="#content" className="ll-skip" onClick={(event) => { event.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
-      <AppHeader brand="Leaflogue" brandHref={href.library()} brandIcon={<Leaf size={16} strokeWidth={1.8} aria-hidden="true" />} crumbs={crumbs} {...(mac ? { inset: "traffic-lights" as const } : {})}>
-        <Dictionary />
-        <CommandPalette shell={paletteShell} />
-        <CaptureButton />
-        <LocalState capabilities={capabilities} failed={failed} sync={sync} />
-        <ImportNotifications
-          history={notifications}
-          syncConflicts={syncConflicts}
-          updateVersion={updateVersion}
-          onOpenImport={openImport}
-          onDismiss={(id) => setDismissed((current) => new Set([...current, ...(id ? [id] : notifications.map((record) => record.id))]))}
-        />
-        <ContextPanelToggle />
-      </AppHeader>
+      <Dictionary />
       <div className="ui-frame">
         <NavRail
           label="Main navigation"
+          brand={{ label: "Leaflogue", href: href.library(), icon: <Leaf size={18} strokeWidth={1.8} aria-hidden="true" /> }}
+          {...(mac ? { inset: "traffic-lights" as const } : {})}
           expanded={sidebar.expanded}
           width={sidebar.width}
           onExpandedChange={sidebar.setExpanded}
@@ -236,6 +225,21 @@ function Application() {
           ]}
         />
         <ArtworkWorkspace>
+          {/* The page column: its header and the page. Expanding the context panel hides the whole column. */}
+          <div className="ll-center">
+          <AppHeader crumbs={crumbs} titleBar={mac}>
+            <CommandPalette shell={paletteShell} />
+            <CaptureButton />
+            <LocalState capabilities={capabilities} failed={failed} sync={sync} />
+            <ImportNotifications
+              history={notifications}
+              syncConflicts={syncConflicts}
+              updateVersion={updateVersion}
+              onOpenImport={openImport}
+              onDismiss={(id) => setDismissed((current) => new Set([...current, ...(id ? [id] : notifications.map((record) => record.id))]))}
+            />
+            <ContextPanelToggle />
+          </AppHeader>
           <div id="content" tabIndex={-1} className="ui-main">
             <Page key={pageKey}>
               {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
@@ -254,6 +258,7 @@ function Application() {
               {route.name === "conflicts" && <ConflictsPage />}
               {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
             </Page>
+          </div>
           </div>
           <ContextPanel />
         </ArtworkWorkspace>

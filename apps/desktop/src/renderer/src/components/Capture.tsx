@@ -36,11 +36,10 @@ export function CaptureButton() {
   useShortcut("capture.reflection", openId ? () => open("reflection") : undefined);
   const keys = useShortcutKeys("capture.quote");
   return (
-    <span className={styles.trigger}>
+    <span className={styles.trigger} title={keys ? `Capture a quote (${keys.label})` : undefined}>
       <Dialog label="Capture" title="Capture" icon={Pencil} secondary triggerRef={trigger}>
         {(close) => <CaptureForm initialKind={kind} onClose={close} onGone={resetKind} />}
       </Dialog>
-      {keys && <kbd aria-hidden="true">{keys.label}</kbd>}
     </span>
   );
 }

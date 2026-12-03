@@ -108,19 +108,9 @@
   color: var(--ui-text);
   font: var(--ui-text-md)/1.4 var(--ui-font);
 }
-/* Room for the macOS traffic lights; the bar's empty space drags the window. */
-.ui-header[data-inset="traffic-lights"] { padding-left: 88px; -webkit-app-region: drag; }
-.ui-header[data-inset="traffic-lights"] :where(a, button, input, label, summary, details, [role="status"]) { -webkit-app-region: no-drag; }
-.ui-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex: none;
-  font: 500 var(--ui-text-lg)/1 var(--ui-font-reading);
-  letter-spacing: -0.01em;
-  color: var(--ui-text);
-  text-decoration: none;
-}
+/* A bar standing in for the title bar: its empty space drags the window. */
+:where(.ui-header, .ui-rail-head)[data-title-bar], .ui-rail[data-inset] .ui-rail-head { -webkit-app-region: drag; }
+:where([data-title-bar], .ui-rail[data-inset] .ui-rail-head) :where(a, button, input, label, summary, details, [role="status"], [role="tab"]) { -webkit-app-region: no-drag; }
 .ui-crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; color: var(--ui-dim); }
 .ui-crumbs > span[aria-hidden] { opacity: 0.7; }
 .ui-crumbs a { color: var(--ui-dim); text-decoration: none; white-space: nowrap; }
@@ -131,16 +121,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  width: clamp(180px, 28vw, 340px);
+  width: clamp(150px, 18vw, 240px);
   height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--ui-control);
+  border: 0;
   border-radius: var(--ui-radius);
-  background: var(--ui-panel);
+  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
   color: var(--ui-dim);
+  cursor: pointer;
 }
+.ui-search:hover { background: color-mix(in srgb, var(--ui-text) 9%, transparent); }
+.ui-search input { cursor: pointer; }
 .ui-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ui-text); font: var(--ui-text-md) var(--ui-font); }
-.ui-search:focus-within { background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-panel)); }
+.ui-search:focus-within { background: color-mix(in srgb, var(--ui-text) 10%, transparent); }
 .ui-search kbd { font: 500 var(--ui-text-xs) var(--ui-font-condensed); color: var(--ui-dim); }
 .ui-status {
   display: inline-flex;
@@ -172,16 +165,16 @@ a.ui-status:hover { color: var(--ui-text); }
 
 .ui-rail {
   position: sticky;
-  top: var(--ui-header-height);
+  top: 0;
   align-self: flex-start;
   width: var(--ui-rail-width);
-  height: calc(100dvh - var(--ui-header-height));
+  height: 100dvh;
   flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 10px 0;
+  padding: 0 0 10px;
   border-right: 1px solid var(--ui-line);
   background: var(--ui-bg);
 }
@@ -201,14 +194,46 @@ a.ui-status:hover { color: var(--ui-text); }
 .ui-rail-item > span:not(.ui-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ui-rail-gap { height: 10px; flex: none; }
 .ui-rail-end { margin-top: auto; }
-/* The expand/collapse toggle: a small icon button heading the rail. */
+/*
+ * The rail's head: the app's mark (and name, expanded) with the expand and
+ * collapse toggle. Collapsed, they stack; expanded, they share one row as
+ * tall as the page header beside it.
+ */
+.ui-rail-head { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; padding-top: 6px; margin-bottom: 6px; }
+.ui-rail-brand {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-width: 0; height: 32px; padding: 0 8px; border-radius: var(--ui-radius);
+  color: var(--ui-text); text-decoration: none;
+  font: 500 var(--ui-text-lg)/1 var(--ui-font-reading); letter-spacing: -0.01em;
+}
+.ui-rail-brand:hover { background: var(--ui-hover); }
+.ui-rail-brand:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
+.ui-rail-brand > svg { flex: none; }
+.ui-rail-brand > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ui-rail[data-expanded] .ui-rail-head { flex-direction: row; justify-content: space-between; height: var(--ui-header-height); padding-top: 0; }
+.ui-rail[data-expanded] .ui-rail-brand { justify-content: flex-start; padding-inline: 10px; }
+.ui-rail[data-expanded] .ui-rail-brand > span { position: static; width: auto; height: auto; overflow: hidden; clip: auto; text-overflow: ellipsis; }
+/*
+ * Room for macOS traffic lights, drawn at the window's top left. Expanded,
+ * they share the first row with the toggle and the name goes below; collapsed, the rail is narrower than they
+ * are, so they get the head's first row and spill into the page header,
+ * which starts a little further in. Hosts mark full screen, where the
+ * lights are gone, with data-full-screen on the root.
+ */
+:root:not([data-full-screen]) .ui-rail[data-inset][data-expanded] .ui-rail-head {
+  display: grid; grid-template: "lights toggle" var(--ui-header-height) "brand brand" auto / 1fr auto; align-items: center; height: auto;
+}
+:root:not([data-full-screen]) .ui-rail[data-inset][data-expanded] .ui-rail-toggle { grid-area: toggle; }
+:root:not([data-full-screen]) .ui-rail[data-inset][data-expanded] .ui-rail-brand { grid-area: brand; justify-self: start; max-width: 100%; }
+:root:not([data-full-screen]) .ui-rail[data-inset]:not([data-expanded]) .ui-rail-head { padding-top: var(--ui-header-height); }
+:root:not([data-full-screen]) .ui-rail[data-inset]:not([data-expanded]) ~ * .ui-header { padding-left: 36px; }
+/* The expand/collapse toggle. */
 .ui-rail-toggle {
-  flex: none; display: grid; place-items: center; width: 36px; height: 28px; margin-bottom: 6px;
+  flex: none; display: grid; place-items: center; width: 36px; height: 28px;
   border: 0; border-radius: var(--ui-radius); background: none; color: var(--ui-dim); cursor: pointer;
 }
 .ui-rail-toggle:hover { color: var(--ui-text); background: var(--ui-raised); }
 .ui-rail-toggle:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
-.ui-rail[data-expanded] .ui-rail-toggle { align-self: flex-end; }
 /* Expanded: each destination's name beside its icon. */
 .ui-rail[data-expanded] { width: var(--ui-rail-expanded, 208px); align-items: stretch; padding-inline: 8px; }
 .ui-rail[data-expanded] .ui-rail-item { width: auto; justify-content: flex-start; gap: 10px; padding: 0 10px; font: 500 var(--ui-text-md)/1 var(--ui-font); white-space: nowrap; overflow: hidden; }
@@ -239,7 +264,7 @@ a.ui-status:hover { color: var(--ui-text); }
 @media (max-width: 640px) {
   :root { --ui-gutter: 16px; }
   .ui-header { padding-left: 16px; }
-  .ui-header[data-inset="traffic-lights"] { padding-left: 80px; }
+  :root:not([data-full-screen]) :is(.ui-rail[data-inset][data-expanded], .ui-rail[data-inset]:not([data-expanded])) ~ * .ui-header { padding-left: 80px; }
   .ui-frame { display: block; padding-bottom: var(--ui-tabbar-height); }
   .ui-rail {
     position: fixed;
@@ -254,7 +279,7 @@ a.ui-status:hover { color: var(--ui-text); }
     border-top: 1px solid var(--ui-line);
     background: var(--ui-panel);
   }
-  .ui-rail-gap, .ui-rail-toggle, .ui-rail-resize { display: none; }
+  .ui-rail-gap, .ui-rail-head, .ui-rail-resize { display: none; }
   .ui-rail-end { margin-top: 0; }
   .ui-rail[data-expanded] { width: auto; padding-inline: 0; }
   .ui-rail[data-expanded] .ui-rail-item { justify-content: center; gap: 4px; padding: 0; font: 600 11.5px/1 var(--ui-font-condensed); }

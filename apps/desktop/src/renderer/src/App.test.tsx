@@ -421,7 +421,7 @@ describe("application shell", () => {
   it("offers the reference destinations, marks the current one, and has no separate daily page", async () => {
     await render();
     const navigation = document.querySelector("[aria-label='Main navigation']");
-    const links = Array.from(navigation?.querySelectorAll("a") ?? []);
+    const links = Array.from(navigation?.querySelectorAll("a.ui-rail-item") ?? []);
     expect(links.map((link) => link.textContent)).toEqual(["Library", "Writing", "Threads", "Statistics", "Import", "Settings"]);
     expect(links[0]?.getAttribute("aria-current")).toBe("page");
     expect(links.at(-1)?.getAttribute("href")).toBe("#/settings");

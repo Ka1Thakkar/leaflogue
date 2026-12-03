@@ -5,6 +5,7 @@ import {
   SYNC_STATUS_CHANGED_CHANNEL,
   THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
   UPDATES_AVAILABLE_CHANNEL,
+  WINDOW_FULL_SCREEN_CHANNEL,
   type AppearanceConfiguration,
   type BookId,
   type BridgeInvokers,
@@ -82,8 +83,14 @@ const bridge: LeaflogueBridge = Object.freeze({
 
 contextBridge.exposeInMainWorld("leaflogue", bridge);
 
-// Lets the header make room for, and be dragged like, the macOS title bar.
+// Lets the sidebar and header make room for, and be dragged like, the macOS
+// title bar; full screen hides the traffic lights, so the room goes with them.
 function markPlatform(): void { document.documentElement.dataset.platform = process.platform; }
+ipcRenderer.on(WINDOW_FULL_SCREEN_CHANNEL, (_event: IpcRendererEvent, fullScreen: unknown) => {
+  if (typeof document === "undefined" || !document.documentElement) return;
+  if (fullScreen === true) document.documentElement.dataset.fullScreen = "";
+  else delete document.documentElement.dataset.fullScreen;
+});
 if (typeof document !== "undefined") {
   if (document.documentElement) markPlatform();
   else document.addEventListener("DOMContentLoaded", markPlatform, { once: true });

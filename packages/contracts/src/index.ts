@@ -2388,6 +2388,8 @@ export const UPDATES_INSTALL_CHANNEL = "updates:install";
 export const UPDATES_DESCRIBE_CHANNEL = "updates:describe";
 export const UPDATES_SET_AUTOMATIC_CHANNEL = "updates:set-automatic";
 export const UPDATES_AVAILABLE_CHANNEL = "updates:available";
+/** Main tells the window whether it is in full screen, where macOS hides its traffic lights. */
+export const WINDOW_FULL_SCREEN_CHANNEL = "window:full-screen";
 export const DASHBOARDS_DESCRIBE_CHANNEL = "dashboards:describe";
 export const DASHBOARDS_SAVE_CHANNEL = "dashboards:save";
 export const WIDGETS_SAVE_CHANNEL = "widgets:save";

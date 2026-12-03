@@ -109,6 +109,7 @@ import {
   DASHBOARDS_DESCRIBE_CHANNEL,
   DASHBOARDS_SAVE_CHANNEL,
   UPDATES_AVAILABLE_CHANNEL,
+  WINDOW_FULL_SCREEN_CHANNEL,
   BACKUP_RESTORE_CHANNEL,
   REMOTE_CHECK_CHANNEL,
   REMOTE_DESCRIBE_CHANNEL,
@@ -391,10 +392,10 @@ function createWindow(): void {
     autoHideMenuBar: true,
     show: false,
     title: "Leaflogue",
-    // On macOS the app's own header is the title bar, so the window takes the
-    // theme's colours instead of the system's grey strip. The traffic lights
-    // are centred in the 44px header (each button is 14px tall, so 22 - 7);
-    // the renderer leaves room for them.
+    // On macOS the sidebar's head and the page header are the title bar, so
+    // the window takes the theme's colours instead of the system's grey
+    // strip. The traffic lights are centred in that 44px row (each button is
+    // 14px tall, so 22 - 7); the sidebar leaves room for them.
     ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 18, y: 15 } } : {}),
     webPreferences: {
       preload: join(applicationDirectory, "../preload/index.cjs"),
@@ -415,6 +416,12 @@ function createWindow(): void {
     if (app.isPackaged) void showNativeUpdateNotice().catch(() => undefined);
   });
   mainWindow.once("closed", () => { mainWindow = undefined; });
+  // Full screen hides the traffic lights, so the sidebar stops leaving room for them.
+  const created = mainWindow;
+  const reportFullScreen = () => { if (!created.isDestroyed()) created.webContents.send(WINDOW_FULL_SCREEN_CHANNEL, created.isFullScreen()); };
+  created.on("enter-full-screen", reportFullScreen);
+  created.on("leave-full-screen", reportFullScreen);
+  created.webContents.on("did-finish-load", reportFullScreen);
   // A Mac update keeps the previous app until this point: the window loaded
   // and the library opened. Only then is the previous copy let go.
   mainWindow.webContents.once("did-finish-load", () => {

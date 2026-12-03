@@ -598,8 +598,11 @@ textarea.ll-field {
 }
 
 /* Each workspace scrolls independently of the contextual reading pane. */
-.ui-frame { height: calc(100dvh - var(--ui-header-height)); min-height: 0; overflow: hidden; }
-.ui-main { height: 100%; overflow-y: auto; overscroll-behavior: contain; container: workspace / inline-size; scrollbar-gutter: stable; }
+.ui-frame { height: 100dvh; min-height: 0; overflow: hidden; }
+/* The page column: its header on top, the page scrolling beneath it. */
+.ll-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ll-center > .ui-header { background: transparent; }
+.ui-main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; container: workspace / inline-size; scrollbar-gutter: stable; }
 /* The scrollbar's lane is always kept, so a page's right edge doesn't move
    between short and long pages. Where the gutter is wide enough, the page
    gives that lane back from it, so its edge lines up with the header's. */

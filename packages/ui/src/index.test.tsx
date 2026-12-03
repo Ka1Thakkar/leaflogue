@@ -5,19 +5,21 @@ import { AppHeader, Bars, NavRail, Ranked } from "./index";
 describe("shared interface", () => {
   it("marks the current page in the breadcrumb and the rail", () => {
     const header = renderToStaticMarkup(
-      <AppHeader brand="Leaflogue" brandHref="#/" crumbs={[{ label: "Library", href: "#/library" }, { label: "Piranesi" }]} inset="traffic-lights" />,
+      <AppHeader crumbs={[{ label: "Library", href: "#/library" }, { label: "Piranesi" }]} titleBar />,
     );
-    expect(header).toContain('data-inset="traffic-lights"');
+    expect(header).toContain('data-title-bar=""');
     expect(header).toContain('<a href="#/library">Library</a>');
     expect(header).toContain('<span aria-current="page">Piranesi</span>');
 
     const rail = renderToStaticMarkup(
-      <NavRail items={[
+      <NavRail brand={{ label: "Leaflogue", href: "#/", icon: null }} inset="traffic-lights" items={[
         { href: "#/library", label: "Library", icon: null, current: true },
         { href: "#/settings", label: "Settings", icon: null, placement: "end", badge: 3 },
       ]} />,
     );
     expect(rail).toContain('aria-current="page"');
+    expect(rail).toContain('data-inset="traffic-lights"');
+    expect(rail).toContain('<a class="ui-rail-brand" href="#/" aria-label="Leaflogue home" title="Leaflogue"><span>Leaflogue</span></a>');
     expect(rail).toContain("ui-rail-end");
     expect(rail).toContain('aria-label="3 waiting"');
   });

@@ -235,6 +235,8 @@ export function ContextPanel() {
       </span>}
       {tab === "assistant" && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
+      {/* Expanded, the page and its header are hidden, so the panel carries its own close. */}
+      {expanded && <ContextPanelToggle />}
     </header>
     {sourceWork && <section role="tabpanel" id="context-source" aria-labelledby="context-source-tab" data-context-view="source" hidden={tab !== "source"} className={styles.body}>
       <WorkSourcePanel key={sourceWork.id} work={sourceWork} target={sourceTarget} active={open && tab === "source"} />
