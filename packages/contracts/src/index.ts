@@ -1328,6 +1328,7 @@ import { isCanonicalUuid, isUuid, requiredNote, requiredText } from "./validatio
 export type { ImportProvider } from "./import-providers";
 import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSourceText, WorkReference, WorkSource } from "./sources";
 import type { ImportProvider } from "./import-providers";
+import type { ShortcutOverrides } from "./shortcuts";
 import type {
   ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
   WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange,
@@ -2433,6 +2434,9 @@ export interface DictionaryResult {
 export const DICTIONARY_LOOKUP_CHANNEL = "dictionary:lookup";
 export const MCP_DESCRIBE_CHANNEL = "mcp:describe";
 export const MCP_CONFIGURE_CHANNEL = "mcp:configure";
+export const SHORTCUTS_DESCRIBE_CHANNEL = "shortcuts:describe";
+export const SHORTCUTS_SAVE_CHANNEL = "shortcuts:save";
+export const WINDOW_CLOSE_CHANNEL = "window:close";
 
 export interface McpConfiguration {
   readonly enabled: boolean;
@@ -2529,6 +2533,12 @@ export interface LeaflogueBridge {
     lookupWord?(this: void, word: string): Promise<DictionaryResult>;
     describeMcp?(this: void): Promise<McpConfiguration>;
     configureMcp?(this: void, enabled: boolean): Promise<McpConfiguration>;
+    /** Keyboard shortcuts changed from their defaults, kept in the desktop config file. */
+    describeShortcuts?(this: void): Promise<ShortcutOverrides>;
+    /** Replace every change from the defaults; returns what was saved. */
+    saveShortcuts?(this: void, overrides: ShortcutOverrides): Promise<ShortcutOverrides>;
+    /** Close this window, as the system's own Close Window would. */
+    closeWindow?(this: void): Promise<void>;
   };
   readonly library: {
     listBooks(options?: { readonly includeArchived?: boolean }): Promise<readonly Book[]>;
@@ -2753,6 +2763,7 @@ export const BRIDGE_CHANNELS = {
   },
   system: {
     describeMcp: MCP_DESCRIBE_CHANNEL, configureMcp: MCP_CONFIGURE_CHANNEL, lookupWord: DICTIONARY_LOOKUP_CHANNEL,
+    describeShortcuts: SHORTCUTS_DESCRIBE_CHANNEL, saveShortcuts: SHORTCUTS_SAVE_CHANNEL, closeWindow: WINDOW_CLOSE_CHANNEL,
     getCapabilities: SYSTEM_CAPABILITIES_CHANNEL, completeSetup: SYSTEM_COMPLETE_SETUP_CHANNEL, openExternal: SYSTEM_OPEN_EXTERNAL_CHANNEL,
   },
   library: {
@@ -2836,3 +2847,4 @@ export type BridgeInvokers<N extends keyof BridgeTable> = Pick<NonNullable<Leafl
 
 export * from "./works";
 export * from "./sources";
+export * from "./shortcuts";

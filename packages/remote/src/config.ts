@@ -2,7 +2,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readF
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { AppearanceConfiguration, AppearanceSettingsInput, CustomWidget, DashboardId, DashboardLayouts, DashboardPlacement, ThemeDefinition, WidgetImportReceipt } from "@leaflogue/contracts";
-import { DASHBOARD_IDS, isCustomWidgetSlot, WIDGET_LIMITS } from "@leaflogue/contracts";
+import { DASHBOARD_IDS, isCustomWidgetSlot, readShortcutOverrides, validateShortcutOverrides, WIDGET_LIMITS, type ShortcutOverrides } from "@leaflogue/contracts";
 import { CUSTOM_WIDGET_ID, customWidgetFile, customWidgetIdFor, parseCustomWidget, parseCustomWidgetFile, parseCustomWidgets, parseDashboardLayout, sameRecipe } from "@leaflogue/domain";
 import { appearanceConfiguration, applyThemeOverrides, BUILT_IN_THEMES, parseThemeManifest, parseThemeOverrides, validateAppearanceSettings, type ThemeManifest, type ThemeOverrides } from "@leaflogue/appearance";
 import { ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, writeFileAtomically, type ConfigFile } from "./config-file";
@@ -82,6 +82,34 @@ export function writeUpdatePreferences(path: string, input: UpdatePreferences, p
   const document = readConfigDocument(path, platform) ?? {};
   writeConfigDocument(path, { ...document, version: 1, updates: { automaticCheck: input.automaticCheck } });
   return { automaticCheck: input.automaticCheck };
+}
+
+/**
+ * Keyboard shortcuts changed from their defaults. Only changes are kept, so a
+ * new default reaches everyone who never changed that shortcut. Anything a
+ * hand edit got wrong is left out, never an error.
+ */
+export function loadShortcutOverrides(options: {
+  readonly defaultConfigPath: string;
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
+}): ShortcutOverrides {
+  const environment = options.environment ?? process.env;
+  const path = environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath;
+  try {
+    return readShortcutOverrides(readConfigDocument(path, options.platform ?? process.platform)?.shortcuts);
+  } catch {
+    return {};
+  }
+}
+
+/** Replace only the `shortcuts` section, keeping every other setting; removed when nothing differs. */
+export function writeShortcutOverrides(path: string, input: unknown, platform: NodeJS.Platform = process.platform): ShortcutOverrides {
+  const overrides = validateShortcutOverrides(input);
+  const document: ConfigFile = { ...readConfigDocument(path, platform) ?? {} };
+  delete (document as { shortcuts?: unknown }).shortcuts;
+  writeConfigDocument(path, { ...document, version: 1, ...(Object.keys(overrides).length > 0 ? { shortcuts: overrides } : {}) });
+  return overrides;
 }
 
 /** Validate one dashboard's widget list; shared with the web app's backends. */
