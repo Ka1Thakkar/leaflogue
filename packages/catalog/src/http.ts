@@ -18,6 +18,9 @@ export class CatalogUnavailableError extends Error {
   }
 }
 
+// Wikimedia and TVmaze ask API clients to say who they are; nothing about the person searching.
+export const CATALOG_HEADERS: Readonly<Record<string, string>> = Object.freeze({ "User-Agent": "Leaflogue (desktop reading library; https://github.com/Ka1Thakkar/leaflogue)" });
+
 const MAX_QUERY_BYTES = 200;
 const MAX_RESPONSE_BYTES = 2_000_000;
 const REQUEST_TIMEOUT_MS = 10_000;
