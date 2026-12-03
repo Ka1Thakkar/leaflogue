@@ -4,6 +4,11 @@
 .hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: end; padding: 16px 0 8px; }
 .heroCover { filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.45)); }
 .heroCover > * { max-width: none; }
+/* A shelf keeps every medium in the same 2:3 box so a row lines up; a page's
+   hero has no row, so a sleeve or a still hugs its own shape and the hero
+   starts at the same height for every medium instead of below an empty band. */
+.heroCover > [data-medium="album"] { aspect-ratio: 100 / 84; }
+.heroCover > [data-medium="episode"] { aspect-ratio: 16 / 10; }
 :root[data-appearance="light"] .heroCover { filter: drop-shadow(0 20px 28px rgb(40 30 20 / 0.25)); }
 .heroText { display: grid; gap: 12px; min-width: 0; padding-bottom: 4px; }
 .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
@@ -37,6 +42,10 @@
 .panel h2 { margin: 0; }
 .panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .panelHead > h2 { white-space: nowrap; }
+/* An empty part of a work that has writing: a line, not a section. Beside the
+   other part (the All tab) it is a single quiet line that never wraps. */
+.emptyPart { margin: 0; padding: 4px 2px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.emptyPart[data-compact] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A show's episodes: number, title, running time, one row each. */
 .season { display: grid; gap: 6px; }
@@ -89,7 +98,7 @@
 
 .matches { display: grid; gap: 6px; max-height: 18rem; overflow-y: auto; min-width: 0; padding: 0; border: 0; margin: 0; }
 .matches label { display: flex; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--ui-line); border-radius: 6px; cursor: pointer; }
-.matches label:has(input:checked) { background: var(--ui-raised); border-color: var(--ui-control); }
+.matches label:has(input:checked) { background: var(--ui-selected); }
 .matches label > span { display: grid; gap: 2px; min-width: 0; }
 .matches b { font-weight: 500; overflow-wrap: anywhere; }
 .matches small { color: var(--ui-dim); }

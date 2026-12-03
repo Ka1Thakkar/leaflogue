@@ -59,7 +59,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await form.getByLabel("Authors").fill("Nell Ashby");
     await form.getByRole("button", { name: "Add book" }).click();
     await expect(page.getByRole("heading", { level: 1, name: MANUAL_BOOK })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "No highlights yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No quotes yet" })).toBeVisible();
 
     await page.getByRole("button", { name: "Add quote" }).click();
     const keep = page.getByRole("dialog", { name: "Keep a quote" });
@@ -113,6 +113,8 @@ test("completes the v0.1.0 local workflow without network access", async () => {
   await test.step("create and revision-safely edit annotations", async () => {
     await openBook(page, MANUAL_BOOK);
     const record = passage(page, MANUAL_PASSAGE);
+    // A passage's controls show while the pointer is over it, as a reader's would be.
+    await record.hover();
     await record.getByRole("button", { name: "Add a reflection" }).click();
     const note = page.getByRole("dialog", { name: "Add a reflection" });
     await note.getByRole("textbox", { name: "Your reflection" }).fill("A second thought on walls.");
@@ -127,6 +129,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     // Open the editor, then let the same passage change underneath it through
     // the real IPC bridge, as a second window would. Saving the stale form must
     // be refused rather than overwrite the newer text.
+    await record.hover();
     await record.getByRole("button", { name: "Edit quote" }).click();
     await record.getByRole("textbox", { name: "Quote" }).fill("This stale edit must not win.");
     const concurrent = "A quiet room is a promise its walls keep.";

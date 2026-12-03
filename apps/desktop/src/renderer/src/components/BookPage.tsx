@@ -14,7 +14,7 @@ import { NoteCard, NoteForm } from "./PassageForms";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions } from "./work-shelf";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, InlineError, Loading, statusLabel, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, Loading, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
 import { formatDay } from "./local-days";
 import styles from "./knowledge.module.css";
@@ -330,7 +330,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
             <ShelfMenu archived={book.archived} actions={shelf} />
           </div>
         </div>
-        {pins && <PinnedQuote className={layout.pull} pins={pins} emptyHint={`Pin one of your passages and it stays here, at the top of ${book.title}.`} />}
+        {pins && <PinnedQuote className={layout.pull} pins={pins} {...(contents.highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${book.title}.` } : {})} />}
       </section>
 
       {refreshFailed && (
@@ -343,22 +343,17 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
       <div className={layout.body}>
         <section aria-label="Book highlights" className={`ui-panel ${layout.panel} ${sheet.passages}`}>
           {readOnly && (
-            <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and reflections.</p>
+            <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its quotes and reflections.</p>
           )}
           <WritingPanel
+            noun="book"
             quoteCount={contents.highlights.length}
             noteCount={standaloneNotes.length}
-            notes={(!readOnly || standaloneNotes.length > 0) && (
+            readOnly={readOnly}
+            notes={(
               <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
                 <h2 id="book-notes-title">Reflections</h2>
-                {standaloneNotes.length === 0 ? (
-                  <div className={sheet.bookNotesEmpty}>
-                    <p>Thoughts about the whole book belong here: what stayed with you, what you'd tell a friend, or how it changed your mind. They don't need a passage.</p>
-                    <button type="button" className="ll-text-button" onClick={() => addNoteTrigger.current?.click()}>
-                      <StickyNote size={16} aria-hidden="true" />Write your first reflection
-                    </button>
-                  </div>
-                ) : standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
+                {standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
               </section>
             )}
             quotes={(
@@ -368,6 +363,12 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
                 readOnly={readOnly}
                 version={passagesVersion}
               />
+            )}
+            empty={(
+              <Empty title="No quotes yet" level="h3">
+                <p className="ll-muted">Keep a line from {book.title} with Add quote, or bring your highlights in from your reader.</p>
+                {!readOnly && <ImportTrigger className="ll-text-button">Import highlights</ImportTrigger>}
+              </Empty>
             )}
           />
         </section>
@@ -455,7 +456,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           <InlineError>{error}</InlineError>
           {repeats.length > 0 && contents && (
             <div className={styles.repeats} role="note">
-              <p>Some passages appear more than once, perhaps from two imports. Open the extra copies to edit or delete them:</p>
+              <p>Some quotes appear more than once, perhaps from two imports. Open the extra copies to edit or delete them:</p>
               <ul>
                 {repeats.map((group) => {
                   const text = contents.highlights.find(({ id }) => id === group[0])?.text ?? "";

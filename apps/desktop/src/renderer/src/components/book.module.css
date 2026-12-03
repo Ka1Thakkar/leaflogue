@@ -35,18 +35,6 @@
   font-size: var(--text-sm);
 }
 .detailsBody .notice { margin-top: 12px; }
-/* An invitation, not an error: a book with no book notes yet. */
-.bookNotesEmpty {
-  display: grid;
-  justify-items: start;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px dashed var(--ui-line);
-  border-radius: var(--ui-radius);
-  color: var(--ui-dim);
-  font-size: var(--text-sm);
-}
-.bookNotesEmpty p { margin: 0; max-width: 62ch; }
 
 @container workspace (max-width: 1100px) {
   .details { position: static; max-height: none; }

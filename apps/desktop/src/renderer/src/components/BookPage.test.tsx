@@ -169,6 +169,7 @@ describe("refreshing a book after a change", () => {
 
   it("reads the book once when a reflection is added to a passage", async () => {
     library.listHighlights!.mockResolvedValue({ entries: [passage], hasMore: false });
+    library.getBookContents!.mockResolvedValue({ ...contents(), highlights: [passage] });
     await render();
     const before = library.getBookContents!.mock.calls.length;
     await click(button("Add a reflection"));
@@ -188,17 +189,28 @@ describe("refreshing a book after a change", () => {
 });
 
 describe("reflections on the book", () => {
-  it("names the section Reflections and invites a first one when there are none", async () => {
+  it("shows an empty book's empty state alone, without tabs or filters", async () => {
     await render();
-    const heading = Array.from(container.querySelectorAll("h2")).find((candidate) => candidate.textContent === "Reflections");
-    expect(heading).toBeDefined();
+    expect(text()).toContain("No quotes yet");
+    const writing = container.querySelector("section[aria-label='Book highlights']");
+    expect(writing?.textContent).toContain("No quotes yet");
+    expect(writing?.querySelector("[role='tablist']")).toBeNull();
+    expect(writing?.querySelector("input[type='search']")).toBeNull();
+    // Nothing to pin yet, so no invitation to pin.
+    expect(text()).not.toContain("No pinned quote");
+  });
+
+  it("keeps the reflections hint to one quiet line beside quotes, and offers writing one only in the hero", async () => {
+    library.listHighlights!.mockResolvedValue({ entries: [passage], hasMore: false });
+    library.getBookContents!.mockResolvedValue({ ...contents(), highlights: [passage] });
+    await render();
     expect(text()).not.toContain("Notes without passages");
-    const section = heading!.closest("section")!;
-    expect(section.textContent).toContain("Thoughts about the whole book");
-    // A visible text action in the header, not only an icon with a tooltip.
+    expect(text()).toContain("No reflections yet. Thoughts about the whole book");
+    // A visible text action in the hero, and no second one under the tabs.
     expect(button("Write reflection").textContent).toContain("Write reflection");
-    await click(button("Write your first reflection"));
-    expect(Array.from(document.querySelectorAll<HTMLDialogElement>("dialog")).some((dialog) => dialog.open && dialog.textContent?.includes("Write a reflection"))).toBe(true);
+    expect(Array.from(container.querySelectorAll("button")).some((candidate) => candidate.textContent?.includes("Write your first reflection"))).toBe(false);
+    await click(Array.from(container.querySelectorAll<HTMLButtonElement>("[role='tab']")).find((tab) => tab.textContent?.startsWith("Reflections"))!);
+    expect(text()).toContain("Thoughts about the whole book belong here");
   });
 
   it("lists existing reflections under the same heading", async () => {

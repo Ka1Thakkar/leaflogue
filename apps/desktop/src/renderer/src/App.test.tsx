@@ -63,13 +63,27 @@ function override(patch: { readonly [K in keyof LeaflogueBridge]?: Partial<Leafl
   Object.defineProperty(window, "leaflogue", { configurable: true, value: next });
 }
 
+/**
+ * A book's quotes as its page reads them with its contents: the ones the
+ * test's listHighlights returns, as the real library keeps both in step.
+ */
+async function listed(bookId: BookId): Promise<Highlight[]> {
+  // Read through the mock's implementation, so the list's own call counts stay the page's.
+  type List = (query: HighlightQuery) => Promise<{ readonly entries: readonly HighlightListEntry[] }>;
+  const list: unknown = Reflect.get(bridge().library, "listHighlights");
+  const read = (vi.isMockFunction(list) ? list.getMockImplementation() as List | undefined : undefined)
+    ?? ((query: HighlightQuery) => bridge().library.listHighlights(query));
+  const page = await read({ bookId } as HighlightQuery);
+  return [...page.entries];
+}
+
 /** A book's own page, where a quote's actions live; its list comes from the test's listHighlights. */
 async function renderBookPage(): Promise<void> {
   {
-    override({ library: { getBookContents: vi.fn().mockResolvedValue({
+    override({ library: { getBookContents: vi.fn().mockImplementation(async () => ({
       book: { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 },
-      highlights: [], standaloneNotes: [],
-    }) } });
+      highlights: await listed(firstBookId), standaloneNotes: [],
+    })) } });
   }
   await render(`#/library/${firstBookId}`);
 }
@@ -1070,7 +1084,7 @@ describe("library", () => {
     override({
       library: {
         listBooks: vi.fn().mockImplementation(async () => currentBooks),
-        getBookContents: vi.fn().mockImplementation(async (id) => ({ book: currentBooks.find((book) => book.id === id), highlights: [], standaloneNotes: [] })),
+        getBookContents: vi.fn().mockImplementation(async (id: BookId) => ({ book: currentBooks.find((book) => book.id === id), highlights: await listed(id), standaloneNotes: [] })),
         listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === firstBookId ? [entry()] : [], hasMore: false })),
         listReadingStatusHistory,
         setBookReadingStatus,
@@ -1322,7 +1336,7 @@ describe("library", () => {
     const finished = { ...books[0]!, status: "finished" as const, completedOn: "2026-09-24" };
     override({
       works: { get: vi.fn().mockResolvedValue(piranesi) },
-      library: { getBookContents: vi.fn().mockResolvedValue({ book: finished, highlights: [], standaloneNotes: [] }) },
+      library: { getBookContents: vi.fn().mockImplementation(async () => ({ book: finished, highlights: await listed(firstBookId), standaloneNotes: [] })) },
     });
     await render(`#/library/${firstBookId}`);
     const hero = document.querySelector("section[aria-label='About this book']");
@@ -1587,16 +1601,19 @@ describe("library", () => {
     });
     override({ library: { listHighlights } });
     await render(`#/library/${firstBookId}`);
-    expect(document.body.textContent).toContain("No highlights yet");
+    // Nothing kept yet: the empty state alone, without a list's tabs and filters.
+    expect(document.body.textContent).toContain("No quotes yet");
+    expect(document.querySelector("section[aria-label='Book highlights'] [role='tablist']")).toBeNull();
+    expect(listHighlights).not.toHaveBeenCalled();
 
     await click(button("Add quote"));
     const form = document.querySelector("textarea[name='text']")!.closest("form")!;
     form.querySelector<HTMLTextAreaElement>("textarea[name='text']")!.value = "The first passage kept here.";
     await act(async () => { form.requestSubmit(); await tick(); await tick(); });
 
-    expect(listHighlights).toHaveBeenCalledTimes(2);
+    expect(listHighlights).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain("The first passage kept here.");
-    expect(document.body.textContent).not.toContain("No highlights yet");
+    expect(document.body.textContent).not.toContain("No quotes yet");
   });
 });
 
@@ -1606,9 +1623,10 @@ describe("work page", () => {
     id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "unread", details: {},
     archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0, ...overrides,
   });
-  function installWork(work: Work = film(), highlights: readonly HighlightListEntry[] = []) {
+  /** A work and its quotes: the given ones, else those the test's listHighlights returns, as the library keeps both in step. */
+  function installWork(work: Work = film(), highlights?: readonly HighlightListEntry[]) {
     let current = work;
-    const getContents = vi.fn().mockImplementation(async () => ({ work: current, highlights, standaloneNotes: [] }));
+    const getContents = vi.fn().mockImplementation(async () => ({ work: current, highlights: highlights ?? await listed(current.id), standaloneNotes: [] }));
     const setStatus = vi.fn().mockImplementation(async ({ status, expectedRevision }: SetBookReadingStatus) => {
       current = { ...current, status, revision: expectedRevision + 1 } as Work;
       return { changed: true, work: current };
@@ -1616,6 +1634,16 @@ describe("work page", () => {
     override({ works: { getContents, setStatus } });
     return { getContents, setStatus };
   }
+
+  it("shows a work with nothing kept as its empty state alone, with nothing to pin or filter", async () => {
+    installWork();
+    await render(`#/works/${filmId}`);
+    const writing = document.querySelector("section[aria-label='Quotes and reflections']");
+    expect(writing?.textContent).toContain("No quotes yet");
+    expect(writing?.querySelector("[role='tablist']")).toBeNull();
+    expect(writing?.querySelector("input[type='search']")).toBeNull();
+    expect(document.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
+  });
 
   it("sends a book link that names a film, from a thread or the daily quote, to the film's page", async () => {
     installWork();
@@ -2411,7 +2439,7 @@ describe("highlights", () => {
     expect(confirmation()?.textContent).toContain("This deletes the highlight. This cannot be undone.");
     await click(button("Delete highlight", confirmation()));
     expect(deleteHighlight).toHaveBeenCalledWith({ id: highlightId, bookId: firstBookId, expectedRevision: 3 });
-    expect(document.body.textContent).toContain("No highlights yet");
+    expect(document.body.textContent).toContain("No quotes yet");
   });
 
   it("shows and revision-safely restores the latest imported passage", async () => {
@@ -3037,6 +3065,13 @@ describe("statistics across media", () => {
   const tabs = () => Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']"));
   const tab = (name: string) => tabs().find((element) => element.textContent?.startsWith(name)) as HTMLButtonElement;
 
+  it("names only the media with something finished, never a count of none", async () => {
+    await renderMixed();
+    // Piranesi is still being read: one film watched, and no "0 books finished" beside it.
+    expect(document.body.textContent).toContain("Finished1film watched this year");
+    expect(document.body.textContent).not.toContain("0 books finished");
+  });
+
   it("offers one row of medium tabs with counts, and every widget follows the tab chosen", async () => {
     await renderMixed();
     expect(document.querySelector("h1")?.textContent).toBe("What stayed with you");
@@ -3409,7 +3444,7 @@ describe("command palette", () => {
       library: {
         listBooks: vi.fn().mockResolvedValue(books),
         listHighlights,
-        getBookContents: vi.fn().mockImplementation(async (id: BookId) => ({ book: books.find((book) => book.id === id), highlights: [], standaloneNotes: [] })),
+        getBookContents: vi.fn().mockImplementation(async (id: BookId) => ({ book: books.find((book) => book.id === id), highlights: await listed(id), standaloneNotes: [] })),
       },
       organization: {
         listTags: vi.fn().mockResolvedValue([tag]),

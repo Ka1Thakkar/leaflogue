@@ -133,27 +133,22 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <InlineError>{shelfError}</InlineError>
             {shelf.confirmDialog}
           </div>
-          {pins && <PinnedQuote className={sheet.pull} pins={pins} emptyHint={`Pin one of your quotes and it stays here, at the top of ${work.title}.`} />}
+          {pins && <PinnedQuote className={sheet.pull} pins={pins} {...(highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${work.title}.` } : {})} />}
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
             <section className={`ui-panel ${sheet.panel}`} aria-label="Quotes and reflections">
               <WritingPanel
+                noun={workLabel(work).toLocaleLowerCase()}
                 quoteCount={highlights.length}
                 noteCount={standaloneNotes.length}
+                readOnly={readOnly}
                 notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
-                quotes={(
-                  <HighlightBrowser
-                    bookId={work.id}
-                    version={quotesVersion}
-                    readOnly={readOnly}
-                    {...(focusHighlightId ? { focusHighlightId } : {})}
-                    empty={(
-                      <Empty title="No quotes yet" level="h3">
-                        <p className="ll-muted">Keep a line from {work.title} you want to remember. Pin your favourite to the top of this page.</p>
-                      </Empty>
-                    )}
-                  />
+                quotes={<HighlightBrowser bookId={work.id} version={quotesVersion} readOnly={readOnly} {...(focusHighlightId ? { focusHighlightId } : {})} />}
+                empty={(
+                  <Empty title="No quotes yet" level="h3">
+                    <p className="ll-muted">Keep a line from {work.title} you want to remember. Pin your favourite to the top of this page.</p>
+                  </Empty>
                 )}
               />
             </section>
@@ -176,16 +171,28 @@ type WritingTab = "all" | "quotes" | "notes";
 
 /**
  * A work's quotes and its notes on the whole, together or apart. The tabs
- * name each part and count it; only the chosen part is mounted.
+ * name each part and count it; only the chosen part is mounted. Controls
+ * appear only once there is something for them to act on: a work with no
+ * writing shows its empty state alone, and an empty part of a work with
+ * writing is a quiet line, not a section. Writing a reflection is the hero's
+ * action, so nothing here offers it a second time.
  */
-export function WritingPanel({ quoteCount, noteCount, quotes, notes }: {
+export function WritingPanel({ noun, quoteCount, noteCount, quotes, notes, empty, readOnly = false }: {
+  /** What the work is, for the reflections hint: "book", "film", "album". */
+  readonly noun: string;
   readonly quoteCount: number;
   readonly noteCount: number;
   readonly quotes: ReactNode;
+  /** The reflections, shown only while there are some. */
   readonly notes: ReactNode;
+  /** What a work with no quotes and no reflections shows instead of the tabs. */
+  readonly empty: ReactNode;
+  readonly readOnly?: boolean;
 }) {
   const [tab, setTab] = useState<WritingTab>("all");
+  if (quoteCount + noteCount === 0) return <>{empty}</>;
   const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Reflections", noteCount]];
+  const hint = readOnly ? "No reflections." : `No reflections yet. Thoughts about the whole ${noun} belong here, and they don't need a quote.`;
   return (
     <>
       <div className={sheet.panelHead}>
@@ -195,8 +202,8 @@ export function WritingPanel({ quoteCount, noteCount, quotes, notes }: {
           ))}
         </div>
       </div>
-      {tab !== "quotes" && notes}
-      {tab !== "notes" && quotes}
+      {tab !== "quotes" && (noteCount > 0 ? notes : <p className={sheet.emptyPart} data-compact={tab === "all" ? "" : undefined}>{hint}</p>)}
+      {tab !== "notes" && (quoteCount > 0 ? quotes : <p className={sheet.emptyPart} data-compact={tab === "all" ? "" : undefined}>No quotes yet.</p>)}
     </>
   );
 }
