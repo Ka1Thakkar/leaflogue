@@ -11,7 +11,7 @@ import { makeFunctionReference, mutationGeneric, queryGeneric } from "convex/ser
 import type { Infer } from "convex/values";
 import { v } from "convex/values";
 import { MAX_SYNC_CHANGE_PAGE, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT } from "@leaflogue/contracts";
-import type { SyncedChangeOutcome } from "@leaflogue/contracts";
+import type { SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
 import { accessFailure, requireGeneration } from "./accessControl";
 import { requireSyncKey } from "./syncKey";
 import { applySyncedChangeArgs, syncedChangeOutcomeValidator, syncedChangeValidator } from "./libraryContracts";
@@ -53,6 +53,7 @@ const migrationStepResultValidator = v.union(
   }),
 );
 type RuntimeSyncedChange = Infer<typeof syncedChangeValidator>;
+type SyncEntityType = SyncedChange["entityType"];
 const applyInternal = makeFunctionReference<"mutation", {
   libraryId: string;
   change: Record<string, unknown>;
@@ -329,7 +330,7 @@ function resetPage(generation: number) {
 async function resolveSyncedState(
   ctx: QueryContext,
   libraryId: string,
-  entityType: "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection",
+  entityType: SyncEntityType,
   entityId: string,
 ): Promise<RuntimeSyncedChange | null> {
 
@@ -357,7 +358,40 @@ async function resolveSyncedState(
       revision: current.revision,
       createdAt: current.createdAt ?? current.selectedAt,
     } };
-  }  if (entityType === "collection") {
+  }
+  if (entityType === "work-link") {
+    const current = await ctx.db.query("workLinks").withIndex("by_library_and_id", (builder) => builder
+      .eq("libraryId", libraryId).eq("id", entityId)).unique();
+    if (writer.operation === "tombstone") {
+      if (!(await claimedTombstone(ctx, libraryId, entityType, entityId, writer.entityRevision, current))) return null;
+      return { entityType, operation: "tombstone", ...claim, entityId };
+    }
+    if (!claimedLiveRow(current, writer.entityRevision)) return null;
+    return { entityType, operation: "upsert", ...claim, link: {
+      id: current.id,
+      kind: current.kind,
+      fromWorkId: current.fromWorkId,
+      toWorkId: current.toWorkId,
+      ...(current.season !== undefined ? { season: current.season } : {}),
+      ...(current.number !== undefined ? { number: current.number } : {}),
+      ...(current.disc !== undefined ? { disc: current.disc } : {}),
+      ...(current.position !== undefined ? { position: current.position } : {}),
+      createdAt: current.createdAt,
+      updatedAt: current.updatedAt,
+      revision: current.revision,
+    } };
+  }
+  if (entityType === "setting") {
+    // Settings are never deleted, so only an upsert claim names a live one.
+    const current = await ctx.db.query("librarySettings").withIndex("by_library_and_id", (builder) => builder
+      .eq("libraryId", libraryId).eq("id", entityId)).unique();
+    if (writer.operation !== "upsert" || !claimedLiveRow(current, writer.entityRevision)) return null;
+    return { entityType, operation: "upsert", ...claim, setting: {
+      id: current.id, key: current.key, value: current.value,
+      createdAt: current.createdAt, updatedAt: current.updatedAt, revision: current.revision,
+    } };
+  }
+  if (entityType === "collection") {
     const current = await ctx.db.query("collections").withIndex("by_library_and_id", (builder) => builder
       .eq("libraryId", libraryId).eq("id", entityId)).unique();
     if (writer.operation === "tombstone") {
@@ -432,9 +466,10 @@ async function resolveSyncedState(
     }
     return {
       entityType, operation: "upsert", ...claim,
-      ...(includesSyncedWorkFields(current.medium, current.releaseYear, current.details ?? {}) ? {
+      ...(includesSyncedWorkFields(current.medium, current.releaseYear, current.details ?? {}, current.pinnedHighlightId) ? {
         work: { medium: current.medium ?? "book", details: current.details ?? {},
-          ...(current.releaseYear === undefined ? {} : { releaseYear: current.releaseYear }) },
+          ...(current.releaseYear === undefined ? {} : { releaseYear: current.releaseYear }),
+          ...(current.pinnedHighlightId === undefined ? {} : { pinnedHighlightId: current.pinnedHighlightId }) },
       } : {}),
       book: {
         id: current.id,
@@ -508,8 +543,20 @@ async function resolveSyncedState(
       : null;
   }
   if (!claimedLiveRow(current, writer.entityRevision)) return null;
+  // A reflection carries its complete membership; a passage's own note has none.
+  const [tagLinks, threadLinks] = await Promise.all([
+    ctx.db.query("noteTags").withIndex("by_library_and_note", (builder) => builder
+      .eq("libraryId", libraryId).eq("noteId", entityId)).take(MAX_SYNC_ORGANIZATION_MEMBERSHIPS + 1),
+    ctx.db.query("threadNotes").withIndex("by_library_and_note", (builder) => builder
+      .eq("libraryId", libraryId).eq("noteId", entityId)).take(MAX_THREADS_PER_HIGHLIGHT + 1),
+  ]);
+  if (tagLinks.length > MAX_SYNC_ORGANIZATION_MEMBERSHIPS || threadLinks.length > MAX_THREADS_PER_HIGHLIGHT) {
+    throw new Error("Synced reflection organization exceeds its limit");
+  }
   return {
     entityType, operation: "upsert", ...claim,
+    tagIds: tagLinks.map(({ tagId }) => tagId).sort(),
+    threadIds: threadLinks.map(({ threadId }) => threadId).sort(),
     note: {
       id: current.id,
       bookId: current.bookId,
@@ -533,7 +580,7 @@ function claimedLiveRow(
 async function claimedTombstone(
   ctx: QueryContext,
   libraryId: string,
-  entityType: "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection",
+  entityType: SyncEntityType,
   entityId: string,
   entityRevision: number,
   current: { deletedAt?: number; revision: number } | null,

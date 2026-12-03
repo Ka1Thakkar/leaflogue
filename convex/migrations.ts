@@ -1,4 +1,4 @@
-import { isBookMedium } from "./workMetadata";
+import { candidateMedium } from "./workMetadata";
 import type { DataModelFromSchemaDefinition, GenericMutationCtx, MutationBuilder } from "convex/server";
 import { internalMutationGeneric } from "convex/server";
 import { v } from "convex/values";
@@ -143,7 +143,8 @@ export const backfillDailyCandidates = internalMutation({
           libraryId: args.libraryId,
           highlightId: highlight.id,
           bookId: highlight.bookId,
-          bookActive: isBookMedium(book.medium) && !book.archived && book.deletedAt === undefined,
+          bookActive: !book.archived && book.deletedAt === undefined,
+          ...(candidateMedium(book.medium ?? "book") ? { medium: candidateMedium(book.medium ?? "book") } : {}),
         });
       }
       await ctx.db.patch(highlight._id, { dailyCandidateReady: true });

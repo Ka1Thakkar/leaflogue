@@ -150,11 +150,13 @@ export const deleteTag = internalMutation({
     await requireHighlightProjectionReady(ctx, args.libraryId);
     const [library, tag] = await Promise.all([requireLibrary(ctx, args.libraryId), findTag(ctx, args.libraryId, args.id)]);
     if (!tag || tag.deletedAt !== undefined || tag.revision !== args.expectedRevision) throw new Error("Tag changed elsewhere or no longer exists");
-    const [bookLinks, highlightLinks] = await Promise.all([
+    const [bookLinks, highlightLinks, noteLinks] = await Promise.all([
       ctx.db.query("bookTags").withIndex("by_library_and_tag", (q) => q.eq("libraryId", args.libraryId).eq("tagId", args.id)).take(MAX_ATOMIC_TAG_MEMBERSHIPS + 1),
       ctx.db.query("highlightTags").withIndex("by_library_and_tag", (q) => q.eq("libraryId", args.libraryId).eq("tagId", args.id)).take(MAX_ATOMIC_TAG_MEMBERSHIPS + 1),
+      // A reflection's snapshot carries its tags, and the tag's tombstone tells replicas it left; only the rows go.
+      ctx.db.query("noteTags").withIndex("by_library_and_tag", (q) => q.eq("libraryId", args.libraryId).eq("tagId", args.id)).take(MAX_ATOMIC_TAG_MEMBERSHIPS + 1),
     ]);
-    requireBounded(bookLinks.length + highlightLinks.length, MAX_ATOMIC_TAG_MEMBERSHIPS);
+    requireBounded(bookLinks.length + highlightLinks.length + noteLinks.length, MAX_ATOMIC_TAG_MEMBERSHIPS);
     if (highlightLinks.some((link) => link.bookId === undefined)) {
       throw new Error("Run the highlight-tag book migration before changing this tag");
     }
@@ -179,7 +181,7 @@ export const deleteTag = internalMutation({
         highlightChanges.push({ id: highlight.id, revision });
       }
     }
-    for (const link of [...bookLinks, ...highlightLinks]) await ctx.db.delete(link._id);
+    for (const link of [...bookLinks, ...highlightLinks, ...noteLinks]) await ctx.db.delete(link._id);
     await ctx.db.patch(tag._id, { deletedAt: now, bookCount: 0, highlightCount: 0, revision: tag.revision + 1, updatedAt: now });
     await recordChanges(ctx, library, [
       ...changes.map((change) => ({ entityType: "book" as const, ...change })),

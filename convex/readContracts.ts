@@ -1,4 +1,4 @@
-import { highlightColourValidator, quoteLocationValidator } from "./libraryContracts";
+import { highlightColourValidator, quoteLocationValidator, syncEntityTypeValidator } from "./libraryContracts";
 import {
   paginationOptsValidator,
   paginationResultValidator,
@@ -63,7 +63,7 @@ export const noteReadValidator = v.object({
 
 export const syncChangeValidator = v.object({
   sequence: v.number(),
-  entityType: v.union(v.literal("book"), v.literal("highlight"), v.literal("note"), v.literal("collection"), v.literal("tag"), v.literal("thread"), v.literal("daily-selection")),
+  entityType: syncEntityTypeValidator,
   entityId: v.string(),
   revision: v.number(),
   changedAt: v.number(),

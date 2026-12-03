@@ -1,10 +1,11 @@
-import type { BookId, HighlightId } from "@leaflogue/contracts";
-import { chooseDailyHighlightId, resolveLocalDay, type DailyCandidate } from "@leaflogue/domain";
+import { LIBRARY_SETTING_IDS, WORK_MEDIA, type BookId, type HighlightId, type WorkMedium } from "@leaflogue/contracts";
+import { chooseDailyHighlightId, normalizeLibrarySetting, resolveLocalDay, type DailyCandidate } from "@leaflogue/domain";
 import type { DataModelFromSchemaDefinition, DocumentByName, GenericMutationCtx, MutationBuilder } from "convex/server";
 import { internalMutationGeneric } from "convex/server";
 import { dailySelectionValidator, ensureDailySelectionArgs } from "./dailyContracts";
 import schema from "./schema";
 import { claimWebWrites } from "./webWrites";
+import { candidateMedium } from "./workMetadata";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 type MutationContext = GenericMutationCtx<DataModel>;
@@ -23,9 +24,7 @@ export const ensureDailySelection = internalMutation({
     const { localDay, timezone } = resolveLocalDay(args.timezone, now);
     const [library, candidateRows, existing, pendingMigration, blockedProjection] = await Promise.all([
       requireLibrary(ctx, args.libraryId),
-      ctx.db.query("dailyCandidates")
-        .withIndex("by_library_active_book_and_highlight", (q) => q.eq("libraryId", args.libraryId).eq("bookActive", true))
-        .take(MAX_DAILY_HIGHLIGHTS + 1),
+      dailyCandidateRows(ctx, args.libraryId),
       findSelection(ctx, args.libraryId, localDay, timezone),
       ctx.db.query("highlights")
         .withIndex("by_library_candidate_ready_and_id", (q) => q.eq("libraryId", args.libraryId).eq("dailyCandidateReady", undefined))
@@ -87,6 +86,34 @@ export const ensureDailySelection = internalMutation({
     return mapSelection(selection);
   },
 });
+
+/** The synced daily-media choice, defaulting to every medium as each desktop and PostgreSQL do. */
+async function dailyMedia(ctx: MutationContext, libraryId: string): Promise<readonly WorkMedium[]> {
+  const setting = await ctx.db.query("librarySettings")
+    .withIndex("by_library_and_key", (q) => q.eq("libraryId", libraryId).eq("key", "daily.media")).unique();
+  return setting ? normalizeLibrarySetting("daily.media", LIBRARY_SETTING_IDS["daily.media"], setting.value) : WORK_MEDIA;
+}
+
+/**
+ * Live passages of live works in the chosen media, in (work, passage) order.
+ * Each medium is its own index range, so media left out never count against
+ * the bound.
+ */
+async function dailyCandidateRows(ctx: MutationContext, libraryId: string) {
+  const rows: Array<DocumentByName<DataModel, "dailyCandidates">> = [];
+  for (const medium of await dailyMedia(ctx, libraryId)) {
+    rows.push(...await ctx.db.query("dailyCandidates")
+      .withIndex("by_library_active_medium_book_and_highlight", (q) =>
+        q.eq("libraryId", libraryId).eq("bookActive", true).eq("medium", candidateMedium(medium)))
+      .take(MAX_DAILY_HIGHLIGHTS + 1 - rows.length));
+    if (rows.length > MAX_DAILY_HIGHLIGHTS) break;
+  }
+  return rows.sort((left, right) => compare(left.bookId, right.bookId) || compare(left.highlightId, right.highlightId));
+}
+
+function compare(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 async function digest(candidates: readonly DailyCandidate[]): Promise<string> {
   const payload = JSON.stringify(candidates.map(({ id, bookId }) => [id, bookId]));

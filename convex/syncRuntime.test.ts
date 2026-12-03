@@ -199,7 +199,7 @@ describe("sync-key-gated Convex sync", () => {
     })]);
   });
 
-  it("uses the stored work medium when replaying a quote and blocks a book-only overwrite", async () => {
+  it("uses the stored work medium when replaying a quote", async () => {
     const t = convexTest(schema, convexModules);
     await seedLibrary(t);
     const sessionArgs = { libraryId: LIBRARY, syncKey: KEY };
@@ -211,8 +211,6 @@ describe("sync-key-gated Convex sync", () => {
       .rejects.toThrow(/unsupported by its medium/);
     await expect(t.mutation(apply, { ...writeArgs, change: { ...root, book: { ...root.book, title: "A film" }, work } }))
       .resolves.toBe("applied");
-    await expect(t.mutation(apply, { ...writeArgs, change: bookUpsert(DEVICE, 2) }))
-      .rejects.toThrow(/coordinated backend and client upgrade/);
     expect((await t.query(pull, { ...sessionArgs, cursor: origin, limit: 10 })).changes)
       .toContainEqual(expect.objectContaining({ entityType: "book", work }));
     const highlight = { id: MISSING_HIGHLIGHT, bookId: BOOK, text: "A line", revision: 1, createdAt: 1, updatedAt: 1 };
@@ -225,7 +223,7 @@ describe("sync-key-gated Convex sync", () => {
       .resolves.toBe("applied");
     expect(await t.run((ctx) => ctx.db.query("highlights").first())).toMatchObject({ location });
     expect(await t.run((ctx) => ctx.db.query("books").first())).toMatchObject({ title: "A film", medium: "film", releaseYear: 2016 });
-    expect(await t.run((ctx) => ctx.db.query("dailyCandidates").first())).toMatchObject({ bookActive: false });
+    expect(await t.run((ctx) => ctx.db.query("dailyCandidates").first())).toMatchObject({ bookActive: true, medium: "film" });
   });
 
   it("replays, pulls and clears a typed quote location alongside the source anchor", async () => {
