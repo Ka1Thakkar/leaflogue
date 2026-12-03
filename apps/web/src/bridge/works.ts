@@ -1,4 +1,4 @@
-import { WORK_MEDIA, type Book, type BookContents, type LeaflogueBridge, type Work, type WorkContents, type WorkId, type WorkMedium } from "@leaflogue/contracts";
+import type { Book, BookContents, DailyMediaSetting, LeaflogueBridge, Work, WorkContents, WorkId, WorkLink } from "@leaflogue/contracts";
 import { desktopOnly, type LibraryClient } from "./client";
 import { readAnnotationRows } from "./library";
 import type { ShelfReads } from "./organization";
@@ -7,24 +7,25 @@ import { toWork, type WireShelfBook } from "./wire";
 
 /**
  * Works on the web are read-only for now: adding, editing, linking and
- * pinning films, shows, music and games waits for the hosted backend to keep
- * those changes. What can be read depends on the backend, so each backend
- * has a `WorkReads`:
+ * pinning films, shows, music and games are made on the desktop, which syncs
+ * them. What can be read depends on the backend, so each backend has a
+ * `WorkReads`:
  *
- * - `everyMediumReads` (Convex) reads every work, its quotes and reflections.
+ * - `everyMediumReads` (Convex) reads every work with its credits and pinned
+ *   quote, its quotes and reflections, its links (episodes in a show, songs
+ *   on an album, related works) and the synced daily-media setting.
  * - `booksAsWorks` (apps/server) reads the library's books as works of the
  *   book medium, and nothing else.
- *
- * Neither backend holds work links (episodes in a show, songs on an album,
- * related works) or the daily-media setting yet.
  */
 export interface WorkReads {
   /** Every work, archived ones only when asked, in a stable order. */
   list(includeArchived: boolean): Promise<readonly Work[]>;
   get(id: WorkId): Promise<Work | undefined>;
   getContents(id: WorkId): Promise<WorkContents | undefined>;
-  /** Which media the daily quote reads from; the reader's own choice is not on the backend yet. */
-  readonly dailyMedia: readonly WorkMedium[];
+  /** A work's links in both directions, in the desktop's order. */
+  links(id: WorkId): Promise<readonly WorkLink[]>;
+  /** Which media the daily quote reads from. */
+  dailyMedia(): Promise<DailyMediaSetting>;
 }
 
 export function everyMediumReads(client: LibraryClient, shelf: ShelfReads): WorkReads {
@@ -41,7 +42,8 @@ export function everyMediumReads(client: LibraryClient, shelf: ShelfReads): Work
       const [row, [highlights, notes]] = await Promise.all([shelf.one(id), readAnnotationRows(client, id)]);
       return row ? assembleWorkContents(row, highlights, notes) : undefined;
     },
-    dailyMedia: WORK_MEDIA,
+    links: (id) => client.query<WorkLink[]>("browse:workLinks", { workId: id }),
+    dailyMedia: () => client.query<DailyMediaSetting>("browse:dailyMedia"),
   };
 }
 
@@ -59,7 +61,8 @@ export function booksAsWorks(library: LeaflogueBridge["library"]): WorkReads {
       const contents = await library.getBookContents(id);
       return contents ? asContents(contents) : undefined;
     },
-    dailyMedia: ["book"],
+    links: async () => [],
+    dailyMedia: async () => ({ media: ["book"], revision: 0 }),
   };
 }
 
@@ -82,12 +85,17 @@ export function createWorks(reads: WorkReads): LeaflogueBridge["works"] {
     pinQuote: () => later("Pinning a quote"),
     previewMediumChange: () => later("Changing a medium"),
     changeMedium: () => later("Changing a medium"),
-    listLinks: async () => ({ items: [], hasMore: false }),
+    async listLinks(id, query) {
+      const offset = query?.offset ?? 0;
+      const links = await reads.links(id);
+      const items = links.slice(offset, query?.limit === undefined ? undefined : offset + query.limit);
+      return { items, hasMore: offset + items.length < links.length };
+    },
     createLink: () => later("Linking works"),
     createContained: () => later("Adding episodes"),
     updateLink: () => later("Linking works"),
     deleteLink: () => later("Linking works"),
-    getDailyMedia: async () => ({ media: reads.dailyMedia, revision: 0 }),
+    getDailyMedia: () => reads.dailyMedia(),
     setDailyMedia: () => later("Choosing daily highlight media"),
   };
 }

@@ -97,10 +97,11 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
     return () => window.removeEventListener("leaflogue:annotations-changed", changed);
   }, []);
   // An archived work is kept, not worked on: no new writing, pins or edits until it is restored.
-  // Where this medium can't be changed (the web app, for now), the page only reads.
+  // Where this medium can't be changed (the web app, for now), the page only reads: its
+  // pinned quote, episodes, tracks and related works show, without ways to change them.
   const editable = useWorkEditable(work);
   const readOnly = work.archived || !editable;
-  const pins = useWorkPins(readOnly ? undefined : work, highlights, onWorkChanged);
+  const pins = useWorkPins(work.archived ? undefined : work, highlights, onWorkChanged);
   const [shelfError, setShelfError] = useState("");
   const shelf = useShelfActions(work, {
     noun: workLabel(work).toLocaleLowerCase(),
@@ -112,7 +113,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
   // A show's or album's page also gathers its episodes' or songs' writing; only the desktop app keeps the links.
   const contained = useContainedWriting(work, editable && adapter.childMedium !== undefined);
   return (
-    <QuotePinsProvider value={pins}>
+    <QuotePinsProvider value={readOnly ? undefined : pins}>
       <div className={`${styles.knowledgePage} ${sheet.page}`} data-work-page="" style={artStyle(art)}>
         <ArtStage art={art} />
         <section className={sheet.hero}>
@@ -136,7 +137,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <InlineError>{shelfError}</InlineError>
             {shelf.confirmDialog}
           </div>
-          {pins && <PinnedQuote className={sheet.pull} pins={pins} {...(highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${work.title}.` } : {})} />}
+          {pins && <PinnedQuote className={sheet.pull} pins={pins} {...(!readOnly && highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${work.title}.` } : {})} />}
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
@@ -172,14 +173,14 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
                 )}
               />
             </section>
-            {/* Episodes, tracks and related works are links between works, which only the desktop app keeps for now. */}
-            {editable && adapter.childMedium === "episode" && <Episodes show={work} onShowChanged={onWorkChanged} />}
-            {editable && work.medium === "album" && <AlbumTracks album={work} />}
+            {/* Episodes, tracks and related works are links between works, which only the desktop app changes for now. */}
+            {adapter.childMedium === "episode" && <Episodes show={work} readOnly={!editable} onShowChanged={onWorkChanged} />}
+            {work.medium === "album" && <AlbumTracks album={work} readOnly={!editable} />}
           </div>
           <aside className={sheet.side}>
             <WorkDetails work={work} editable={editable} onWorkChanged={onWorkChanged} />
             <WorkCredits work={work} />
-            {editable && <RelatedWorks work={work} />}
+            <RelatedWorks work={work} readOnly={!editable} />
           </aside>
         </div>
       </div>
@@ -346,7 +347,8 @@ function linkWords(link: WorkLink, fromHere: boolean, other: Work): string {
 const RELATED_LIMIT = 50;
 
 /** Works linked to this one. Each keeps its own writing; the list only points across. */
-export function RelatedWorks({ work }: { readonly work: Work }) {
+/** Works linked to this one. `readOnly` where links can't be changed here: then only existing links show. */
+export function RelatedWorks({ work, readOnly = false }: { readonly work: Work; readonly readOnly?: boolean }) {
   const [related, setRelated] = useState<readonly { readonly link: WorkLink; readonly words: string; readonly other: Work }[]>([]);
   const [version, setVersion] = useState(0);
   useEffect(() => {
@@ -364,13 +366,14 @@ export function RelatedWorks({ work }: { readonly work: Work }) {
     }).catch(() => undefined);
     return () => { active = false; };
   }, [work.id, version]);
+  if (readOnly && related.length === 0) return null;
   return (
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-related-heading">
       <div className={sheet.panelHead}>
         <h2 id="work-related-heading" className="ui-label">Related works</h2>
-        <Dialog label="Link a work" title={`Link ${work.title} to another work`} icon={Plus} iconOnly>
+        {!readOnly && <Dialog label="Link a work" title={`Link ${work.title} to another work`} icon={Plus} iconOnly>
           {(close) => <LinkWorkForm work={work} onClose={close} onLinked={() => { setVersion((value) => value + 1); close(); }} />}
-        </Dialog>
+        </Dialog>}
       </div>
       {related.length === 0 && <p className="ll-muted">Link a book and its film, a sequel, or another telling of the same story.</p>}
       <ul className={sheet.related}>

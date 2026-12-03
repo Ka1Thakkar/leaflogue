@@ -43,7 +43,7 @@ const importBookValidator = v.object({
   series: v.optional(v.string()),
   seriesNumber: v.optional(v.string()),
   language: v.optional(v.string()),
-  status: v.optional(v.union(v.literal("unread"), v.literal("reading"), v.literal("finished"))),
+  status: v.optional(v.union(v.literal("unread"), v.literal("reading"), v.literal("finished"), v.literal("paused"))),
 });
 const importAnnotationValidator = v.object({
   providerRecordId: v.string(),

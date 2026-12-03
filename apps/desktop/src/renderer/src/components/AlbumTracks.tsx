@@ -54,23 +54,26 @@ export function TrackList({ tracks, actions }: { readonly tracks: readonly Track
   </ol>;
 }
 
-export function AlbumTracks({ album }: { readonly album: Work }) {
+/** An album's tracklist. `readOnly` where tracks can't be changed here: only the songs kept show. */
+export function AlbumTracks({ album, readOnly = false }: { readonly album: Work; readonly readOnly?: boolean }) {
   const { tracks, error, setError, reload } = useAlbumTracks(album);
+  const editable = !album.archived && !readOnly;
   const [pending, setPending] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   const last = tracks?.at(-1)?.link;
   const next = { disc: last?.disc ?? 1, position: (last?.position ?? 0) + 1 };
+  if (readOnly && !error && tracks?.length === 0) return null;
   return <section className={`ui-panel ${sheet.panel}`} aria-labelledby="album-tracks-heading">
     <div className={sheet.panelHead}>
       <h2 id="album-tracks-heading" className="ui-label">Tracks</h2>
-      {!album.archived && <Dialog label="Add song" title={`Add a song to ${album.title}`} icon={Plus} secondary>
+      {editable && <Dialog label="Add song" title={`Add a song to ${album.title}`} icon={Plus} secondary>
         {close => <TrackForm album={album} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
       </Dialog>}
     </div>
     <InlineError>{error}</InlineError>
     {error && <button type="button" className="ll-button-secondary" onClick={reload}>Retry tracklist</button>}
-    {tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}
-    <TrackList tracks={tracks ?? []} actions={album.archived ? undefined : track => <div className={sheet.trackActions}>
+    {editable && tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}
+    <TrackList tracks={tracks ?? []} actions={!editable ? undefined : track => <div className={sheet.trackActions}>
       <Dialog label={`Edit track number for ${track.work.title}`} title={`Disc and track number for ${track.work.title}`} icon={Pencil} iconOnly>
         {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
       </Dialog>

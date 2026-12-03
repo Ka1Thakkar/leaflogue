@@ -24,8 +24,8 @@ describe("Convex deployment status", () => {
 
     await expect(t.query(status, {})).resolves.toEqual({
       product: "leaflogue",
-      schemaVersion: 17,
-      mutationContractVersion: 24,
+      schemaVersion: 18,
+      mutationContractVersion: 25,
     });
   });
 });

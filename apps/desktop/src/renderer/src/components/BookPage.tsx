@@ -222,9 +222,10 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   useEffect(() => {
     if (elsewhere) window.location.replace(href.work(bookId));
   }, [elsewhere, bookId]);
-  // Pins, medium changes and links live on the work record, which only the desktop app changes for now.
+  // Pins, medium changes and links live on the work record, which only the desktop app changes for now;
+  // elsewhere the pinned passage and related works show without ways to change them.
   const worksEditable = useEditsEveryMedium();
-  const pins = useWorkPins(book && !book.archived && worksEditable ? bookWork : undefined, highlights ?? NO_HIGHLIGHTS, setBookWork);
+  const pins = useWorkPins(book && !book.archived ? bookWork : undefined, highlights ?? NO_HIGHLIGHTS, setBookWork);
   const timeline = useMemo(() => highlights ? bookTimeline(highlights) : undefined, [highlights]);
   const positions = useMemo(() => highlights ? bookPositions(highlights) : undefined, [highlights]);
   const needle = mergeSearch.trim().toLocaleLowerCase();
@@ -299,7 +300,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const standaloneNotes = contents.standaloneNotes;
   const series = book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : undefined;
   return (
-    <QuotePinsProvider value={pins}>
+    <QuotePinsProvider value={worksEditable ? pins : undefined}>
     <div
       className={`${styles.knowledgePage} ${styles.bookWorkspace} ${layout.page}`}
       data-book-page
@@ -330,7 +331,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
             <ShelfMenu archived={book.archived} actions={shelf} />
           </div>
         </div>
-        {pins && <PinnedQuote className={layout.pull} pins={pins} {...(contents.highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${book.title}.` } : {})} />}
+        {pins && <PinnedQuote className={layout.pull} pins={pins} {...(worksEditable && contents.highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${book.title}.` } : {})} />}
       </section>
 
       {refreshFailed && (
@@ -529,7 +530,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           </div>
         </aside>
         <ReadingStats book={book} contents={contents} statistics={statistics} timeline={timeline} positions={positions} />
-        {bookWork && worksEditable && <RelatedWorks work={bookWork} />}
+        {bookWork && <RelatedWorks work={bookWork} readOnly={!worksEditable} />}
         </div>
       </div>
       {confirmDialog}

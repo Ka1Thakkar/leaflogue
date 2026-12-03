@@ -1,16 +1,15 @@
-import { includesSyncedWorkFields } from "@leaflogue/domain";
 import type { WorkMedium } from "@leaflogue/contracts";
+
+/** A stored work's medium; rows written before multimedia have none and are books. */
+export function mediumOf(work: { readonly medium?: WorkMedium }): WorkMedium {
+  return work.medium ?? "book";
+}
 
 export function isBookMedium(medium: WorkMedium | undefined): boolean {
   return medium === undefined || medium === "book";
 }
 
-export function requireBookSnapshot(row: {
-  medium?: WorkMedium;
-  releaseYear?: number;
-  details?: object;
-}): void {
-  if (includesSyncedWorkFields(row.medium, row.releaseYear, row.details ?? {})) {
-    throw new Error("Multimedia sync requires the coordinated backend and client upgrade");
-  }
+/** How a daily candidate records its work's medium: absent for a book, as on `books`. */
+export function candidateMedium(medium: WorkMedium): Exclude<WorkMedium, "book"> | undefined {
+  return medium === "book" ? undefined : medium;
 }

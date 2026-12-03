@@ -104,7 +104,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
     },
     organization: createOrganization(client, shelf),
     threads: createThreads(client),
-    daily: createDaily(client),
+    daily: createDaily(client, everyMedium),
     imports: {
       ...fileImports,
       chooseFolder: () => desktopOnly("Choosing a folder or a plugged-in reader"),

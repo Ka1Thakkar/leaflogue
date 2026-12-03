@@ -12,7 +12,10 @@ import type {
   Note,
   NoteId,
   ReadingStatusEvent,
+  ReflectionListEntry,
+  ReflectionQuery,
 } from "@leaflogue/contracts";
+import { WORK_MEDIA } from "@leaflogue/contracts";
 import { findLibraryDuplicates, libraryStatistics } from "@leaflogue/domain";
 import { BackendError } from "../transport/transport";
 import { allPages, newId, type LibraryClient, type Page } from "./client";
@@ -23,6 +26,8 @@ import { passageHighlight, passageNotes, toBook, toHighlight, type WireBook, typ
 type Library = LeaflogueBridge["library"];
 
 const READING_PAGE = 100;
+/** `browse:reflections` pages hold at most this many. */
+const REFLECTION_PAGE = 50;
 const HISTORY_LIMIT = 100;
 
 interface ImportedVersion {
@@ -60,11 +65,35 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
   // the same moment share one read.
   let reading: Promise<LibraryExportDocument> | undefined;
   const snapshot = () => {
-    reading ??= librarySnapshot(client).finally(() => { reading = undefined; });
+    reading ??= librarySnapshot(client, everyMedium).finally(() => { reading = undefined; });
     return reading;
   };
 
+  // Writing reads reflections in consecutive offset pages from offset 0, so
+  // the pages read so far are kept and each call only reads further on.
+  let reflections: { key: string; entries: ReflectionListEntry[]; cursor: string | null; isDone: boolean } | undefined;
+  const listReflections = async (query: ReflectionQuery) => {
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000 ||
+        (query.medium !== undefined && query.medium !== "any" && !(WORK_MEDIA as readonly string[]).includes(query.medium))) {
+      throw new BackendError("Reflection query is invalid", "LEAFLOGUE_REQUEST_INVALID");
+    }
+    const scope = { ...(query.medium !== undefined ? { medium: query.medium } : {}), ...(query.bookId !== undefined ? { bookId: query.bookId } : {}) };
+    const key = JSON.stringify(scope);
+    if (offset === 0 || reflections?.key !== key) reflections = { key, entries: [], cursor: null, isDone: false };
+    const read = reflections;
+    while (read.entries.length <= offset + limit && !read.isDone) {
+      const page = await client.query<Page<ReflectionListEntry>>("browse:reflections", { ...scope, paginationOpts: { numItems: REFLECTION_PAGE, cursor: read.cursor } });
+      read.entries.push(...page.page);
+      read.cursor = page.continueCursor;
+      read.isDone = page.isDone;
+    }
+    return { entries: read.entries.slice(offset, offset + limit), hasMore: read.entries.length > offset + limit };
+  };
+
   const library: Library = {
+    ...(everyMedium ? { listReflections } : {}),
     async listBooks(options) {
       if (!options?.includeArchived) return (await client.query<WireShelfBook[]>("browse:books")).map((book) => toBook(book));
       const books = await readingPages<WireBook>("reading:listBooks", { includeArchived: true });

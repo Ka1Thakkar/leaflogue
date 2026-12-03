@@ -205,8 +205,8 @@ included in SQLite backups and JSON exports and survive file unlinking or
 changing formats. Each device uses its own theme to render the saved colour.
 
 The shared library record is the source of truth for colours. Old browser-only
-preferences are no longer imported. Convex sync requires schema 17 and mutation
-contract 24; queued edits stay local until the backend matches. Previously
+preferences are no longer imported. Convex sync requires schema 18 and mutation
+contract 25; queued edits stay local until the backend matches. Previously
 deferred database colour choices are requeued by SQLite migration 21.
 
 ## Web articles

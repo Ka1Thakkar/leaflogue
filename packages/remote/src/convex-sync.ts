@@ -328,7 +328,8 @@ export function convexSyncedChange(change: SyncedChange): Record<string, unknown
   if (change.entityType === "book") {
     const book = change.book;
     return { ...claim, collectionIds: [...change.collectionIds], tagIds: [...change.tagIds],
-      ...(change.work ? { work: defined({ ...change.work, details: defined({ ...change.work.details }) }) } : {}),
+      ...(change.work ? { work: defined({ medium: change.work.medium, releaseYear: change.work.releaseYear,
+        pinnedHighlightId: change.work.pinnedHighlightId, details: convexWorkDetails(change.work.details) }) } : {}),
       statusEvents: (change.statusEvents ?? []).map((event) => defined({
         id: event.id, bookId: event.bookId, status: event.status, source: event.source, changedAt: event.changedAt,
         completedOn: event.completedOn, bookRevision: event.bookRevision,
@@ -353,7 +354,9 @@ export function convexSyncedChange(change: SyncedChange): Record<string, unknown
   }
   if (change.entityType === "note") {
     const note = change.note;
-    return { ...claim, note: defined({
+    return { ...claim,
+      ...(change.tagIds ? { tagIds: [...change.tagIds] } : {}), ...(change.threadIds ? { threadIds: [...change.threadIds] } : {}),
+      note: defined({
       id: note.id, bookId: note.bookId, highlightId: note.highlightId, markdown: note.markdown, origin: note.origin,
       createdAt: note.createdAt, updatedAt: note.updatedAt, revision: note.revision,
     }) };
@@ -380,14 +383,29 @@ export function convexSyncedChange(change: SyncedChange): Record<string, unknown
       selectedAt: pick.selectedAt, updatedAt: pick.updatedAt, revision: pick.revision, createdAt: pick.createdAt,
     }) };
   }
-  if (change.entityType === "work-link" || change.entityType === "setting") {
-    throw codedError("Convex stores work links and library settings after its coordinated upgrade", "LEAFLOGUE_PROVIDER_PROTOCOL");
+  if (change.entityType === "work-link") {
+    const link = change.link;
+    return { ...claim, link: defined({
+      id: link.id, kind: link.kind, fromWorkId: link.fromWorkId, toWorkId: link.toWorkId, season: link.season, number: link.number,
+      disc: link.disc, position: link.position, createdAt: link.createdAt, updatedAt: link.updatedAt, revision: link.revision,
+    }) };
+  }
+  if (change.entityType === "setting") {
+    const setting = change.setting;
+    return { ...claim, setting: { id: setting.id, key: setting.key, value: [...setting.value],
+      createdAt: setting.createdAt, updatedAt: setting.updatedAt, revision: setting.revision } };
   }
   const tag = change.tag;
   return { ...claim, tag: defined({
     id: tag.id, name: tag.name, color: tag.color, bookCount: tag.bookCount, highlightCount: tag.highlightCount,
     createdAt: tag.createdAt, updatedAt: tag.updatedAt, revision: tag.revision,
   }) };
+}
+
+/** A work's details with each credit reduced to the validator's fields. */
+function convexWorkDetails(details: object): Record<string, unknown> {
+  const { credits, ...rest } = details as { readonly credits?: readonly import("@leaflogue/contracts").WorkCredit[] };
+  return defined({ ...rest, credits: credits?.map((credit) => defined({ role: credit.role, name: credit.name, character: credit.character })) });
 }
 
 function defined(value: Record<string, unknown>): Record<string, unknown> {

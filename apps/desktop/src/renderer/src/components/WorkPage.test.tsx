@@ -85,8 +85,8 @@ describe("a film's page", () => {
       expect(labels()).not.toContain(action);
     }
     expect(container.querySelector("[aria-label='Status']")).toBeNull();
-    // Episodes, tracks and related works are links, which the web can't read yet.
+    // Links are read from the backend; a film with none shows no empty related-works panel.
+    expect(works.listLinks).toHaveBeenCalled();
     expect(page).not.toContain("Related works");
-    expect(works.listLinks).not.toHaveBeenCalled();
   });
 });

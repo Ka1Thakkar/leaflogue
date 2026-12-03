@@ -103,7 +103,8 @@ function fetchSummary(fetch: Fetch): string {
 }
 
 /** A show's episodes by season, each its own page and watched box, with the next one a click away. */
-export function Episodes({ show, onShowChanged }: { readonly show: Work; readonly onShowChanged: (show: Work) => void }) {
+/** `readOnly` where episodes can't be changed here (the web): only those kept show, without watched boxes. */
+export function Episodes({ show, onShowChanged, readOnly = false }: { readonly show: Work; readonly onShowChanged?: (show: Work) => void; readonly readOnly?: boolean }) {
   const { episodes, failed, reload } = useEpisodes(show);
   const [shown, setShown] = useState<readonly Episode[]>();
   const [pending, setPending] = useState<WorkId>();
@@ -114,7 +115,7 @@ export function Episodes({ show, onShowChanged }: { readonly show: Work; readonl
   useEffect(() => { if (fetch?.state === "done") reload(); }, [fetch]); // eslint-disable-line react-hooks/exhaustive-deps
   const last = shown?.filter(({ link }) => (link.season ?? 0) > 0).at(-1)?.link;
   const next = { season: last?.season ?? 1, number: (last?.number ?? 0) + 1 };
-  const canFetch = window.leaflogue.catalog?.addEpisodes !== undefined && window.leaflogue.catalog.findShows !== undefined;
+  const canFetch = !readOnly && window.leaflogue.catalog?.addEpisodes !== undefined && window.leaflogue.catalog.findShows !== undefined;
 
   async function watch(episode: Work, seen: boolean) {
     setPending(episode.id);
@@ -122,7 +123,7 @@ export function Episodes({ show, onShowChanged }: { readonly show: Work; readonl
     try {
       const change = await window.leaflogue.works.setStatus({ id: episode.id, expectedRevision: episode.revision, status: seen ? "finished" : "unread" });
       setShown((current) => current?.map((entry) => entry.work.id === episode.id ? { ...entry, work: change.work } : entry));
-      if (change.parent) onShowChanged(change.parent.work);
+      if (change.parent) onShowChanged?.(change.parent.work);
     } catch {
       setError("That episode changed elsewhere before it could be saved. Reload and try again.");
     } finally {
@@ -130,6 +131,7 @@ export function Episodes({ show, onShowChanged }: { readonly show: Work; readonl
     }
   }
 
+  if (readOnly && !failed && shown?.length === 0) return null;
   return (
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-episodes-heading">
       <div className={sheet.panelHead}>
@@ -141,17 +143,17 @@ export function Episodes({ show, onShowChanged }: { readonly show: Work; readonl
               {(close) => <TvmazeEpisodesForm show={show} onClose={close} />}
             </Dialog>
           )}
-          <Dialog label="Add episode" title={`Add an episode of ${show.title}`} icon={Plus} secondary>
+          {!readOnly && <Dialog label="Add episode" title={`Add an episode of ${show.title}`} icon={Plus} secondary>
             {(close) => <EpisodeForm show={show} next={next} onClose={close} onAdded={reload} />}
-          </Dialog>
+          </Dialog>}
         </div>
       </div>
       {fetch && fetch.state !== "failed" && <p className="ll-muted" role="status">{fetchSummary(fetch)}</p>}
       {fetch?.state === "failed" && <InlineError>The episodes couldn&apos;t be added from TVmaze just now. Try again with Add from TVmaze.</InlineError>}
       {failed && <InlineError>Leaflogue couldn&apos;t read this show&apos;s episodes just now.</InlineError>}
       <InlineError>{error}</InlineError>
-      {shown?.length === 0 && <p className="ll-muted">Add the episodes you watch to keep quotes and reflections on each one, and tick them off as you go.</p>}
-      <EpisodeList episodes={shown ?? []} onWatch={(episode, seen) => void watch(episode, seen)} {...(pending ? { pending } : {})} />
+      {!readOnly && shown?.length === 0 && <p className="ll-muted">Add the episodes you watch to keep quotes and reflections on each one, and tick them off as you go.</p>}
+      <EpisodeList episodes={shown ?? []} {...(readOnly ? {} : { onWatch: (episode: Work, seen: boolean) => void watch(episode, seen) })} {...(pending ? { pending } : {})} />
     </section>
   );
 }

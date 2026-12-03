@@ -1,4 +1,4 @@
-import { isBookMedium, requireBookSnapshot } from "./workMetadata";
+import { candidateMedium, isBookMedium, mediumOf } from "./workMetadata";
 import type { DataModelFromSchemaDefinition, DocumentByName, FunctionReference, GenericMutationCtx, MutationBuilder } from "convex/server";
 import { internalMutationGeneric, makeFunctionReference } from "convex/server";
 import type { GenericId } from "convex/values";
@@ -6,10 +6,13 @@ import { v } from "convex/values";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
 import {
   causallySuperseded, dailySelectionWins, isCanonicalUuid, isUuid, optionalText, organizationName, requiredNote, requiredText, requireRevision, syncedBody,
-  syncedEntityId, syncedParentBookId,
+  syncedEntityId, syncedLinkedWorkIds, syncedParentBookId, WEB_DEVICE_ID,
 } from "@leaflogue/contracts";
-import type { ReadingStatusEvent, SyncedChange as ProtocolSyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
-import { normalizeQuoteLocation, normalizeSyncedWork, validateCompletionDate } from "@leaflogue/domain";
+import type { ReadingStatusEvent, SyncedChange, SyncedChangeOutcome, WorkMedium } from "@leaflogue/contracts";
+import {
+  containsLinkSurvives, normalizeLibrarySetting, normalizeQuoteLocation, normalizeSyncedWork, normalizeWorkLinkBetween, quoteLocationClearance,
+  settleWorkLinkSlot, validateCompletionDate, workLinkSlotHolders,
+} from "@leaflogue/domain";
 import {
   archiveValidator,
   applySyncedChangeArgs,
@@ -39,7 +42,7 @@ import { claimWebWrites } from "./webWrites";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 type MutationContext = GenericMutationCtx<DataModel>;
-type Change = { readonly entityType: "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection"; readonly entityId: string; readonly revision: number };
+type Change = { readonly entityType: SyncedChange["entityType"]; readonly entityId: string; readonly revision: number };
 const internalMutation = internalMutationGeneric as MutationBuilder<DataModel, "internal">;
 const MAX_ATOMIC_MERGE_ITEMS = 400;
 const MAX_ATOMIC_MERGE_BYTES = 8 * 1024 * 1024;
@@ -59,15 +62,16 @@ const MAX_ESTIMATED_MERGE_IO_OPERATIONS = 750;
 const MAX_PENDING_SYNC_CONFLICTS_PER_ENTITY = 20;
 const MAX_SYNC_HIGHLIGHT_CONFLICT_BYTES = 400_000;
 const MAX_THREAD_MEMBERSHIPS_PER_HIGHLIGHT = 20;
-/** Work links and settings join Convex replay with the coordinated schema bump; its validator refuses them until then. */
-type SyncedChange = Exclude<ProtocolSyncedChange, { entityType: "work-link" | "setting" }>;
 type AnnotationChange = Extract<SyncedChange, { entityType: "highlight" | "note" }>;
 type ReplayEntityType = SyncedChange["entityType"];
 type ReplayDocument = DocumentByName<DataModel, "books"> | DocumentByName<DataModel, "highlights"> |
   DocumentByName<DataModel, "notes"> | DocumentByName<DataModel, "collections"> | DocumentByName<DataModel, "tags"> |
-  DocumentByName<DataModel, "threads"> |
-  // A retired pick's row is removed rather than marked, so a present pick is never deleted.
-  (DocumentByName<DataModel, "dailySelections"> & { readonly deletedAt?: undefined });
+  DocumentByName<DataModel, "threads"> | DocumentByName<DataModel, "workLinks"> |
+  // A retired pick's row is removed rather than marked, so a present pick is never deleted; settings are never deleted.
+  (DocumentByName<DataModel, "dailySelections"> & { readonly deletedAt?: undefined }) |
+  (DocumentByName<DataModel, "librarySettings"> & { readonly deletedAt?: undefined });
+/** Links read in one transaction for a work's deletion or medium change. */
+const MAX_ATOMIC_WORK_LINKS = 1_000;
 /** Links removed inside a container tombstone; the rest drain in scheduled batches. */
 const CONTAINER_LINK_DRAIN_BATCH = 200;
 const drainSyncedContainerLinksReference = makeFunctionReference<"mutation", {
@@ -105,6 +109,12 @@ export const applySyncedChange = internalMutation({
         }
         return "superseded";
       }
+    }
+    // A link waits for both works and dies with either, as on every desktop.
+    for (const workId of syncedLinkedWorkIds(change)) {
+      const work = await findBook(ctx, args.libraryId, workId);
+      if (work?.deletedAt !== undefined || (!work && await ctx.db.query("syncTombstones").withIndex("by_library_entity", (q) => q
+        .eq("libraryId", args.libraryId).eq("entityType", "book").eq("entityId", workId)).unique())) return "superseded";
     }
 
     if (change.operation === "upsert" && current?.deletedAt !== undefined &&
@@ -165,6 +175,10 @@ export const applySyncedChange = internalMutation({
     } else if (change.entityType === "collection" || change.entityType === "tag") {
       await applySyncedContainer(ctx, library, change,
         current as DocumentByName<DataModel, "collections"> | DocumentByName<DataModel, "tags"> | null, now);
+    } else if (change.entityType === "work-link") {
+      await applySyncedWorkLink(ctx, library, change, current as DocumentByName<DataModel, "workLinks"> | null, now);
+    } else if (change.entityType === "setting") {
+      await applySyncedSetting(ctx, library, change, current as DocumentByName<DataModel, "librarySettings"> | null, now);
     } else {
       await applySyncedBook(ctx, library, change, now);
     }
@@ -172,6 +186,197 @@ export const applySyncedChange = internalMutation({
     return "applied";
   },
 });
+
+/**
+ * Make a reflection's tags or threads exactly the desired active containers,
+ * keeping each kept entry's time. The reflection's own snapshot carries its
+ * membership, so no container revision or counter moves.
+ */
+async function replaceNoteMemberships(
+  ctx: MutationContext,
+  libraryId: string,
+  kind: "tag" | "thread",
+  noteId: string,
+  ids: readonly string[],
+  now: number,
+): Promise<void> {
+  const wanted = new Set((await activeSyncedContainers(ctx, libraryId, kind, ids)).map((container) => String(container.id)));
+  const maximum = kind === "tag" ? MAX_SYNC_ORGANIZATION_MEMBERSHIPS : MAX_THREADS_PER_HIGHLIGHT;
+  const existing = kind === "tag"
+    ? (await ctx.db.query("noteTags").withIndex("by_library_and_note", (q) => q.eq("libraryId", libraryId).eq("noteId", noteId)).take(maximum + 1))
+      .map((row) => ({ _id: row._id, containerId: row.tagId }))
+    : (await ctx.db.query("threadNotes").withIndex("by_library_and_note", (q) => q.eq("libraryId", libraryId).eq("noteId", noteId)).take(maximum + 1))
+      .map((row) => ({ _id: row._id, containerId: row.threadId }));
+  if (existing.length > maximum) throw new Error("Synced reflection organization exceeds its limit");
+  const present = new Set<string>();
+  for (const row of existing) {
+    if (wanted.has(row.containerId) && !present.has(row.containerId)) present.add(row.containerId);
+    else await ctx.db.delete(row._id);
+  }
+  for (const containerId of wanted) {
+    if (present.has(containerId)) continue;
+    if (kind === "tag") await ctx.db.insert("noteTags", { libraryId, tagId: containerId, noteId, createdAt: now });
+    else await ctx.db.insert("threadNotes", { libraryId, threadId: containerId, noteId, addedAt: now });
+  }
+}
+
+/** Every live link from or into a work, bounded for one transaction. */
+async function liveWorkLinks(ctx: MutationContext, libraryId: string, workId: string): Promise<Array<DocumentByName<DataModel, "workLinks">>> {
+  const [outgoing, incoming] = await Promise.all([
+    ctx.db.query("workLinks").withIndex("by_library_from_and_deleted", (q) =>
+      q.eq("libraryId", libraryId).eq("fromWorkId", workId).eq("deletedAt", undefined)).take(MAX_ATOMIC_WORK_LINKS + 1),
+    ctx.db.query("workLinks").withIndex("by_library_to_and_deleted", (q) =>
+      q.eq("libraryId", libraryId).eq("toWorkId", workId).eq("deletedAt", undefined)).take(MAX_ATOMIC_WORK_LINKS + 1),
+  ]);
+  if (outgoing.length + incoming.length > MAX_ATOMIC_WORK_LINKS) throw new Error("This work has too many links to change in one synced step");
+  return [...outgoing, ...incoming];
+}
+
+/**
+ * Retire a link: its row is marked deleted and a tombstone records it. A link
+ * retired by something other than its own tombstone (it lost its slot, or a
+ * work it joins went) also gets a tombstone claim, so pulls express the
+ * retirement and a later upsert never brings it back.
+ */
+async function retireWorkLink(
+  ctx: MutationContext,
+  library: DocumentByName<DataModel, "libraries">,
+  id: string,
+  claimTombstone: boolean,
+  now: number,
+): Promise<void> {
+  const libraryId = String(library.externalId);
+  const row = await findWorkLink(ctx, libraryId, id);
+  const live = row !== null && row.deletedAt === undefined;
+  const revision = await recordSyncedTombstone(ctx, libraryId, "work-link", id, id, live ? Number(row.revision) + 1 : undefined, now);
+  // The row and its tombstone carry one revision, which the writer claim names.
+  if (row && (live || Number(row.revision) !== revision)) {
+    await ctx.db.patch(row._id, { deletedAt: row.deletedAt ?? now, revision, updatedAt: now });
+  }
+  if (claimTombstone) {
+    const writer = await ctx.db.query("syncedWriters").withIndex("by_library_entity", (q) =>
+      q.eq("libraryId", libraryId).eq("entityType", "work-link").eq("entityId", id)).unique();
+    const claim = { operation: "tombstone" as const, entityRevision: revision, appliedAt: now };
+    if (writer) await ctx.db.patch(writer._id, claim);
+    else await ctx.db.insert("syncedWriters", { libraryId, entityType: "work-link", entityId: id, deviceId: WEB_DEVICE_ID, deviceRevision: revision, ...claim });
+  }
+  await recordChanges(ctx, library, [{ entityType: "work-link", entityId: id, revision }], now);
+}
+
+/**
+ * Make a work's quotes and containment links fit the medium a winning change
+ * chose, with the rules every desktop uses. Quotes change in place under their
+ * existing claims (each replica applies the same rule); a link that no longer
+ * holds is retired. Returns the reading-data bytes the cleared locations held.
+ */
+async function conformSyncedWork(
+  ctx: MutationContext,
+  library: DocumentByName<DataModel, "libraries">,
+  work: DocumentByName<DataModel, "books">,
+  to: WorkMedium,
+  now: number,
+): Promise<number> {
+  const libraryId = String(library.externalId);
+  const from = mediumOf(work);
+  const quotes = await ctx.db.query("highlights").withIndex("by_library_and_book", (q) =>
+    q.eq("libraryId", libraryId).eq("bookId", work.id)).take(MAX_ATOMIC_MERGE_ITEMS + 1);
+  if (quotes.length > MAX_ATOMIC_MERGE_ITEMS || Number(work.readingDataBytes) > MAX_ATOMIC_MERGE_BYTES) {
+    throw new Error("This work has too many quotes to change its medium in one synced step");
+  }
+  let clearedBytes = 0;
+  for (const quote of quotes) {
+    if (quote.location === undefined && quote.sourceLocation === undefined) continue;
+    const { clearTyped, clearLegacy } = quoteLocationClearance(from, to, quote.location, quote.sourceLocation !== undefined);
+    if (!clearTyped && !clearLegacy) continue;
+    const kept = { text: quote.text, sourceLocation: clearLegacy ? undefined : quote.sourceLocation, location: clearTyped ? undefined : quote.location };
+    if (quote.deletedAt === undefined) clearedBytes += highlightBytes(quote) - highlightBytes(kept);
+    await ctx.db.patch(quote._id, { ...(clearTyped ? { location: undefined } : {}), ...(clearLegacy ? { sourceLocation: undefined } : {}) });
+  }
+  for (const link of await liveWorkLinks(ctx, libraryId, work.id)) {
+    if (link.kind !== "contains") continue;
+    const otherId = link.fromWorkId === work.id ? link.toWorkId : link.fromWorkId;
+    const other = await findBook(ctx, libraryId, otherId);
+    const otherMedium = other ? mediumOf(other) : from;
+    const fromMedium = link.fromWorkId === work.id ? from : otherMedium;
+    const toMedium = link.toWorkId === work.id ? from : otherMedium;
+    if (!containsLinkSurvives({ fromWorkId: link.fromWorkId, fromMedium, toMedium }, work.id, to)) {
+      await retireWorkLink(ctx, library, link.id, true, now);
+    }
+  }
+  return clearedBytes;
+}
+
+/**
+ * Two devices can link the same works, or file one episode under two shows,
+ * while offline. The earlier link keeps the slot and the other is retired,
+ * the same rule every desktop and PostgreSQL apply, whichever arrives first.
+ */
+async function applySyncedWorkLink(
+  ctx: MutationContext,
+  library: DocumentByName<DataModel, "libraries">,
+  change: Extract<SyncedChange, { entityType: "work-link" }>,
+  current: DocumentByName<DataModel, "workLinks"> | null,
+  now: number,
+): Promise<void> {
+  const libraryId = String(library.externalId);
+  const entityId = syncedEntityId(change);
+  if (change.operation === "tombstone") {
+    await retireWorkLink(ctx, library, entityId, false, now);
+    return;
+  }
+  const incoming = change.link;
+  const [from, to] = await Promise.all([findBook(ctx, libraryId, incoming.fromWorkId), findBook(ctx, libraryId, incoming.toWorkId)]);
+  if (!from || from.deletedAt !== undefined || !to || to.deletedAt !== undefined) throw new Error("Synced link's works no longer exist");
+  const media = new Map([[from.id, mediumOf(from)], [to.id, mediumOf(to)]]);
+  const link = normalizeWorkLinkBetween(incoming, mediumOf(from), mediumOf(to));
+  const claim = { id: entityId, createdAt: validEpoch(incoming.createdAt) };
+  const candidates = await ctx.db.query("workLinks").withIndex("by_library_to_and_deleted", (q) =>
+    q.eq("libraryId", libraryId).eq("toWorkId", link.toWorkId).eq("deletedAt", undefined)).take(MAX_ATOMIC_WORK_LINKS + 1);
+  if (candidates.length > MAX_ATOMIC_WORK_LINKS) throw new Error("This work has too many links to change in one synced step");
+  const holders = workLinkSlotHolders(link, media.get(link.toWorkId)!, candidates, entityId);
+  const { keepsSlot, retire } = settleWorkLinkSlot(claim, holders.map(({ holder }) => holder));
+  for (const id of retire) await retireWorkLink(ctx, library, id, true, now);
+  if (!keepsSlot) return;
+  const fields = {
+    kind: link.kind, fromWorkId: link.fromWorkId, toWorkId: link.toWorkId,
+    season: link.season, number: link.number, disc: link.disc, position: link.position,
+  };
+  let revision = 1;
+  if (current) {
+    revision = Number(current.revision) + 1;
+    await ctx.db.patch(current._id, { ...fields, deletedAt: undefined, revision, updatedAt: now });
+  } else {
+    await ctx.db.insert("workLinks", { libraryId, id: entityId, ...definedFields(fields), revision, createdAt: claim.createdAt, updatedAt: now });
+  }
+  await clearSyncedTombstone(ctx, libraryId, "work-link", entityId);
+  await recordChanges(ctx, library, [{ entityType: "work-link", entityId, revision }], now);
+}
+
+/** Last writer wins: the claim has already decided this change outranks the stored value. */
+async function applySyncedSetting(
+  ctx: MutationContext,
+  library: DocumentByName<DataModel, "libraries">,
+  change: Extract<SyncedChange, { entityType: "setting" }>,
+  current: DocumentByName<DataModel, "librarySettings"> | null,
+  now: number,
+): Promise<void> {
+  const { id, key } = change.setting;
+  const value = [...normalizeLibrarySetting(key, id, change.setting.value)];
+  let revision = 1;
+  if (current) {
+    revision = Number(current.revision) + 1;
+    await ctx.db.patch(current._id, { value, revision, updatedAt: now });
+  } else {
+    await ctx.db.insert("librarySettings", { libraryId: String(library.externalId), id, key, value, revision,
+      createdAt: validEpoch(change.setting.createdAt), updatedAt: now });
+  }
+  await recordChanges(ctx, library, [{ entityType: "setting", entityId: id, revision }], now);
+}
+
+/** Convex inserts take no undefined fields; patches use them to remove one. */
+function definedFields<T extends Record<string, unknown>>(value: T): { [K in keyof T]: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined)) as { [K in keyof T]: Exclude<T[K], undefined> };
+}
 
 /** Finish removing a deleted container's links after its tombstone committed. */
 export const drainSyncedContainerLinks = internalMutation({
@@ -195,7 +400,7 @@ async function applySyncedBook(
   const entityId = syncedEntityId(change);
   if (change.operation === "tombstone") {
     const book = await findBook(ctx, libraryId, entityId);
-    const revision = await tombstoneBook(ctx, libraryId, entityId, book, now);
+    const revision = await tombstoneBook(ctx, library, entityId, book, now);
     await recordChanges(ctx, library, [{ entityType: "book", entityId, revision }], now);
     return;
   }
@@ -205,25 +410,25 @@ async function applySyncedBook(
   const completedOn = change.book.status === "finished" ? validateCompletionDate(change.book.completedOn) : undefined;
   const existing = await findBook(ctx, libraryId, entityId);
   const work = change.work === undefined ? undefined : normalizeSyncedWork(change.book, change.work);
-  if (existing) {
-    if (!work) requireBookSnapshot(existing);
-    else if ((existing.medium ?? "book") !== work.medium) throw new Error("Synced medium changes require coordinated quote and link updates");
-  }
-  const workFields = work ? {
-    medium: work.medium, releaseYear: work.releaseYear,
-    details: work.medium === "game" ? {
-      ...(work.details.version ? { version: work.details.version } : {}),
-      ...(work.details.platforms ? { platforms: [...work.details.platforms] } : {}),
-    } : { ...work.details },
-  } : {};
-  await setBookCandidatesActive(ctx, libraryId, entityId, isBookMedium(work?.medium) && !change.book.archived);
+  // A plain root payload is a book. A winning change to another medium first
+  // makes the work's quotes and links fit, as every desktop and PostgreSQL do.
+  const medium = work?.medium ?? "book";
+  const clearedBytes = existing && mediumOf(existing) !== medium ? await conformSyncedWork(ctx, library, existing, medium, now) : 0;
+  // Patching with undefined removes a field, so a work that lost its year, details or pin loses them here too.
+  const workFields = {
+    medium: work?.medium,
+    releaseYear: work?.releaseYear,
+    details: work && Object.keys(work.details).length > 0 ? work.details as DocumentByName<DataModel, "books">["details"] : undefined,
+    pinnedHighlightId: work?.pinnedHighlightId,
+  };
+  await setBookCandidatesActive(ctx, libraryId, entityId, !change.book.archived, medium);
   let revision = 1;
   if (existing) {
     revision = Number(existing.revision) + 1;
     await ctx.db.patch(existing._id, { ...metadata, ...workFields, status: change.book.status, archived: change.book.archived,
-      completedOn, deletedAt: undefined, revision, updatedAt: now });
+      completedOn, deletedAt: undefined, readingDataBytes: Math.max(0, Number(existing.readingDataBytes) - clearedBytes), revision, updatedAt: now });
   } else {
-    await ctx.db.insert("books", { libraryId, id: entityId, ...metadata, ...workFields,
+    await ctx.db.insert("books", { libraryId, id: entityId, ...metadata, ...definedFields(workFields),
       status: change.book.status, archived: change.book.archived, ...(completedOn ? { completedOn } : {}),
       highlightCount: 0, noteCount: 0, readingDataBytes: 0, revision,
       createdAt: validEpoch(change.book.createdAt), updatedAt: now });
@@ -481,11 +686,17 @@ async function removeContainerLinks(
 ): Promise<boolean> {
   let budget = CONTAINER_LINK_DRAIN_BATCH;
   const tables = entityType === "collection" ? ["collectionBooks"] as const
-    : entityType === "thread" ? ["threadHighlights"] as const : ["bookTags", "highlightTags"] as const;
+    : entityType === "thread" ? ["threadHighlights", "threadNotes"] as const : ["bookTags", "highlightTags", "noteTags"] as const;
   for (const table of tables) {
     const links = table === "threadHighlights"
       ? await ctx.db.query("threadHighlights").withIndex("by_library_and_thread", (q) =>
         q.eq("libraryId", libraryId).eq("threadId", containerId)).take(budget + 1)
+      : table === "threadNotes"
+      ? await ctx.db.query("threadNotes").withIndex("by_library_and_thread", (q) =>
+        q.eq("libraryId", libraryId).eq("threadId", containerId)).take(budget + 1)
+      : table === "noteTags"
+      ? await ctx.db.query("noteTags").withIndex("by_library_and_tag", (q) =>
+        q.eq("libraryId", libraryId).eq("tagId", containerId)).take(budget + 1)
       : table === "collectionBooks"
       ? await ctx.db.query("collectionBooks").withIndex("by_library_and_collection", (q) =>
         q.eq("libraryId", libraryId).eq("collectionId", containerId)).take(budget + 1)
@@ -507,15 +718,17 @@ async function removeContainerLinks(
  * by its tombstone) was removed after the owner was written elsewhere, so the
  * stale link is dropped; an unknown container means the history is out of order.
  */
-async function activeSyncedContainers(
+async function activeSyncedContainers<T extends "collection" | "tag" | "thread">(
   ctx: MutationContext,
   libraryId: string,
-  entityType: "collection" | "tag",
+  entityType: T,
   ids: readonly string[],
-): Promise<Array<DocumentByName<DataModel, "collections"> | DocumentByName<DataModel, "tags">>> {
-  const active: Array<DocumentByName<DataModel, "collections"> | DocumentByName<DataModel, "tags">> = [];
+): Promise<Array<T extends "thread" ? DocumentByName<DataModel, "threads"> : DocumentByName<DataModel, "collections"> | DocumentByName<DataModel, "tags">>> {
+  type Container = T extends "thread" ? DocumentByName<DataModel, "threads"> : DocumentByName<DataModel, "collections"> | DocumentByName<DataModel, "tags">;
+  const active: Container[] = [];
   for (const id of ids) {
-    const container = entityType === "collection" ? await findCollection(ctx, libraryId, id) : await findTag(ctx, libraryId, id);
+    const container = (entityType === "collection" ? await findCollection(ctx, libraryId, id)
+      : entityType === "tag" ? await findTag(ctx, libraryId, id) : await findThread(ctx, libraryId, id)) as Container | null;
     if (container && container.deletedAt === undefined) {
       active.push(container);
       continue;
@@ -971,13 +1184,17 @@ export const deleteNote = internalMutation({
   },
 });
 
-async function tombstoneBook(ctx: MutationContext, libraryId: string, entityId: string, book: DocumentByName<DataModel, "books"> | undefined | null, now: number): Promise<number> {
+async function tombstoneBook(ctx: MutationContext, library: DocumentByName<DataModel, "libraries">, entityId: string, book: DocumentByName<DataModel, "books"> | undefined | null, now: number): Promise<number> {
+  const libraryId = String(library.externalId);
+  // Links die with either work. Retiring them here, under tombstone claims,
+  // tells every replica the same thing its own deletion did.
+  for (const link of await liveWorkLinks(ctx, libraryId, entityId)) await retireWorkLink(ctx, library, link.id, true, now);
   let revision: number | undefined;
   if (book && book.deletedAt === undefined) {
     revision = Number(book.revision) + 1;
     await ctx.db.patch(book._id, { deletedAt: now, revision, updatedAt: now });
   }
-  if (!book?.archived) await setBookCandidatesActive(ctx, libraryId, entityId, false);
+  if (!book?.archived) await setBookCandidatesActive(ctx, libraryId, entityId, false, book ? mediumOf(book) : "book");
   await replaceSyncedLinks(ctx, libraryId, "collection", entityId, entityId, [], now);
   await replaceSyncedLinks(ctx, libraryId, "book-tag", entityId, entityId, [], now);
   revision = await recordSyncedTombstone(ctx, libraryId, "book", entityId, entityId, revision, now);
@@ -992,7 +1209,7 @@ export const deleteBook = internalMutation({
     const [library, book] = await Promise.all([requireLibrary(ctx, args.libraryId), findBook(ctx, args.libraryId, args.id)]);
     if (!book || book.deletedAt !== undefined || !book.archived || book.revision !== args.expectedRevision) throw new Error("Only an unchanged archived item can be deleted");
     const now = Date.now();
-    const revision = await tombstoneBook(ctx, args.libraryId, args.id, book, now);
+    const revision = await tombstoneBook(ctx, library, args.id, book, now);
     await recordWebChanges(ctx, library, [{ entityType: "book", entityId: args.id, revision }], now);
     return null;
   },
@@ -1019,7 +1236,7 @@ export const setBookArchived = internalMutation({
     const now = Date.now();
     const revision = args.expectedRevision + 1;
     await ctx.db.patch(book._id, { archived: args.archived, revision, updatedAt: now });
-    for (const candidate of dailyCandidates) await ctx.db.patch(candidate._id, { bookActive: isBookMedium(book.medium) && !args.archived });
+    for (const candidate of dailyCandidates) await ctx.db.patch(candidate._id, { bookActive: !args.archived, medium: candidateMedium(mediumOf(book)) });
     await recordWebChanges(ctx, library, [{ entityType: "book", entityId: args.id, revision }], now);
     return { bookId: args.id, archived: args.archived, revision, updatedAt: now };
   },
@@ -1279,9 +1496,9 @@ async function applySyncedHighlight(
     const candidates = await ctx.db.query("dailyCandidates").withIndex("by_library_and_highlight", (q) =>
       q.eq("libraryId", String(library.externalId)).eq("highlightId", entityId)).take(2);
     if (candidates.length > 1) throw new Error("Synced highlight has duplicate daily candidates");
-    const bookActive = isBookMedium(book.medium) && !book.archived;
-    if (candidates[0]) await ctx.db.patch(candidates[0]._id, { bookId: suppliedBookId, bookActive });
-    else await ctx.db.insert("dailyCandidates", { libraryId: String(library.externalId), highlightId: entityId, bookId: suppliedBookId, bookActive });
+    const projection = { bookId: suppliedBookId, bookActive: !book.archived, medium: candidateMedium(mediumOf(book)) };
+    if (candidates[0]) await ctx.db.patch(candidates[0]._id, projection);
+    else await ctx.db.insert("dailyCandidates", { libraryId: String(library.externalId), highlightId: entityId, ...definedFields(projection) });
     await clearSyncedTombstone(ctx, String(library.externalId), "highlight", entityId);
   }
   await adjustSyncedBooks(ctx, String(library.externalId), now, [
@@ -1315,6 +1532,9 @@ async function applySyncedNote(
     }
     revision = await recordSyncedTombstone(ctx, String(library.externalId), "note", entityId, actualBookId,
       current && wasActive ? Number(current.revision) + 1 : undefined, now);
+    // A deleted reflection leaves its tags and threads in the same transaction.
+    await replaceNoteMemberships(ctx, String(library.externalId), "tag", entityId, [], now);
+    await replaceNoteMemberships(ctx, String(library.externalId), "thread", entityId, [], now);
   } else {
     const book = await findBook(ctx, String(library.externalId), suppliedBookId);
     const highlight = change.note.highlightId
@@ -1343,6 +1563,9 @@ async function applySyncedNote(
         attachmentBoundsReady: true, revision, createdAt: validEpoch(change.note.createdAt), updatedAt: now });
     }
     await clearSyncedTombstone(ctx, String(library.externalId), "note", entityId);
+    // Absent membership comes only from an older client: keep what is stored.
+    if (change.tagIds !== undefined) await replaceNoteMemberships(ctx, String(library.externalId), "tag", entityId, change.tagIds, now);
+    if (change.threadIds !== undefined) await replaceNoteMemberships(ctx, String(library.externalId), "thread", entityId, change.threadIds, now);
   }
   await adjustSyncedBooks(ctx, String(library.externalId), now, [
     ...(wasActive ? [{ bookId: actualBookId, highlightDelta: 0, noteDelta: -1, byteDelta: -oldBytes }] : []),
@@ -1387,6 +1610,7 @@ async function setBookCandidatesActive(
   libraryId: string,
   bookId: string,
   active: boolean,
+  medium: WorkMedium,
 ): Promise<void> {
   const candidates = await ctx.db.query("dailyCandidates").withIndex("by_library_and_book", (q) =>
     q.eq("libraryId", libraryId).eq("bookId", bookId)).take(MAX_ATOMIC_DAILY_CANDIDATES + 1);
@@ -1397,7 +1621,7 @@ async function setBookCandidatesActive(
     else await ctx.db.insert("dailyProjectionBlocks", { libraryId, bookId, desiredActive: active, createdAt: Date.now() });
     return;
   }
-  for (const candidate of candidates) await ctx.db.patch(candidate._id, { bookActive: active });
+  for (const candidate of candidates) await ctx.db.patch(candidate._id, { bookActive: active, medium: candidateMedium(medium) });
   if (blocked) await ctx.db.delete(blocked._id);
 }
 
@@ -1492,8 +1716,19 @@ function validateSyncedReferences(change: SyncedChange): void {
     requireSyncedIds(change.tagIds, "Passage tag membership");
     requireSyncedIds(change.threadIds ?? [], "Passage thread membership", MAX_THREADS_PER_HIGHLIGHT);
   }
+  if (change.operation === "upsert" && change.entityType === "note") {
+    requireSyncedIds(change.tagIds ?? [], "Reflection tag membership");
+    requireSyncedIds(change.threadIds ?? [], "Reflection thread membership", MAX_THREADS_PER_HIGHLIGHT);
+    if (change.note.highlightId !== undefined && ((change.tagIds?.length ?? 0) > 0 || (change.threadIds?.length ?? 0) > 0)) {
+      throw new Error("Only a reflection can join tags and threads");
+    }
+  }
+  if (change.entityType === "work-link" && change.operation === "upsert" &&
+      (!isUuid(change.link.fromWorkId) || !isUuid(change.link.toWorkId))) {
+    throw new Error("Synced change parent is invalid");
+  }
   if (change.entityType === "collection" || change.entityType === "tag" || change.entityType === "thread" ||
-      change.entityType === "daily-selection") return;
+      change.entityType === "daily-selection" || change.entityType === "work-link" || change.entityType === "setting") return;
   const bookId = change.operation === "tombstone"
     ? change.entityType === "book" ? change.entityId : change.bookId
     : change.entityType === "book" ? change.book.id :
@@ -1663,10 +1898,18 @@ function findReplayEntity(ctx: MutationContext, libraryId: string, entityType: R
   if (entityType === "highlight") return findHighlight(ctx, libraryId, id);
   if (entityType === "note") return findNote(ctx, libraryId, id);
   if (entityType === "thread") return findThread(ctx, libraryId, id);
+  if (entityType === "work-link") return findWorkLink(ctx, libraryId, id);
+  if (entityType === "setting") {
+    return ctx.db.query("librarySettings").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", id)).unique();
+  }
   if (entityType === "daily-selection") {
     return ctx.db.query("dailySelections").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", id)).unique();
   }
   return entityType === "collection" ? findCollection(ctx, libraryId, id) : findTag(ctx, libraryId, id);
+}
+
+function findWorkLink(ctx: MutationContext, libraryId: string, id: string): Promise<DocumentByName<DataModel, "workLinks"> | null> {
+  return ctx.db.query("workLinks").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", id)).unique();
 }
 
 function findThread(ctx: MutationContext, libraryId: string, id: string): Promise<DocumentByName<DataModel, "threads"> | null> {

@@ -26,8 +26,8 @@ export function useDesktop(): boolean {
 /**
  * Whether films, shows, music and games can be added, edited, linked and
  * captured into here, and quotes pinned. The desktop app can; the web app
- * reads them (and keeps changing books) until its backend can keep those
- * changes, so its work pages are read-only.
+ * reads them, with their links and pinned quotes (and keeps changing books),
+ * so its work pages are read-only.
  */
 export function canEditEveryMedium(host: SystemHost): boolean {
   return host.kind === "desktop";

@@ -118,12 +118,51 @@ describe("works on Convex", () => {
     expect(transport.called("browse:books")).toEqual([]);
   });
 
-  it("offers every medium's daily quote, and leaves changes to the desktop", async () => {
+  it("reads the synced daily-media choice and a work's links, and leaves changes to the desktop", async () => {
+    const link = (id: string, toWorkId: BookId, number: number) => ({ id, kind: "contains", fromWorkId: FILM, toWorkId, season: 1, number, createdAt: 1, updatedAt: 1, revision: 1 });
+    transport
+      .on("browse:dailyMedia", () => ({ media: ["film", "game"], revision: 3 }))
+      .on("browse:workLinks", (args) => args.workId === FILM ? [link("l1", EPISODE, 1), link("l2", BOOK, 2)] : []);
     const works = convex().works;
-    expect((await works.getDailyMedia()).media).toEqual(["book", "film", "show", "episode", "album", "recording", "game"]);
-    expect(await works.listLinks(FILM)).toEqual({ items: [], hasMore: false });
+    expect(await works.getDailyMedia()).toEqual({ media: ["film", "game"], revision: 3 });
+    expect(await works.listLinks(FILM)).toEqual({ items: [expect.objectContaining({ id: "l1" }), expect.objectContaining({ id: "l2" })], hasMore: false });
+    expect(await works.listLinks(FILM, { limit: 1 })).toEqual({ items: [expect.objectContaining({ id: "l1", toWorkId: EPISODE })], hasMore: true });
+    expect(await works.listLinks(FILM, { offset: 1, limit: 1 })).toEqual({ items: [expect.objectContaining({ id: "l2" })], hasMore: false });
+    expect(transport.called("browse:workLinks")[0]?.args).toEqual({ libraryId: LIBRARY, workId: FILM });
+    await expect(works.createLink({ kind: "sequel", fromWorkId: FILM, toWorkId: BOOK })).rejects.toThrow("desktop");
     await expect(works.setStatus({ id: FILM, status: "finished", expectedRevision: 1 })).rejects.toThrow("desktop");
     await expect(works.pinQuote({ workId: FILM, highlightId: null, expectedRevision: 1 })).rejects.toThrow("desktop");
+  });
+});
+
+describe("reflections on Convex", () => {
+  const reflection = (n: number, medium?: string) => ({
+    id: `n${n}`, bookId: FILM, markdown: `Reflection ${n}`, origin: "reader", createdAt: 100 - n, updatedAt: 100 - n, revision: 1,
+    bookTitle: "Perfect Days", authors: ["Wim Wenders"], ...(medium ? { medium } : {}),
+  });
+
+  it("lists reflections on every work, newest first, reading pages of the backend only as far as asked", async () => {
+    const pages = [[reflection(1, "film"), reflection(2, "film")], [reflection(3)], [reflection(4)]];
+    transport.on("browse:reflections", (args) => {
+      const index = args.paginationOpts && (args.paginationOpts as { cursor: string | null }).cursor === null ? 0 : Number((args.paginationOpts as { cursor: string }).cursor);
+      return { page: pages[index], isDone: index === pages.length - 1, continueCursor: String(index + 1) };
+    });
+    const library = convex().library;
+    expect("listReflections" in library).toBe(true);
+    const first = await library.listReflections!({ medium: "any", offset: 0, limit: 2 });
+    expect(first).toMatchObject({ entries: [{ id: "n1", medium: "film", bookTitle: "Perfect Days" }, { id: "n2" }], hasMore: true });
+    expect(transport.called("browse:reflections").map(({ args }) => args)).toEqual([
+      { libraryId: LIBRARY, medium: "any", paginationOpts: { numItems: 50, cursor: null } },
+      { libraryId: LIBRARY, medium: "any", paginationOpts: { numItems: 50, cursor: "1" } },
+    ]);
+    // The next page carries on from the pages already read.
+    expect(await library.listReflections!({ medium: "any", offset: 2, limit: 2 })).toMatchObject({ entries: [{ id: "n3" }, { id: "n4" }], hasMore: false });
+    expect(transport.called("browse:reflections")).toHaveLength(3);
+    await expect(library.listReflections!({ limit: 500 })).rejects.toThrow("invalid");
+  });
+
+  it("is left out where the backend holds books only", () => {
+    expect("listReflections" in server().library).toBe(false);
   });
 });
 
@@ -151,5 +190,29 @@ describe("the library snapshot", () => {
     expect(snapshot.books.map(({ book: entry }) => entry.id)).toEqual([BOOK]);
     expect(snapshot.works.map(({ work }) => [work.id, work.medium, work.highlightCount])).toEqual([[FILM, "film", 1]]);
     expect(snapshot.works[0]?.highlights[0]?.location).toEqual(TIME);
+    // apps/server keeps no links, memberships or settings, so none are read.
+    expect(transport.called("browse:exportPage").map(({ args }) => args.table)).not.toContain("workLinks");
+    expect(snapshot.workLinks).toEqual([]);
+  });
+
+  it("reads Convex's links, reflection memberships and daily-media choice", async () => {
+    const reflectionNote = { id: "n1", bookId: FILM, markdown: "On routine", origin: "reader", revision: 2, createdAt: 1, updatedAt: 1 };
+    const live = { id: "l1", kind: "contains", fromWorkId: FILM, toWorkId: BOOK, createdAt: 1, updatedAt: 1, revision: 1 };
+    transport.on("browse:exportPage", (args) => {
+      const records: Record<string, unknown[]> = {
+        books: [book, film, { ...episode, deletedAt: 9 }],
+        notes: [reflectionNote, { ...reflectionNote, id: "n2" }],
+        workLinks: [live, { ...live, id: "l2", toWorkId: EPISODE }, { ...live, id: "l3", deletedAt: 5 }],
+        noteTags: [{ noteId: "n1", tagId: "t1" }],
+        threadNotes: [{ noteId: "n1", threadId: "th1" }],
+        librarySettings: [{ id: "s", key: "daily.media", value: ["film"], revision: 1 }],
+      };
+      return { records: records[String(args.table)] ?? [], isDone: true, continueCursor: "" };
+    });
+    const snapshot = await librarySnapshot(new LibraryClient(transport, LIBRARY), true);
+    // A link to a deleted work, or a deleted link, is left out.
+    expect(snapshot.workLinks.map(({ id }) => id)).toEqual(["l1"]);
+    expect(snapshot.noteMemberships).toEqual([{ workId: FILM, noteId: "n1", revision: 2, tagIds: ["t1"], threadIds: ["th1"] }]);
+    expect(snapshot.dailyMedia).toEqual({ media: ["film"] });
   });
 });

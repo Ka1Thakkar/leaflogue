@@ -1,4 +1,7 @@
-import { highlightColourValidator, quoteLocationValidator, workDetailsValidator, workMediumValidator } from "./libraryContracts";
+import {
+  highlightColourValidator, librarySettingKeyValidator, quoteLocationValidator, syncEntityTypeValidator, workDetailsValidator,
+  workLinkKindValidator, workMediumValidator,
+} from "./libraryContracts";
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
@@ -63,6 +66,8 @@ export const leaflogueTables = {
     medium: v.optional(workMediumValidator),
     releaseYear: v.optional(v.number()),
     details: v.optional(workDetailsValidator),
+    /** The quote kept at the top of the work; it may name a quote that has not arrived yet. */
+    pinnedHighlightId: v.optional(v.string()),
     status: readingStatus,
     completedOn: v.optional(v.string()),
     archived: v.boolean(),
@@ -147,13 +152,21 @@ export const leaflogueTables = {
     .index("by_library_timezone_and_day", ["libraryId", "timezone", "localDay"])
     .index("by_library_and_updated", ["libraryId", "updatedAt"]),
 
+  /**
+   * The daily quote's candidate projection: one row per live passage.
+   * `bookActive` means its work is live and on the shelf (any medium);
+   * `medium` is the work's medium, absent for books as on `books`, so a
+   * daily pick reads only the media the synced daily-media setting names.
+   */
   dailyCandidates: defineTable({
     libraryId: v.string(),
     highlightId: v.string(),
     bookId: v.string(),
     bookActive: v.boolean(),
+    medium: v.optional(workMediumValidator),
   })
     .index("by_library_active_book_and_highlight", ["libraryId", "bookActive", "bookId", "highlightId"])
+    .index("by_library_active_medium_book_and_highlight", ["libraryId", "bookActive", "medium", "bookId", "highlightId"])
     .index("by_library_and_book", ["libraryId", "bookId"])
     .index("by_library_and_highlight", ["libraryId", "highlightId"]),
 
@@ -211,6 +224,8 @@ export const leaflogueTables = {
     .index("by_library_and_book", ["libraryId", "bookId"])
     .index("by_library_and_highlight", ["libraryId", "highlightId"])
     .index("by_library_highlight_and_deleted", ["libraryId", "highlightId", "deletedAt"])
+    // Reflections on whole works, newest first, for a web client's Writing.
+    .index("by_library_highlight_deleted_and_created", ["libraryId", "highlightId", "deletedAt", "createdAt"])
     // Passage search also matches words in a passage's notes.
     .searchIndex("search_markdown", { searchField: "markdown", filterFields: ["libraryId", "bookId", "highlightId", "deletedAt"] }),
 
@@ -278,6 +293,59 @@ export const leaflogueTables = {
     .index("by_library_highlight_and_book", ["libraryId", "highlightId", "bookId"])
     .index("by_library_tag_and_highlight", ["libraryId", "tagId", "highlightId"]),
 
+  /** Links between works: an episode in its show, a song on its album, related works. */
+  workLinks: defineTable({
+    libraryId: v.string(),
+    id: v.string(),
+    kind: workLinkKindValidator,
+    fromWorkId: v.string(),
+    toWorkId: v.string(),
+    season: v.optional(v.number()),
+    number: v.optional(v.number()),
+    disc: v.optional(v.number()),
+    position: v.optional(v.number()),
+    deletedAt: v.optional(v.number()),
+    revision: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_library_and_id", ["libraryId", "id"])
+    .index("by_library_from_and_deleted", ["libraryId", "fromWorkId", "deletedAt"])
+    .index("by_library_to_and_deleted", ["libraryId", "toWorkId", "deletedAt"]),
+
+  /** A reflection's tags; the reflection's own snapshot carries the complete set. */
+  noteTags: defineTable({
+    libraryId: v.string(),
+    tagId: v.string(),
+    noteId: v.string(),
+    createdAt: v.number(),
+  })
+    .index("by_library_and_note", ["libraryId", "noteId"])
+    .index("by_library_and_tag", ["libraryId", "tagId"]),
+
+  /** A reflection's threads; a thread never owns or deletes its reflections. */
+  threadNotes: defineTable({
+    libraryId: v.string(),
+    threadId: v.string(),
+    noteId: v.string(),
+    addedAt: v.number(),
+  })
+    .index("by_library_and_note", ["libraryId", "noteId"])
+    .index("by_library_and_thread", ["libraryId", "threadId"]),
+
+  /** Library-wide preferences that sync, last writer wins; never deleted. */
+  librarySettings: defineTable({
+    libraryId: v.string(),
+    id: v.string(),
+    key: librarySettingKeyValidator,
+    value: v.array(workMediumValidator),
+    revision: v.number(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_library_and_id", ["libraryId", "id"])
+    .index("by_library_and_key", ["libraryId", "key"]),
+
   highlightProjectionBlocks: defineTable({
     libraryId: v.string(),
     highlightId: v.string(),
@@ -296,7 +364,7 @@ export const leaflogueTables = {
   syncChanges: defineTable({
     libraryId: v.string(),
     sequence: v.number(),
-    entityType: v.union(v.literal("book"), v.literal("highlight"), v.literal("note"), v.literal("collection"), v.literal("tag"), v.literal("thread"), v.literal("daily-selection")),
+    entityType: syncEntityTypeValidator,
     entityId: v.string(),
     revision: v.number(),
     changedAt: v.number(),
@@ -304,7 +372,7 @@ export const leaflogueTables = {
 
   syncedWriters: defineTable({
     libraryId: v.string(),
-    entityType: v.union(v.literal("book"), v.literal("highlight"), v.literal("note"), v.literal("collection"), v.literal("tag"), v.literal("thread"), v.literal("daily-selection")),
+    entityType: syncEntityTypeValidator,
     entityId: v.string(),
     deviceId: v.string(),
     deviceRevision: v.number(),
@@ -315,7 +383,7 @@ export const leaflogueTables = {
 
   syncTombstones: defineTable({
     libraryId: v.string(),
-    entityType: v.union(v.literal("book"), v.literal("highlight"), v.literal("note"), v.literal("collection"), v.literal("tag"), v.literal("thread"), v.literal("daily-selection")),
+    entityType: syncEntityTypeValidator,
     entityId: v.string(),
     bookId: v.string(),
     revision: v.number(),

@@ -1844,6 +1844,40 @@ describe("work page", () => {
     expect(related?.querySelector("a")?.getAttribute("href")).toBe(`#/works/${album.id}`);
   });
 
+  it("reads a show's episodes, related works and pinned quote on the web, without ways to change them", async () => {
+    const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
+    const quoteId = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" as HighlightId;
+    const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading", pinnedHighlightId: quoteId } as unknown as Work;
+    const quote = { id: quoteId, bookId: showId, text: "Pinned on the desktop.", notes: [], colour: undefined, revision: 1, createdAt: 1, updatedAt: 1 } as unknown as HighlightListEntry;
+    installWork(show, [quote]);
+    const episode = { ...film(), id: "7b6c5d4e-3f2a-4b1c-8d9e-0f1a2b3c4d5e" as BookId, medium: "episode", title: "The Green Seat" } as unknown as Work;
+    const sequel = film({ id: "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d" as BookId, title: "Mushishi: The Movie" });
+    const works: Record<string, Work> = { [episode.id]: episode, [sequel.id]: sequel };
+    const current = await bridge().system.getCapabilities();
+    const host = { kind: "web", backend: "convex", deployment: "https://quiet-otter-123.convex.cloud", account: "reader@example.test" } as const;
+    override({
+      host,
+      system: { getCapabilities: vi.fn().mockResolvedValue({ ...current, host }) },
+      works: {
+        get: vi.fn().mockImplementation(async (id: string) => works[id]),
+        listLinks: vi.fn().mockResolvedValue({ items: [
+          { id: "1c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d", kind: "contains", fromWorkId: showId, toWorkId: episode.id, season: 1, number: 1, createdAt: 1, updatedAt: 1, revision: 1 },
+          { id: "2c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d", kind: "sequel", fromWorkId: sequel.id, toWorkId: showId, createdAt: 1, updatedAt: 1, revision: 1 },
+        ], hasMore: false }),
+      },
+    });
+    await render(`#/works/${showId}`);
+    await act(async () => { await tick(); await tick(); });
+    const episodes = document.querySelector("section[aria-labelledby='work-episodes-heading']");
+    expect(episodes?.textContent).toContain("The Green Seat");
+    expect(button("Add episode")).toBeUndefined();
+    const related = document.querySelector("section[aria-labelledby='work-related-heading']");
+    expect(related?.textContent).toContain("Mushishi: The Movie");
+    expect(document.querySelector("[aria-label='Link a work']")).toBeNull();
+    expect(document.querySelector("figure[aria-label='Pinned quote']")?.textContent).toContain("Pinned on the desktop.");
+    expect(document.querySelector("[aria-label='Pin to the top of this page'], [aria-label='Unpin from the top of this page']")).toBeNull();
+  });
+
   it("lists a show's episodes by season and number, and adds the next one", async () => {
     const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
     const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading" } as unknown as Work;
