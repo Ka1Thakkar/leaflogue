@@ -1,4 +1,4 @@
-import { isUuid, WORK_MEDIA, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewContainedWork, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type AddCatalogEpisodes, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewContainedWork, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
 
 /**
@@ -116,4 +116,17 @@ export function validateDailyMedia(media: unknown, expectedRevision: unknown): {
     throw new Error("Daily media is invalid");
   }
   return { media, expectedRevision };
+}
+
+/** A request to add a show's TVmaze episodes: the show and a TVmaze ID, nothing else. */
+export function validateAddCatalogEpisodes(value: unknown): AddCatalogEpisodes {
+  const input = only(value, ["showId", "tvmazeId"], "Episode request is invalid");
+  if (!uuid(input.showId) || !positive(input.tvmazeId) || input.tvmazeId >= 10_000_000) throw new Error("Episode request is invalid");
+  return { showId: input.showId as WorkId, tvmazeId: input.tvmazeId };
+}
+
+/** A TVmaze show search: a title, and a release year when the show has one. */
+export function validateShowSearch(query: unknown, year: unknown): { readonly query: string; readonly year?: number } {
+  if (typeof query !== "string" || (year !== undefined && (!positive(year) || year > 9999))) throw new Error("Enter a title to look up.");
+  return { query, ...(year !== undefined ? { year } : {}) };
 }

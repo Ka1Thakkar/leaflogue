@@ -50,6 +50,18 @@ describe("work lookup", () => {
     expect(requests.slice(1).every((request) => new URL(request).searchParams.get("languagefallback") === "1")).toBe(true);
   });
 
+  it("finds a show's TVmaze ID, so its episodes can be listed", async () => {
+    const show = { id: "Q1", labels: { en: { value: "Mushishi" } }, claims: { P31: [claim({ id: "Q63952888" })], P8600: [claim("3521", "string")] } };
+    const fetch = async (input: string) => new URL(input).searchParams.get("list") === "search"
+      ? json({ query: { search: [{ title: "Q1" }] } }) : json({ entities: { Q1: show } });
+    expect((await searchWorkCatalog("show", "Mushishi", { fetch, sleep: noWait })).items[0]).toMatchObject({ title: "Mushishi", tvmazeId: 3521 });
+    // Films have no TVmaze listing, and a malformed ID is ignored.
+    const film = { ...show, claims: { ...show.claims, P8600: [claim("not-a-number", "string")] } };
+    const odd = async (input: string) => new URL(input).searchParams.get("list") === "search"
+      ? json({ query: { search: [{ title: "Q1" }] } }) : json({ entities: { Q1: film } });
+    expect((await searchWorkCatalog("show", "Mushishi", { fetch: odd, sleep: noWait })).items[0]).not.toHaveProperty("tvmazeId");
+  });
+
   it("hashes file names as MD5 does, for Wikimedia's upload paths", () => {
     expect(md5Hex("")).toBe("d41d8cd98f00b204e9800998ecf8427e");
     expect(md5Hex("The quick brown fox jumps over the lazy dog")).toBe("9e107d9d372bb6826bd81d3542a419d6");

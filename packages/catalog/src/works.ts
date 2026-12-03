@@ -7,15 +7,13 @@
  */
 
 import type { CatalogWork, CatalogWorkMedium, CatalogWorkSearch } from "@leaflogue/contracts";
-import { CatalogUnavailableError, normalizeCatalogQuery, record, requestJson, text, type CatalogOptions } from "./http";
+import { CATALOG_HEADERS, CatalogUnavailableError, normalizeCatalogQuery, record, requestJson, text, type CatalogOptions } from "./http";
 import { md5Hex } from "./md5";
 
 const API = "https://www.wikidata.org/w/api.php";
 const MAX_RESULTS = 12;
 const MAX_CAST = 6;
 const MAX_CREATORS = 4;
-// Wikimedia asks API clients to say who they are; nothing about the person searching.
-const HEADERS = { "User-Agent": "Leaflogue (desktop reading library; https://github.com/Ka1Thakkar/leaflogue)" };
 const UNAVAILABLE = "Lookup is unavailable right now. Try again shortly.";
 
 /** Each medium as Wikidata's kinds of item, and the property naming who made it. */
@@ -33,6 +31,8 @@ const UNITS: Readonly<Record<string, number>> = {
   "http://www.wikidata.org/entity/Q25235": 3600,
 };
 const ITEM = /^Q[1-9]\d{0,11}$/u;
+/** Wikidata's "TVmaze series ID": the show's ID on TVmaze, kept as text. */
+const TVMAZE_SERIES = "P8600";
 
 /** A Commons file's thumbnail on upload.wikimedia.org, or nothing for a name that isn't a plain file name. */
 export function wikimediaImageUrl(file: string): string | undefined {
@@ -64,6 +64,15 @@ function year(entity: Record<string, unknown>): number | undefined {
   return undefined;
 }
 
+/** A show's TVmaze ID, when Wikidata names one, as the number TVmaze's API takes. */
+export function tvmazeIdOf(entity: Record<string, unknown>): number | undefined {
+  for (const claim of claims(entity, TVMAZE_SERIES)) {
+    const id = text(value(claim), 12);
+    if (id && /^[1-9]\d{0,6}$/u.test(id)) return Number(id);
+  }
+  return undefined;
+}
+
 function duration(entity: Record<string, unknown>): number | undefined {
   for (const claim of claims(entity, "P2047")) {
     const quantity = record(value(claim));
@@ -80,7 +89,7 @@ async function entities(ids: readonly string[], props: string, options: CatalogO
   const url = new URL(API);
   const params: readonly (readonly [string, string])[] = [["action", "wbgetentities"], ["format", "json"], ["languages", "en"], ["languagefallback", "1"], ["props", props], ["ids", ids.join("|")]];
   for (const [key, setting] of params) url.searchParams.set(key, setting);
-  const found = record(record(await requestJson(url, options, HEADERS)).entities);
+  const found = record(record(await requestJson(url, options, CATALOG_HEADERS)).entities);
   return Object.fromEntries(Object.entries(found).map(([id, entity]) => [id, record(entity)]));
 }
 
@@ -93,7 +102,7 @@ export async function searchWorkCatalog(medium: CatalogWorkMedium, query: string
     const params: readonly (readonly [string, string])[] = [["action", "query"], ["format", "json"], ["list", "search"], ["srlimit", String(MAX_RESULTS)], ["srnamespace", "0"],
       ["srsearch", `${normalized} haswbstatement:${kind.classes.map((id) => `P31=${id}`).join("|")}`]];
     for (const [key, setting] of params) search.searchParams.set(key, setting);
-    const hits = record(record(await requestJson(search, options, HEADERS)).query).search;
+    const hits = record(record(await requestJson(search, options, CATALOG_HEADERS)).query).search;
     if (!Array.isArray(hits)) throw new CatalogUnavailableError(UNAVAILABLE);
     const ids = hits.slice(0, MAX_RESULTS).map((hit) => text(record(hit).title, 16)).filter((id): id is string => Boolean(id && ITEM.test(id)));
     const found = await entities(ids, "labels|claims", options);
@@ -108,10 +117,11 @@ export async function searchWorkCatalog(medium: CatalogWorkMedium, query: string
       const cast = kind.cast ? names(itemIds(entity, "P161", MAX_CAST)) : [];
       const image = text(value(claims(entity, "P18")[0]), 300);
       const coverUrl = image ? wikimediaImageUrl(image) : undefined;
+      const tvmazeId = medium === "show" ? tvmazeIdOf(entity) : undefined;
       return [{
         provider: "wikidata", providerId: id, medium, title, authors: names(itemIds(entity, kind.creator, MAX_CREATORS)),
         ...(releaseYear ? { releaseYear } : {}), ...(durationSeconds ? { durationSeconds } : {}),
-        ...(cast.length ? { cast } : {}), ...(coverUrl ? { coverUrl } : {}),
+        ...(cast.length ? { cast } : {}), ...(coverUrl ? { coverUrl } : {}), ...(tvmazeId ? { tvmazeId } : {}),
       }];
     });
     return { items, source: "wikidata" };

@@ -10,6 +10,7 @@ import { CatalogUnavailableError, normalizeCatalogQuery, record, requestJson, te
 export type { CatalogBook, CatalogSearch } from "@leaflogue/contracts";
 export { CatalogUnavailableError, normalizeCatalogQuery, type CatalogOptions } from "./http";
 export { searchWorkCatalog, wikimediaImageUrl } from "./works";
+export { fetchTvmazeEpisodes, findTvmazeShows, tvmazeEpisodeListings, tvmazeShowListings, validTvmazeId } from "./tvmaze";
 
 const MAX_RESULTS = 20;
 const GOOGLE_COVER_HOSTS = new Set(["books.google.com", "books.googleusercontent.com"]);

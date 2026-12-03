@@ -6,6 +6,11 @@ export type WorkId = BookId;
 export const WORK_MEDIA = Object.freeze(["book", "film", "show", "episode", "album", "recording", "game"] as const);
 export type WorkMedium = typeof WORK_MEDIA[number];
 export type ChildWorkMedium = "episode" | "recording";
+/**
+ * Media without a status of their own. A song is replayed, so it is never
+ * "listened"; an episode is watched, so it keeps a status like any film.
+ */
+export type StatuslessMedium = "recording";
 
 /**
  * The media Statistics shows as tabs, in tab order. Works inside another
@@ -32,6 +37,12 @@ export interface WorkStatisticsPolicy {
    * Absent where finishing means nothing, such as music, which is replayed.
    */
   readonly finished?: { readonly one: string; readonly other: string };
+  /**
+   * The medium whose finishes the Finished figure counts, when it is not the
+   * tab's own works. Shows count episodes: a show is watched an episode at a
+   * time, and a whole show is too coarse to say how much was watched.
+   */
+  readonly finishedUnit?: WorkMedium;
   /** Why nothing is counted as finished, for media without `finished`. */
   readonly unfinished?: string;
 }
@@ -104,7 +115,7 @@ export interface PinQuote {
   readonly expectedRevision: number;
 }
 export type Work<M extends WorkMedium = WorkMedium> = {
-  [K in M]: WorkIdentity & WorkMetadata<K> & (K extends ChildWorkMedium
+  [K in M]: WorkIdentity & WorkMetadata<K> & (K extends StatuslessMedium
     ? { readonly status?: never; readonly completedOn?: never }
     : Pick<Book, "status" | "completedOn">)
 }[M];
@@ -197,6 +208,8 @@ export interface WorkRepository {
   createWorkLink(input: NewWorkLink): WorkLink;
   /** Create a work inside another (an episode in its show) in one transaction: both or neither. */
   createContainedWork(input: NewContainedWork): ContainedWork;
+  /** Add a show's listed episodes it does not have yet, all in one write. */
+  addEpisodes(input: AddEpisodes): EpisodesAdded;
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage;
   deleteWorkLink(input: DeleteWorkLink): void;
   updateWorkLink(input: UpdateWorkLink): WorkLink;
@@ -250,6 +263,11 @@ export interface WorkReadingStatusChange {
   readonly changed: boolean;
   readonly work: Work;
   readonly event?: import("./index").ReadingStatusEvent;
+  /**
+   * The show that followed its episode in the same write: it became watching
+   * when its first episode was watched, or watched with its last one.
+   */
+  readonly parent?: { readonly work: Work; readonly event: import("./index").ReadingStatusEvent };
 }
 
 export interface UpdateWorkLink extends NewWorkLink {
@@ -301,4 +319,33 @@ export interface WorkMediumChange {
   readonly work: Work;
   /** Desktop must detach local reader/Calibre bindings when it exposes this operation. Source files are retained. */
   readonly requiresReaderDetach: boolean;
+}
+
+/**
+ * One episode as a listing names it (TVmaze, or any later source): its place
+ * in the show, title, first air date and running time. Specials have season
+ * 0 and may have no number; the show numbers them in order when added.
+ */
+export interface EpisodeListing {
+  readonly season: number;
+  readonly number?: number;
+  readonly title: string;
+  /** `YYYY-MM-DD`, when it is known. */
+  readonly airdate?: string;
+  readonly durationSeconds?: number;
+}
+
+/** The most episodes one listing may add; longer runs are added again for the rest. */
+export const MAX_EPISODES_PER_ADD = 1_000;
+
+export interface AddEpisodes {
+  readonly showId: WorkId;
+  readonly episodes: readonly EpisodeListing[];
+}
+
+export interface EpisodesAdded {
+  /** Episodes new to the show. */
+  readonly added: number;
+  /** Listed episodes the show already had, left as they were. */
+  readonly kept: number;
 }

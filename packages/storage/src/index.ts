@@ -1,5 +1,7 @@
 import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSource, WorkReference, WorkSource, WorkSourceRepository } from "@leaflogue/contracts";
 import type {
+  AddEpisodes,
+  EpisodesAdded,
   AnnotationDeletionReceipt,
   Book,
   BookArchiveChange,
@@ -99,7 +101,7 @@ import {
   assertUniqueImportIds,
   chooseDailyHighlightId,
   normalizeBookMetadata,
-  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, resolveLocalDay,
+  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, planEpisodeAdditions, resolveLocalDay,
   validateCompletionDate
 } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
@@ -152,6 +154,22 @@ export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./fi
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
 const MAX_DAILY_PASSAGE_BYTES = 1024 * 1024;
+
+/**
+ * A condition on `column` for one work, or with `contained` also the works
+ * inside it by their live `contains` links (a show's episodes, an album's
+ * songs), so a parent's page can list its children's writing while every
+ * entry stays counted at its own work.
+ */
+function workAndContained(column: string, contained: boolean | undefined): string {
+  return contained
+    ? `(${column} = ? OR ${column} IN (SELECT to_work_id FROM work_links WHERE from_work_id = ? AND kind = 'contains' AND deleted_at IS NULL))`
+    : `${column} = ?`;
+}
+
+function workAndContainedParameters(id: string, contained: boolean | undefined): string[] {
+  return contained ? [id, id] : [id];
+}
 
 export class LocalLibrary implements Disposable, LibraryRepository, WorkRepository, WorkSourceRepository {
   readonly schemaVersion: number;
@@ -347,6 +365,28 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
         ...(input.position !== undefined ? { position: input.position } : {}),
       });
       return { work: this.#works.getWork(work.id)!, link };
+    });
+  }
+  /**
+   * Add the listed episodes the show lacks in one write, each through the
+   * same create-and-link step as a typed episode, so a failure leaves the
+   * show as it was and adding the listing again adds nothing new.
+   */
+  addEpisodes(input: AddEpisodes): EpisodesAdded {
+    if (!Array.isArray(input.episodes)) throw new Error("Episode listing is invalid");
+    return writeTransaction(this.#database, () => {
+      const show = this.#works.getWork(input.showId);
+      if (!show || show.medium !== "show" || show.archived) throw new Error("Show changed elsewhere or no longer exists");
+      const existing = this.#database.prepare(
+        `SELECT link.season, link.number, episode.title FROM work_links AS link
+         JOIN books AS episode ON episode.id = link.to_work_id AND episode.deleted_at IS NULL
+         WHERE link.from_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL`,
+      ).all(input.showId) as unknown as { season: number | null; number: number | null; title: string }[];
+      const plan = planEpisodeAdditions(existing.map((row) => ({
+        title: row.title, ...(row.season === null ? {} : { season: row.season }), ...(row.number === null ? {} : { number: row.number }),
+      })), input.episodes);
+      for (const { season, number, work } of plan.add) this.createContainedWork({ parentId: input.showId, work, season, number });
+      return { added: plan.add.length, kept: plan.kept };
     });
   }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
@@ -1389,7 +1429,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     }
     const conditions = ["notes.highlight_id IS NULL", "notes.deleted = 0", "books.deleted_at IS NULL", "books.archived = 0"];
     const parameters: (string | number)[] = [];
-    if (query.bookId) { conditions.push("notes.book_id = ?"); parameters.push(query.bookId); }
+    if (query.bookId) { conditions.push(workAndContained("notes.book_id", query.includeContained)); parameters.push(...workAndContainedParameters(query.bookId, query.includeContained)); }
     if (query.medium !== undefined && query.medium !== "any") { conditions.push("books.medium = ?"); parameters.push(query.medium); }
     const rows = this.#database.prepare(
       `SELECT notes.id, notes.book_id, notes.highlight_id, notes.markdown, notes.origin, notes.created_at, notes.updated_at, notes.revision,
@@ -1445,8 +1485,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     }
     const imported = "EXISTS (SELECT 1 FROM source_annotations WHERE source_annotations.highlight_id = highlights.id)";
     if (query.bookId) {
-      conditions.push("highlights.book_id = ?");
-      parameters.push(query.bookId);
+      conditions.push(workAndContained("highlights.book_id", query.includeContained));
+      parameters.push(...workAndContainedParameters(query.bookId, query.includeContained));
     }
     let escapedSearch = "";
     if (search) {

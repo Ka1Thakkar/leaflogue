@@ -8,7 +8,7 @@ import { Pencil, Plus, X } from "./icons";
 import { useConfirm } from "./Confirm";
 import { formatDuration } from "./WorkForm";
 import { listAllWorks } from "./works-list";
-import { listAllWorkLinks } from "./work-links";
+import { readContainedWorks } from "./contained-works";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
 
@@ -27,12 +27,11 @@ export function useAlbumTracks(album: Work) {
   useEffect(() => {
     let active = true;
     void (async () => {
-      const links = (await listAllWorkLinks(album.id)).filter(link => link.kind === "contains" && link.fromWorkId === album.id);
-      const rows = await Promise.all(links.map(async link => ({ link, work: await window.leaflogue.works.get(link.toWorkId) })));
-      if (active) { setTracks(rows.filter((row): row is Track => row.work?.medium === "recording").sort(ordered)); setError(""); }
+      const rows = await readContainedWorks(album);
+      if (active) { setTracks(rows.sort(ordered)); setError(""); }
     })().catch(() => { if (active) setError("The tracklist couldn't be loaded. Try again."); });
     return () => { active = false; };
-  }, [album.id, version]);
+  }, [album, version]);
   return { tracks, error, setError, reload };
 }
 

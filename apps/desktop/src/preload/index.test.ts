@@ -1,4 +1,4 @@
-import { CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL } from "@leaflogue/contracts";
+import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL } from "@leaflogue/contracts";
 import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL } from "@leaflogue/contracts";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -172,7 +172,12 @@ describe("preload IPC bridge", () => {
     expect(electron.invoke).toHaveBeenCalledWith(CATALOG_SEARCH_CHANNEL, "A quiet beginning");
     await bridge.catalog!.searchWorks!("film", "Arrival");
     expect(electron.invoke).toHaveBeenCalledWith(CATALOG_SEARCH_WORKS_CHANNEL, "film", "Arrival");
-    expect(Object.keys(bridge.catalog!).sort()).toEqual(["search", "searchWorks"]);
+    await bridge.catalog!.findShows!("Mushishi", 2005);
+    expect(electron.invoke).toHaveBeenCalledWith(CATALOG_FIND_SHOWS_CHANNEL, "Mushishi", 2005);
+    const showId = "00000000-0000-4000-8000-000000000001" as import("@leaflogue/contracts").WorkId;
+    await bridge.catalog!.addEpisodes!({ showId, tvmazeId: 3521 });
+    expect(electron.invoke).toHaveBeenCalledWith(CATALOG_ADD_EPISODES_CHANNEL, { showId, tvmazeId: 3521 });
+    expect(Object.keys(bridge.catalog!).sort()).toEqual(["addEpisodes", "findShows", "search", "searchWorks"]);
   });
 
   it("subscribes to appearance changes without exposing raw IPC", () => {

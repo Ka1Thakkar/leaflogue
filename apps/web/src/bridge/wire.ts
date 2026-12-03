@@ -154,8 +154,8 @@ export function toBook(book: WireBook, highlightCount = book.highlightCount ?? 0
 
 /**
  * A row as a work of its medium. Books keep every book field; another medium
- * leaves out what only books have, and a child work (an episode or a song)
- * has no status of its own, as the desktop's works do.
+ * leaves out what only books have, and a song has no status of its own, as
+ * the desktop's works do. An episode has one: watched or not.
  */
 export function toWork(wire: WireBook, highlightCount = wire.highlightCount ?? 0): Work {
   const book = toBook(wire, highlightCount);

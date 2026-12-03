@@ -69,9 +69,11 @@ async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType
  * change with `leaflogue:annotations-changed`, so announcing it again from the
  * list would make every listener (the book page, the reader) refresh twice.
  */
-function Annotation({ highlight, showBook, work, focused = false, refreshList }: {
+function Annotation({ highlight, showBook, place, work, focused = false, refreshList }: {
   readonly highlight: HighlightListEntry;
   readonly showBook: boolean;
+  /** On a show's or album's page, the episode or song this quote is kept on ("S1·E2 · Title"). */
+  readonly place?: string;
   /** The quote's work, for its cover beside the title where every work is mixed. */
   readonly work?: Work;
   readonly focused?: boolean;
@@ -158,6 +160,7 @@ function Annotation({ highlight, showBook, work, focused = false, refreshList }:
       <div className={styles.passageMeta} data-meta="">
         {showBook && work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
+        {!showBook && place && <a href={page} data-contained-place="">{place}</a>}
         <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
           {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
@@ -293,8 +296,11 @@ export function HighlightList({
   version,
   empty,
   works,
+  contained,
 }: {
   readonly bookId?: BookId;
+  /** With `bookId`, the works inside it whose quotes are listed too, and each one's place label. */
+  readonly contained?: ReadonlyMap<BookId, string>;
   /** Each quote's work, by id, where quotes from many works are mixed. */
   readonly works?: ReadonlyMap<BookId, Work>;
   readonly filters: HighlightFilters;
@@ -317,6 +323,7 @@ export function HighlightList({
   const [activeId, setActiveId] = useState<HighlightId | undefined>(focusHighlightId);
   const query: HighlightQuery = {
     ...(bookId ?? filters.bookId ? { bookId: bookId ?? filters.bookId } : {}),
+    ...(bookId && contained ? { includeContained: true } : {}),
     ...(filters.medium ? { medium: filters.medium } : {}),
     ...(search ? { search } : {}),
     ...(filters.source ? { source: filters.source } : {}),
@@ -498,7 +505,8 @@ export function HighlightList({
             {items.length > 0 && (
               <div className={`ui-panel ${styles.passageList}`} data-passages="">
                 {items.map((item) => item.kind === "quote"
-                  ? <Annotation key={item.quote.id} highlight={item.quote} showBook={!bookId} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} refreshList={refreshList} />
+                  ? <Annotation key={item.quote.id} highlight={item.quote} showBook={!bookId}
+                    {...(bookId && item.quote.bookId !== bookId ? { place: contained?.get(item.quote.bookId) ?? item.quote.bookTitle } : {})} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} refreshList={refreshList} />
                   : <ReflectionCard key={item.reflection.id} reflection={item.reflection} {...(works?.get(item.reflection.bookId) ? { work: works.get(item.reflection.bookId)! } : {})} onSaved={loadReflections} />)}
               </div>
             )}
@@ -525,9 +533,15 @@ export function HighlightBrowser({
   initialTagId,
   initialBookId,
   empty,
+  contained,
 }: {
   /** What an unfiltered empty list shows instead of the book invitation. */
   readonly empty?: ReactNode;
+  /**
+   * With `bookId`, also list the quotes of the works inside it (a show's
+   * episodes, an album's songs), each labelled with its place by work id.
+   */
+  readonly contained?: ReadonlyMap<BookId, string>;
   readonly initialSearch?: string;
   readonly initialTagId?: TagId;
   readonly initialBookId?: BookId;
@@ -663,6 +677,7 @@ export function HighlightBrowser({
       ) : (
         <HighlightList
           bookId={fixedBookId}
+          {...(contained ? { contained } : {})}
           filters={filters}
           focusHighlightId={focusHighlightId}
           readOnly={readOnly}

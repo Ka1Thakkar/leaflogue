@@ -131,6 +131,23 @@ export interface CatalogWork {
   /** The first few cast members, for films and shows. */
   readonly cast?: readonly string[];
   readonly coverUrl?: string;
+  /** A show's TVmaze ID (Wikidata P8600), from which its episodes can be listed. */
+  readonly tvmazeId?: number;
+}
+
+/** A show on TVmaze, offered for the reader to confirm before its episodes are added. */
+export interface CatalogShowListing {
+  readonly tvmazeId: number;
+  readonly title: string;
+  readonly premieredYear?: number;
+  /** The channel or service it aired on, to tell same-named shows apart. */
+  readonly network?: string;
+}
+
+/** Add a show's episodes listed on TVmaze; the show must be one the reader chose or confirmed. */
+export interface AddCatalogEpisodes {
+  readonly showId: WorkId;
+  readonly tvmazeId: number;
 }
 
 export interface CatalogWorkSearch {
@@ -526,6 +543,11 @@ export const WEB_DEVICE_ID = "00000000-0000-4000-8000-000000000001";
 export interface HighlightQuery {
   readonly bookId?: BookId;
   /**
+   * With `bookId`, also the works inside it by their containment links: a
+   * show's episodes, an album's songs. Each entry stays its own work's.
+   */
+  readonly includeContained?: boolean;
+  /**
    * Whose quotes the shared list holds: one medium, or `any` for every one.
    * Left out, it keeps to books, as the web server does. A `bookId` overrides it.
    */
@@ -556,6 +578,11 @@ export interface HighlightListEntry extends Highlight {
 export interface ReflectionQuery {
   readonly medium?: WorkMedium | "any";
   readonly bookId?: BookId;
+  /**
+   * With `bookId`, also the works inside it by their containment links: a
+   * show's episodes, an album's songs. Each entry stays its own work's.
+   */
+  readonly includeContained?: boolean;
   readonly offset?: number;
   readonly limit?: number;
 }
@@ -1329,7 +1356,7 @@ export type { ImportProvider } from "./import-providers";
 import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSourceText, WorkReference, WorkSource } from "./sources";
 import type { ImportProvider } from "./import-providers";
 import type {
-  ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
+  ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, EpisodesAdded, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
   WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange,
 } from "./works";
 
@@ -1865,7 +1892,7 @@ export interface StatisticsProgress {
   readonly title: string;
   readonly workId?: BookId;
   readonly medium: import("./works").StatisticsMedium;
-  /** Books finished, or episodes or songs with quotes. */
+  /** Books finished, episodes watched, or songs with quotes. */
   readonly done: number;
   readonly of: number;
   /** Quotes and reflections on it, its books, episodes or songs. */
@@ -2441,6 +2468,8 @@ export interface McpConfiguration {
 
 export const CATALOG_SEARCH_CHANNEL = "catalog:search";
 export const CATALOG_SEARCH_WORKS_CHANNEL = "catalog:search-works";
+export const CATALOG_FIND_SHOWS_CHANNEL = "catalog:find-shows";
+export const CATALOG_ADD_EPISODES_CHANNEL = "catalog:add-episodes";
 
 export const CALIBRE_DESCRIBE_CHANNEL = "calibre:describe";
 export const CALIBRE_CHOOSE_CHANNEL = "calibre:choose";
@@ -2507,6 +2536,10 @@ export interface LeaflogueBridge {
     search(query: string): Promise<CatalogSearch>;
     /** Look up a film, show, album, song or game on Wikidata. Desktop only for now. */
     searchWorks?(medium: CatalogWorkMedium, query: string): Promise<CatalogWorkSearch>;
+    /** Find a show on TVmaze by title (and year), for the reader to confirm. Desktop only. */
+    findShows?(query: string, year?: number): Promise<readonly CatalogShowListing[]>;
+    /** Add the episodes TVmaze lists for a show that the show does not have yet. Desktop only. */
+    addEpisodes?(input: AddCatalogEpisodes): Promise<EpisodesAdded>;
   };
   /** Desktop-only, local book files. Never automatically uploaded with library sync. */
   readonly reader?: {
@@ -2743,7 +2776,7 @@ type BridgeChannelTable = {
  * declared once. Event subscriptions (`on…`) are not requests and are not here.
  */
 export const BRIDGE_CHANNELS = {
-  catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL },
+  catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL, findShows: CATALOG_FIND_SHOWS_CHANNEL, addEpisodes: CATALOG_ADD_EPISODES_CHANNEL },
   calibre: { describe: CALIBRE_DESCRIBE_CHANNEL, choose: CALIBRE_CHOOSE_CHANNEL, search: CALIBRE_SEARCH_CHANNEL, link: CALIBRE_LINK_CHANNEL },
   articles: { preview: ARTICLE_PREVIEW_CHANNEL, save: ARTICLE_SAVE_CHANNEL, cancel: ARTICLE_CANCEL_CHANNEL },
   reader: {

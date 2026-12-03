@@ -250,7 +250,7 @@ function ShowEpisodes({ show }: { readonly show: Work }) {
   const { episodes, failed } = useEpisodes(show);
   if (failed) return <InlineError>Leaflogue couldn&apos;t read this show&apos;s episodes just now.</InlineError>;
   if (!episodes) return <Loading>Reading the episodes…</Loading>;
-  if (episodes.length === 0) return <Empty title="No episodes yet"><p className="ll-muted">Add episodes with Add episode on this show&apos;s page. Each episode keeps its own transcript and quotes.</p></Empty>;
+  if (episodes.length === 0) return <Empty title="No episodes yet"><p className="ll-muted">Add episodes on this show&apos;s page, one at a time or all at once from TVmaze. Each episode keeps its own transcript and quotes.</p></Empty>;
   return <EpisodeList episodes={episodes} />;
 }
 

@@ -119,12 +119,15 @@ away. If a word has no entry, try its singular or base form. Press
   on) and every number and chart follows it; choose **This year** or **All
   time** beside **Customise**. It's worked out from your library; nothing
   extra is tracked.
-- **Finished** counts each kind in its own words: books finished, films and
-  shows watched, games finished. Music is never counted as finished, because
-  you listen again and again. This year counts only things with a finish date:
-  e-readers don't record when you finished a book, so add the date on its
-  page. An episode or song has no status of its own, so shows and albums count
-  the episodes and songs you've quoted from.
+- **Finished** counts each kind in its own words: books finished, films
+  watched, episodes watched, games finished. Shows are counted by their
+  episodes, so a long show you're halfway through still counts what you've
+  seen. Music is never counted as finished, because you listen again and
+  again. This year counts only things with a finish date: e-readers don't
+  record when you finished a book, so add the date on its page.
+- **Series, shows and albums** shows how far you are: books read in a series,
+  episodes watched of a show's listed episodes, and the songs on an album
+  you've quoted from.
 - **What these numbers use** on the same page says how much of your library
   each chart can draw on: dates, finish dates, credits, and the episodes and
   songs you've listed.

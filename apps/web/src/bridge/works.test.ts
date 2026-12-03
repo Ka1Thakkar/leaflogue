@@ -56,10 +56,11 @@ describe("toWork", () => {
     });
   });
 
-  it("leaves a child work without a status", () => {
-    const work = toWork(episode);
-    expect(work).toMatchObject({ medium: "episode", details: {} });
-    expect(work).not.toHaveProperty("status");
+  it("gives an episode its watched status and leaves a song without one", () => {
+    expect(toWork(episode)).toMatchObject({ medium: "episode", details: {}, status: "unread" });
+    const song = toWork({ ...episode, medium: "recording" });
+    expect(song).toMatchObject({ medium: "recording" });
+    expect(song).not.toHaveProperty("status");
   });
 });
 

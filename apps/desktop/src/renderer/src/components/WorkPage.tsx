@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
-import type { Highlight, HighlightId, Note, NoteId, ReadingStatus, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
-import { getWorkAdapter, workLabel } from "@leaflogue/domain";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
+import { containedPlace, getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
@@ -10,6 +10,7 @@ import { NoteCard, NoteForm } from "./PassageForms";
 import { ChangeMedium } from "./ChangeMedium";
 import { AlbumTracks } from "./AlbumTracks";
 import { Episodes } from "./Episodes";
+import { useContainedWorks, type ContainedEntry } from "./contained-works";
 import { formatDuration, WorkForm } from "./WorkForm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions, useWorkOrganization } from "./work-shelf";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
@@ -108,6 +109,8 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
   });
   const [art, setArt] = useState<ResolvedCoverImage>();
   const showArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
+  // A show's or album's page also gathers its episodes' or songs' writing; only the desktop app keeps the links.
+  const contained = useContainedWriting(work, editable && adapter.childMedium !== undefined);
   return (
     <QuotePinsProvider value={pins}>
       <div className={`${styles.knowledgePage} ${sheet.page}`} data-work-page="" style={artStyle(art)}>
@@ -140,11 +143,28 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <section className={`ui-panel ${sheet.panel}`} aria-label="Quotes and reflections">
               <WritingPanel
                 noun={workLabel(work).toLocaleLowerCase()}
-                quoteCount={highlights.length}
-                noteCount={standaloneNotes.length}
+                quoteCount={highlights.length + contained.quoteCount}
+                noteCount={standaloneNotes.length + contained.reflections.length}
                 readOnly={readOnly}
-                notes={standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
-                quotes={<HighlightBrowser bookId={work.id} version={quotesVersion} readOnly={readOnly} {...(focusHighlightId ? { focusHighlightId } : {})} />}
+                notes={<>
+                  {standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
+                  {contained.reflections.map((reflection) => (
+                    <div key={reflection.id} className={sheet.containedEntry}>
+                      <ContainedPlace label={contained.places.get(reflection.bookId) ?? reflection.bookTitle}
+                        href={href.page({ id: reflection.bookId, medium: reflection.medium ?? "book" }, { noteId: reflection.id })} />
+                      <NoteCard note={reflection} readOnly={readOnly} onSaved={contained.reload} />
+                    </div>
+                  ))}
+                </>}
+                quotes={(
+                  <HighlightBrowser
+                    bookId={work.id}
+                    {...(contained.enabled ? { contained: contained.places } : {})}
+                    version={quotesVersion}
+                    readOnly={readOnly}
+                    {...(focusHighlightId ? { focusHighlightId } : {})}
+                  />
+                )}
                 empty={(
                   <Empty title="No quotes yet" level="h3">
                     <p className="ll-muted">Keep a line from {work.title} you want to remember. Pin your favourite to the top of this page.</p>
@@ -153,7 +173,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
               />
             </section>
             {/* Episodes, tracks and related works are links between works, which only the desktop app keeps for now. */}
-            {editable && adapter.childMedium === "episode" && <Episodes show={work} />}
+            {editable && adapter.childMedium === "episode" && <Episodes show={work} onShowChanged={onWorkChanged} />}
             {editable && work.medium === "album" && <AlbumTracks album={work} />}
           </div>
           <aside className={sheet.side}>
@@ -165,6 +185,58 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
       </div>
     </QuotePinsProvider>
   );
+}
+
+/** "S1·E2 · The Green Seat": where a contained work sits, then its title. */
+function placeLabel({ link, work }: ContainedEntry): string {
+  return [containedPlace(link), work.title].filter(Boolean).join(" · ");
+}
+
+/** The episode or song a gathered reflection belongs to, linking to it there. */
+export function ContainedPlace({ label, href: target }: { readonly label: string; readonly href: string }) {
+  return <a className={sheet.containedPlace} href={target}>{label}</a>;
+}
+
+/** The most reflections gathered from a parent's episodes or songs. */
+const CONTAINED_REFLECTIONS = 500;
+
+/**
+ * The writing kept on the works inside this one (a show's episodes, an
+ * album's songs): their quote count, their reflections, and each one's place
+ * label by work. Every entry still belongs, and is counted, at its own work.
+ */
+function useContainedWriting(work: Work, enabled: boolean) {
+  const { entries } = useContainedWorks(work, enabled);
+  const [reflections, setReflections] = useState<readonly ReflectionListEntry[]>([]);
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((value) => value + 1), []);
+  useEffect(() => {
+    window.addEventListener("leaflogue:annotations-changed", reload);
+    return () => window.removeEventListener("leaflogue:annotations-changed", reload);
+  }, [reload]);
+  useEffect(() => {
+    let active = true;
+    const library = window.leaflogue.library;
+    if (!enabled || !library.listReflections) { setReflections([]); return; }
+    void (async () => {
+      const found: ReflectionListEntry[] = [];
+      for (let offset = 0; offset < CONTAINED_REFLECTIONS; offset += 100) {
+        const page = await library.listReflections!({ bookId: work.id, includeContained: true, offset, limit: 100 });
+        found.push(...page.entries.filter(({ bookId }) => bookId !== work.id));
+        if (!page.hasMore) break;
+      }
+      if (active) setReflections(found);
+    })().catch(() => undefined);
+    return () => { active = false; };
+  }, [work.id, enabled, version]);
+  const places = useMemo(() => new Map<BookId, string>((entries ?? []).map((entry) => [entry.work.id, placeLabel(entry)])), [entries]);
+  return {
+    enabled,
+    places,
+    reflections,
+    reload,
+    quoteCount: (entries ?? []).reduce((sum, entry) => sum + entry.work.highlightCount, 0),
+  };
 }
 
 type WritingTab = "all" | "quotes" | "notes";
