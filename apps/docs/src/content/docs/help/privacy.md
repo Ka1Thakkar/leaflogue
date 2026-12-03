@@ -36,6 +36,9 @@ Only in these cases, each of which you turn on or start:
 - **Film, show, music and game lookup**, when you choose **Look up** while
   adding one. The title you typed goes to Wikidata, and cover images come
   from Wikimedia Commons. Nothing else is sent.
+- **Episode lists from TVmaze**, only when you choose to add a show's
+  episodes from TVmaze. Leaflogue sends the show's TVmaze number, or the
+  show's title when it has to find the show first. Nothing else is sent.
 - **Updates**, when you choose **Check for updates**, or if you enable the
   optional daily check. Leaflogue asks GitHub Releases for version metadata;
   it downloads an update only when you choose to install it.

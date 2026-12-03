@@ -22,6 +22,11 @@ year, the running time, the cast and a cover. Check the details before you
 save; you can change any of them. The lookup uses Wikidata and sends only
 what you typed.
 
+For a show, tick **Also add its episodes from TVmaze** when it appears, and
+its episodes are added by season once the show is saved. Only the show's
+TVmaze number is sent. Episodes that haven't aired yet are left out; add
+them again later to pick them up.
+
 Only the title is required. You can also fill in:
 
 - **Who made it.** The label changes with what you're adding: **Director**
@@ -46,8 +51,10 @@ image, its colours wash the top of the page. **Settings → Appearance →
 Artwork** sets how strongly.
 
 - **Status** uses the words that fit: a film is **Want to watch** or
-  **Watched**, an album is **Listening** or **Listened**, and a game is
-  **Playing** or **Finished**. Change it in the details panel.
+  **Watched**, an episode is **Not watched** or **Watched**, an album is
+  **Listening** or **Listened**, and a game is **Playing** or **Finished**.
+  Change it in the details panel. Each change is kept with its date, which is
+  what Statistics counts.
 - The top of the page names who made it: who directed and wrote a film and
   who stars in it, from the credits you added.
 - Below, the lines you kept and your reflections sit together under **All**,
@@ -67,11 +74,23 @@ Artwork** sets how strongly.
   its first lines; scroll inside it to read the rest. Books can have a
   pinned quote too.
 - **Write reflection** keeps your thoughts on the whole work.
-- **Episodes**, on a show's page, lists its episodes by season. Choose
-  **Add episode** to add the next one: it suggests the season and number. Each
-  episode has its own page for its quotes, marked by time or scene, and says
-  which show it's part of. Episodes stay off your library shelf; the show is
-  there.
+- **Episodes**, on a show's page, lists its episodes by season, with how many
+  you've watched. Tick an episode's box to mark it watched. Choose
+  **Add episode** to add the next one: it suggests the season and number. Or
+  choose **Add from TVmaze**, check the show it finds is the right one, and
+  choose **Add episodes**. Episodes you already have are kept as they are, so
+  you can add from TVmaze again whenever new ones air. Each episode has its
+  own page for its quotes, marked by time or scene, and says which show it's
+  part of. Episodes stay off your library shelf; the show is there.
+- **A show keeps up with its episodes.** Watching an episode of a show you
+  want to watch moves the show to **Watching**. Watching its last episode
+  moves it to **Watched**, even from **On hold**. Leaflogue never moves a show
+  back: unticking an episode leaves the show as it is, so change the show's
+  status yourself if you're starting again.
+- **Quotes and reflections from its episodes or songs** show on a show's or
+  album's page too, each marked with where it's from, like **S1·E2** and the
+  episode's title. Choose that mark to open the episode or song. They still
+  belong to the episode or song, and are counted there.
 - **Credits** lists everyone you added, grouped by role.
 - **Edit details**, the pencil in the details panel, changes anything you
   entered when you added it.
@@ -124,7 +143,8 @@ from **Writing** does the same when its line is there.
 ### Tracks and episodes
 
 These list the album's songs or the show's episodes; choose one to open its
-page. Add them on the work's page, with **Add song** or **Add episode**.
+page. A watched episode says so. Add them, and tick episodes off, on the
+work's page.
 
 ### References
 
