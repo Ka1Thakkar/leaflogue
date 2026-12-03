@@ -10,7 +10,7 @@
 .list li + li { border-top: 1px solid var(--ui-line); }
 .list a { display: grid; gap: 4px; padding: 12px 14px; color: inherit; text-decoration: none; box-shadow: inset 2px 0 transparent; }
 .list a:hover { background: color-mix(in srgb, var(--ui-raised) 50%, transparent); }
-.list a[aria-current="page"] { background: var(--ui-raised); box-shadow: inset 2px 0 var(--ui-chart); }
+.list a[aria-current="page"] { background: var(--ui-selected); }
 .list strong { font: 600 var(--ui-text-lg)/1.3 var(--ui-font); }
 .list a > :global(.ui-sub) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 0; }

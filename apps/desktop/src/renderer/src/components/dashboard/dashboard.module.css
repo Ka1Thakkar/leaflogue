@@ -40,7 +40,7 @@
   font: 500 var(--ui-text-xs) var(--ui-font);
 }
 .toggle { padding: 0 8px; color: var(--ui-dim); }
-.toggle[aria-pressed="true"] { border-color: var(--ui-tone-chart); color: var(--ui-tone-chart-text); background: var(--ui-raised); }
+.toggle[aria-pressed="true"] { color: var(--ui-tone-chart-text); background: var(--ui-selected); }
 .tray {
   display: grid;
   gap: 8px;

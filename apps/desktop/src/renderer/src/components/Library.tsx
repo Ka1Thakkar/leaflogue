@@ -358,7 +358,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
               {() => <TagManager onChanged={refresh} />}
             </Dialog>
             {/* The side rail has Import; phones hide that rail item, so the shelf offers it there instead. */}
-            <ImportTrigger className={`ll-button-secondary ${sheet.phoneOnly}`}>Import</ImportTrigger>
+            <ImportTrigger className="ll-button-secondary ll-phone-only">Import</ImportTrigger>
           </>
         )}
       />

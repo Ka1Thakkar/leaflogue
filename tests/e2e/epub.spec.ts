@@ -441,8 +441,8 @@ test("persists a per-highlight colour across passage and reader views", async ()
     await expect(card.getByRole("radio", { name: "green", exact: true })).toBeVisible();
     await card.getByRole("radio", { name: "green", exact: true }).check();
     await expect.poll(async () => card.locator("time").evaluate((node) => getComputedStyle(node).color)).not.toBe(dateBefore);
-    const ink = await card.locator("time").evaluate((node) => getComputedStyle(node).color);
-    await expect(card).toHaveCSS("box-shadow", `${ink} 2px 0px 0px 0px inset`);
+    // The date carries the colour; a hovered passage is tinted, never edged.
+    await expect(card).toHaveCSS("box-shadow", "none");
     const coloured = (await page.evaluate(async (id) => window.leaflogue.library.getBookContents(id), saved.bookId))!.highlights[0]!;
     expect(coloured).toEqual({ ...saved, colour: "green", revision: saved.revision + 1, updatedAt: expect.any(Number) });
     expect(coloured.updatedAt).toBeGreaterThanOrEqual(saved.updatedAt);

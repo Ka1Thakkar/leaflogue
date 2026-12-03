@@ -37,7 +37,7 @@
 .body[data-context-view="dictionary"]:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding: 0; }
 .tabs { display: flex; flex: 1; gap: 4px; min-width: 0; }
 .tabs button { display: inline-flex; gap: 6px; align-items: center; padding: 8px; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-dim); font: 500 13px var(--ui-font); cursor: pointer; white-space: nowrap; }
-.tabs button[aria-selected="true"] { background: var(--ui-raised); color: var(--ui-text); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
-.tabs button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.tabs button[aria-selected="true"] { background: var(--ui-selected); color: var(--ui-text); }
+.tabs button:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 /* A narrow panel keeps every tab reachable as its icon; the name stays as its label and tooltip. */
 @container (max-width: 420px) { .tabLabel { display: none; } }

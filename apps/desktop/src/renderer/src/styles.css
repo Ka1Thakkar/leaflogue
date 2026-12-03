@@ -144,10 +144,12 @@ button, summary, select { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--ui-focus-ring);
   outline-offset: 2px;
 }
-/* Text boxes signal focus with a quiet shift in their own edge instead of a ring. */
+/* Text boxes take focus from a click as well as the keyboard, so a ring would
+   follow every click. They signal focus with the caret and a slight tint of
+   their own surface instead; their resting edge never changes. */
 textarea:focus-visible,
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"]):focus-visible {
   outline: 0;
@@ -224,6 +226,11 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
 .ll-button:disabled,
 .ll-button-secondary:disabled { opacity: 0.5; }
 
+/* Responsive visibility utilities. They outrank any component's display (a
+   button's inline-flex) whatever order the stylesheets load in. */
+@media (min-width: 641px) { .ll-phone-only { display: none !important; } }
+@media (max-width: 640px) { .ll-wide-only { display: none !important; } }
+
 .ll-label {
   display: block;
   margin-bottom: 6px;
@@ -231,6 +238,16 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted-foreground);
+}
+/* A label wraps its control, but the control keeps its own type: the small
+   caps belong to the label's words, not to what is typed or chosen. This
+   outranks the element resets only, so a control's own class (a button, a
+   Select trigger) still sets its size and weight. */
+:where(.ll-label, .ui-label) :is(input, textarea, select, button) {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
 }
 /* Fields keep the control-boundary role so every theme keeps an
    identifiable, accessible edge. */
@@ -245,7 +262,8 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   padding: 4px 10px;
   font-size: var(--text-md);
 }
-.ll-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ll-field:not(input, textarea):focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
+.ll-field:is(input, textarea):focus { background: color-mix(in srgb, var(--ui-text) 5%, var(--paper)); }
 .ll-field::placeholder { color: var(--muted-foreground); opacity: 0.85; }
 .ll-field:disabled { opacity: 0.62; }
 textarea.ll-field {
@@ -337,6 +355,8 @@ textarea.ll-field {
 .ll-empty h1, .ll-empty h2, .ll-empty h3 { color: var(--foreground); }
 .ll-empty h2 { font-size: var(--text-xl); margin-bottom: 0.55rem; }
 .ll-empty h3 { font-size: var(--text-lg); margin-bottom: 0.4rem; }
+/* What to do about it sits clear of the words that explain it. */
+.ll-empty > p + :not(p) { margin-top: 12px; }
 .ll-inline-error { color: var(--destructive); line-height: 1.6; font-weight: 600; }
 
 .ll-dialog {
@@ -568,22 +588,22 @@ textarea.ll-field {
 }
 
 /* A setting the command palette jumped to, marked so the eye lands on it. */
-[data-setting-flash] {
-  outline: 2px solid var(--ui-chart);
-  outline-offset: 3px;
-  animation: ll-setting-flash 1.6s ease-out forwards;
-}
+[data-setting-flash] { animation: ll-setting-flash 1.6s ease-out forwards; }
 @keyframes ll-setting-flash {
-  0%, 60% { outline-color: var(--ui-chart); }
-  100% { outline-color: transparent; }
+  0%, 60% { background-color: color-mix(in srgb, var(--ui-chart) 22%, transparent); }
+  100% { background-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-setting-flash] { animation: none; }
+  [data-setting-flash] { animation: none; background-color: color-mix(in srgb, var(--ui-chart) 22%, transparent); }
 }
 
 /* Each workspace scrolls independently of the contextual reading pane. */
 .ui-frame { height: calc(100dvh - var(--ui-header-height)); min-height: 0; overflow: hidden; }
-.ui-main { height: 100%; overflow-y: auto; overscroll-behavior: contain; container: workspace / inline-size; }
+.ui-main { height: 100%; overflow-y: auto; overscroll-behavior: contain; container: workspace / inline-size; scrollbar-gutter: stable; }
+/* The scrollbar's lane is always kept, so a page's right edge doesn't move
+   between short and long pages. Where the gutter is wide enough, the page
+   gives that lane back from it, so its edge lines up with the header's. */
+@media (min-width: 641px) { .ui-main > .ll-page { padding-right: calc(var(--ui-gutter) - var(--ui-scrollbar)); } }
 .ui-rail { top: 0; height: 100%; }
 @media (max-width: 640px) {
   .ui-frame { padding-bottom: var(--ui-tabbar-height); }
