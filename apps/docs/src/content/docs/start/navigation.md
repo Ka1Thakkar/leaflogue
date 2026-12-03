@@ -21,7 +21,7 @@ Windows and Linux), and start typing. One list finds:
   change.
 - **Actions:** import from a plugged-in e-reader, add a book, export, make a
   backup, check for updates, change the theme or switch between light and
-  dark, and expand or fold the sidebar. In the
+  dark, expand or fold the sidebar, and show every keyboard shortcut. In the
   [web app](/web/overview/) the list leaves out what needs files on your
   computer (exporting, backups, updates, plugged-in readers) and adds
   **Sign out**.
@@ -74,15 +74,84 @@ Open a book and choose **Edit metadata**, the pencil at the top of its
 
 ## Keyboard shortcuts
 
+On a Mac, shortcuts use <kbd>⌘</kbd> and <kbd>⌥</kbd>. On Windows and Linux,
+use <kbd>Ctrl</kbd> for <kbd>⌘</kbd> and <kbd>Alt</kbd> for <kbd>⌥</kbd>.
+Press <kbd>⌘</kbd> <kbd>/</kbd> at any time to see every shortcut with the
+keys it has now.
+
+**Panels**
+
 | Press | To |
 | --- | --- |
-| <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd>) | Open or close search and commands |
-| <kbd>↑</kbd> <kbd>↓</kbd> | Move through the results |
-| <kbd>Enter</kbd> | Open the chosen result |
-| <kbd>⌘</kbd> <kbd>Enter</kbd> (<kbd>Ctrl</kbd> <kbd>Enter</kbd>) | Its second choice, where the bottom of the list shows one, such as copying a passage |
-| <kbd>Esc</kbd> | Close search, or a dialog |
-| <kbd>⌘</kbd> <kbd>B</kbd> (<kbd>Ctrl</kbd> <kbd>B</kbd>) | Expand or fold the sidebar |
-| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd> (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd>) | **Capture**: keep a quote or a reflection from anywhere |
+| <kbd>⌘</kbd> <kbd>B</kbd> | Show or hide the sidebar |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>B</kbd> | Open or close the side panel |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>1</kbd> | Side panel: the work's own tab (such as **Lyrics**), or **Reader** |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>2</kbd> | Side panel: **Assistant** |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>3</kbd> | Side panel: **Dictionary** |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>↩</kbd> | Make the side panel full width, or put it back |
+
+**Going places**
+
+| Press | To |
+| --- | --- |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>4</kbd> | Go to Library, Writing, Threads or Statistics |
+| <kbd>⌘</kbd> <kbd>,</kbd> | Go to Settings |
+| <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd> | Go back and forward |
+| <kbd>⌘</kbd> <kbd>F</kbd> | Search the page you're on: your library, Writing, or a work's quotes. In the reader, find in the book |
+| <kbd>⌘</kbd> <kbd>K</kbd> | Open or close search and commands |
+
+**Adding things**
+
+| Press | To |
+| --- | --- |
+| <kbd>⌘</kbd> <kbd>N</kbd> | Add to your library |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd> | **Capture** a quote, saved to the work you're on |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd> | Write a reflection on the work you're on |
+| <kbd>⌘</kbd> <kbd>O</kbd> | Import a file |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>S</kbd> | Sync now, once sync is set up |
+
+**In the reader**
+
+| Press | To |
+| --- | --- |
+| <kbd>⌘</kbd> <kbd>D</kbd> | Bookmark this page |
+| <kbd>⌘</kbd> <kbd>E</kbd> | Keep the text you've selected as a quote |
+
+**Closing**
+
+<kbd>⌘</kbd> <kbd>W</kbd> closes whatever is on top: an open dialog or menu
+first, then the side panel. When nothing else is open, it closes the window.
+
+In search and commands, <kbd>↑</kbd> <kbd>↓</kbd> move through the results,
+<kbd>Enter</kbd> opens the one you've chosen, <kbd>⌘</kbd> <kbd>Enter</kbd>
+runs its second choice where the bottom of the list shows one (such as copying
+a passage), and <kbd>Esc</kbd> closes it.
+
+Shortcuts wait while you're typing in a field, so they never get in the way of
+your words. <kbd>⌘</kbd> <kbd>K</kbd>, <kbd>⌘</kbd> <kbd>/</kbd> and
+<kbd>⌘</kbd> <kbd>W</kbd> still work there. A shortcut that doesn't fit where
+you are, such as bookmarking when no book is open, does nothing.
+
+### Change your shortcuts
+
+In the desktop app, open **Settings › Keyboard shortcuts**. Choose the keys
+beside an action, then press the new ones; <kbd>Esc</kbd> stops without
+changing anything. Each shortcut has **Reset** to go back to its original keys
+and **Remove** to take its keys away, and **Reset all** puts every shortcut
+back.
+
+If the keys you press already belong to another action, Leaflogue tells you
+which one, for example "⌘N is already used for Add to library", and lets you
+swap the two, use the keys for the new action instead, or cancel. Two actions
+never share the same keys.
+
+Some keys stay as they are everywhere on your computer: quitting, hiding and
+minimising, Tab, and copy, paste, cut, select all, undo and redo. A shortcut
+also needs <kbd>⌘</kbd> (<kbd>Ctrl</kbd>), so that typing never sets one off.
+Leaflogue explains when it can't use the keys you pressed.
+
+Your shortcuts are saved in the same settings file as the rest of your
+desktop settings, so they move with it.
 
 ## Capture from anywhere
 
