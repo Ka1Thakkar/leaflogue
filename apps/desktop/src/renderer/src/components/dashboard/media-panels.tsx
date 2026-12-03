@@ -115,7 +115,7 @@ export function Voices({ context, tall }: { readonly context: ScopeContext; read
 /** "1 of 4 books finished": the unit follows the total. */
 const PROGRESS_UNITS: Readonly<Record<StatisticsProgress["kind"], { one: string; other: string }>> = {
   series: { one: "book finished", other: "books finished" },
-  show: { one: "episode with quotes", other: "episodes with quotes" },
+  show: { one: "episode watched", other: "episodes watched" },
   album: { one: "song with quotes", other: "songs with quotes" },
 };
 const PROGRESS_TITLES: Readonly<Record<StatisticsProgress["kind"], string>> = { series: "Series", show: "Shows", album: "Albums" };
@@ -137,7 +137,7 @@ export function progressGap(context: ScopeContext): boolean {
   return context.media.gaps.includes("work-links") && scopedMedia(context).some((medium) => medium === "show" || medium === "music");
 }
 
-/** Book series, shows and albums, as segments filled for each book finished or episode or song quoted. */
+/** Book series, shows and albums, as segments filled for each book finished, episode watched or song quoted. */
 export function ProgressList({ context, tall }: { readonly context: ScopeContext; readonly tall: boolean }) {
   return (
     <ul className={styles.series}>

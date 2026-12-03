@@ -104,7 +104,7 @@ interface Row {
   readonly creators: readonly string[];
   readonly credits: readonly WorkCredit[];
   readonly coverUrl?: string;
-  /** Only works whose medium has statuses; episodes and songs have none. */
+  /** Only works whose medium has statuses; songs have none. */
   readonly status?: ReadingStatus;
   readonly finishedYear?: number;
   readonly archived: boolean;
@@ -177,9 +177,20 @@ function rows(document: LibraryExportDocument): Row[] {
   return [...books, ...works];
 }
 
-/** Whether a work's finish counts: its medium finishes, and it is not inside another work. */
+/**
+ * The medium whose finishes a tab counts: its policy's `finishedUnit` (a
+ * show's episodes), else the medium that owns the tab. Undefined where
+ * nothing finishes, such as music.
+ */
+export function finishedMediumOf(tab: StatisticsMedium): WorkMedium | undefined {
+  const policy = statisticsPolicy(tab);
+  if (!policy.finished) return undefined;
+  return policy.finishedUnit ?? listWorkAdapters().find((adapter) => adapter.statistics?.medium === tab)!.medium;
+}
+
+/** Whether a work's finish counts: it is of the unit its tab counts, so a show counts its episodes, not itself. */
 function finishes(row: Row): boolean {
-  return getWorkAdapter(row.medium).statistics?.finished !== undefined;
+  return finishedMediumOf(row.tab) === row.medium;
 }
 
 // --- One tab in one period ----------------------------------------------
@@ -343,9 +354,9 @@ function voices(written: readonly { row: Row; entry: Entry }[]): StatisticsVoice
 
 /**
  * How far through each book series, show and album the library goes: books
- * finished of the series' books on the shelf, and episodes or songs with
- * quotes of those listed. A show's episodes are never counted as watched:
- * an episode has no status of its own to say so.
+ * finished of the series' books on the shelf, episodes watched of a show's
+ * listed episodes, and songs with quotes of an album's (a song is replayed,
+ * so it is never finished).
  */
 function progress(scoped: readonly Row[], periodWriting: ReadonlyMap<BookId, number>, context: Context): StatisticsProgress[] {
   const items: StatisticsProgress[] = [];
@@ -370,7 +381,8 @@ function progress(scoped: readonly Row[], periodWriting: ReadonlyMap<BookId, num
       if (!kind || row.archived || children.length === 0) continue;
       items.push({
         kind, title: row.title, workId: row.id, medium: row.tab,
-        done: children.filter(({ entries }) => entries.some(({ kind: entryKind }) => entryKind === "quote")).length, of: children.length,
+        done: children.filter((child) => kind === "show" ? child.status === "finished" : child.entries.some(({ kind: entryKind }) => entryKind === "quote")).length,
+        of: children.length,
         writing: [row, ...children].reduce((sum, { id }) => sum + (periodWriting.get(id) ?? 0), 0),
       });
     }

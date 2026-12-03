@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookContents, BookId, Highlight, LibraryExportDocument, Note, ReadingStatus, ScopeStatistics, WorkContents, WorkCredit, WorkMedium } from "@leaflogue/contracts";
-import { dailyIndex, listStatisticsPolicies, mediaStatistics, scopeMedia, statisticsMediumOf } from "./media-statistics";
+import { dailyIndex, finishedMediumOf, listStatisticsPolicies, mediaStatistics, scopeMedia, statisticsMediumOf } from "./media-statistics";
 import { getWorkAdapter, listWorkAdapters } from "./works";
 
 let next = 0;
@@ -51,7 +51,9 @@ const arrival = work("film", "Arrival", { status: "finished", completedOn: "2026
 const undatedFilm = work("film", "Old Favourite", { status: "finished" });
 const mushishi = work("show", "Mushishi", { status: "reading", authors: ["Artland"] });
 const greenSeat = work("episode", "The Green Seat", { days: ["2026-05-04", "2026-05-05"], credits: [{ role: "Director", name: "Hiroshi Nagahama" }] });
-const silk = work("episode", "Silk", {});
+// Watched in Leaflogue this year, and last year with only the reader's own dated mark.
+const silk = work("episode", "Silk", { status: "finished", completedOn: "2026-06-01" });
+const pasture = work("episode", "Pillow Pasture", { status: "finished" });
 const blonde = work("album", "Blonde", { status: "finished", completedOn: "2026-01-01", authors: ["Frank Ocean"] });
 const selfControl = work("recording", "Self Control", { days: ["2026-07-01"], authors: ["Frank Ocean"] });
 const elysium = work("game", "Disco Elysium", { status: "finished", days: ["2024-01-01"] });
@@ -65,8 +67,8 @@ const document: LibraryExportDocument = {
   formatVersion: 5,
   exportedAt: now.toISOString(),
   books: [orchard, harbour],
-  works: [arrival, undatedFilm, mushishi, greenSeat, silk, blonde, selfControl, elysium],
-  workLinks: [link(mushishi, greenSeat), link(mushishi, silk), link(blonde, selfControl)],
+  works: [arrival, undatedFilm, mushishi, greenSeat, silk, pasture, blonde, selfControl, elysium],
+  workLinks: [link(mushishi, greenSeat), link(mushishi, silk), link(mushishi, pasture), link(blonde, selfControl)],
   noteMemberships: [],
   dailyMedia: { media: ["book"] },
   collections: [],
@@ -77,6 +79,7 @@ const document: LibraryExportDocument = {
     { id: id(), bookId: elysium.work.id, status: "finished", source: "kobo", changedAt: at("2026-06-01"), bookRevision: 1 },
     // Marked finished by the reader in Leaflogue last year.
     { id: id(), bookId: harbour.book.id, status: "finished", source: "reader", changedAt: Date.UTC(2025, 6, 1), bookRevision: 1 },
+    { id: id(), bookId: pasture.work.id, status: "finished", source: "reader", changedAt: Date.UTC(2025, 8, 1), bookRevision: 1 },
   ],
   threads: [thread, bookOnly],
   threadHighlightMemberships: [
@@ -160,27 +163,38 @@ describe("writing", () => {
 
 describe("finished", () => {
   it("counts each medium in its own unit, this year only from known finish dates, and never music", () => {
-    expect(scope("all").finished).toEqual([{ medium: "book", count: 1 }, { medium: "film", count: 1 }, { medium: "show", count: 0 }, { medium: "game", count: 0 }]);
+    expect(scope("all").finished).toEqual([{ medium: "book", count: 1 }, { medium: "film", count: 1 }, { medium: "show", count: 1 }, { medium: "game", count: 0 }]);
     // All time counts every finished work, dated or not; the album marked listened still does not count.
-    expect(scope("all", "all").finished).toEqual([{ medium: "book", count: 2 }, { medium: "film", count: 2 }, { medium: "show", count: 0 }, { medium: "game", count: 1 }]);
+    expect(scope("all", "all").finished).toEqual([{ medium: "book", count: 2 }, { medium: "film", count: 2 }, { medium: "show", count: 2 }, { medium: "game", count: 1 }]);
+    expect(scope("show").finished).toEqual([{ medium: "show", count: 1 }]);
+  });
+
+  it("counts shows by their episodes watched, never the show itself", () => {
+    expect(finishedMediumOf("show")).toBe("episode");
+    expect(finishedMediumOf("film")).toBe("film");
+    expect(finishedMediumOf("music")).toBeUndefined();
+    const watchedShow = { ...mushishi, work: { ...mushishi.work, status: "finished" as const, completedOn: "2026-02-01" } } as WorkContents;
+    const counted = mediaStatistics({ ...document, works: document.works.map((entry) => entry === mushishi ? watchedShow : entry) }, now);
+    expect(counted.scopes.show!.all.finished).toEqual([{ medium: "show", count: 2 }]);
     expect(scope("music").finished).toEqual([]);
     expect(scope("music").finishedByYear).toEqual([]);
   });
 
   it("puts dated finishes in their year, ignoring an import's own time", () => {
     expect(scope("all").finishedByYear).toEqual([
-      { year: 2025, counts: [{ medium: "book", count: 1 }, { medium: "film", count: 0 }, { medium: "show", count: 0 }, { medium: "game", count: 0 }] },
-      { year: 2026, counts: [{ medium: "book", count: 1 }, { medium: "film", count: 1 }, { medium: "show", count: 0 }, { medium: "game", count: 0 }] },
+      { year: 2025, counts: [{ medium: "book", count: 1 }, { medium: "film", count: 0 }, { medium: "show", count: 1 }, { medium: "game", count: 0 }] },
+      { year: 2026, counts: [{ medium: "book", count: 1 }, { medium: "film", count: 1 }, { medium: "show", count: 1 }, { medium: "game", count: 0 }] },
     ]);
     expect(scope("game", "all").finishedByYear).toEqual([{ year: 2026, counts: [{ medium: "game", count: 0 }] }]);
   });
 });
 
 describe("series, shows and albums", () => {
-  it("shows books finished, and episodes and songs with quotes, of those listed", () => {
+  it("shows books finished, episodes watched and songs with quotes, of those listed", () => {
     expect(scope("all", "all").progress).toEqual([
       { kind: "series", title: "Orchards", medium: "book", done: 2, of: 2, writing: 7 },
-      { kind: "show", title: "Mushishi", workId: mushishi.work.id, medium: "show", done: 1, of: 2, writing: 2 },
+      // Watched episodes count, whether or not they have quotes; the quoted one was not watched.
+      { kind: "show", title: "Mushishi", workId: mushishi.work.id, medium: "show", done: 2, of: 3, writing: 2 },
       { kind: "album", title: "Blonde", workId: blonde.work.id, medium: "music", done: 1, of: 1, writing: 1 },
     ]);
     expect(scope("show").progress.map(({ kind }) => kind)).toEqual(["show"]);
@@ -214,8 +228,8 @@ describe("coverage", () => {
       // Harbour's quote came from a device that did not say when it was highlighted.
       { key: "dates", have: 8, of: 9 },
       // The undated film and the game an import marked finished have no known finish date.
-      { key: "finish-dates", have: 3, of: 5 },
-      { key: "credits", have: 7, of: 10 },
+      { key: "finish-dates", have: 5, of: 7 },
+      { key: "credits", have: 7, of: 11 },
       { key: "episodes", have: 1, of: 1 },
       { key: "tracks", have: 1, of: 1 },
     ]);

@@ -237,7 +237,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   },
   progress: {
     title: "Series, shows and albums",
-    description: "Books finished in each series, and episodes and songs quoted in each show and album",
+    description: "Books finished in each series, episodes watched in each show, and songs quoted in each album",
     natural: true,
     render: (context) => {
       const title = progressTitle(context);
