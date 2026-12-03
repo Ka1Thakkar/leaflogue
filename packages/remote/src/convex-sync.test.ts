@@ -40,6 +40,27 @@ describe("Convex sync transport", () => {
       .toEqual({ entityType: "tag", operation: "tombstone", deviceId: SESSION.deviceId, deviceRevision: 1, entityId: "t" });
   });
 
+  it("projects contract 25's work credits and pin, links, reflection membership and settings", () => {
+    const claim = { operation: "upsert", deviceId: SESSION.deviceId, deviceRevision: 2 } as const;
+    const book = { id: "b", title: "Arrival", authors: [], status: "unread", archived: false, createdAt: 1, updatedAt: 2, revision: 2, highlightCount: 0 };
+    expect(convexSyncedChange({ ...claim, entityType: "book", book, collectionIds: [], tagIds: [],
+      work: { medium: "film", releaseYear: 2016, pinnedHighlightId: "h",
+        details: { credits: [{ role: "Director", name: "Denis Villeneuve", character: undefined }, { role: "Cast", name: "Amy Adams", character: "Louise" }] } },
+    } as unknown as SyncedChange)).toMatchObject({ work: { medium: "film", releaseYear: 2016, pinnedHighlightId: "h",
+      details: { credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Cast", name: "Amy Adams", character: "Louise" }] } } });
+    expect(convexSyncedChange({ ...claim, entityType: "work-link",
+      link: { id: "l", kind: "contains", fromWorkId: "s", toWorkId: "e", season: 1, number: undefined, createdAt: 1, updatedAt: 2, revision: 1 },
+    } as unknown as SyncedChange)).toEqual({ ...claim, entityType: "work-link",
+      link: { id: "l", kind: "contains", fromWorkId: "s", toWorkId: "e", season: 1, createdAt: 1, updatedAt: 2, revision: 1 } });
+    expect(convexSyncedChange({ ...claim, entityType: "note", tagIds: ["t"], threadIds: [],
+      note: { id: "n", bookId: "b", markdown: "On time", origin: "reader", createdAt: 1, updatedAt: 2, revision: 1 },
+    } as unknown as SyncedChange)).toMatchObject({ tagIds: ["t"], threadIds: [] });
+    expect(convexSyncedChange({ ...claim, entityType: "setting",
+      setting: { id: "s", key: "daily.media", value: ["book", "film"], createdAt: 1, updatedAt: 2, revision: 1 },
+    } as unknown as SyncedChange)).toEqual({ ...claim, entityType: "setting",
+      setting: { id: "s", key: "daily.media", value: ["book", "film"], createdAt: 1, updatedAt: 2, revision: 1 } });
+  });
+
   it("sends the sync key only as a function argument and classifies failures by code only", async () => {
     const bodies: string[] = [];
     const refused = transport(async (_input, init) => {

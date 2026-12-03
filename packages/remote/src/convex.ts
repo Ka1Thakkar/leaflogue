@@ -7,6 +7,16 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 export { CONVEX_MUTATION_CONTRACT_VERSION } from "@leaflogue/contracts";
 
+/**
+ * The multimedia payloads Convex schema 18 / contract 25 stores: typed quote
+ * locations, work metadata (credits and pins included), work links,
+ * reflection membership and library settings. Valid only after
+ * `assertCompatibleConvexDeployment` confirmed those exact versions.
+ */
+export const CONVEX_SYNC_CAPABILITIES = Object.freeze({
+  typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true, librarySettings: true,
+} as const);
+
 interface ConvexDeploymentMetadata {
   readonly product: "leaflogue";
   readonly schemaVersion: number;

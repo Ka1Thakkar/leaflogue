@@ -3,6 +3,7 @@ import {
   PostgresSyncTransport,
   assertCurrentPostgresSchema,
   ensurePostgresSyncLibrary,
+  CONVEX_SYNC_CAPABILITIES,
   POSTGRES_SYNC_CAPABILITIES,
   type ConvexMigrationPreparation,
   type PostgresClient,
@@ -142,7 +143,8 @@ export function createDesktopSyncService(options: {
         reviewReason: prepared.migration.reviewReason,
       } };
     }
-    runner = createSyncRunner({ ledger: library, transport: prepared.transport, onProgress: report });
+    // createConvexTransport refuses any deployment but schema 18 / contract 25, which store every multimedia payload.
+    runner = createSyncRunner({ ledger: library.syncLedgerFor(CONVEX_SYNC_CAPABILITIES), transport: prepared.transport, onProgress: report });
     try {
       const result = await runUntilSettled(runner);
       return prepared.migration.updated > 0 || prepared.migration.detached > 0

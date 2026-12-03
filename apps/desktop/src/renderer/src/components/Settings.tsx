@@ -1,5 +1,5 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, WORK_MEDIA, type RestoreReceipt } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, WORK_MEDIA, type RestoreReceipt } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
@@ -775,7 +775,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
   const convexSaved = savedProviderSelected && provider === "convex";
   const syncResult = syncStatus?.lastResult;
   const backendUpdate = (syncResult?.status === "failed" ? syncResult.problem.backendUpdate : undefined) ?? status?.backendUpdate ??
-    (status?.mutationContractVersion !== undefined && status.mutationContractVersion < 24 ? { installedContract: status.mutationContractVersion, installedSchema: status.schemaVersion, requiredContract: 24, requiredSchema: 17, updateDesktop: false } : undefined);
+    (status?.mutationContractVersion !== undefined && status.mutationContractVersion < CONVEX_MUTATION_CONTRACT_VERSION ? { installedContract: status.mutationContractVersion, installedSchema: status.schemaVersion, requiredContract: CONVEX_MUTATION_CONTRACT_VERSION, requiredSchema: CONVEX_SCHEMA_VERSION, updateDesktop: false } : undefined);
   const safeVersion = /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(desktopVersion) ? desktopVersion : "VERSION";
   const keyNeeded = provider === "convex" && !(config?.provider === "convex" && config.syncKeySaved);
   const failed = (problem: string): RemoteDatabaseStatus => ({ ...config, configured: config?.configured ?? false, reachable: false, initialized: false, problem });
@@ -803,7 +803,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
           <li>For production, sign in with the Convex CLI and run <code>CONVEX_DEPLOYMENT=prod:YOUR_PRODUCTION_DEPLOYMENT ./leaflogue-convex-{safeVersion}/deploy.sh --production</code>. For development omit <code>--production</code>.</li>
           <li>Choose Check connection, then Sync now. Do not create a replacement project or reset your library.</li></ol>
         </>}
-        <p>Contract 23 can sync ordinary library data while colour choices wait locally for contract 24. Older, incompatible backends may require an upgrade before any sync is safe.</p>
+        <p>Nothing is exchanged until the backend and this app match. Once they do, your films, shows, music and games sync with their credits, episodes, tracks and related works.</p>
         <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal("https://leaflogue-docs.vercel.app/sync/convex/#upgrading-an-existing-deployment"); }}>Upgrade instructions</button>
         <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal(backendUpdate.updateDesktop ? RELEASES_URL : `${RELEASES_URL}/tag/v${safeVersion}`); }}>{backendUpdate.updateDesktop ? "Desktop releases" : "Matching release"}</button>
       </section>}
