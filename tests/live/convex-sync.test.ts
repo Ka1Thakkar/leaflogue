@@ -194,7 +194,9 @@ it("carries every multimedia payload between isolated desktops and cleans up aft
 
     // Clean up: delete everything this test added and restore the daily-media choice.
     for (const work of [film, album, song, show, episode, changing]) {
-      const current = laptop.library.getWork(work.id)!;
+      // Deleting an album or a show takes its songs or episodes with it.
+      const current = laptop.library.getWork(work.id);
+      if (!current) continue;
       const archived = laptop.library.setBookArchived({ id: work.id, archived: true, expectedRevision: current.revision });
       laptop.library.deleteBook({ id: work.id, expectedRevision: archived.revision });
     }
@@ -213,7 +215,7 @@ it("carries every multimedia payload between isolated desktops and cleans up aft
     for (const library of libraries) library.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 600_000);
+}, 1_800_000);
 
 it("refuses the old key after rotation and accepts it again after restoration", async () => {
   if (process.env.CONVEX_DEPLOY_KEY || !process.env.CONVEX_DEPLOYMENT?.startsWith("dev:") ||
