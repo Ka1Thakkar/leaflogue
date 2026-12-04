@@ -15,12 +15,7 @@
   font: var(--ui-text-md)/1.4 var(--ui-font);
 }
 .dialog::backdrop { background: color-mix(in srgb, var(--ink, #2a2521) 45%, transparent); }
-/* The highlighted work's cover colours the palette from its top corner, as art colours a work's page. */
-.dialog[data-art] {
-  background:
-    radial-gradient(140% 90% at 0% 0%, color-mix(in srgb, var(--palette-art) 24%, transparent), transparent 62%),
-    var(--ui-panel);
-}
+
 .dialog[open] { display: flex; }
 
 .inner { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
@@ -88,7 +83,18 @@
   cursor: pointer;
 }
 .option[aria-selected="true"] { background: var(--ui-selected); }
-.dialog[data-art] .option[aria-selected="true"] { background: color-mix(in srgb, var(--palette-art) 16%, var(--ui-selected)); }
+/* The highlighted row of a work or quote carries its cover: the art blurred behind it, fading out to the right. */
+.option { position: relative; isolation: isolate; overflow: hidden; }
+.option[data-art] { background: color-mix(in srgb, var(--row-tint, var(--ui-text)) 18%, var(--ui-selected)); }
+.option[data-art]::before {
+  content: ""; position: absolute; inset: -30px; z-index: -1;
+  background: var(--row-art) center / cover;
+  filter: blur(26px) saturate(1.4);
+  opacity: 0.55;
+  -webkit-mask-image: linear-gradient(90deg, #000 10%, transparent 85%);
+  mask-image: linear-gradient(90deg, #000 10%, transparent 85%);
+}
+@media (prefers-reduced-transparency: reduce) { .option[data-art]::before { display: none; } }
 .icon { justify-self: center; color: var(--ui-dim); }
 /* A work's own cover in place of its icon. */
 .cover { width: 22px; align-self: start; margin-top: 1px; }

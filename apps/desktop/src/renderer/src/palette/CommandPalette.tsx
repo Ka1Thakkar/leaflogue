@@ -96,16 +96,15 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
   const [active, setActive] = useState(0);
   const [sources, setSources] = useState<PaletteSources>(EMPTY_SOURCES);
   const worksById = useMemo(() => new Map(sources.works.map((work) => [work.id as string, work])), [sources.works]);
-  // Each cover's accent once it has resolved, so the palette can take on the highlighted one's colour.
-  const [accents, setAccents] = useState<Readonly<Record<string, string>>>({});
+  // Each cover once it has resolved, so the highlighted row can carry its art.
+  const [arts, setArts] = useState<Readonly<Record<string, ResolvedCoverImage>>>({});
   // One stable callback per work, so a cover does not resolve again on every render.
   const [artCallbacks] = useState(() => new Map<string, (art: ResolvedCoverImage | undefined) => void>());
   const onArtFor = (id: string) => {
     let callback = artCallbacks.get(id);
     if (!callback) {
       callback = (resolved) => {
-        const accent = resolved?.accent;
-        if (accent) setAccents((current) => current[id] === accent ? current : { ...current, [id]: accent });
+        if (resolved) setArts((current) => current[id]?.url === resolved.url ? current : { ...current, [id]: resolved });
       };
       artCallbacks.set(id, callback);
     }
@@ -221,8 +220,6 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
 
   const flat = useMemo(() => groups.flatMap(({ items }) => items), [groups]);
   const current = flat[Math.min(active, flat.length - 1)];
-  // The highlighted row's cover colours the palette, as a work's art colours its page.
-  const art = current?.coverOf ? accents[current.coverOf] : undefined;
   const optionId = (index: number) => `${listId}-option-${index}`;
   const currentIndex = current ? flat.indexOf(current) : -1;
 
@@ -294,8 +291,6 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
         <dialog
           ref={dialog}
           className={styles.dialog}
-          data-art={art ? "" : undefined}
-          style={art ? { "--palette-art": art } as CSSProperties : undefined}
           aria-label="Search and commands"
           onCancel={(event) => { event.preventDefault(); hide(); }}
           // The close event arrives a moment after closing; by then it may have been reopened.
@@ -349,6 +344,8 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
                     index += 1;
                     const position = index;
                     const selected = position === currentIndex;
+                    // The highlighted row carries its cover's art, blurred behind it, as a work's page does.
+                    const art = selected && item.coverOf ? arts[item.coverOf] : undefined;
                     return (
                       <div
                         key={`${group.name}:${item.key}`}
@@ -356,6 +353,8 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
                         role="option"
                         aria-selected={selected}
                         className={styles.option}
+                        data-art={art ? "" : undefined}
+                        style={art ? { "--row-art": `url(${JSON.stringify(art.url)})`, "--row-tint": art.accent } as CSSProperties : undefined}
                         onMouseMove={() => { if (!selected) setActive(position); }}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={(event) => choose(item, event.metaKey || event.ctrlKey)}
