@@ -184,7 +184,7 @@ function comparable(value: string): string {
  * at 1:47); otherwise the quote's first line is matched against the words.
  */
 export function findSourceCue(cues: readonly SourceCue[], quote: { readonly location?: QuoteLocation | undefined; readonly text?: string }): number | undefined {
-  if (quote.location?.kind === "time" && isTimedSource(cues)) {
+  if (quote.location?.kind === "time" && quote.location.at !== undefined && isTimedSource(cues)) {
     const at = quote.location.at;
     let found: number | undefined;
     for (const [index, cue] of cues.entries()) {

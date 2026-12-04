@@ -116,7 +116,7 @@ describe("two-device sync convergence through Convex", () => {
 
   it("brings a second installation up to date, including organization, and keeps device identities", async () => {
     await expect(assertCompatibleConvexDeployment(DEPLOYMENT, { fetch: convexFetch(() => backend) }))
-      .resolves.toEqual({ mutationContractVersion: 25 });
+      .resolves.toEqual({ mutationContractVersion: 26 });
     const first = await device("first");
     const second = await device("second");
     const book = first.library.createBook({ title: "Piranesi" });

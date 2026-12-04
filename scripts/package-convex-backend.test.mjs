@@ -21,8 +21,8 @@ test("builds a deterministic, self-contained Convex deployment bundle", () => {
     assert.deepEqual(manifest, {
       format: "leaflogue-convex-backend",
       version: "1.2.3-test.1",
-      schemaVersion: 18,
-      mutationContractVersion: 25,
+      schemaVersion: 19,
+      mutationContractVersion: 26,
       node: ">=22.22.2",
       convex: "1.45.0",
     });

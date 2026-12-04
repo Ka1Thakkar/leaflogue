@@ -3,8 +3,8 @@ import { v } from "convex/values";
 export const highlightColourValidator = v.union(...HIGHLIGHT_COLOURS.map((colour) => v.literal(colour)));
 export const quoteLocationValidator = v.union(
   v.object({ version: v.literal(1), kind: v.literal("page"), page: v.number() }),
-  v.object({ version: v.literal(1), kind: v.literal("time"), at: v.number(), speaker: v.optional(v.string()) }),
-  v.object({ version: v.literal(1), kind: v.literal("scene"), scene: v.string(), chapter: v.optional(v.string()), character: v.optional(v.string()) }),
+  v.object({ version: v.literal(1), kind: v.literal("time"), at: v.optional(v.number()), speaker: v.optional(v.string()) }),
+  v.object({ version: v.literal(1), kind: v.literal("scene"), scene: v.optional(v.string()), episode: v.optional(v.string()), chapter: v.optional(v.string()), character: v.optional(v.string()) }),
 );
 export const workMediumValidator = v.union(...WORK_MEDIA.map((medium) => v.literal(medium)));
 export const workCreditValidator = v.object({ role: v.string(), name: v.string(), character: v.optional(v.string()) });

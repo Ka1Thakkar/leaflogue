@@ -252,11 +252,15 @@ export interface NoteMembership extends Omit<SetNoteMembership, "expectedRevisio
   readonly revision: number;
 }
 
-/** Version describes the location shape. Time positions are seconds from the start. */
+/**
+ * Version describes the location shape. Time positions are seconds from the
+ * start. Every part of a time or scene mark is optional, since people often
+ * remember who said something but not when, but a mark always has at least one.
+ */
 export type QuoteLocation =
-  | { readonly version: 1; readonly kind: "time"; readonly at: number; readonly speaker?: string }
+  | { readonly version: 1; readonly kind: "time"; readonly at?: number; readonly speaker?: string }
   | { readonly version: 1; readonly kind: "page"; readonly page: number }
-  | { readonly version: 1; readonly kind: "scene"; readonly scene: string; readonly chapter?: string; readonly character?: string };
+  | { readonly version: 1; readonly kind: "scene"; readonly scene?: string; readonly episode?: string; readonly chapter?: string; readonly character?: string };
 
 export type UpdateWorkMetadata = NewWork & { readonly id: WorkId; readonly expectedRevision: number };
 export interface WorkReadingStatusChange {

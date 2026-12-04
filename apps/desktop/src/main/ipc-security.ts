@@ -349,7 +349,7 @@ export function validateNoteOrigin(value: unknown): "reader" | "ai" {
   return value;
 }
 
-const QUOTE_LOCATION_KEYS = new Set(["version", "kind", "at", "page", "speaker", "scene", "chapter", "character"]);
+const QUOTE_LOCATION_KEYS = new Set(["version", "kind", "at", "page", "speaker", "scene", "episode", "chapter", "character"]);
 
 /**
  * A quote's mark crosses as a fresh, flat copy of known keys holding short

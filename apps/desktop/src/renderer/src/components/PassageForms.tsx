@@ -15,7 +15,7 @@ export function HighlightForm({
   onSaved,
 }: {
   readonly bookId: BookId;
-  /** Films, songs and games mark where a quote comes from; books keep their own page text. */
+  /** Films, shows, songs and games mark where a quote comes from; books keep their own page text but may name who says it. */
   readonly medium?: WorkMedium;
   readonly highlight?: HighlightListEntry;
   /** A new quote's text and mark, filled in from a selection in lyrics or a transcript. */
@@ -26,7 +26,8 @@ export function HighlightForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [committed, setCommitted] = useState(false);
-  const marked = markKinds(medium).length > 0;
+  // A quote already marked by page keeps that mark: the form has no page field to edit it with.
+  const marked = markKinds(medium).length > 0 && highlight?.location?.kind !== "page";
   const noun = medium === "book" ? "passage" : "quote";
   return (
     <form
@@ -51,8 +52,8 @@ export function HighlightForm({
               bookId,
               text,
               ...(highlight.sourceLocation ? { sourceLocation: highlight.sourceLocation } : {}),
-              // Null clears a mark the person emptied; books leave theirs untouched.
-              ...(marked ? { location: mark.location ?? null } : {}),
+              // Null clears a mark the person emptied; a quote that had none and still has none sends nothing.
+              ...(marked && (mark.location || highlight.location) ? { location: mark.location ?? null } : {}),
               expectedRevision: highlight.revision,
             });
           } else {
