@@ -95,7 +95,7 @@ export function BookForm({ onClose, onSaved, onBusyChange }: { readonly onClose:
       }, created ? "The book was added, but its extra details could not be saved. Retry to finish saving this book." : "The book could not be saved completely. Check its title and ISBN-13, then try again.");
     }}>
       <fieldset disabled={pending} className={styles.fields}>
-        <legend>{selected ? "Review book details" : "Or enter book details manually"}</legend>
+        <legend>{selected ? "Review book details" : window.leaflogue.catalog ? "Or enter book details manually" : "Book details"}</legend>
         <label className="ll-label">Title<input autoFocus={!window.leaflogue.catalog} required name="title" className="ll-field" maxLength={1000} value={draft.title.value} onChange={(event) => edit("title", event.target.value)} /></label>
         <label className="ll-label">Authors<textarea name="authors" className="ll-field" rows={2} value={draft.authors.value} onChange={(event) => edit("authors", event.target.value)} /><span className="ll-muted">Separate authors with a new line or semicolon.</span></label>
         <label className="ll-label">ISBN<input className="ll-field" name="isbn" value={draft.isbn.value} onChange={(event) => edit("isbn", event.target.value)} /></label>

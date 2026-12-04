@@ -80,7 +80,8 @@ export function QuoteLocationFields({ medium, location }: { readonly medium: Wor
   const savedTime = saved?.kind === "time" ? saved : undefined;
   return (
     <fieldset className={styles.quoteMark}>
-      <legend className="ll-label">{medium === "book" ? "Who says it" : `Where in the ${getWorkAdapter(medium).label.toLowerCase()}`}</legend>
+      {/* A book's mark is one field, already labelled; a heading over it would only repeat it. */}
+      <legend className={medium === "book" ? "sr-only" : "ll-label"}>{medium === "book" ? "Who says it" : `Where in the ${getWorkAdapter(medium).label.toLowerCase()}`}</legend>
       <input type="hidden" name="markKind" value={kind} />
       {kinds.length > 1 && (
         <label className="ll-label">
