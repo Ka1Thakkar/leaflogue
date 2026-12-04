@@ -5,7 +5,7 @@ import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useEditsEveryMedium } from "../host";
 import { parseRoute, useHash } from "../router";
-import { Pencil } from "./icons";
+import { Feather } from "./icons";
 import { HighlightForm, NoteForm } from "./PassageForms";
 import { Dialog, InlineError, Loading } from "./shared";
 import { listAllWorks } from "./works-list";
@@ -36,11 +36,9 @@ export function CaptureButton() {
   useShortcut("capture.reflection", openId ? () => open("reflection") : undefined);
   const keys = useShortcutKeys("capture.quote");
   return (
-    <span className={styles.trigger} title={keys ? `Capture a quote (${keys.label})` : undefined}>
-      <Dialog label="Capture" title="Capture" icon={Pencil} secondary triggerRef={trigger}>
-        {(close) => <CaptureForm initialKind={kind} onClose={close} onGone={resetKind} />}
-      </Dialog>
-    </span>
+    <Dialog label="Capture" title="Capture" icon={Feather} iconOnly triggerRef={trigger} tooltip={keys ? `Capture a quote or reflection (${keys.label})` : "Capture a quote or reflection"} {...(keys ? { shortcut: keys.label } : {})}>
+      {(close) => <CaptureForm initialKind={kind} onClose={close} onGone={resetKind} />}
+    </Dialog>
   );
 }
 

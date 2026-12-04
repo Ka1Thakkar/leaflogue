@@ -116,7 +116,7 @@
 .ui-crumbs a { color: var(--ui-dim); text-decoration: none; white-space: nowrap; }
 .ui-crumbs a:hover { color: var(--ui-text); }
 .ui-crumbs [aria-current] { min-width: 0; overflow: hidden; color: var(--ui-text); white-space: nowrap; text-overflow: ellipsis; }
-.ui-header-end { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+.ui-header-end { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
 .ui-search {
   display: flex;
   align-items: center;
@@ -225,7 +225,7 @@ a.ui-status:hover { color: var(--ui-text); }
   flex: none; display: grid; place-items: center; width: 32px; height: 28px;
   border: 0; border-radius: var(--ui-radius); background: none; color: var(--ui-dim); cursor: pointer;
 }
-.ui-rail-toggle:hover { color: var(--ui-text); background: var(--ui-raised); }
+.ui-rail-toggle:hover { color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 9%, transparent); }
 .ui-rail-toggle:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
 /* Expanded: each destination's name beside its icon. */
 .ui-rail[data-expanded] { width: var(--ui-rail-expanded, 240px); align-items: stretch; padding-inline: 8px; }
@@ -233,6 +233,9 @@ a.ui-status:hover { color: var(--ui-text); }
 .ui-rail[data-expanded] .ui-rail-item > span:not(.ui-badge) { position: static; width: auto; height: auto; overflow: hidden; clip: auto; text-overflow: ellipsis; }
 .ui-rail[data-expanded] .ui-rail-item > svg { flex: none; }
 .ui-rail[data-expanded] .ui-badge { position: static; margin-left: auto; }
+.ui-rail[data-expanded] .ui-rail-item > .ui-key-hint { position: static; transform: none; margin-left: auto; }
+.ui-rail[data-expanded] .ui-badge + .ui-key-hint { margin-left: 0; }
+.ui-rail:not([data-expanded]) .ui-rail-item > .ui-key-hint { top: 50%; left: calc(100% + 6px); transform: translateY(-50%); }
 /* The edge you drag to resize. */
 .ui-rail-resize { position: absolute; top: 0; right: -4px; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; z-index: 2; }
 .ui-rail-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background 120ms; }
@@ -377,7 +380,7 @@ a.ui-status:hover { color: var(--ui-text); }
   cursor: pointer;
   text-decoration: none;
 }
-.ui-icon-btn:hover:not(:disabled) { color: var(--ui-text); background: var(--ui-raised); }
+.ui-icon-btn:hover:not(:disabled) { color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 9%, transparent); }
 .ui-icon-btn[data-outline] { border-color: var(--ui-line-strong); }
 .ui-icon-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
@@ -712,3 +715,29 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 
 .ui-menu-label { overflow-wrap: anywhere; max-width: 28ch; }
 @media (pointer: coarse) { .ui-select { min-height: 40px; } .ui-multi-option { min-height: 44px; } }
+
+/*
+ * Shortcut hints: hidden until the modifier is held (the app marks the root
+ * with data-key-hints), then a small ink chip under each control that has
+ * a shortcut, or at the end of a labelled row.
+ */
+.ui-key-hint { display: none; }
+:is(button, a, summary):has(> .ui-key-hint) { position: relative; }
+:root[data-key-hints] .ui-key-hint {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  z-index: 60;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--ui-text);
+  color: var(--ui-bg);
+  font: 600 11px/1.1 var(--ui-font-condensed);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.35);
+}

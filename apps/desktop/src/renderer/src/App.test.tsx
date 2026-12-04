@@ -426,7 +426,9 @@ describe("application shell", () => {
     await render();
     const navigation = document.querySelector("[aria-label='Main navigation']");
     const links = Array.from(navigation?.querySelectorAll("a.ui-rail-item") ?? []);
-    expect(links.map((link) => link.textContent)).toEqual(["Library", "Writing", "Threads", "Statistics", "Import", "Settings"]);
+    expect(links.map((link) => link.querySelector("span")?.textContent)).toEqual(["Library", "Writing", "Threads", "Statistics", "Import", "Settings"]);
+    // Each destination with a shortcut carries its keys, shown while the modifier is held.
+    expect(links.map((link) => link.querySelector(".ui-key-hint")?.textContent ?? null)).toEqual(["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", null, "Ctrl+,"]);
     expect(links[0]?.getAttribute("aria-current")).toBe("page");
     expect(links.at(-1)?.getAttribute("href")).toBe("#/settings");
     expect(document.body.textContent).not.toContain("Daily highlight");
@@ -503,15 +505,17 @@ describe("application shell", () => {
     });
     await render();
     const state = () => document.querySelector(".ui-header [role='status']");
+    const button = () => document.querySelector<HTMLButtonElement>(".ui-header .ll-sync-button");
     expect(state()?.textContent).toBe("Ready to sync");
-    expect(state()?.getAttribute("href")).toBe("#/settings");
+    expect(button()?.getAttribute("aria-label")).toBe("Ready to sync");
 
-    await click(document.querySelector("button[aria-label='Sync now']"));
+    // The one sync icon syncs now when pressed.
+    await click(button());
     expect(run).toHaveBeenCalledTimes(1);
 
     await act(async () => { push({ state: "syncing" }); await tick(); });
     expect(state()?.textContent).toBe("Syncing…");
-    expect(document.querySelector("button[aria-label='Sync now']")?.getAttribute("aria-busy")).toBe("true");
+    expect(button()?.getAttribute("aria-busy")).toBe("true");
 
     const loads = listBooks.mock.calls.length;
     await act(async () => {
@@ -524,13 +528,16 @@ describe("application shell", () => {
 
     await act(async () => { push({ state: "idle", lastFinishedAt: 2, lastResult: { status: "failed", bootstrapped: 0, pushed: 0, superseded: 0, pulled: 0, problem: { phase: "connect", kind: "stopped", message: "The provider rejected the credentials." } } }); await tick(); });
     expect(state()?.textContent).toBe("Sync failed");
-    expect(state()?.getAttribute("title")).toBe("The provider rejected the credentials.");
+    expect(button()?.getAttribute("title")).toContain("The provider rejected the credentials.");
+    expect(button()?.dataset.tone).toBe("bad");
   });
 
   it("keeps the local-only line when no sync provider is set up", async () => {
     await render();
     expect(document.querySelector(".ui-header [role='status']")?.textContent).toBe("Saved locally");
-    expect(document.querySelector("button[aria-label='Sync now']")).toBeNull();
+    // Pressing it opens sync's settings instead of syncing.
+    await click(document.querySelector(".ui-header .ll-sync-button"));
+    expect(window.location.hash).toBe("#/settings");
   });
 });
 
@@ -980,8 +987,9 @@ describe("in the web app", () => {
     await render();
     const state = document.querySelector(".ui-header [role='status']");
     expect(state?.textContent).toBe("Saved online");
-    expect(state?.getAttribute("title")).toBe("Signed in as reader@example.test");
-    expect(document.querySelector("button[aria-label='Sync now']")).toBeNull();
+    const button = document.querySelector<HTMLButtonElement>(".ui-header .ll-sync-button");
+    expect(button?.getAttribute("title")).toBe("Saved online. Signed in as reader@example.test");
+    expect(button?.disabled).toBe(true);
   });
 
   it("keeps Settings to what a browser can do, with a way to sign out", async () => {
@@ -3605,10 +3613,10 @@ describe("command palette", () => {
     });
   }
 
-  it("opens with ⌘K (Ctrl K) or the header bar, and gives focus back when closed", async () => {
+  it("opens with ⌘K (Ctrl K) or the header's search button, and gives focus back when closed", async () => {
     installPaletteLibrary();
     await render();
-    const bar = document.querySelector<HTMLInputElement>(".ui-header input[aria-label='Search and commands']")!;
+    const bar = document.querySelector<HTMLButtonElement>(".ui-header button[aria-label='Search and commands']")!;
     expect(bar).not.toBeNull();
     const start = document.querySelector<HTMLElement>("[aria-label='Main navigation'] a")!;
     start.focus();
@@ -3621,7 +3629,7 @@ describe("command palette", () => {
     expect(palette()?.open).toBe(false);
     expect(document.activeElement).toBe(start);
 
-    // Focusing the bar (by clicking or tabbing to it) opens the palette.
+    // Pressing the search button opens the palette.
     await act(async () => { bar.focus(); await tick(); });
     await click(bar);
     expect(palette()?.open).toBe(true);

@@ -1,5 +1,5 @@
 import { useWorkspaceArtwork } from "./ArtworkWorkspace";
-import { MultiSelect, type MultiSelectProps } from "@leaflogue/ui";
+import { KeyHint, MultiSelect, type MultiSelectProps } from "@leaflogue/ui";
 import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage, WorkMedium } from "@leaflogue/contracts";
@@ -140,6 +140,8 @@ export function Dialog({
   triggerClassName,
   presentation = "modal",
   triggerRef,
+  tooltip,
+  shortcut,
 }: {
   readonly label: string;
   readonly title: string;
@@ -154,6 +156,10 @@ export function Dialog({
   readonly presentation?: "modal" | "sidebar";
   /** Lets a palette command open this dialog as if its button were pressed. */
   readonly triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** The trigger's tooltip, when it should say more than its label. */
+  readonly tooltip?: string;
+  /** The keys that open it, shown on the trigger while the modifier is held. */
+  readonly shortcut?: string;
 }) {
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? ownTrigger;
@@ -168,7 +174,7 @@ export function Dialog({
         type="button"
         className={triggerClassName ?? (iconOnly ? "ll-icon-button" : secondary ? "ll-button-secondary" : "ll-button")}
         aria-label={label}
-        title={label}
+        title={tooltip ?? label}
         disabled={disabled}
         onClick={() => {
           // Open before the contents mount: a browser refuses focus inside a
@@ -178,8 +184,9 @@ export function Dialog({
           setOpen(true);
         }}
       >
-        {Icon && <Icon size={18} aria-hidden="true" />}
+        {Icon && <Icon size={iconOnly ? 17 : 18} aria-hidden="true" />}
         {!iconOnly && label}
+        <KeyHint keys={shortcut} />
       </button>
       <dialog
         {...modal}

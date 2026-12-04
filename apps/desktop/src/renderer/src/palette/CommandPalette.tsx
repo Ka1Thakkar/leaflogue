@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { formatChord, MAX_HIGHLIGHT_SEARCH_LENGTH, type HighlightListEntry, type ShortcutId } from "@leaflogue/contracts";
-import { Icon } from "@leaflogue/ui";
+import { Icon, KeyHint } from "@leaflogue/ui";
 import { aiAvailable } from "./actions";
 import { usePageCommands } from "./commands";
 import { fuzzyScore } from "./fuzzy";
@@ -82,7 +82,7 @@ function rank(items: readonly PaletteItem[], text: string, field: "author" | und
 }
 
 /**
- * The header's search bar and the palette it opens: books, passages, notes,
+ * The header's search button and the palette it opens: books, passages, notes,
  * tags, threads, collections, pages, every setting, and the app's actions,
  * in one keyboard-first list. Everything is read and ranked on this device.
  */
@@ -96,9 +96,8 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
   const [found, setFound] = useState<{ readonly text: string; readonly entries: readonly HighlightListEntry[] }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const bar = useRef<HTMLInputElement>(null);
+  const bar = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
-  const ignoreBarFocus = useRef(false);
   const search = useRef(0);
   const listId = useId();
   const pageCommands = usePageCommands();
@@ -120,14 +119,8 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
     const element = dialog.current;
     const target = returnTo.current;
     returnTo.current = null;
-    // Closing a dialog hands focus back by itself; landing on the bar must not reopen it.
-    ignoreBarFocus.current = true;
-    try {
-      if (element?.open) element.close();
-      if (target?.isConnected) target.focus({ preventScroll: true });
-    } finally {
-      ignoreBarFocus.current = false;
-    }
+    if (element?.open) element.close();
+    if (target?.isConnected) target.focus({ preventScroll: true });
     setOpen(false);
   }, []);
   const backdrop = useBackdropDismiss(hide);
@@ -242,7 +235,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
       hide();
     } else if (event.key === "Tab") {
       event.preventDefault();
-      // Opened by tabbing onto the bar, Tab carries on past it, so the
+      // Opened from the search button, Tab carries on past it, so the
       // palette never traps someone moving through the header.
       if (returnTo.current !== bar.current || !bar.current) return;
       const from = bar.current;
@@ -258,29 +251,19 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
   const results = flat.length;
   return (
     <>
-      <div className="ui-search" onClick={show}>
-        <Icon name="search" size={14} strokeWidth={2} />
-        <input
-          ref={bar}
-          type="search"
-          readOnly
-          aria-label="Search and commands"
-          aria-haspopup="dialog"
-          aria-keyshortcuts={paletteKeys?.aria}
-          placeholder="Search"
-          onFocus={(event) => {
-            // Tabbing here opens the palette; returning focus from it, or to the window, does not.
-            if (!ignoreBarFocus.current && event.relatedTarget !== null) show();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
-              event.preventDefault();
-              show();
-            }
-          }}
-        />
-        {paletteKeys && <kbd aria-hidden="true">{paletteKeys.label}</kbd>}
-      </div>
+      <button
+        ref={bar}
+        type="button"
+        className="ll-icon-button"
+        aria-label="Search and commands"
+        aria-haspopup="dialog"
+        aria-keyshortcuts={paletteKeys?.aria}
+        title={paletteKeys ? `Search and commands (${paletteKeys.label})` : "Search and commands"}
+        onClick={show}
+      >
+        <Icon name="search" size={17} />
+        <KeyHint keys={paletteKeys?.label} />
+      </button>
       {createPortal(
         <dialog
           ref={dialog}

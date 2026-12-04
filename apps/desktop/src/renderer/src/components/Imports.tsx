@@ -377,9 +377,9 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
         aria-label={syncConflicts || updateVersion
           ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : ""].filter(Boolean).join(", ")}`
           : "Import notifications"}
-        title="Import notifications"
+        title="Notifications"
       >
-        <Bell size={18} strokeWidth={1.6} aria-hidden="true" />
+        <Bell size={17} aria-hidden="true" />
         {(syncConflicts > 0 || updateVersion) && <span className="ll-notification-count" aria-hidden="true">{syncConflicts + (updateVersion ? 1 : 0)}</span>}
       </summary>
       <section className="ll-popover" aria-label="Import notifications">

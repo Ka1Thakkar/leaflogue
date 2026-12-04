@@ -78,6 +78,17 @@ export interface RailItem {
   readonly placement?: "gap" | "end";
   /** Left out of the phone tab bar, where only the main destinations fit. */
   readonly hideOnPhone?: boolean;
+  /** The keys that open it, e.g. "⌘1": shown while the modifier is held. */
+  readonly shortcut?: string;
+}
+
+/**
+ * A shortcut's keys, shown beside its control only while the modifier key is
+ * held (the root carries `data-key-hints` then), so the keys are there when
+ * someone reaches for them and out of the way otherwise.
+ */
+export function KeyHint({ keys }: { readonly keys?: string | undefined }) {
+  return keys ? <kbd className="ui-key-hint" aria-hidden="true">{keys}</kbd> : null;
 }
 
 /** The icon rail on the left; on phones it becomes a labelled tab bar along the bottom. */
@@ -107,6 +118,7 @@ export function RailToggle({ expanded, onExpandedChange, shortcut, ariaShortcut 
       onClick={() => onExpandedChange(!expanded)}
     >
       <Icon name="sidebar" size={16} />
+      <KeyHint keys={shortcut} />
     </button>
   );
 }
@@ -222,6 +234,7 @@ export function NavRail({ items, label = "Main", brand, inset, onSelect, link: L
             {item.icon}
             <span>{item.label}</span>
             {item.badge ? <span className="ui-badge" aria-label={`${item.badge} waiting`}>{item.badge > 99 ? "99+" : item.badge}</span> : null}
+            <KeyHint keys={item.shortcut} />
           </Link>
         </span>
       ))}

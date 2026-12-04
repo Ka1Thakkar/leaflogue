@@ -2,9 +2,10 @@ import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
 import { CaptureButton } from "./components/Capture";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Leaf, RefreshCw } from "./components/icons";
-import type { SyncStatus, SystemCapabilities } from "@leaflogue/contracts";
-import { AppHeader, Icon, NavRail, RAIL_WIDTH, RailToggle, Status, type Crumb, type IconName } from "@leaflogue/ui";
+import { Leaf } from "./components/icons";
+import { openSetting } from "./palette/settings-index";
+import { formatChord, type ShortcutId, type SyncStatus, type SystemCapabilities } from "@leaflogue/contracts";
+import { AppHeader, Icon, KeyHint, NavRail, RAIL_WIDTH, RailToggle, type Crumb, type IconName } from "@leaflogue/ui";
 import { activateAppearance } from "./appearance";
 import { describeSyncStatus, useSyncStatus, type SyncTone } from "./sync-status";
 import { HostContext, hostOf } from "./host";
@@ -23,16 +24,17 @@ import { href, navigate, parseRoute, useHash, type Route } from "./router";
 import { Dictionary } from "./components/Dictionary";
 import { CommandPalette } from "./palette/CommandPalette";
 import { CommandRegistryProvider } from "./palette/commands";
-import { ShortcutProvider, useShortcutKeys } from "./shortcuts/ShortcutProvider";
+import { ShortcutProvider, useShortcutKeys, useShortcuts } from "./shortcuts/ShortcutProvider";
+import { useKeyHints } from "./shortcuts/key-hints";
 import { useAppShortcuts } from "./shortcuts/app-shortcuts";
 import { HelpSheet } from "./shortcuts/HelpSheet";
 
 
 const links = [
-  { href: href.library(), label: "Library", icon: "library" as IconName, matches: (route: Route) => route.name === "library" || route.name === "book" || route.name === "work" },
-  { href: href.highlights(), label: "Writing", icon: "passages" as IconName, matches: (route: Route) => route.name === "highlights" },
-  { href: href.threads(), label: "Threads", icon: "threads" as IconName, matches: (route: Route) => route.name === "threads" || route.name === "thread" },
-  { href: href.statistics(), label: "Statistics", icon: "statistics" as IconName, matches: (route: Route) => route.name === "statistics" },
+  { href: href.library(), label: "Library", icon: "library" as IconName, shortcut: "go.library" as const, matches: (route: Route) => route.name === "library" || route.name === "book" || route.name === "work" },
+  { href: href.highlights(), label: "Writing", icon: "passages" as IconName, shortcut: "go.writing" as const, matches: (route: Route) => route.name === "highlights" },
+  { href: href.threads(), label: "Threads", icon: "threads" as IconName, shortcut: "go.threads" as const, matches: (route: Route) => route.name === "threads" || route.name === "thread" },
+  { href: href.statistics(), label: "Statistics", icon: "statistics" as IconName, shortcut: "go.statistics" as const, matches: (route: Route) => route.name === "statistics" },
 ] as const;
 
 /** Where the header's breadcrumb starts for each page; a page may add its own last step. */
@@ -195,7 +197,13 @@ function Application() {
   const toggleHelp = useCallback(() => setHelpOpen((current) => !current), []);
   const showHelp = useCallback(() => setHelpOpen(true), []);
   useAppShortcuts({ toggleSidebar, syncOn, toggleHelp });
+  useKeyHints();
   const sidebarKeys = useShortcutKeys("sidebar.toggle");
+  const { bindings, mac: macKeys } = useShortcuts();
+  const keysFor = (id: ShortcutId): { shortcut?: string } => {
+    const chord = bindings[id];
+    return chord ? { shortcut: formatChord(chord, macKeys) } : {};
+  };
 
   const host = hostOf(capabilities?.host);
   const paletteShell = useMemo(() => ({ host, sidebarExpanded, toggleSidebar, syncOn, showShortcuts: showHelp }), [host, sidebarExpanded, toggleSidebar, syncOn, showHelp]);
@@ -221,9 +229,9 @@ function Application() {
           onWidthChange={sidebar.setWidth}
           {...(sidebarKeys ? { toggleShortcut: sidebarKeys.label, toggleAriaShortcut: sidebarKeys.aria } : {})}
           items={[
-            ...links.map(({ href: target, label, icon, matches }) => ({ href: target, label, icon: <Icon name={icon} />, current: matches(route) })),
+            ...links.map(({ href: target, label, icon, shortcut, matches }) => ({ href: target, label, icon: <Icon name={icon} />, current: matches(route), ...keysFor(shortcut) })),
             { href: href.import(), label: "Import", icon: <Icon name="import" />, current: route.name === "import" || route.name === "conflicts", placement: "gap" as const, hideOnPhone: true },
-            { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: route.name === "settings" || route.name === "sync-conflicts", placement: "end" as const },
+            { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: route.name === "settings" || route.name === "sync-conflicts", placement: "end" as const, ...keysFor("go.settings") },
           ]}
         />
         <ArtworkWorkspace>
@@ -276,47 +284,67 @@ function Application() {
   );
 }
 
-const syncTones: Record<SyncTone, "good" | "busy" | "bad" | undefined> = {
-  ready: undefined,
-  syncing: "busy",
-  synced: "good",
-  attention: "busy",
-  failed: "bad",
+/** The sync icon for each state, and its colour when it needs to stand out. */
+const syncLooks: Record<SyncTone, { readonly icon: IconName; readonly tone?: "busy" | "bad" }> = {
+  ready: { icon: "cloud" },
+  syncing: { icon: "sync" },
+  synced: { icon: "cloud-check" },
+  attention: { icon: "alert-triangle", tone: "busy" },
+  failed: { icon: "cloud-off", tone: "bad" },
 };
 
-/** Where the library lives: on this computer, and once sync is set up, how it stands with the others. */
+/**
+ * Where the library lives, as one icon: on this computer, and once sync is
+ * set up, how it stands with the others. Its tooltip tells the whole story;
+ * pressing it syncs now, or before sync is set up, opens its settings.
+ */
 function LocalState({ capabilities, failed, sync }: {
   readonly capabilities?: SystemCapabilities;
   readonly failed: boolean;
   readonly sync?: SyncStatus;
 }) {
+  const syncKeys = useShortcutKeys("sync.now");
   const available = capabilities?.persistenceAvailable === true;
+  let look: { readonly icon: IconName; readonly tone?: "busy" | "bad" };
+  let label: string;
+  let detail: string | undefined;
+  let action: (() => void) | undefined;
+  let busy = false;
   if (capabilities?.host?.kind === "web") {
-    return <Status tone="good" label="Saved online" {...(capabilities.host.account ? { detail: `Signed in as ${capabilities.host.account}` } : {})} />;
+    look = { icon: "cloud-check" };
+    label = "Saved online";
+    detail = capabilities.host.account ? `Signed in as ${capabilities.host.account}` : undefined;
+  } else if (!available || !sync || sync.state === "off") {
+    look = failed && !available ? { icon: "alert", tone: "bad" } : { icon: "computer" };
+    label = available ? "Saved locally" : failed ? "Storage unavailable" : "Opening library…";
+    detail = available ? "Sync is off. Open Settings to sync this library with your other devices." : undefined;
+    if (available) action = () => openSetting({ id: "sync-provider" });
+  } else {
+    const described = describeSyncStatus(sync);
+    look = syncLooks[described.tone];
+    label = described.label;
+    detail = `${described.detail} Click to sync now.`;
+    busy = described.tone === "syncing";
+    action = () => { void window.leaflogue.sync.run().catch(() => undefined); };
   }
-  if (!available || !sync || sync.state === "off") {
-    return (
-      <Status
-        tone={available ? "good" : failed ? "bad" : undefined}
-        label={available ? "Saved locally" : failed ? "Storage unavailable" : "Opening library…"}
-        {...(available ? { detail: `Local database schema ${capabilities.databaseSchemaVersion}` } : {})}
-      />
-    );
-  }
-  const { label, tone, detail } = describeSyncStatus(sync);
+  const tooltip = `${label}${detail ? `. ${detail}` : ""}${action && syncKeys && sync?.state !== "off" && available ? ` (${syncKeys.label})` : ""}`;
   return (
-    <span className="ll-sync-state">
-      <Status tone={syncTones[tone]} label={label} detail={detail} href={href.settings()} />
+    <>
       <button
         type="button"
-        className="ui-icon-btn ll-sync-button"
-        aria-label="Sync now"
-        title="Sync now"
-        aria-busy={tone === "syncing"}
-        onClick={() => { void window.leaflogue.sync.run().catch(() => undefined); }}
+        className="ll-icon-button ll-sync-button"
+        data-tone={look.tone}
+        aria-label={label}
+        aria-description={detail}
+        aria-busy={busy}
+        title={tooltip}
+        disabled={!action}
+        onClick={action}
       >
-        <RefreshCw size={15} strokeWidth={1.7} aria-hidden="true" />
+        <Icon name={look.icon} size={17} />
+        {sync && sync.state !== "off" && <KeyHint keys={syncKeys?.label} />}
       </button>
-    </span>
+      <span className="sr-only" role="status">{label}</span>
+    </>
   );
 }

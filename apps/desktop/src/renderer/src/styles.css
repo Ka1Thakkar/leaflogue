@@ -402,7 +402,9 @@ textarea.ll-field {
 
 /* --- header: sync status beside the shared header's status line ---------- */
 
-.ll-sync-state { display: inline-flex; align-items: center; gap: 2px; }
+.ll-sync-button[data-tone="busy"] { color: var(--ui-mark); }
+.ll-sync-button[data-tone="bad"] { color: var(--ui-danger); }
+.ll-sync-button:disabled { opacity: 1; cursor: default; }
 .ll-sync-button[aria-busy="true"] svg { animation: ll-sync-turn 1.1s linear infinite; }
 @keyframes ll-sync-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -444,6 +446,7 @@ textarea.ll-field {
 .ll-status-ok { color: var(--primary); flex-shrink: 0; }
 .ll-status-alert { color: var(--destructive); flex-shrink: 0; }
 
+/* The app's one icon button: the same quiet square everywhere, tinted with ink on hover so it reads over paper and artwork alike. */
 .ll-icon-button {
   display: inline-flex;
   align-items: center;
@@ -452,7 +455,7 @@ textarea.ll-field {
   min-width: 30px;
   border-radius: var(--ui-radius-sm);
   flex-shrink: 0;
-  color: var(--muted-foreground);
+  color: var(--ui-dim);
   background: transparent;
   border: 0;
   text-decoration: none;
@@ -460,7 +463,7 @@ textarea.ll-field {
 .ll-icon-button { padding: 0; cursor: pointer; list-style: none; }
 .ll-icon-button::-webkit-details-marker { display: none; }
 .ll-icon-button:disabled { opacity: 0.45; }
-.ll-icon-button:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
+.ll-icon-button:hover:not(:disabled), .ll-icon-button[aria-expanded="true"], details[open] > summary.ll-icon-button { background: color-mix(in srgb, var(--ui-text) 9%, transparent); color: var(--ui-text); }
 .ll-danger { color: var(--destructive); }
 /* A quiet action that reads as text: the tap target is tall, the look is not. */
 .ll-text-button {

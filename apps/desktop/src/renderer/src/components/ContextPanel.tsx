@@ -2,7 +2,7 @@ import { AssistantChat } from "./AssistantChat";
 import { saveAiChoice } from "./AiChoicePicker";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
-import { Icon, type IconName } from "@leaflogue/ui";
+import { Icon, KeyHint, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
 import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type Work, type WorkSourceView } from "@leaflogue/contracts";
@@ -124,6 +124,7 @@ export function ContextPanelToggle() {
   const label = context?.open ? "Close context panel" : "Open context panel";
   return <button className="ll-icon-button" aria-label={label} aria-expanded={context?.open ?? false} title={keys ? `${label} (${keys.label})` : label} aria-keyshortcuts={keys?.aria} aria-controls="reading-context" onClick={() => context?.toggle()}>
     <Icon name="sidebar-right" size={17} aria-hidden="true" />
+    <KeyHint keys={keys?.label} />
   </button>;
 }
 
