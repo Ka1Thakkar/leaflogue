@@ -249,13 +249,13 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   letter-spacing: normal;
   text-transform: none;
 }
-/* Fields keep the control-boundary role so every theme keeps an
-   identifiable, accessible edge. */
+/* Fields rest on a quiet edge and their own fill (see --ui-field-edge);
+   the edge firms up on hover. */
 .ll-field {
   width: 100%;
   min-width: 0;
   min-height: 30px;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--ui-field-edge);
   border-radius: var(--ui-radius-sm);
   background: var(--paper);
   color: var(--foreground);
@@ -263,6 +263,7 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   font-size: var(--text-md);
 }
 .ll-field:not(input, textarea):focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
+.ll-field:hover:not(:disabled) { border-color: var(--ui-field-edge-hover); }
 .ll-field:is(input, textarea):focus { background: color-mix(in srgb, var(--ui-text) 5%, var(--paper)); }
 .ll-field::placeholder { color: var(--muted-foreground); opacity: 0.85; }
 .ll-field:disabled { opacity: 0.62; }
@@ -371,7 +372,8 @@ textarea.ll-field {
   background: var(--ruled);
   box-shadow: 0 24px 60px -20px var(--drop);
 }
-.ll-dialog::backdrop { background: color-mix(in srgb, var(--ink) 60%, transparent); }
+/* The page dims toward its own background, so the scrim darkens a dark theme and pales a light one — never the reverse. */
+.ll-dialog::backdrop { background: color-mix(in srgb, var(--ui-bg) 60%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 
 /* Artwork setting: how strongly a work's art washes the surfaces behind it. */
 :root { --art-strength: 0.3; }

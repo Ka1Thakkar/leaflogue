@@ -5,7 +5,7 @@ import { Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
-import { Pencil, Plus, StickyNote } from "./icons";
+import { Pencil, Plus, Shapes, StickyNote } from "./icons";
 import { NoteCard, NoteForm } from "./PassageForms";
 import { ChangeMedium } from "./ChangeMedium";
 import { AlbumTracks } from "./AlbumTracks";
@@ -551,7 +551,7 @@ function WorkDetails({ work, editable, onWorkChanged }: { readonly work: Work; r
         </details>
       )}
       <InlineError>{error}</InlineError>
-      {!work.archived && editable && <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${sheet.quietAction}`}>
+      {!work.archived && editable && <Dialog label="Change medium" title="Change what this is" icon={Shapes} triggerClassName={sheet.quietAction}>
         {(close) => <ChangeMedium work={work} onClose={close} onChanged={onWorkChanged} />}
       </Dialog>}
     </section>

@@ -71,7 +71,13 @@
 .episodeNumber { color: var(--ui-dim); font: 600 var(--ui-text-sm) var(--ui-font-condensed); font-variant-numeric: tabular-nums; text-align: right; }
 
 /* A rare action at the foot of a panel: present, never loud. */
-.quietAction { justify-self: start; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.quietAction {
+  display: flex; align-items: center; gap: 0.4rem; justify-self: stretch; width: 100%;
+  min-height: 32px; margin-top: 0.5rem; padding: 0.5rem 0 0; border: 0; border-top: 1px solid var(--ui-line);
+  background: none; color: inherit; font: inherit; font-size: var(--text-sm); font-weight: 600; text-align: start; cursor: pointer;
+}
+.quietAction:hover { color: var(--ui-accent); }
+.quietAction:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 .details { display: grid; gap: 4px; margin: 0; font-size: var(--ui-text-sm); }
 .details dt { margin-top: 10px; font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
 .details dt:first-child { margin-top: 0; }

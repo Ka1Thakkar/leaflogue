@@ -1,16 +1,17 @@
 /* What only a book's page has; its layout is the shared work page (work.module.css). */
 .passages { min-width: 0; }
 .details { position: sticky; top: 12px; max-height: calc(100dvh - var(--ui-header-height) - 24px); overflow-y: auto; }
-.details :global(.ui-panel-head) { display: flex; align-items: center; gap: 4px; }
+/* Headed like every other side panel (Related works, a film's details): no rule under the title. */
+.details :global(.ui-panel-head) { display: flex; align-items: center; gap: 4px; min-height: 0; padding: 10px 12px 0 16px; border-bottom: 0; }
 .details :global(.ui-panel-head) > h2 { flex: 1; }
-.detailsBody { padding: 12px 14px 14px; font-size: var(--text-sm); }
+.detailsBody { padding: 8px 16px 16px; font-size: var(--text-sm); }
 .detailsBody dl { margin: 0; }
 .detailsBody dt { margin-top: 12px; font: 600 var(--text-xs)/1.2 var(--font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
 .detailsBody dl > dt:first-of-type { margin-top: 0; }
 .detailsBody dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 
 /* Rankings, charts and Revisit: folded away until wanted. */
-.stats > summary { display: flex; align-items: center; gap: 8px; padding: 12px 14px; cursor: pointer; list-style: none; }
+.stats > summary { display: flex; align-items: center; gap: 8px; padding: 12px 16px; cursor: pointer; list-style: none; }
 .stats > summary::-webkit-details-marker { display: none; }
 .stats > summary::after { content: ""; width: 7px; height: 7px; margin-left: auto; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.15s; }
 .stats[open] > summary::after { transform: rotate(-135deg); }

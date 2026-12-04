@@ -59,6 +59,7 @@ export const Palette = make("palette");
 export const Library = make("library");
 export const HardDrive = make("disk");
 export const GitMerge = make("merge");
+export const Shapes = make("category");
 export const Database = make("database");
 export const Cloud = make("cloud");
 export const CircleAlert = make("alert");

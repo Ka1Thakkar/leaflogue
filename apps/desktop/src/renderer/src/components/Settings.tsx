@@ -942,7 +942,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
           finally { setPending(false); }
         }}>Check connection</button>
         {provider === "postgres" && (
-          <button className="ll-button" disabled={pending || !savedProviderSelected} onClick={async () => {
+          <button className="ll-button-secondary" disabled={pending || !savedProviderSelected} onClick={async () => {
             if (!await confirm({ title: "Initialize schema?", message: "This creates versioned tables inside the leaflogue schema of this PostgreSQL database.", confirmLabel: "Initialize schema" })) return;
             setPending(true); setStatus(undefined);
             try { setStatus(await window.leaflogue.remote.initialize()); }

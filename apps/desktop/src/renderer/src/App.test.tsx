@@ -2495,7 +2495,7 @@ describe("highlights", () => {
     await choose(labelledSelect("Reflections"), "with");
     expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", notes: "with", sort: "newest", offset: 0, limit: 20 });
     expect(document.body.textContent).toContain("No matching passages");
-    await click(button("Clear filters"));
+    await click(button("Clear all"));
     expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 0, limit: 20 });
   });
 

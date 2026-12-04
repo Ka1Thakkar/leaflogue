@@ -7,7 +7,7 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2, X } from "../components/icons";
+import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
@@ -623,8 +623,8 @@ export function HighlightBrowser({
         </label>
         <FilterToggle open={filtersOpen} count={activeFilters} controls={panelId} onToggle={() => setFiltersOpen((open) => !open)} />
         {changed && (
-          <button className="ll-icon-button" aria-label="Clear filters" title="Clear filters" onClick={() => setFilters((current) => ({ ...defaults, medium: current.medium ?? defaults.medium }))}>
-            <X size={18} aria-hidden="true" />
+          <button type="button" className="ll-text-button" title="Clear the search and filters" onClick={() => setFilters((current) => ({ ...defaults, medium: current.medium ?? defaults.medium }))}>
+            Clear all
           </button>
         )}
         <div id={panelId} className="ll-filter-panel" hidden={!filtersOpen}>

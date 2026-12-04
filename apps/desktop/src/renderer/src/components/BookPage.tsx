@@ -3,7 +3,7 @@ import { useContextWorkspace } from "./ContextPanel";
 
 import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { GitMerge, Pencil, RotateCcw, StickyNote } from "../components/icons";
+import { GitMerge, Pencil, RotateCcw, Shapes, StickyNote } from "../components/icons";
 import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, Work } from "@leaflogue/contracts";
 import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
@@ -523,7 +523,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
             </details>
           )}
           {bookWork && !readOnly && worksEditable && (
-            <Dialog label="Change medium" title="Change what this is" secondary triggerClassName={`ll-text-button ${layout.quietAction}`}>
+            <Dialog label="Change medium" title="Change what this is" icon={Shapes} triggerClassName={layout.quietAction}>
               {(close) => <ChangeMedium work={bookWork} onClose={close} />}
             </Dialog>
           )}

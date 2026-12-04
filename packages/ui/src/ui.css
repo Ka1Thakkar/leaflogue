@@ -30,6 +30,11 @@
   --ui-mark: var(--highlighter, #ffd84d);
   --ui-danger: var(--stamp, #bf453a);
   --ui-control: var(--control-border, #6d6459);
+  /* A text field's or menu's resting edge: quieter than a checkbox's, since the
+     field's own fill already sets it apart. It firms up on hover; focus shows
+     as a tint of the fill and the caret, never a bright ring. */
+  --ui-field-edge: color-mix(in srgb, var(--ui-control) 38%, transparent);
+  --ui-field-edge-hover: color-mix(in srgb, var(--ui-control) 70%, transparent);
   /* Decorative rules only; never the sole boundary of a control. */
   --ui-line: color-mix(in srgb, var(--ui-text) 10%, var(--ui-panel));
   --ui-line-strong: color-mix(in srgb, var(--ui-text) 20%, var(--ui-panel));
@@ -415,7 +420,7 @@ a.ui-status:hover { color: var(--ui-text); }
   min-width: 0;
   height: 30px;
   padding: 0 10px;
-  border: 1px solid var(--ui-control);
+  border: 1px solid var(--ui-field-edge);
   border-radius: var(--ui-radius-sm);
   background: var(--ui-bg);
   color: var(--ui-text);
@@ -628,7 +633,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
   min-width: 0;
   min-height: 32px;
   padding: 5px 9px;
-  border: 1px solid var(--ui-control);
+  border: 1px solid var(--ui-field-edge);
   border-radius: var(--ui-radius-sm);
   background: var(--ui-panel);
   color: var(--ui-text);
@@ -699,7 +704,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-picker-popup { min-width: 240px; }
 .ui-multi-select { min-width: 0; }
 .ui-multi-select > .ui-select { width: 100%; }
-.ui-picker-search { box-sizing: border-box; width: 100%; padding: 7px 9px; border: 1px solid var(--ui-control); border-radius: var(--ui-radius-sm); background: var(--ui-panel); color: var(--ui-text); font: inherit; }
+.ui-picker-search { box-sizing: border-box; width: 100%; padding: 7px 9px; border: 1px solid var(--ui-field-edge); border-radius: var(--ui-radius-sm); background: var(--ui-panel); color: var(--ui-text); font: inherit; }
 .ui-picker-search:focus { outline: 0; background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-panel)); }
 .ui-multi-panel { padding: 4px; font: var(--ui-text-md)/1.4 var(--ui-font); }
 .ui-multi-search { display: block; margin-bottom: 7px; }
@@ -741,3 +746,21 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
   pointer-events: none;
   box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.35);
 }
+
+:is(.ui-field, .ui-select, .ui-picker-search):hover:not(:disabled) { border-color: var(--ui-field-edge-hover); }
+.ui-select[data-state="open"] { border-color: var(--ui-field-edge-hover); }
+
+/* A search field's own clear button, drawn like the app's other icons rather than the platform's. */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-inline-start: 6px;
+  background: currentColor;
+  color: var(--ui-dim);
+  cursor: pointer;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+input[type="search"]::-webkit-search-cancel-button:hover { background: var(--ui-text); }
