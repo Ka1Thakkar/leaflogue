@@ -5,9 +5,10 @@ import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
 import { Icon, KeyHint, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
-import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type Work, type WorkSourceView } from "@leaflogue/contracts";
+import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type ResolvedCoverImage, type Work, type WorkSourceView } from "@leaflogue/contracts";
 import { BookOpen } from "./icons";
 import { Cover } from "./shared";
+import { PanelArtwork } from "./ArtworkWorkspace";
 import { Reader } from "./Reader";
 import { WorkSourcePanel, type SourceTarget } from "./WorkSourcePanel";
 import { getWorkAdapter } from "@leaflogue/domain";
@@ -157,6 +158,8 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   const [width, setWidth] = useState(initialWidth);
   const [ai, setAi] = useState<AiConfigurationSummary>();
   const work = useOpenWork(context?.book?.id);
+  // The panel's work's art, from its title's cover, for while the page beside it has none.
+  const [panelArt, setPanelArt] = useState<ResolvedCoverImage>();
   const route = parseRoute(useHash());
   const onOtherMedium = route.name === "work";
   const routeWorkId = route.name === "work" ? route.workId : undefined;
@@ -211,6 +214,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(event.currentTarget.parentElement!.getBoundingClientRect().right - event.clientX); }}
       onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     />
+    <PanelArtwork art={titled ? panelArt : undefined} />
     <header className={styles.header}>
       {expanded && sidebarToggle}
       <div role="tablist" aria-label="Context views" className={styles.tabs} onKeyDown={(event) => {
@@ -233,7 +237,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       </div>
       {/* The work title appears when the panel expands over the work page. */}
       {titled && <span className={styles.contextTitle} data-context-title {...(expanded ? {} : { "aria-hidden": true })}>
-        <Cover book={titled} />
+        <Cover book={titled} onArt={setPanelArt} />
         <b>{titled.title}</b>
       </span>}
       {tab === "assistant" && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}

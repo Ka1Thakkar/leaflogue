@@ -2791,6 +2791,15 @@ describe("explaining a passage with AI", () => {
     await click(button("Expand context panel"));
     expect(title()?.getAttribute("aria-hidden")).toBeNull();
     expect(title()?.textContent).toContain("Piranesi");
+    // Beside its own page, the panel has no stage of its own.
+    expect(panel?.querySelector("[data-panel-art-stage]")).toBeNull();
+    await click(button("Restore split view"));
+
+    // On a page with no work of its own, the panel keeps its work's art, behind the panel alone.
+    await visit("#/highlights");
+    await act(async () => { await tick(); await tick(); });
+    expect(workspace?.style.getPropertyValue("--art")).toBe("");
+    expect(panel?.querySelector<HTMLElement>("[data-panel-art-stage]")?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
   });
 
   it("reflects saved AI settings in the Assistant tab without claiming a configured provider is disabled", async () => {
