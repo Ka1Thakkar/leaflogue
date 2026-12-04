@@ -628,3 +628,6 @@ textarea.ll-field {
   .ui-frame { padding-bottom: var(--ui-tabbar-height); }
   .ui-rail { top: auto; height: var(--ui-tabbar-height); }
 }
+
+/* Words a search matched, painted over the passage's own text (see search-marks.ts). */
+::highlight(ll-search) { background-color: color-mix(in srgb, var(--ui-mark) 55%, transparent); color: var(--ui-text); }

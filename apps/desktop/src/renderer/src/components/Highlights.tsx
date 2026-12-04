@@ -12,6 +12,7 @@ import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, typ
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
+import { useSearchMarks } from "./search-marks";
 import { href, navigate } from "../router";
 import { aiAvailable } from "../palette/actions";
 import { useCommands } from "../palette/commands";
@@ -172,7 +173,7 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
         <HighlightForm bookId={highlight.bookId} {...(highlight.medium ? { medium: highlight.medium } : {})} highlight={highlight} onClose={() => setEditing(false)} onSaved={refreshList} />
       ) : (
         <div className={styles.record}>
-          <div className={styles.passage}>
+          <div className={styles.passage} data-search-marks="">
             <blockquote className={styles.quote} {...(showBook ? {} : { onClick: () => void openQuote() })}>
               <PassageText text={highlight.text} />
             </blockquote>
@@ -313,6 +314,9 @@ export function HighlightList({
   readonly empty?: ReactNode;
 }) {
   const search = useDeferredValue(filters.search.trim());
+  // The words the search matched are marked in each passage and reflection it found.
+  const listRef = useRef<HTMLDivElement>(null);
+  useSearchMarks(listRef, search);
   const [results, setResults] = useState<readonly HighlightListEntry[]>();
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -480,7 +484,7 @@ export function HighlightList({
   if (shownReflections.length > 0) items.sort((a, b) => newestFirst ? b.at - a.at : a.at - b.at);
   return (
     <PassageContext.Provider value={{ tags, reload, readOnly, aiEnabled, activeId, setActiveId }}>
-      <div className={filters.density === "compact" ? styles.compactHighlights : undefined} aria-busy={results === undefined || filters.search.trim() !== search}>
+      <div ref={listRef} className={filters.density === "compact" ? styles.compactHighlights : undefined} aria-busy={results === undefined || filters.search.trim() !== search}>
         {search && <p className="sr-only" role="status">Search results are sorted by relevance</p>}
         <InlineError>{error}</InlineError>
         {results === undefined ? (
