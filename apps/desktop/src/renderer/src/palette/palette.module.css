@@ -15,6 +15,12 @@
   font: var(--ui-text-md)/1.4 var(--ui-font);
 }
 .dialog::backdrop { background: color-mix(in srgb, var(--ink, #2a2521) 45%, transparent); }
+/* The highlighted work's cover colours the palette from its top corner, as art colours a work's page. */
+.dialog[data-art] {
+  background:
+    radial-gradient(140% 90% at 0% 0%, color-mix(in srgb, var(--palette-art) 24%, transparent), transparent 62%),
+    var(--ui-panel);
+}
 .dialog[open] { display: flex; }
 
 .inner { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
@@ -72,7 +78,7 @@
 
 .option {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
   min-height: 34px;
@@ -82,7 +88,19 @@
   cursor: pointer;
 }
 .option[aria-selected="true"] { background: var(--ui-selected); }
-.icon { color: var(--ui-dim); }
+.dialog[data-art] .option[aria-selected="true"] { background: color-mix(in srgb, var(--palette-art) 16%, var(--ui-selected)); }
+.icon { justify-self: center; color: var(--ui-dim); }
+/* A work's own cover in place of its icon. */
+.cover { width: 22px; align-self: start; margin-top: 1px; }
+
+/* The empty palette opens on a shelf: covers of what is under way, in a row. */
+.group[data-shelf] { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; padding: 0 8px 8px; }
+.group[data-shelf] > .groupName { grid-column: 1 / -1; padding-inline: 6px; }
+.group[data-shelf] .option { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-items: start; gap: 6px; margin: 0; padding: 6px; }
+.group[data-shelf] .cover { width: 100%; margin: 0; }
+.group[data-shelf] .title { font-size: var(--ui-text-sm); }
+.group[data-shelf] .subtitle { display: none; }
+@media (max-width: 640px) { .group[data-shelf] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .option[aria-selected="true"] .icon { color: var(--ui-text); }
 .text { display: grid; gap: 1px; min-width: 0; }
 .title, .subtitle { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

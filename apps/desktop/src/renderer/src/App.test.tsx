@@ -3661,7 +3661,9 @@ describe("command palette", () => {
     expect(palette()!.textContent).toContain("Narrow with");
     for (const hint of [">actions", "#tags", "@authors", "/pages and settings"]) expect(palette()!.textContent).toContain(hint);
     // The library adds its own commands, such as managing collections.
-    expect(groupNames()).toEqual(["This page", "Pages", "Actions"]);
+    // A shelf of covers comes first: what is being read now.
+    expect(groupNames()).toEqual(["Continue", "This page", "Pages", "Actions"]);
+    expect(titles()[0]).toBe("Piranesi");
     expect(titles()).toContain("Manage collections");
     // An action's shortcut is shown beside it.
     const sidebar = options().find((option) => option.textContent?.includes("Hide the sidebar"));
@@ -3673,8 +3675,9 @@ describe("command palette", () => {
     expect(window.location.hash).toBe(`#/library/${firstBookId}`);
 
     await openPalette();
-    expect(groupNames()[0]).toBe("Recent");
-    expect(titles()[0]).toBe("Piranesi");
+    // Already on the shelf, it is not listed again under Recent.
+    expect(groupNames()[0]).toBe("Continue");
+    expect(titles().filter((title) => title === "Piranesi")).toHaveLength(1);
     expect((JSON.parse(localStorage.getItem("leaflogue.palette")!) as { recent: unknown[] }).recent[0]).toMatchObject({ key: `book:${firstBookId}`, title: "Piranesi" });
     // The book page's own commands are offered while it is open.
     expect(groupNames()).toContain("This page");
@@ -3698,7 +3701,7 @@ describe("command palette", () => {
     expect(selected()).toBe(options()[count - 1]);
     await press("ArrowDown");
     await press("ArrowDown");
-    expect(selected()?.textContent).toContain("Highlights");
+    expect(selected()?.textContent).toContain("Writing");
     await press("Enter");
     expect(palette()?.open).toBe(false);
     expect(window.location.hash).toBe("#/highlights");
@@ -3760,7 +3763,7 @@ describe("command palette", () => {
     expect(titles()).toContain("Every room of the House keeps its weather.");
     expect(titles()).toContain("The weather of the soul, again.");
     expect(groupNames().at(-1)).toBe("Search");
-    expect(titles().at(-1)).toBe("Search all highlights for “weather”");
+    expect(titles().at(-1)).toBe("Search Writing for “weather”");
 
     await press("ArrowUp");
     await press("Enter");
@@ -3768,7 +3771,9 @@ describe("command palette", () => {
     expect(document.querySelector<HTMLInputElement>("main input[type='search']")?.value).toBe("weather");
 
     await openPalette();
-    expect(titles()[0]).toBe("“weather”");
+    // After the shelf of what is being read, the recent search.
+    expect(titles()[1]).toBe("“weather”");
+    await press("ArrowDown");
     await press("Enter");
     // A recent search fills the palette again rather than running.
     expect(field().value).toBe("weather");
@@ -3891,7 +3896,7 @@ describe("command palette", () => {
       await type("/");
       expect(titles()).not.toContain("Review synced changes");
       await type("backup");
-      expect(titles().filter((title) => /backup/iu.test(title) && !title.startsWith("Search all"))).toEqual([]);
+      expect(titles().filter((title) => /backup/iu.test(title) && !title.startsWith("Search Writing"))).toEqual([]);
       await type("theme folder");
       expect(titles()).not.toContain("Themes folder");
       await type("piranesi");

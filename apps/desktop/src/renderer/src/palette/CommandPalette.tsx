@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { formatChord, MAX_HIGHLIGHT_SEARCH_LENGTH, type HighlightListEntry, type ShortcutId } from "@leaflogue/contracts";
+import { formatChord, MAX_HIGHLIGHT_SEARCH_LENGTH, type HighlightListEntry, type ResolvedCoverImage, type ShortcutId } from "@leaflogue/contracts";
 import { Icon, KeyHint } from "@leaflogue/ui";
 import { aiAvailable } from "./actions";
 import { usePageCommands } from "./commands";
@@ -8,6 +8,7 @@ import { fuzzyScore } from "./fuzzy";
 import { actionItems, workItems, EMPTY_SOURCES, GROUPS, organizationItems, pageItems, passageItems, recentItem, searchAllItem, settingItems, type GroupName, type PaletteItem, type PaletteSources, type ShellState } from "./items";
 import { readMemory, remember, usageBoost } from "./recent";
 import { useBackdropDismiss } from "../components/dismiss";
+import { Cover } from "../components/shared";
 import { listAllWorks } from "../components/works-list";
 import { useShortcut, useShortcutKeys, useShortcuts } from "../shortcuts/ShortcutProvider";
 import styles from "./palette.module.css";
@@ -39,6 +40,8 @@ const CAPS: Partial<Record<GroupName, number>> = { Library: 6, Tags: 4, Threads:
 /** Where the library's own search results sit among the fuzzy matches. */
 const PASSAGE_SCORE = 52;
 const DEBOUNCE_MS = 140;
+/** How many covers the empty palette's shelf holds. */
+const SHELF_SIZE = 6;
 const PASSAGE_LIMIT = 8;
 const TABBABLE = "a[href], button:not(:disabled), input:not(:disabled):not([type='hidden']), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex='-1'])";
 
@@ -92,6 +95,22 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [sources, setSources] = useState<PaletteSources>(EMPTY_SOURCES);
+  const worksById = useMemo(() => new Map(sources.works.map((work) => [work.id as string, work])), [sources.works]);
+  // Each cover's accent once it has resolved, so the palette can take on the highlighted one's colour.
+  const [accents, setAccents] = useState<Readonly<Record<string, string>>>({});
+  // One stable callback per work, so a cover does not resolve again on every render.
+  const [artCallbacks] = useState(() => new Map<string, (art: ResolvedCoverImage | undefined) => void>());
+  const onArtFor = (id: string) => {
+    let callback = artCallbacks.get(id);
+    if (!callback) {
+      callback = (resolved) => {
+        const accent = resolved?.accent;
+        if (accent) setAccents((current) => current[id] === accent ? current : { ...current, [id]: accent });
+      };
+      artCallbacks.set(id, callback);
+    }
+    return callback;
+  };
   const [memory, setMemory] = useState(readMemory);
   const [found, setFound] = useState<{ readonly text: string; readonly entries: readonly HighlightListEntry[] }>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -165,10 +184,15 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
     if (!prefix && !text) {
       // Before anything is typed: what was used lately, then what this page and the app offer.
       const live = new Map(everything.map((item) => [item.key, item]));
-      const recent = memory.recent.map((entry) => recentItem(entry, live)).filter((item): item is PaletteItem => item !== undefined);
+      // A shelf of covers first: what is being read, watched, played or listened to now.
+      const continuing = workItems([...sources.works].filter((work) => work.status === "reading" && !work.archived)
+        .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, SHELF_SIZE)).map((item) => ({ ...item, group: "Continue" as const }));
+      const onShelf = new Set(continuing.map(({ key }) => key));
+      const recent = memory.recent.map((entry) => recentItem(entry, live)).filter((item): item is PaletteItem => item !== undefined && !onShelf.has(item.key));
       const shownRecent = new Set(recent.map(({ key }) => key));
       const suggestions = everything.filter((item) => !item.onlyWhenSearched && !shownRecent.has(item.key));
       return [
+        { name: "Continue" as const, items: continuing },
         { name: "Recent" as const, items: recent },
         { name: "This page" as const, items: byGroup("This page", suggestions) },
         { name: "Pages" as const, items: byGroup("Pages", suggestions).slice(0, 6) },
@@ -193,10 +217,12 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
     result.sort((left, right) => right.best - left.best || GROUPS.indexOf(left.name) - GROUPS.indexOf(right.name));
     if (!prefix && text) result.push({ name: "Search", items: [searchAllItem(text)], best: -Infinity });
     return result;
-  }, [open, prefix, text, everything, memory, passagesFor]);
+  }, [open, prefix, text, everything, memory, passagesFor, sources.works]);
 
   const flat = useMemo(() => groups.flatMap(({ items }) => items), [groups]);
   const current = flat[Math.min(active, flat.length - 1)];
+  // The highlighted row's cover colours the palette, as a work's art colours its page.
+  const art = current?.coverOf ? accents[current.coverOf] : undefined;
   const optionId = (index: number) => `${listId}-option-${index}`;
   const currentIndex = current ? flat.indexOf(current) : -1;
 
@@ -268,6 +294,8 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
         <dialog
           ref={dialog}
           className={styles.dialog}
+          data-art={art ? "" : undefined}
+          style={art ? { "--palette-art": art } as CSSProperties : undefined}
           aria-label="Search and commands"
           onCancel={(event) => { event.preventDefault(); hide(); }}
           // The close event arrives a moment after closing; by then it may have been reopened.
@@ -315,7 +343,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
             )}
             <div id={listId} role="listbox" aria-label="Results" className={styles.list}>
               {groups.map((group) => (
-                <div key={group.name} role="group" aria-labelledby={`${listId}-${group.name.replace(/\s/gu, "-")}`} className={styles.group}>
+                <div key={group.name} role="group" aria-labelledby={`${listId}-${group.name.replace(/\s/gu, "-")}`} className={styles.group} data-shelf={group.name === "Continue" ? "" : undefined}>
                   <div id={`${listId}-${group.name.replace(/\s/gu, "-")}`} role="presentation" className={`ui-label ${styles.groupName}`}>{group.name}</div>
                   {group.items.map((item) => {
                     index += 1;
@@ -332,7 +360,9 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "ke
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={(event) => choose(item, event.metaKey || event.ctrlKey)}
                       >
-                        <Icon name={item.icon} size={15} className={styles.icon} />
+                        {item.coverOf && worksById.has(item.coverOf)
+                          ? <span className={styles.cover} aria-hidden="true"><Cover book={worksById.get(item.coverOf)!} onArt={onArtFor(item.coverOf)} /></span>
+                          : <Icon name={item.icon} size={15} className={styles.icon} />}
                         <span className={styles.text}>
                           <span className={item.quote ? styles.quote : styles.title}>{item.title}</span>
                           {item.subtitle && <span className={styles.subtitle}>{item.subtitle}</span>}

@@ -11,7 +11,7 @@ import { onHost, openSetting, sectionLabel, settingsFor } from "./settings-index
 import { addToLibrary, saveAppearance, shownMode, startImport } from "./actions";
 
 /** The palette's groups, in the order they appear when nothing outranks them. */
-export const GROUPS = ["Recent", "This page", "Library", "Quotes", "Reflections", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
+export const GROUPS = ["Continue", "Recent", "This page", "Library", "Quotes", "Reflections", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
 export type GroupName = (typeof GROUPS)[number];
 
 /** One row the palette can show and run. */
@@ -34,6 +34,8 @@ export interface PaletteItem {
   readonly fill?: string;
   /** Left out of the suggestions shown before anything is typed. */
   readonly onlyWhenSearched?: boolean;
+  /** The work whose cover stands in for the icon: the work itself, or the one a quote is from. */
+  readonly coverOf?: string;
 }
 
 /** What the palette reads from the library each time it opens. */
@@ -87,6 +89,7 @@ export function workItems(works: readonly Work[]): PaletteItem[] {
       subtitle,
       keywords: [series, work.medium === "book" ? "" : workLabel(work)].filter(Boolean).join(" "),
       icon: work.medium === "book" ? "book" : "library",
+      coverOf: work.id,
       run: go(page),
       secondary: { label: "Show its quotes in Writing", run: go(href.highlights(undefined, { bookId: work.id })) },
       remember: { key: `book:${work.id}`, title: work.title, subtitle, href: page },
@@ -129,7 +132,7 @@ export function organizationItems({ tags, threads, collections }: PaletteSources
 
 const PAGES: readonly { readonly id: string; readonly title: string; readonly href: string; readonly icon: IconName; readonly keywords: string; readonly host?: SystemHost["kind"]; readonly shortcut?: ShortcutId }[] = [
   { id: "library", title: "Library", href: href.library(), icon: "library", keywords: "books shelf home", shortcut: "go.library" },
-  { id: "highlights", title: "Highlights", href: href.highlights(), icon: "passages", keywords: "passages quotes notes reflections writing", shortcut: "go.writing" },
+  { id: "highlights", title: "Writing", href: href.highlights(), icon: "passages", keywords: "highlights passages quotes notes reflections", shortcut: "go.writing" },
   { id: "threads", title: "Threads", href: href.threads(), icon: "threads", keywords: "themes thematic", shortcut: "go.threads" },
   { id: "statistics", title: "Statistics", href: href.statistics(), icon: "statistics", keywords: "reading numbers charts stats", shortcut: "go.statistics" },
   { id: "import", title: "Import", href: href.import(), icon: "import", keywords: "kobo kindle koreader reader file" },
@@ -246,6 +249,7 @@ export function passageItems(query: string, entries: readonly HighlightListEntry
         title: excerpt(note.markdown, 140),
         subtitle: `On “${excerpt(entry.text, 50)}” · ${entry.bookTitle}`,
         icon: "note-paper",
+        coverOf: entry.bookId,
         run: go(target),
         secondary: copy,
         remember: { key: `passage:${entry.id}`, title: excerpt(note.markdown, 70), subtitle: `Reflection · ${entry.bookTitle}`, href: target },
@@ -257,6 +261,7 @@ export function passageItems(query: string, entries: readonly HighlightListEntry
         title: excerpt(entry.text, 160),
         subtitle: [entry.bookTitle, entry.authors.join(", ")].filter(Boolean).join(" · "),
         icon: "passages",
+        coverOf: entry.bookId,
         quote: true,
         run: go(target),
         secondary: copy,
@@ -272,7 +277,7 @@ export function searchAllItem(text: string): PaletteItem {
   return {
     key: `search:${text}`,
     group: "Search",
-    title: `Search all highlights for “${text}”`,
+    title: `Search Writing for “${text}”`,
     icon: "search",
     run: go(href.highlights(text)),
     remember: { key: `search:${text}`, title: `“${text}”`, subtitle: "Search" },
@@ -294,6 +299,7 @@ export function recentItem(entry: RecentEntry, live: ReadonlyMap<string, Palette
       title: entry.title,
       ...(entry.subtitle ? { subtitle: entry.subtitle } : {}),
       icon: entry.key.startsWith("book:") ? "book" : entry.key.startsWith("passage:") ? "passages" : "open",
+      ...(entry.key.startsWith("book:") ? { coverOf: entry.key.slice("book:".length) } : {}),
       run: go(entry.href),
       remember: { key: entry.key, title: entry.title, ...(entry.subtitle ? { subtitle: entry.subtitle } : {}), href: entry.href },
     };
