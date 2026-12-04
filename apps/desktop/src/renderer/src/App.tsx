@@ -103,19 +103,18 @@ export function App() {
  */
 function usePageBeneathSettings(hash: string) {
   const settings = parseRoute(hash).name === "settings";
-  const lastPage = useRef(settings ? href.library() : hash);
-  const fromPage = useRef(false);
-  const previous = useRef(hash);
-  if (previous.current !== hash) {
-    fromPage.current = settings && parseRoute(previous.current).name !== "settings" ? true : settings ? fromPage.current : false;
-    previous.current = hash;
+  const [seen, setSeen] = useState(() => ({ hash, lastPage: settings ? href.library() : hash, fromPage: false }));
+  // Follow the address as it changes: remember the last page, and whether Settings was opened from one.
+  if (seen.hash !== hash) {
+    const wasSettings = parseRoute(seen.hash).name === "settings";
+    setSeen({ hash, lastPage: settings ? seen.lastPage : hash, fromPage: settings && (wasSettings ? seen.fromPage : true) });
   }
-  if (!settings) lastPage.current = hash;
+  const { lastPage, fromPage } = seen;
   const close = useCallback(() => {
-    if (fromPage.current) window.history.back();
-    else navigate(lastPage.current);
-  }, []);
-  return { pageHash: settings ? lastPage.current : hash, settings, close };
+    if (fromPage) window.history.back();
+    else navigate(lastPage);
+  }, [fromPage, lastPage]);
+  return { pageHash: settings ? lastPage : hash, settings, close };
 }
 
 function Application() {
