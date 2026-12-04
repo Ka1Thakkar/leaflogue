@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createProfile, launch, removeProfile } from "./harness";
+import { chooseSettingsSection } from "./steps";
 
 for (const newer of [false, true]) test(`explains a ${newer ? "newer" : "older"} backend without asking the user to reset data`, async () => {
   const profile = createProfile();
@@ -15,7 +16,7 @@ for (const newer of [false, true]) test(`explains a ${newer ? "newer" : "older"}
         problem: { phase: "connect", kind: "schema", message: "Update needed", backendUpdate } } }));
     }, newer);
     await session.page.evaluate(() => { location.hash = "#/settings"; });
-    await session.page.getByRole("heading", { name: "Remote library", exact: true }).click();
+    await chooseSettingsSection(session.page, "Sync");
     const guide = session.page.getByRole("region", { name: "Backend upgrade guidance" });
     // section has an accessible label and contains the actionable version comparison.
     await expect(guide).toBeVisible();

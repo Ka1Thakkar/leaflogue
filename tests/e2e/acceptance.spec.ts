@@ -21,7 +21,11 @@ async function focusedName(page: Page): Promise<string> {
   return page.evaluate(() => {
     const active = document.activeElement;
     if (!active || active === document.body) return "";
-    return (active.getAttribute("aria-label") ?? active.textContent ?? "").trim().replace(/\s+/gu, " ");
+    if (active.getAttribute("aria-label")) return active.getAttribute("aria-label")!.trim();
+    // Leave out what assistive technology skips, such as a shortcut hint.
+    const copy = active.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) hidden.remove();
+    return (copy.textContent ?? "").trim().replace(/\s+/gu, " ");
   });
 }
 
@@ -254,7 +258,8 @@ test("imports and edits in a compact window and switches light and dark", async 
     await expect(passage(page, "Edited in a narrow window.")).toBeVisible();
 
     await openCompactRail(page, "Settings");
-    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "settings");
     await session.resize(1180, 780);
   });

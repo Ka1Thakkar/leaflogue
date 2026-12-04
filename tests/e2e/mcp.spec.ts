@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { ChildProcess } from "node:child_process";
 import { launchPackagedApp } from "./packaged-process";
 import { createProfile, isolatedProfileEnvironment, launch, removeProfile } from "./harness";
+import { chooseSettingsSection } from "./steps";
 
 /** Real client -> real stdio process -> read-only SQLite; no real user data. */
 for (const packaged of [false, true]) {
@@ -27,7 +28,7 @@ test(`${packaged ? "packaged" : "source"} MCP returns citations and revokes acce
       return { bookId: book.id, passageId: passage.id };
     });
     await session.page.evaluate(() => { location.hash = "#/settings"; });
-    await session.page.getByText("Local MCP · Agent access", { exact: true }).click();
+    await chooseSettingsSection(session.page, "Agent access");
     const toggle = session.page.getByRole("switch", { name: "Enable local MCP access" });
     await expect(toggle).not.toBeChecked();
     await toggle.check();

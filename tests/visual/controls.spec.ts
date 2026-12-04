@@ -73,8 +73,9 @@ test("the custom calendar validates typed dates and restores focus", async ({ pa
 });
 
 test("the shared multi-select searches within a dialog and dismisses one layer at a time", async ({ page }) => {
-  await page.goto("/#/highlights");
-  await page.getByRole("article").first().hover();
+  // A work's own page, where each passage carries its actions.
+  await page.goto("/#/library/bd809783-25e1-4d95-80a0-d03442a57d5c");
+  await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
   await page.getByRole("button", { name: "Add to thematic thread" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Thematic threads", exact: true });
   const picker = dialog.getByRole("button", { name: "Threads", exact: true });

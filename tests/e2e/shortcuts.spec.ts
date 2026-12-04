@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createProfile, launch, removeProfile, type Profile } from "./harness";
+import { chooseSettingsSection } from "./steps";
 
 /**
  * Keyboard shortcuts through the real window: one dispatcher, ⌘W closing what
@@ -39,6 +40,7 @@ test("opens the side panel with ⌥⌘B, closes what's on top with ⌘W, and kee
 
   // Give the panel new keys in Settings; they are saved to the config file and work at once.
   await page.keyboard.press(`${mod}+Comma`);
+  await chooseSettingsSection(page, "Keyboard shortcuts");
   const row = page.locator('[data-shortcut="panel.toggle"]');
   await row.getByRole("button", { name: /^Open or close the side panel:/u }).click();
   await page.keyboard.press(`${mod}+Alt+KeyP`);

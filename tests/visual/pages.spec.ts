@@ -17,7 +17,7 @@ const DESTINATIONS = [
   { name: "highlights", hash: "#/highlights", settled: "Writing" },
   { name: "threads", hash: "#/threads", settled: "Your threads" },
   { name: "statistics", hash: "#/statistics", settled: "Voices you quote" },
-  { name: "settings", hash: "#/settings", settled: "Storage locations" },
+  { name: "settings", hash: "#/settings", settled: "Backups and your data" },
   // A film's page: poster, details, a quote marked at a moment, related works.
   { name: "work-film", hash: "#/works/5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", settled: "Next time is next time." },
 ] as const;
@@ -61,7 +61,7 @@ test.describe("appearance regression", () => {
   });
 
   test("uses rounded scrollbars that follow the active palette", async ({ page }) => {
-    await open(page, "#/settings", "Storage locations");
+    await open(page, "#/settings", "Backups and your data");
     const scrollbar = () => page.evaluate(() => {
       const thumb = getComputedStyle(document.documentElement, "::-webkit-scrollbar-thumb");
       const gutter = getComputedStyle(document.documentElement, "::-webkit-scrollbar");
@@ -103,8 +103,8 @@ test.describe("appearance regression", () => {
   test("reads a long AI explanation in the tabbed context panel", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "wide", "Desktop companion sheet only");
     await page.setViewportSize({ width: 1440, height: 400 });
-    await open(page, "#/settings", "Storage locations");
-    await page.locator("#settings-ai summary").click();
+    await open(page, "#/settings", "Backups and your data");
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Optional AI", exact: true }).click();
     await page.getByRole("switch", { name: "Enable AI features" }).check();
     await page.getByRole("button", { name: "Save AI settings" }).click();
     await expect(page.getByText("AI preferences saved.", { exact: false })).toBeVisible();
@@ -132,7 +132,8 @@ test.describe("appearance regression", () => {
       };
     });
     expect(layout.right).toBe(1440);
-    expect(layout.top).toBe(44);
+    // The header spans only the page column, so the side panel runs the full height.
+    expect(layout.top).toBe(0);
     expect(layout.bottom).toBe(400);
     expect(layout.answerOverflow).toBe("auto");
     expect(layout.scrolled).toBe(true);

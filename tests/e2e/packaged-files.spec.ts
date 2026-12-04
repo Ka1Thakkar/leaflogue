@@ -6,7 +6,7 @@ import { KOBO_BOOK, KOBO_NOTE, KOBO_PASSAGES, writeKoboDatabase } from "./fixtur
 import { createProfile, networkActivity, removeProfile } from "./harness";
 import { answerNativeFileDialog, nativeDialogsAvailable } from "./native-file-dialog";
 import { completeLocalSetup, launchPackagedApp, stopPackagedProcess, type PackagedApp } from "./packaged-process";
-import { openRail, passage } from "./steps";
+import { openRail, openSettings, passage } from "./steps";
 import { confirmDialog } from "../shared/library";
 
 /**
@@ -64,7 +64,7 @@ test("the packaged app imports, backs up, restores, and exports through system f
     });
 
     await test.step("save a backup", async () => {
-      await openRail(page, "Settings");
+      await openSettings(page, "Backups and your data");
       await throughDialog(() => page.getByRole("button", { name: "Create backup" }).click(), "Back up Leaflogue", backup, "save");
       await expect(page.getByText("Backup saved as leaflogue-backup.sqlite.")).toBeVisible();
       const database = new DatabaseSync(backup, { readOnly: true });
@@ -83,7 +83,7 @@ test("the packaged app imports, backs up, restores, and exports through system f
       await form.getByRole("button", { name: "Add book" }).click();
       await expect(page.getByRole("heading", { level: 1, name: "Added after the backup" })).toBeVisible();
 
-      await openRail(page, "Settings");
+      await openSettings(page, "Backups and your data");
       await page.getByRole("button", { name: "Restore backup" }).click();
       await throughDialog(() => confirmDialog(page, /^Restore this backup\?$/u, "Choose backup"), "Restore a Leaflogue backup", backup, "open");
       await expect(page.getByText("Restored 1 book from leaflogue-backup.sqlite.")).toBeVisible();
@@ -92,7 +92,7 @@ test("the packaged app imports, backs up, restores, and exports through system f
     });
 
     await test.step("export the library", async () => {
-      await openRail(page, "Settings");
+      await openSettings(page, "Backups and your data");
       await page.getByRole("button", { name: "Export your library" }).click();
       const choices = page.getByRole("dialog", { name: "Export your library" });
       await choices.getByRole("radio", { name: /^JSON/u }).check();

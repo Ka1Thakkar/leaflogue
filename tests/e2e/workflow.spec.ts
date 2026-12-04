@@ -15,7 +15,7 @@ import {
   writePortableExport,
 } from "./fixtures";
 import { createProfile, launch, removeProfile, type Profile } from "./harness";
-import { importFile, openBook, openImport, openRail, passage } from "./steps";
+import { importFile, openBook, openImport, openRail, openSettings, passage } from "./steps";
 import { chooseShelf, confirmDialog } from "../shared/library";
 
 /**
@@ -234,7 +234,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
   await test.step("refuse a backup that aliases the open library through a directory symlink", async () => {
     const alias = join(profile.files, "library-alias");
     symlinkSync(dirname(session.libraryFile), alias, "dir");
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.saveFileAs(join(alias, basename(session.libraryFile)));
     await page.getByRole("button", { name: "Create backup" }).click();
     await expect(page.getByRole("alert")).toContainText("could not");
@@ -248,7 +248,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
 
   const backup = join(profile.files, "leaflogue-backup.sqlite");
   await test.step("create a verified backup", async () => {
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.saveFileAs(backup);
     await page.getByRole("button", { name: "Create backup" }).click();
     await expect(page.getByText("Backup saved as leaflogue-backup.sqlite.")).toBeVisible();
@@ -263,7 +263,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await form.getByRole("button", { name: "Add book" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Added after the backup" })).toBeVisible();
 
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.chooseFile(writeInvalidBackup(profile.files));
     await page.getByRole("button", { name: "Restore backup" }).click();
     await confirmDialog(page, /^Restore this backup\?$/u, "Choose backup");
@@ -273,7 +273,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
   });
 
   await test.step("restore the verified backup and keep every reviewed change", async () => {
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.chooseFile(backup);
     await page.getByRole("button", { name: "Restore backup" }).click();
     await confirmDialog(page, /^Restore this backup\?$/u, "Choose backup");

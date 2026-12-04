@@ -5,8 +5,31 @@ import type { Session } from "./harness";
 /** Reader-level steps shared by the end-to-end specs. */
 
 export async function openRail(page: Page, name: "Library" | "Writing" | "Settings"): Promise<void> {
+  // Settings is a modal overlay: close it, as a reader would, before using the rail beneath.
+  const overlay = page.getByRole("dialog", { name: "Settings" });
+  if (await overlay.isVisible()) {
+    if (name === "Settings") return;
+    await page.keyboard.press("Escape");
+    await expect(overlay).toBeHidden();
+  }
   const navigation = page.getByRole("navigation", { name: "Main navigation" });
   await navigation.getByRole("link", { name: new RegExp(`^${name}`, "u") }).click();
+}
+
+export type SettingsSection = "Appearance" | "Keyboard shortcuts" | "Sync" | "Agent access" | "Optional AI" | "Backups and your data";
+
+/** Settings opens over the page; each section is chosen from its own list. */
+export async function openSettings(page: Page, section?: SettingsSection): Promise<void> {
+  const overlay = page.getByRole("dialog", { name: "Settings" });
+  if (!await overlay.isVisible()) await openRail(page, "Settings");
+  await chooseSettingsSection(page, section);
+}
+
+/** Pick a section in the Settings overlay that is already open. */
+export async function chooseSettingsSection(page: Page, section?: SettingsSection): Promise<void> {
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  await expect(sections).toBeVisible();
+  if (section) await sections.getByRole("button", { name: section, exact: true }).click();
 }
 
 /** Import is its own page, opened from the rail. */

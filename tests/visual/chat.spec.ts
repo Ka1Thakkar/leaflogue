@@ -44,7 +44,7 @@ test("empty chat keeps model controls and its composer visible through a convers
 test("keeps quote context and expired-login errors compact", async ({ page }, testInfo) => {
   page.on("dialog", dialog => dialog.accept());
   await page.goto("/?ai-error=expired#/settings");
-  await page.locator("#settings-ai summary").click();
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Optional AI", exact: true }).click();
   await page.getByRole("switch", { name: "Enable AI features" }).check();
   await page.getByRole("button", { name: "Save AI settings" }).click();
   await expect(page.getByText("AI preferences saved.", { exact: false })).toBeVisible();

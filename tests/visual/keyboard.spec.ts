@@ -11,8 +11,11 @@ async function focusedName(page: Page): Promise<string> {
   return page.evaluate(() => {
     const active = document.activeElement;
     if (!active || active === document.body) return "";
+    // Leave out what assistive technology skips, such as a shortcut hint.
+    const copy = active.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) hidden.remove();
     return (active.getAttribute("aria-label")
-      ?? active.textContent?.trim()
+      ?? copy.textContent?.trim()
       ?? active.getAttribute("placeholder")
       ?? "").replace(/\s+/gu, " ");
   });
