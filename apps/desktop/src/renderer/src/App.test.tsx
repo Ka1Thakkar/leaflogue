@@ -599,14 +599,27 @@ describe("keyboard shortcuts", () => {
 });
 
 describe("settings", () => {
-  it("keeps optional service setup behind calm disclosures", async () => {
-    await render("#/settings");
-    const optional = Array.from(document.querySelectorAll("details"))
-      .filter((details) => ["Optional AI", "Remote library"].some((label) => details.querySelector("summary")?.textContent?.includes(label)));
-    expect(optional).toHaveLength(2);
-    expect(optional.every((details) => !details.open)).toBe(true);
-    await click(optional[0]?.querySelector("summary"));
-    expect(optional[0]?.open).toBe(true);
+  it("opens over the page it was opened from, one section at a time, and closes back to it", async () => {
+    await render("#/threads");
+    await visit("#/settings");
+    const overlay = () => document.querySelector<HTMLDialogElement>("dialog[data-settings-overlay]");
+    expect(overlay()?.open).toBe(true);
+    // The page beneath stays the one it was opened from.
+    expect(document.querySelector("#content h1")?.textContent).toBe("Threads");
+    const sections = () => Array.from(overlay()!.querySelectorAll<HTMLElement>("[aria-label='Settings sections'] button"));
+    expect(sections()[0]?.getAttribute("aria-current")).toBe("page");
+    const ai = document.getElementById("settings-ai")!;
+    expect(ai.hidden).toBe(true);
+    await click(sections().find((section) => section.textContent === "Optional AI"));
+    expect(ai.hidden).toBe(false);
+    // Shown alone, a section's setup is open and stays open.
+    const disclosure = ai.querySelector("details")!;
+    expect(disclosure.open).toBe(true);
+    await click(disclosure.querySelector("summary"));
+    expect(disclosure.open).toBe(true);
+    await click(button("Close settings"));
+    await tick();
+    expect(overlay()).toBeNull();
   });
 
   it("asks before replacing the local library from a backup", async () => {
@@ -846,7 +859,7 @@ describe("settings", () => {
     await click(document.querySelector('a[href="#/library"]'));
     expect(confirm).toHaveBeenLastCalledWith("Leave Settings? Your unsaved changes will be discarded.");
     expect(window.location.hash).toBe("#/settings");
-    expect(document.querySelector("h1")?.textContent).toBe("Settings");
+    expect(document.querySelector("dialog[data-settings-overlay]")).not.toBeNull();
   });
 
   it("shows a terminal error when appearance configuration cannot be read", async () => {
@@ -1045,7 +1058,7 @@ describe("in the web app", () => {
     expect(document.body.textContent).not.toContain("Themes folder");
     expect(button("Open folder")).toBeUndefined();
     expect(button("Export theme")).toBeUndefined();
-    expect(document.querySelector("nav[aria-label='Settings sections']")?.textContent).toBe("AppearanceAccountOptional AI");
+    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Account", "Optional AI"]);
   });
 });
 

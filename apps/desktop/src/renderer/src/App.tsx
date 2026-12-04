@@ -96,10 +96,34 @@ export function App() {
   return <ShortcutProvider><ContextWorkspaceProvider><Application /></ContextWorkspaceProvider></ShortcutProvider>;
 }
 
+/**
+ * Settings opens over a page rather than in place of one: while its address
+ * is showing, the page beneath is the last one opened before it. Closing it
+ * goes back there.
+ */
+function usePageBeneathSettings(hash: string) {
+  const settings = parseRoute(hash).name === "settings";
+  const lastPage = useRef(settings ? href.library() : hash);
+  const fromPage = useRef(false);
+  const previous = useRef(hash);
+  if (previous.current !== hash) {
+    fromPage.current = settings && parseRoute(previous.current).name !== "settings" ? true : settings ? fromPage.current : false;
+    previous.current = hash;
+  }
+  if (!settings) lastPage.current = hash;
+  const close = useCallback(() => {
+    if (fromPage.current) window.history.back();
+    else navigate(lastPage.current);
+  }, []);
+  return { pageHash: settings ? lastPage.current : hash, settings, close };
+}
+
 function Application() {
   const sidebar = useSidebar();
   const hash = useHash();
-  const route = parseRoute(hash);
+  const { pageHash, settings: settingsOpen, close: closeSettings } = usePageBeneathSettings(hash);
+  const shownRoute = parseRoute(hash);
+  const route = parseRoute(pageHash);
   const [capabilities, setCapabilities] = useState<SystemCapabilities>();
   const [failed, setFailed] = useState(false);
   const [crumb, setCrumb] = useState<string>();
@@ -108,7 +132,7 @@ function Application() {
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [syncConflicts, setSyncConflicts] = useState(0);
   const [updateVersion, setUpdateVersion] = useState<string>();
-  const previousHash = useRef(hash);
+  const previousHash = useRef(pageHash);
 
   // Import is a page; anything that offers it goes there.
   const openImport = useCallback(() => navigate(href.import()), []);
@@ -143,13 +167,13 @@ function Application() {
   }, []);
 
   useEffect(() => {
-    if (previousHash.current !== hash) {
+    if (previousHash.current !== pageHash) {
       if (!((route.name === "book" || route.name === "work") && (route.highlightId || route.noteId))) window.scrollTo?.({ top: 0 });
     }
-    previousHash.current = hash;
-    document.querySelectorAll("details[open]").forEach((details) => details.removeAttribute("open"));
-    document.title = `${titles[route.name]} | Leaflogue`;
-  }, [hash, route.name]); // eslint-disable-line react-hooks/exhaustive-deps
+    previousHash.current = pageHash;
+    document.querySelectorAll("details[open]").forEach((details) => { if (!details.closest("[data-settings-overlay]")) details.removeAttribute("open"); });
+    document.title = `${titles[shownRoute.name]} | Leaflogue`;
+  }, [hash, shownRoute.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const countSyncConflicts = useCallback(() => {
     window.leaflogue.sync.listConflicts().then(
@@ -176,9 +200,9 @@ function Application() {
     if (record.receipt) setLibraryVersion((current) => current + 1);
   }, []);
   const notifications = importHistory.filter((record) => !dismissed.has(record.id));
-  // Settings and Import keep their state while the library changes under them.
+  // Import keeps its state while the library changes under it.
   // Threads keep their list while a different thread is opened beside it.
-  const pageKey = route.name === "settings" || route.name === "import"
+  const pageKey = route.name === "import"
     ? route.name
     : route.name === "threads" || route.name === "thread"
     ? `threads:${libraryVersion}`
@@ -229,9 +253,9 @@ function Application() {
           onWidthChange={sidebar.setWidth}
           {...(sidebarKeys ? { toggleShortcut: sidebarKeys.label, toggleAriaShortcut: sidebarKeys.aria } : {})}
           items={[
-            ...links.map(({ href: target, label, icon, shortcut, matches }) => ({ href: target, label, icon: <Icon name={icon} />, current: matches(route), ...keysFor(shortcut) })),
-            { href: href.import(), label: "Import", icon: <Icon name="import" />, current: route.name === "import" || route.name === "conflicts", placement: "gap" as const, hideOnPhone: true },
-            { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: route.name === "settings" || route.name === "sync-conflicts", placement: "end" as const, ...keysFor("go.settings") },
+            ...links.map(({ href: target, label, icon, shortcut, matches }) => ({ href: target, label, icon: <Icon name={icon} />, current: !settingsOpen && matches(route), ...keysFor(shortcut) })),
+            { href: href.import(), label: "Import", icon: <Icon name="import" />, current: !settingsOpen && (route.name === "import" || route.name === "conflicts"), placement: "gap" as const, hideOnPhone: true },
+            { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: settingsOpen || route.name === "sync-conflicts", placement: "end" as const, ...keysFor("go.settings") },
           ]}
         />
         <ArtworkWorkspace>
@@ -259,11 +283,6 @@ function Application() {
               {route.name === "highlights" && <HighlightsPage {...(route.search ? { initialSearch: route.search } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} {...(route.bookId ? { initialBookId: route.bookId } : {})} />}
               {(route.name === "threads" || route.name === "thread") && <ThreadsPage {...(route.name === "thread" ? { selectedId: route.threadId } : {})} />}
               {route.name === "statistics" && <StatisticsPage />}
-              {route.name === "settings" && <SettingsPage
-                capabilities={capabilities}
-                onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
-                onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
-              />}
               {route.name === "import" && <ImportTool history={importHistory} onImported={recordImport} />}
               {route.name === "conflicts" && <ConflictsPage />}
               {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
@@ -273,6 +292,12 @@ function Application() {
           <ContextPanel sidebarToggle={showSidebar} />
         </ArtworkWorkspace>
       </div>
+      {settingsOpen && <SettingsPage
+        capabilities={capabilities}
+        onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
+        onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
+        onClose={closeSettings}
+      />}
       <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
       {capabilities?.setupRequired && (
         <FirstRunSetup capabilities={capabilities} onComplete={completeSetup} />

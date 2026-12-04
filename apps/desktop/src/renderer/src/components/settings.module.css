@@ -1,7 +1,32 @@
-.page { display: flex; flex-direction: column; gap: 12px; }
-.layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 12px; align-items: start; }
-.nav { position: sticky; top: 12px; display: grid; gap: 1px; padding: 6px; }
-.sections { display: grid; gap: 12px; min-width: 0; max-width: 1080px; }
+/* Settings is laid over the page: a framed window with its sections on the left. */
+.overlay { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 32px; border: 0; background: transparent; color: var(--ui-text); }
+.overlay[open] { display: grid; place-items: center; }
+.overlay::backdrop { background: color-mix(in srgb, var(--ui-bg) 55%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.frame { display: grid; grid-template-columns: 232px minmax(0, 1fr); width: min(1180px, 100%); height: min(860px, 100%); overflow: hidden; border: 1px solid var(--ui-line-strong); border-radius: 12px; background: var(--ui-bg); box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.55); }
+.nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 0 10px 12px; overflow-y: auto; border-right: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-text) 3%, var(--ui-bg)); }
+.navTitle { display: flex; align-items: center; flex: none; height: var(--ui-header-height); margin: 0 0 6px; padding: 0 10px; font: 600 var(--ui-text-md)/1 var(--ui-font); }
+.navItem { display: flex; align-items: center; gap: 10px; flex: none; height: 34px; padding: 0 10px; border: 0; border-radius: var(--ui-radius); background: none; color: var(--ui-dim); font: 500 var(--ui-text-md)/1 var(--ui-font); text-align: left; cursor: pointer; }
+.navItem:hover { color: var(--ui-text); background: var(--ui-hover); }
+.navItem[aria-current] { color: var(--ui-text); background: var(--ui-selected); }
+.navItem > svg { flex: none; }
+.navNote { margin: auto 0 0; padding: 12px 10px 0; color: var(--ui-dim); font-size: var(--ui-text-sm); line-height: 1.45; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; height: var(--ui-header-height); padding: 0 10px 0 24px; border-bottom: 1px solid var(--ui-line); }
+.pane { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 32px; container: workspace / inline-size; scrollbar-gutter: stable; }
+.pane > * { max-width: 960px; }
+.pane:focus { outline: none; }
+/* Shown alone, a section's heading is a heading, not a fold. */
+.pane .sectionHeading { cursor: default; }
+.pane .sectionHeading::after { display: none; }
+@media (max-width: 640px) {
+  .overlay { padding: 0; }
+  .frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); width: 100%; height: 100%; border: 0; border-radius: 0; }
+  .nav { flex-direction: row; padding: 8px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ui-line); }
+  .navTitle, .navNote { display: none; }
+  .navItem { white-space: nowrap; }
+  .head { padding-left: 16px; }
+  .pane { padding: 16px; }
+}
 
 /* A settings row: what it is on the left, the control on the right. */
 .row { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--ui-line); }

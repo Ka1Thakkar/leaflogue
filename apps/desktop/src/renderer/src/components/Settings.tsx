@@ -7,7 +7,7 @@ import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
 import { BUILT_IN_THEMES } from "@leaflogue/appearance";
-import { TitleRow } from "@leaflogue/ui";
+import { Icon, type IconName } from "@leaflogue/ui";
 import type {
   AiChoice,
   AiConfigurationSummary,
@@ -27,7 +27,7 @@ import type {
 import { activateAppearance } from "../appearance";
 import { useDesktop, useHost } from "../host";
 import { setNavigationBlocker } from "../router";
-import { focusSetting, settingAnchor, settingRequests, settingsSections } from "../palette/settings-index";
+import { focusSetting, SETTINGS, settingAnchor, settingRequests, settingsSections, type SettingRequest, type SettingsSectionId } from "../palette/settings-index";
 import { APPEARANCE_SAVED_EVENT } from "../palette/actions";
 import { describeSyncProgress, describeSyncResult, describeSyncStatus, useSyncStatus } from "../sync-status";
 import { useConfirm } from "./Confirm";
@@ -47,16 +47,37 @@ function credentialLabel(credential: AiConnectionSummary["credential"] | undefin
   return "not configured";
 }
 
-export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocationChanged }: {
+const SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName>> = {
+  "settings-appearance": "palette",
+  "settings-shortcuts": "keyboard",
+  "settings-sync": "cloud",
+  "settings-account": "profile",
+  "settings-mcp": "threads",
+  "settings-ai": "explain",
+  "settings-data": "database",
+};
+
+/**
+ * Settings, laid over whatever page is open: its sections listed on the
+ * left, the chosen one on the right. Every section stays mounted while
+ * another is shown, so a half-filled form survives a look elsewhere.
+ */
+export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocationChanged, onClose }: {
   readonly capabilities?: SystemCapabilities;
   readonly onLibraryReplaced: () => void;
   readonly onConfigLocationChanged: () => void;
+  /** Close the overlay and return to the page beneath. */
+  readonly onClose: () => void;
 }) {
   const host = useHost();
   const desktop = host.kind === "desktop";
+  const sections = settingsSections(host);
+  const [section, setSection] = useState<SettingsSectionId>(sections[0]!.id);
   const [aiDirty, setAiDirty] = useState(false);
   const [remoteDirty, setRemoteDirty] = useState(false);
   const dirty = aiDirty || remoteDirty;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!dirty) return;
     const message = "Leave Settings? Your unsaved changes will be discarded.";
@@ -71,55 +92,94 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
       window.removeEventListener("beforeunload", beforeUnload);
     };
   }, [dirty]);
-  // The palette asks for a control by name; bring it into view and focus it.
-  const cancelFocus = useRef<() => void>(undefined);
-  settingRequests.useReceiver((request) => {
-    cancelFocus.current?.();
-    cancelFocus.current = focusSetting(request);
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal?.();
+    // Start at the settings themselves, not on a ringed section button.
+    pane.current?.focus({ preventScroll: true });
+    return () => { if (element?.open) element.close(); };
+  }, []);
+  // A section shown alone needs no disclosure of its own: open each one, and keep it open.
+  useEffect(() => {
+    pane.current?.querySelectorAll<HTMLDetailsElement>(`details.${styles.section}`).forEach((details) => { details.open = true; });
   });
+  // The palette asks for a control by name: show its section, then bring it into view and focus it.
+  const [request, setRequest] = useState<SettingRequest>();
+  settingRequests.useReceiver((next) => {
+    const target = SETTINGS.find(({ id }) => id === next.id)?.section;
+    if (target) setSection(target);
+    setRequest(next);
+  });
+  useEffect(() => {
+    if (!request) return;
+    return focusSetting(request);
+  }, [request]);
+  const current = sections.find(({ id }) => id === section) ?? sections[0]!;
+  const hide = (id: SettingsSectionId) => id !== current.id;
   return (
-    <div className={styles.page}>
-      <TitleRow title="Settings" meta={desktop ? "Saved to your config file on this computer. You can also edit it by hand." : "Saved with your library, wherever you sign in."} />
-      <div className={styles.layout}>
-        <nav className={`ui-panel ${styles.nav}`} aria-label="Settings sections">
-          {settingsSections(host).map(({ id, label }) => (
-            <button key={id} type="button" className="ui-facet" aria-pressed={false} onClick={() => document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" })}>
-              <span>{label}</span><span />
+    <dialog
+      ref={dialog}
+      className={styles.overlay}
+      aria-labelledby="settings-title"
+      data-settings-overlay=""
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <div className={styles.frame}>
+        <nav className={styles.nav} aria-label="Settings sections">
+          <h1 id="settings-title" className={styles.navTitle}>Settings</h1>
+          {sections.map(({ id, label }) => (
+            <button key={id} type="button" className={styles.navItem} aria-current={id === current.id ? "page" : undefined} onClick={() => { setSection(id); pane.current?.scrollTo?.({ top: 0 }); }}>
+              <Icon name={SECTION_ICONS[id]} size={16} />
+              <span>{label}</span>
             </button>
           ))}
+          <p className={styles.navNote}>{desktop ? "Saved to your config file on this computer. You can also edit it by hand." : "Saved with your library, wherever you sign in."}</p>
         </nav>
-        <div className={styles.sections}>
-          <AppearancePanel configFile={capabilities?.storagePaths.configFile} />
-          {desktop && <ShortcutSettings />}
-          {desktop
-            ? <div id="settings-sync"><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
-            : <AccountPanel />}
-          {desktop && <McpPanel />}
-          <div id="settings-ai"><AiSection onDirtyChange={setAiDirty} /></div>
-          {desktop && (
-            <section id="settings-data" className={`ui-panel ${styles.dataPanel}`} aria-labelledby="settings-data-title">
-              <div className="ui-panel-head"><h2 id="settings-data-title" className="ui-label">Backups and your data</h2></div>
-              <div className={styles.grid}>
-                <BackupPanel onLibraryReplaced={onLibraryReplaced} />
-                <section className={styles.panel}><Download size={20} aria-hidden="true" /><div {...settingAnchor("export")}><h2>Your data</h2><ExportLibrary /></div></section>
-                {capabilities && <UpdatesPanel currentVersion={capabilities.appVersion} />}
-              </div>
-              {capabilities && (
-                <details className={`ll-disclosure ${styles.storage}`} {...settingAnchor("storage-locations")}>
-                  <summary>Storage locations</summary>
-                  <dl>
-                    <div><dt>Config</dt><dd><code>{capabilities.storagePaths.configFile}</code></dd></div>
-                    <div><dt>Library</dt><dd><code>{capabilities.storagePaths.libraryFile}</code></dd></div>
-                    <div><dt>Cache</dt><dd><code>{capabilities.storagePaths.cacheDirectory}</code></dd></div>
-                    <div><dt>State</dt><dd><code>{capabilities.storagePaths.stateDirectory}</code></dd></div>
-                  </dl>
-                </details>
-              )}
-            </section>
-          )}
+        <div className={styles.main}>
+          <header className={styles.head}>
+            <nav className="ui-crumbs" aria-label="Breadcrumb"><span>Settings</span><span aria-hidden="true">/</span><span aria-current="page">{current.label}</span></nav>
+            <button type="button" className="ll-icon-button" aria-label="Close settings" title="Close settings (Esc)" onClick={onClose}><Icon name="close" size={17} /></button>
+          </header>
+          <div
+            ref={pane}
+            tabIndex={-1}
+            className={styles.pane}
+            // A section's own heading no longer folds it away.
+            onClickCapture={(event) => { if ((event.target as Element).closest(`summary.${styles.sectionHeading}`)) event.preventDefault(); }}
+          >
+            <div hidden={hide("settings-appearance")}><AppearancePanel configFile={capabilities?.storagePaths.configFile} /></div>
+            {desktop && <div hidden={hide("settings-shortcuts")}><ShortcutSettings /></div>}
+            {desktop
+              ? <div id="settings-sync" hidden={hide("settings-sync")}><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
+              : <div hidden={hide("settings-account")}><AccountPanel /></div>}
+            {desktop && <div hidden={hide("settings-mcp")}><McpPanel /></div>}
+            <div id="settings-ai" hidden={hide("settings-ai")}><AiSection onDirtyChange={setAiDirty} /></div>
+            {desktop && (
+              <section id="settings-data" hidden={hide("settings-data")} className={`ui-panel ${styles.dataPanel}`} aria-labelledby="settings-data-title">
+                <div className="ui-panel-head"><h2 id="settings-data-title" className="ui-label">Backups and your data</h2></div>
+                <div className={styles.grid}>
+                  <BackupPanel onLibraryReplaced={onLibraryReplaced} />
+                  <section className={styles.panel}><Download size={20} aria-hidden="true" /><div {...settingAnchor("export")}><h2>Your data</h2><ExportLibrary /></div></section>
+                  {capabilities && <UpdatesPanel currentVersion={capabilities.appVersion} />}
+                </div>
+                {capabilities && (
+                  <details className={`ll-disclosure ${styles.storage}`} {...settingAnchor("storage-locations")}>
+                    <summary>Storage locations</summary>
+                    <dl>
+                      <div><dt>Config</dt><dd><code>{capabilities.storagePaths.configFile}</code></dd></div>
+                      <div><dt>Library</dt><dd><code>{capabilities.storagePaths.libraryFile}</code></dd></div>
+                      <div><dt>Cache</dt><dd><code>{capabilities.storagePaths.cacheDirectory}</code></dd></div>
+                      <div><dt>State</dt><dd><code>{capabilities.storagePaths.stateDirectory}</code></dd></div>
+                    </dl>
+                  </details>
+                )}
+              </section>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
