@@ -9,6 +9,9 @@ import { completeLocalSetup, launchPackagedApp, stopPackagedProcess, type Packag
 import { openRail, openSettings, passage } from "./steps";
 import { confirmDialog } from "../shared/library";
 
+/** The Settings overlay: after a restore the Settings page may sit behind it with the same buttons. */
+const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
+
 /**
  * The packaged app's file workflows through the real system file dialogs:
  * import a Kobo database, back up, change the library, restore the backup,
@@ -65,7 +68,7 @@ test("the packaged app imports, backs up, restores, and exports through system f
 
     await test.step("save a backup", async () => {
       await openSettings(page, "Backups and your data");
-      await throughDialog(() => page.getByRole("button", { name: "Create backup" }).click(), "Back up Leaflogue", backup, "save");
+      await throughDialog(() => settings(page).getByRole("button", { name: "Create backup" }).click(), "Back up Leaflogue", backup, "save");
       await expect(page.getByText("Backup saved as leaflogue-backup.sqlite.")).toBeVisible();
       const database = new DatabaseSync(backup, { readOnly: true });
       try {
@@ -84,7 +87,7 @@ test("the packaged app imports, backs up, restores, and exports through system f
       await expect(page.getByRole("heading", { level: 1, name: "Added after the backup" })).toBeVisible();
 
       await openSettings(page, "Backups and your data");
-      await page.getByRole("button", { name: "Restore backup" }).click();
+      await settings(page).getByRole("button", { name: "Restore backup" }).click();
       await throughDialog(() => confirmDialog(page, /^Restore this backup\?$/u, "Choose backup"), "Restore a Leaflogue backup", backup, "open");
       await expect(page.getByText("Restored 1 book from leaflogue-backup.sqlite.")).toBeVisible();
       await expect(await bookLink(page, "Added after the backup")).toHaveCount(0);
@@ -93,7 +96,7 @@ test("the packaged app imports, backs up, restores, and exports through system f
 
     await test.step("export the library", async () => {
       await openSettings(page, "Backups and your data");
-      await page.getByRole("button", { name: "Export your library" }).click();
+      await settings(page).getByRole("button", { name: "Export your library" }).click();
       const choices = page.getByRole("dialog", { name: "Export your library" });
       await choices.getByRole("radio", { name: /^JSON/u }).check();
       await throughDialog(() => choices.getByRole("button", { name: "Export", exact: true }).click(), "Export Leaflogue library", exported, "save");
