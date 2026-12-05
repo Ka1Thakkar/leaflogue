@@ -4,7 +4,8 @@ import type { Work, WorkLink } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
 import { href } from "../router";
 import { Dialog, InlineError } from "./shared";
-import { Pencil, Plus, X } from "./icons";
+import { Download, Pencil, Plus, X } from "./icons";
+import { canAddSongsOnline, MusicBrainzSongsForm, SongFetchStatus, useSongFetch } from "./album-songs";
 import { useConfirm } from "./Confirm";
 import { formatDuration } from "./WorkForm";
 import { listAllWorks } from "./works-list";
@@ -53,16 +54,25 @@ export function AlbumTracks({ album, readOnly = false }: { readonly album: Work;
   const editable = !album.archived && !readOnly;
   const [pending, setPending] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
+  const fetch = useSongFetch(album.id);
+  // Songs added from MusicBrainz appear once they are in.
+  useEffect(() => { if (fetch?.state === "done") reload(); }, [fetch]); // eslint-disable-line react-hooks/exhaustive-deps
   const last = tracks?.at(-1)?.link;
   const next = { disc: last?.disc ?? 1, position: (last?.position ?? 0) + 1 };
   if (readOnly && !error && tracks?.length === 0) return null;
   return <section className={`ui-panel ${sheet.panel}`} aria-labelledby="album-tracks-heading">
     <div className={sheet.panelHead}>
       <h2 id="album-tracks-heading" className="ui-label">Tracks</h2>
-      {editable && <Dialog label="Add song" title={`Add a song to ${album.title}`} icon={Plus} secondary>
-        {close => <TrackForm album={album} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
-      </Dialog>}
+      {editable && <div className={sheet.panelActions}>
+        {canAddSongsOnline() && <Dialog label="Add from MusicBrainz" title={`Add the songs of ${album.title} from MusicBrainz`} icon={Download} secondary disabled={fetch?.state === "adding"}>
+          {close => <MusicBrainzSongsForm album={album} onClose={close} />}
+        </Dialog>}
+        <Dialog label="Add song" title={`Add a song to ${album.title}`} icon={Plus} secondary>
+          {close => <TrackForm album={album} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
+        </Dialog>
+      </div>}
     </div>
+    {editable && <SongFetchStatus fetch={fetch} />}
     <InlineError>{error}</InlineError>
     {error && <button type="button" className="ll-button-secondary" onClick={reload}>Retry tracklist</button>}
     {editable && tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}

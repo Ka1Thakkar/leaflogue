@@ -1,6 +1,6 @@
 import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSource, WorkReference, WorkSource, WorkSourceRepository } from "@leaflogue/contracts";
 import type {
-  AddEpisodes,
+  AddEpisodes, AddTracks, TracksAdded, SetContainedStatus, ContainedStatusChange,
   EpisodesAdded,
   AnnotationDeletionReceipt,
   Book,
@@ -101,7 +101,7 @@ import {
   assertUniqueImportIds,
   chooseDailyHighlightId,
   normalizeBookMetadata,
-  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, planEpisodeAdditions, resolveLocalDay,
+  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, planEpisodeAdditions, planTrackAdditions, resolveLocalDay,
   validateCompletionDate
 } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
@@ -389,6 +389,28 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       return { added: plan.add.length, kept: plan.kept };
     });
   }
+  /**
+   * Add the listed songs the album lacks in one write, each through the same
+   * create-and-link step as a typed song, so adding the release again adds
+   * nothing and a failure leaves the album as it was.
+   */
+  addTracks(input: AddTracks): TracksAdded {
+    if (!Array.isArray(input.tracks)) throw new Error("Track listing is invalid");
+    return writeTransaction(this.#database, () => {
+      const album = this.#works.getWork(input.albumId);
+      if (!album || album.medium !== "album" || album.archived) throw new Error("Album changed elsewhere or no longer exists");
+      const existing = this.#database.prepare(
+        `SELECT link.disc, link.position, song.title FROM work_links AS link
+         JOIN books AS song ON song.id = link.to_work_id AND song.deleted_at IS NULL
+         WHERE link.from_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL`,
+      ).all(input.albumId) as unknown as { disc: number | null; position: number | null; title: string }[];
+      const plan = planTrackAdditions(existing.map((row) => ({
+        title: row.title, ...(row.disc === null ? {} : { disc: row.disc }), ...(row.position === null ? {} : { position: row.position }),
+      })), input.tracks, { authors: album.authors, ...(album.coverUrl ? { coverUrl: album.coverUrl } : {}) });
+      for (const { disc, position, work } of plan.add) this.createContainedWork({ parentId: input.albumId, work, disc, position });
+      return { added: plan.add.length, kept: plan.kept };
+    });
+  }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
   listContainedWorks(id: WorkId): ContainedWork[] { return this.#workLinks.listContainedWorks(id); }
   updateWorkLink(input: UpdateWorkLink): WorkLink { return this.#workLinks.updateWorkLink(input); }
@@ -496,6 +518,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   setWorkReadingStatus(input: SetBookReadingStatus): WorkReadingStatusChange {
     return this.#works.setWorkReadingStatus(input);
   }
+  setContainedStatus(input: SetContainedStatus): ContainedStatusChange { return this.#works.setContainedStatus(input); }
 
   setBookCompletionDate(input: SetBookCompletionDate): Book {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {

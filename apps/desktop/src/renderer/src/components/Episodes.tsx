@@ -131,12 +131,36 @@ export function Episodes({ show, onShowChanged, readOnly = false }: { readonly s
     }
   }
 
+  async function watchAll(seen: boolean) {
+    if (!window.leaflogue.works.setContainedStatus) return;
+    setPending(show.id);
+    setError("");
+    try {
+      const change = await window.leaflogue.works.setContainedStatus!({ parentId: show.id, status: seen ? "finished" : "unread" });
+      onShowChanged?.(change.parent);
+      reload();
+    } catch {
+      setError("The episodes couldn't all be marked. Reload and try again.");
+    } finally {
+      setPending(undefined);
+    }
+  }
+  const allWatched = Boolean(shown?.length) && shown!.every(({ work }) => watched(work));
+  const someWatched = !allWatched && Boolean(shown?.some(({ work }) => watched(work)));
+
   if (readOnly && !failed && shown?.length === 0) return null;
   return (
     <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-episodes-heading">
       <div className={sheet.panelHead}>
         <h2 id="work-episodes-heading" className="ui-label">Episodes</h2>
         {shown && shown.length > 0 && <span className="ui-sub" data-episodes-watched="">{episodesWatched(shown)}</span>}
+        {!readOnly && window.leaflogue.works.setContainedStatus && shown && shown.length > 1 && (
+          <label className={sheet.watchAll}>
+            <input type="checkbox" checked={allWatched} ref={(box) => { if (box) box.indeterminate = someWatched; }} disabled={pending !== undefined}
+              onChange={(event) => void watchAll(event.target.checked)} />
+            All watched
+          </label>
+        )}
         <div className={sheet.panelActions}>
           {canFetch && (
             <Dialog label="Add from TVmaze" title={`Add episodes of ${show.title} from TVmaze`} icon={Download} secondary disabled={fetch?.state === "adding"}>

@@ -998,6 +998,48 @@ describe("episodes and their show", () => {
     expect(second).toMatchObject({ medium: "episode", title: "The Light of the Eyelid", releaseYear: 2005, details: { durationSeconds: 1_500 }, status: "unread" });
   });
 
+  it("marks every episode watched in one write, finishing the show, and back again without reopening it", () => {
+    using library = new LocalLibrary(":memory:");
+    const { show, episodes: [first, , third] } = showWith(library, 3);
+    watch(library, first!.id);
+    library.setBookArchived({ id: third!.id, archived: true, expectedRevision: library.getWork(third!.id)!.revision });
+    const done = library.setContainedStatus({ parentId: show.id, status: "finished" });
+    // The archived episode is left as it was; the one already watched isn't counted again.
+    expect(done).toMatchObject({ changed: 1, parent: { id: show.id, status: "finished" } });
+    expect(library.getWork(third!.id)).toMatchObject({ status: "unread" });
+    const undone = library.setContainedStatus({ parentId: show.id, status: "unread" });
+    expect(undone).toMatchObject({ changed: 2, parent: { status: "finished" } });
+    const film = library.createWork({ medium: "film", title: "Perfect Days" });
+    expect(() => library.setContainedStatus({ parentId: film.id, status: "finished" })).toThrow("Show changed");
+  });
+
+  it("marks every episode watched when the show is marked watched, and leaves them when it is moved back", () => {
+    using library = new LocalLibrary(":memory:");
+    const { show, episodes } = showWith(library, 2);
+    const done = library.setWorkReadingStatus({ id: show.id, expectedRevision: show.revision, status: "finished" });
+    expect(episodes.map(({ id }) => library.getWork(id)?.status)).toEqual(["finished", "finished"]);
+    library.setWorkReadingStatus({ id: show.id, expectedRevision: done.work.revision, status: "reading" });
+    expect(episodes.map(({ id }) => library.getWork(id)?.status)).toEqual(["finished", "finished"]);
+  });
+
+  it("adds a release's songs to an album once, with the album's artist and cover", () => {
+    using library = new LocalLibrary(":memory:");
+    const album = library.createWork({ medium: "album", title: "OK Computer", authors: ["Radiohead"], coverUrl: "https://example.test/ok.jpg" });
+    library.createContainedWork({ parentId: album.id, work: { medium: "recording", title: "Airbag", authors: ["Radiohead"] }, disc: 1, position: 1 });
+    const tracks = [
+      { disc: 1, position: 1, title: "Airbag", durationSeconds: 284 },
+      { disc: 1, position: 2, title: "Paranoid Android", durationSeconds: 383 },
+      { disc: 2, position: 1, title: "Lull" },
+    ];
+    expect(library.addTracks({ albumId: album.id, tracks })).toEqual({ added: 2, kept: 1 });
+    expect(library.addTracks({ albumId: album.id, tracks })).toEqual({ added: 0, kept: 3 });
+    const songs = library.listContainedWorks(album.id);
+    expect(songs.map(({ link, work }) => [link.disc, link.position, work.title])).toEqual([[1, 1, "Airbag"], [1, 2, "Paranoid Android"], [2, 1, "Lull"]]);
+    expect(songs[1]!.work).toMatchObject({ medium: "recording", authors: ["Radiohead"], coverUrl: "https://example.test/ok.jpg", details: { durationSeconds: 383 } });
+    const show = library.createWork({ medium: "show", title: "Mushishi" });
+    expect(() => library.addTracks({ albumId: show.id, tracks })).toThrow("Album changed");
+  });
+
   it("adds nothing to a show that is gone or archived, or to anything but a show", () => {
     using library = new LocalLibrary(":memory:");
     const film = library.createWork({ medium: "film", title: "Perfect Days" });

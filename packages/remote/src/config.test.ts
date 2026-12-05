@@ -2,8 +2,35 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CURRENT_SETUP_VERSION, loadRemoteConfig, setupCompletedVersion, summarizeRemoteConfig, writeRemoteConfig, writeSetupCompletion, loadUpdatePreferences, writeUpdatePreferences } from "./config";
+import { CURRENT_SETUP_VERSION, loadRemoteConfig, setupCompletedVersion, summarizeRemoteConfig, writeRemoteConfig, writeSetupCompletion, loadUpdatePreferences, writeUpdatePreferences, loadSubtitleRuntime, loadSubtitleSettings, writeSubtitleSettings } from "./config";
 import { summarizeAiConfig } from "./ai-config";
+
+describe("OpenSubtitles settings", () => {
+  it("keeps the reader's key write-only beside other settings, prefers it to the environment, and removes it on request", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-subtitles-"));
+    const path = join(directory, "config.json");
+    const options = { defaultConfigPath: path, platform: "linux" as const };
+    try {
+      writeUpdatePreferences(path, { automaticCheck: true }, "linux");
+      expect(loadSubtitleSettings({ ...options, environment: {} })).toEqual({ key: "missing", language: "en" });
+      expect(() => loadSubtitleRuntime({ ...options, environment: {} })).toThrow("Add your OpenSubtitles API key");
+      expect(loadSubtitleRuntime({ ...options, environment: { OPENSUBTITLES_API_KEY: "from-env" } })).toEqual({ apiKey: "from-env", language: "en" });
+      expect(writeSubtitleSettings(path, { apiKey: " saved-key ", language: "fr" }, {}, "linux")).toEqual({ key: "saved", language: "fr" });
+      expect(JSON.stringify(loadSubtitleSettings({ ...options, environment: {} }))).not.toContain("saved-key");
+      expect(loadSubtitleRuntime({ ...options, environment: { OPENSUBTITLES_API_KEY: "from-env" } })).toEqual({ apiKey: "saved-key", language: "fr" });
+      // Leaving the key out keeps it; other settings survive.
+      writeSubtitleSettings(path, { language: "de" }, {}, "linux");
+      expect(loadSubtitleRuntime({ ...options, environment: {} })).toEqual({ apiKey: "saved-key", language: "de" });
+      expect(loadUpdatePreferences({ ...options, environment: {} })).toEqual({ automaticCheck: true });
+      expect(writeSubtitleSettings(path, { clearApiKey: true, language: "de" }, {}, "linux")).toEqual({ key: "missing", language: "de" });
+      expect(() => writeSubtitleSettings(path, { language: "english" }, {}, "linux")).toThrow("two-letter");
+      expect(() => writeSubtitleSettings(path, { apiKey: "has space", language: "en" }, {}, "linux")).toThrow("invalid");
+      expect(statMode(path)).toBe(0o600);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("desktop remote configuration", () => {
   it("saves a Convex sync key write-only, keeps it only for the same deployment, and prefers the environment", () => {

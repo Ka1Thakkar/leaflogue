@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type ComponentType } from "react";
-import type { HighlightId, QuoteLocation, TextSourceKind, Work, WorkId, WorkReference, WorkSource, WorkSourceView } from "@leaflogue/contracts";
+import { UNKEPT_SOURCE_REVISION, type CatalogSubtitleListing, type HighlightId, type QuoteLocation, type TextSourceKind, type Work, type WorkId, type WorkReference, type WorkSource, type WorkSourceView } from "@leaflogue/contracts";
 import { describeQuoteLocation, findSourceCue, formatTimestamp, getWorkAdapter, quoteFromCues, textSourceKind } from "@leaflogue/domain";
 import { ipcErrorMessage } from "../ipc-error";
 import { useConfirm } from "./Confirm";
 import { TrackList, useAlbumTracks } from "./AlbumTracks";
 import { EpisodeList, useEpisodes } from "./Episodes";
-import { Plus, Trash2, Upload, X } from "./icons";
+import { Download, Plus, Trash2, Upload, X } from "./icons";
+import { keepOnlineSources } from "./online-sources";
 import { HighlightForm } from "./PassageForms";
 import { Dialog, Empty, InlineError, Loading } from "./shared";
 import knowledge from "./knowledge.module.css";
 import styles from "./source-panel.module.css";
+import sheet from "./work.module.css";
 
 /**
  * The side panel's first tab for a work that isn't a book: a song's lyrics,
@@ -93,11 +95,20 @@ function TextSourceView({ work, target, active }: ViewProps) {
     setSelected(undefined);
     if (!sources) return;
     sources.get(work.id).then(
-      (next) => { if (current) setSource(next ?? null); },
+      async (next) => {
+        // Lyrics the reader chose not to keep are fetched again each time the tab opens.
+        const catalog = window.leaflogue.catalog;
+        if (!next && catalog?.findLyrics && work.medium === "recording" && !work.archived && !keepOnlineSources()) {
+          const fetched = await catalog.findLyrics({ workId: work.id, expectedRevision: null, keep: false }).catch(() => undefined);
+          if (current) setSource(fetched ?? null);
+          return;
+        }
+        if (current) setSource(next ?? null);
+      },
       () => { if (current) { setSource(null); setError(`The ${copy.noun} couldn't be read just now.`); } },
     );
     return () => { current = false; };
-  }, [work.id, sources, copy.noun]);
+  }, [work.id, work.medium, work.archived, sources, copy.noun]);
 
   // A quote opened in context: find its line once the source is here and the tab is showing.
   useEffect(() => {
@@ -131,8 +142,29 @@ function TextSourceView({ work, target, active }: ViewProps) {
       setPending(false);
     }
   }
-  const revision = source?.revision ?? null;
+  // Text fetched but not kept has nothing stored to replace or remove.
+  const kept = source !== null && source.revision !== UNKEPT_SOURCE_REVISION;
+  const revision = kept ? source.revision : null;
   const importFile = () => run(() => sources.importFile(work.id, revision), `That file couldn't be read as ${copy.noun}.`);
+  const catalog = window.leaflogue.catalog;
+  const findLyrics = work.medium === "recording" && catalog?.findLyrics
+    ? () => run(async () => {
+      const found = await catalog.findLyrics!({ workId: work.id, expectedRevision: revision, keep: keepOnlineSources() });
+      if (!found) throw new Error("LRCLIB has no lyrics for this song. Check its title and artist, or import or paste them.");
+      return found;
+    }, "Lyrics couldn't be found online just now. Try again shortly.")
+    : undefined;
+  const subtitles = (work.medium === "film" || work.medium === "episode") && catalog?.findSubtitles && catalog.saveSubtitles && (
+    <Dialog label={source ? "Find other subtitles" : "Find subtitles"} title={`Find subtitles for ${work.title}`} secondary icon={Download}>
+      {(close) => <SubtitlePicker work={work} onClose={close} onChoose={(fileId) => run(
+        () => catalog.saveSubtitles!({ workId: work.id, fileId, expectedRevision: revision, keep: keepOnlineSources() }),
+        "Those subtitles couldn't be downloaded. Try another, or try again shortly.",
+      )} />}
+    </Dialog>
+  );
+  const online = findLyrics
+    ? <button type="button" className={source ? "ll-button-secondary" : "ll-button"} disabled={pending} onClick={() => void findLyrics()}><Download size={16} aria-hidden="true" />{pending ? "Looking…" : source ? "Find again online" : "Find online"}</button>
+    : subtitles;
   const remove = async () => {
     if (!source || !await confirm({ title: `Remove the ${copy.noun}?`, message: "Your quotes stay. You can import or paste it again any time.", confirmLabel: "Remove", destructive: true })) return;
     await run(async () => { await sources.remove({ workId: work.id, expectedRevision: source.revision }); return null; }, `The ${copy.noun} couldn't be removed. Reopen it and try again.`);
@@ -149,7 +181,8 @@ function TextSourceView({ work, target, active }: ViewProps) {
       <Empty title={copy.empty}>
         <p className="ll-muted">{editable ? copy.hint : `Restore this ${getWorkAdapter(work.medium).label.toLowerCase()} to add its ${copy.noun}.`}</p>
         {editable && <div className={styles.actions}>
-          <button type="button" className="ll-button" disabled={pending} onClick={() => void importFile()}><Upload size={16} aria-hidden="true" />{pending ? "Reading…" : "Import file"}</button>
+          {online}
+          <button type="button" className={online ? "ll-button-secondary" : "ll-button"} disabled={pending} onClick={() => void importFile()}><Upload size={16} aria-hidden="true" />{pending && !online ? "Reading…" : "Import file"}</button>
           {paste}
         </div>}
       </Empty>
@@ -173,11 +206,12 @@ function TextSourceView({ work, target, active }: ViewProps) {
 
   return <div className={styles.text}>
     <div className={styles.toolbar}>
-      <small className="ll-muted" data-source-name>{[source.name, source.timed ? "Timed" : "Untimed"].filter(Boolean).join(" · ")}</small>
+      <small className="ll-muted" data-source-name>{[source.name, source.timed ? "Timed" : "Untimed", kept ? undefined : "Not kept on this computer"].filter(Boolean).join(" · ")}</small>
       {editable && <>
+        {online}
         <button type="button" className="ll-button-secondary" disabled={pending} onClick={() => void importFile()}><Upload size={16} aria-hidden="true" />Replace from file</button>
         {paste}
-        <button type="button" className="ll-icon-button" aria-label={`Remove ${copy.noun}`} title={`Remove ${copy.noun}`} disabled={pending} onClick={() => void remove()}><Trash2 size={16} aria-hidden="true" /></button>
+        {kept && <button type="button" className="ll-icon-button" aria-label={`Remove ${copy.noun}`} title={`Remove ${copy.noun}`} disabled={pending} onClick={() => void remove()}><Trash2 size={16} aria-hidden="true" /></button>}
       </>}
     </div>
     <InlineError>{error}</InlineError>
@@ -202,6 +236,43 @@ function TextSourceView({ work, target, active }: ViewProps) {
     </div>}
     {confirmDialog}
   </div>;
+}
+
+/** Subtitles OpenSubtitles has for a film or episode, most downloaded first, to choose one from. */
+function SubtitlePicker({ work, onClose, onChoose }: { readonly work: Work; readonly onClose: () => void; readonly onChoose: (fileId: number) => Promise<void> }) {
+  const [listings, setListings] = useState<readonly CatalogSubtitleListing[]>();
+  const [chosen, setChosen] = useState<number>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    window.leaflogue.catalog!.findSubtitles!(work.id).then(
+      (found) => { if (active) { setListings(found); setChosen(found[0]?.fileId); } },
+      (failed: unknown) => { if (active) { setListings([]); setError(ipcErrorMessage(failed, "OpenSubtitles is unavailable right now. Try again shortly.")); } },
+    );
+    return () => { active = false; };
+  }, [work.id]);
+  return <form className={knowledge.form} aria-label="Choose subtitles" onSubmit={(event) => {
+    event.preventDefault();
+    if (chosen === undefined) return;
+    void onChoose(chosen);
+    onClose();
+  }}>
+    <p className="ll-muted">Leaflogue sends this {work.medium === "episode" ? "episode's show, season and number" : "film's title and year"} to OpenSubtitles with your API key. Your library and notes are not sent. Each download counts toward your key&apos;s daily limit.</p>
+    {listings === undefined && <Loading>Looking on OpenSubtitles…</Loading>}
+    {listings && listings.length > 0 && <fieldset className={sheet.matches}>
+      <legend className="ll-label">Which subtitles?</legend>
+      {listings.map((listing) => <label key={listing.fileId}>
+        <input type="radio" name="subtitles" checked={chosen === listing.fileId} onChange={() => setChosen(listing.fileId)} />
+        <span><b>{listing.release}</b><small>{[listing.language.toUpperCase(), `${listing.downloads.toLocaleString()} downloads`, listing.hearingImpaired ? "Hearing impaired" : undefined].filter(Boolean).join(" · ")}</small></span>
+      </label>)}
+    </fieldset>}
+    {listings?.length === 0 && !error && <p className="ll-muted">OpenSubtitles has no subtitles for this in your language. Import a file instead.</p>}
+    <InlineError>{error}</InlineError>
+    <div className={knowledge.actions}>
+      <button className="ll-button" disabled={chosen === undefined}>Use these subtitles</button>
+      <button type="button" className="ll-button-secondary" onClick={onClose}>Cancel</button>
+    </div>
+  </form>;
 }
 
 function PasteSource({ noun, onClose, onPaste }: { readonly noun: string; readonly onClose: () => void; readonly onPaste: (text: string) => Promise<void> }) {

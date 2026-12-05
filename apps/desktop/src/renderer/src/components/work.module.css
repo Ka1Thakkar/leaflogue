@@ -147,3 +147,5 @@
 .containedEntry { display: grid; gap: 4px; }
 .containedPlace { justify-self: start; color: var(--ui-dim); font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.04em; text-decoration: none; }
 .containedPlace:hover, .containedPlace:focus-visible { color: var(--ui-text); text-decoration: underline; }
+.watchAll { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-dim); font-size: var(--text-sm); cursor: pointer; }
+.watchAll input { accent-color: var(--ui-text); }

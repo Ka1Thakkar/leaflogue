@@ -144,6 +144,76 @@ export interface CatalogShowListing {
   readonly network?: string;
 }
 
+/** An album release on MusicBrainz, offered for the reader to confirm before its songs are added. */
+export interface CatalogAlbumListing {
+  /** MusicBrainz's release ID, a UUID. */
+  readonly releaseId: string;
+  readonly title: string;
+  readonly artist?: string;
+  readonly year?: number;
+  readonly trackCount?: number;
+  /** Where and how it was released ("GB · CD"), to tell editions apart. */
+  readonly edition?: string;
+}
+
+/** Add an album's songs from a MusicBrainz release the reader confirmed. */
+export interface AddCatalogTracks {
+  readonly albumId: WorkId;
+  readonly releaseId: string;
+}
+
+/** Find a song's lyrics on LRCLIB and keep the best match as its lyrics. */
+export interface FindCatalogLyrics {
+  readonly workId: WorkId;
+  /** The lyrics' revision being replaced, or null when the song has none yet. */
+  readonly expectedRevision: number | null;
+  /** False shows what was found without writing it to the library; see `UNKEPT_SOURCE_REVISION`. */
+  readonly keep: boolean;
+}
+
+/**
+ * The revision of lyrics or subtitles fetched to read but not kept, because
+ * the reader chose not to keep online text on this computer. Nothing is
+ * stored, so there is nothing to replace or remove.
+ */
+export const UNKEPT_SOURCE_REVISION = 0;
+
+/** Subtitles on OpenSubtitles for one film or episode, offered for the reader to choose. */
+export interface CatalogSubtitleListing {
+  readonly fileId: number;
+  /** The release the subtitles were timed against, such as a Blu-ray rip's name. */
+  readonly release: string;
+  readonly language: string;
+  readonly downloads: number;
+  readonly hearingImpaired: boolean;
+}
+
+/** Download one listed subtitle file and keep it as the work's transcript. */
+export interface SaveCatalogSubtitles {
+  readonly workId: WorkId;
+  readonly fileId: number;
+  readonly expectedRevision: number | null;
+  /** False shows the subtitles without writing them to the library. */
+  readonly keep: boolean;
+}
+
+/**
+ * The reader's own OpenSubtitles key and language. The key never leaves this
+ * device except to OpenSubtitles, and is never shown again once saved.
+ */
+export interface SubtitleSettings {
+  /** Whether a key is saved here, read from OPENSUBTITLES_API_KEY, or missing. */
+  readonly key: "saved" | "environment" | "missing";
+  /** Two-letter language code subtitles are searched in. */
+  readonly language: string;
+}
+
+export interface SubtitleSettingsInput {
+  readonly apiKey?: string;
+  readonly clearApiKey?: boolean;
+  readonly language: string;
+}
+
 /** Add a show's episodes listed on TVmaze; the show must be one the reader chose or confirmed. */
 export interface AddCatalogEpisodes {
   readonly showId: WorkId;
@@ -1357,7 +1427,7 @@ import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkS
 import type { ImportProvider } from "./import-providers";
 import type { ShortcutOverrides } from "./shortcuts";
 import type {
-  ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, EpisodesAdded, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
+  ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, EpisodesAdded, TracksAdded, SetContainedStatus, ContainedStatusChange, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
   WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange,
 } from "./works";
 
@@ -2408,6 +2478,7 @@ export const WORKS_CONTENTS_CHANNEL = "works:contents";
 export const WORKS_CREATE_CHANNEL = "works:create";
 export const WORKS_UPDATE_METADATA_CHANNEL = "works:update-metadata";
 export const WORKS_SET_STATUS_CHANNEL = "works:set-status";
+export const WORKS_SET_CONTAINED_STATUS_CHANNEL = "works:set-contained-status";
 export const WORKS_PIN_QUOTE_CHANNEL = "works:pin-quote";
 export const WORKS_PREVIEW_MEDIUM_CHANNEL = "works:preview-medium";
 export const WORKS_CHANGE_MEDIUM_CHANNEL = "works:change-medium";
@@ -2477,6 +2548,13 @@ export const CATALOG_SEARCH_CHANNEL = "catalog:search";
 export const CATALOG_SEARCH_WORKS_CHANNEL = "catalog:search-works";
 export const CATALOG_FIND_SHOWS_CHANNEL = "catalog:find-shows";
 export const CATALOG_ADD_EPISODES_CHANNEL = "catalog:add-episodes";
+export const CATALOG_FIND_ALBUMS_CHANNEL = "catalog:find-albums";
+export const CATALOG_ADD_TRACKS_CHANNEL = "catalog:add-tracks";
+export const CATALOG_FIND_LYRICS_CHANNEL = "catalog:find-lyrics";
+export const CATALOG_FIND_SUBTITLES_CHANNEL = "catalog:find-subtitles";
+export const CATALOG_SAVE_SUBTITLES_CHANNEL = "catalog:save-subtitles";
+export const SUBTITLES_DESCRIBE_CHANNEL = "subtitles:describe";
+export const SUBTITLES_SAVE_SETTINGS_CHANNEL = "subtitles:save-settings";
 
 export const CALIBRE_DESCRIBE_CHANNEL = "calibre:describe";
 export const CALIBRE_CHOOSE_CHANNEL = "calibre:choose";
@@ -2547,6 +2625,21 @@ export interface LeaflogueBridge {
     findShows?(query: string, year?: number): Promise<readonly CatalogShowListing[]>;
     /** Add the episodes TVmaze lists for a show that the show does not have yet. Desktop only. */
     addEpisodes?(input: AddCatalogEpisodes): Promise<EpisodesAdded>;
+    /** Find an album's releases on MusicBrainz by title (and artist), for the reader to confirm. Desktop only. */
+    findAlbums?(title: string, artist?: string): Promise<readonly CatalogAlbumListing[]>;
+    /** Add the songs a MusicBrainz release lists that the album does not have yet. Desktop only. */
+    addTracks?(input: AddCatalogTracks): Promise<TracksAdded>;
+    /** Find a song's lyrics on LRCLIB, kept when asked; undefined when LRCLIB has none. Desktop only. */
+    findLyrics?(input: FindCatalogLyrics): Promise<WorkSource | undefined>;
+    /** Subtitles on OpenSubtitles for a film or episode, with the reader's own key. Desktop only. */
+    findSubtitles?(workId: WorkId): Promise<readonly CatalogSubtitleListing[]>;
+    /** Download chosen subtitles to read, and keep them as the work's transcript when asked. Desktop only. */
+    saveSubtitles?(input: SaveCatalogSubtitles): Promise<WorkSource>;
+  };
+  /** The reader's own OpenSubtitles key. Desktop only. */
+  readonly subtitles?: {
+    describe(): Promise<SubtitleSettings>;
+    save(input: SubtitleSettingsInput): Promise<SubtitleSettings>;
   };
   /** Desktop-only, local book files. Never automatically uploaded with library sync. */
   readonly reader?: {
@@ -2722,6 +2815,8 @@ export interface LeaflogueBridge {
     create(input: NewWork): Promise<Work>;
     updateMetadata(input: UpdateWorkMetadata): Promise<Work>;
     setStatus(input: SetBookReadingStatus): Promise<WorkReadingStatusChange>;
+    /** Mark every episode of a show watched or not watched at once. Desktop only. */
+    setContainedStatus?(input: SetContainedStatus): Promise<ContainedStatusChange>;
     /** Keep one of the work's quotes at the top of its page, or clear it with null. */
     pinQuote(input: PinQuote): Promise<Work>;
     /** What changing the medium would drop, with the token that confirms it. */
@@ -2791,7 +2886,10 @@ type BridgeChannelTable = {
  * declared once. Event subscriptions (`on…`) are not requests and are not here.
  */
 export const BRIDGE_CHANNELS = {
-  catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL, findShows: CATALOG_FIND_SHOWS_CHANNEL, addEpisodes: CATALOG_ADD_EPISODES_CHANNEL },
+  catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL, findShows: CATALOG_FIND_SHOWS_CHANNEL, addEpisodes: CATALOG_ADD_EPISODES_CHANNEL,
+    findAlbums: CATALOG_FIND_ALBUMS_CHANNEL, addTracks: CATALOG_ADD_TRACKS_CHANNEL, findLyrics: CATALOG_FIND_LYRICS_CHANNEL,
+    findSubtitles: CATALOG_FIND_SUBTITLES_CHANNEL, saveSubtitles: CATALOG_SAVE_SUBTITLES_CHANNEL },
+  subtitles: { describe: SUBTITLES_DESCRIBE_CHANNEL, save: SUBTITLES_SAVE_SETTINGS_CHANNEL },
   calibre: { describe: CALIBRE_DESCRIBE_CHANNEL, choose: CALIBRE_CHOOSE_CHANNEL, search: CALIBRE_SEARCH_CHANNEL, link: CALIBRE_LINK_CHANNEL },
   articles: { preview: ARTICLE_PREVIEW_CHANNEL, save: ARTICLE_SAVE_CHANNEL, cancel: ARTICLE_CANCEL_CHANNEL },
   reader: {
@@ -2846,7 +2944,7 @@ export const BRIDGE_CHANNELS = {
   remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
   works: {
     list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
-    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, pinQuote: WORKS_PIN_QUOTE_CHANNEL,
+    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, setContainedStatus: WORKS_SET_CONTAINED_STATUS_CHANNEL, pinQuote: WORKS_PIN_QUOTE_CHANNEL,
     previewMediumChange: WORKS_PREVIEW_MEDIUM_CHANNEL, changeMedium: WORKS_CHANGE_MEDIUM_CHANNEL,
     listLinks: WORKS_LIST_LINKS_CHANNEL, listContained: WORKS_LIST_CONTAINED_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, createContained: WORKS_CREATE_CONTAINED_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
     getDailyMedia: WORKS_DAILY_MEDIA_CHANNEL, setDailyMedia: WORKS_SET_DAILY_MEDIA_CHANNEL,

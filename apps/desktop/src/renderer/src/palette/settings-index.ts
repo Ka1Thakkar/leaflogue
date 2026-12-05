@@ -10,6 +10,7 @@ import { createChannel } from "./intents";
 export const SETTINGS_SECTIONS = [
   { id: "settings-appearance", label: "Appearance" },
   { id: "settings-shortcuts", label: "Keyboard shortcuts", host: "desktop" },
+  { id: "settings-library", label: "Library" },
   { id: "settings-sync", label: "Sync", host: "desktop" },
   { id: "settings-account", label: "Account", host: "web" },
   { id: "settings-mcp", label: "Agent access", host: "desktop" },
@@ -38,6 +39,10 @@ export const SETTINGS = [
   { id: "theme-import", label: "Import a theme", section: "settings-appearance", keywords: "theme file share", host: "desktop" },
   { id: "theme-export", label: "Export the theme in use", section: "settings-appearance", keywords: "theme file share", host: "desktop" },
   { id: "shortcuts", label: "Keyboard shortcuts", section: "settings-shortcuts", keywords: "keys keyboard hotkeys bindings change record reset", host: "desktop" },
+  { id: "library-contained", label: "Episodes and songs in the library", section: "settings-library", keywords: "episodes songs tracks album show anime separate own entries group shelf" },
+  { id: "online-keep", label: "Keep lyrics and subtitles found online", section: "settings-library", keywords: "lyrics subtitles transcript lrclib opensubtitles save store offline", host: "desktop" },
+  { id: "subtitles-key", label: "OpenSubtitles API key", section: "settings-library", keywords: "subtitles transcript key secret opensubtitles", host: "desktop" },
+  { id: "subtitles-language", label: "Subtitle language", section: "settings-library", keywords: "subtitles transcript language opensubtitles", host: "desktop" },
   { id: "sync-provider", label: "Sync database", section: "settings-sync", keywords: "remote library provider postgres postgresql convex server", host: "desktop" },
   { id: "sync-url", label: "Sync connection URL", section: "settings-sync", keywords: "remote server address deployment database url", host: "desktop" },
   { id: "sync-key", label: "Convex sync key", section: "settings-sync", keywords: "secret password LEAFLOGUE_SYNC_KEY", conditional: true, host: "desktop" },

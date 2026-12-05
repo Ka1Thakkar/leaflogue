@@ -195,3 +195,13 @@
 .syncProgress { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-bg); }
 .syncProgress p { margin: 0; font-variant-numeric: tabular-nums; }
 .syncProgress progress { width: 100%; height: 5px; accent-color: var(--ui-accent); }
+
+/* Library: how episodes and songs are listed, and what online lookups keep and use. */
+.library { display: grid; gap: 0.75rem; min-width: 0; padding-bottom: 1.25rem; }
+.library > :not(:global(.ui-panel-head)) { margin-inline: 1.25rem; }
+.library :global(.ll-label) { display: grid; gap: 0.35rem; max-width: 24rem; }
+.library h3 { margin-top: 1rem; }
+.subtitleForm { display: grid; gap: 0.75rem; min-width: 0; }
+.subtitleFields { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: 0.75rem; max-width: 32rem; }
+.subtitleFields :global(.ll-label) { max-width: none; }
+.library .buttons { margin-top: 0; }

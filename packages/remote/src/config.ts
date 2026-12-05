@@ -1,7 +1,7 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import type { AppearanceConfiguration, AppearanceSettingsInput, CustomWidget, DashboardId, DashboardLayouts, DashboardPlacement, ThemeDefinition, WidgetImportReceipt } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, AppearanceSettingsInput, CustomWidget, DashboardId, DashboardLayouts, DashboardPlacement, SubtitleSettings, SubtitleSettingsInput, ThemeDefinition, WidgetImportReceipt } from "@leaflogue/contracts";
 import { DASHBOARD_IDS, isCustomWidgetSlot, readShortcutOverrides, validateShortcutOverrides, WIDGET_LIMITS, type ShortcutOverrides } from "@leaflogue/contracts";
 import { CUSTOM_WIDGET_ID, customWidgetFile, customWidgetIdFor, parseCustomWidget, parseCustomWidgetFile, parseCustomWidgets, parseDashboardLayout, sameRecipe } from "@leaflogue/domain";
 import { appearanceConfiguration, applyThemeOverrides, BUILT_IN_THEMES, parseThemeManifest, parseThemeOverrides, validateAppearanceSettings, type ThemeManifest, type ThemeOverrides } from "@leaflogue/appearance";
@@ -82,6 +82,48 @@ export function writeUpdatePreferences(path: string, input: UpdatePreferences, p
   const document = readConfigDocument(path, platform) ?? {};
   writeConfigDocument(path, { ...document, version: 1, updates: { automaticCheck: input.automaticCheck } });
   return { automaticCheck: input.automaticCheck };
+}
+
+/** Where the reader's own OpenSubtitles key may also come from, for a key kept outside config.json. */
+export const OPENSUBTITLES_KEY_VARIABLE = "OPENSUBTITLES_API_KEY";
+const SUBTITLE_LANGUAGE = /^[a-z]{2}(-[a-z]{2})?$/u;
+
+function subtitleSection(path: string, platform: NodeJS.Platform) {
+  const section = readConfigDocument(path, platform)?.subtitles;
+  const apiKey = typeof section?.apiKey === "string" && section.apiKey.trim() ? section.apiKey.trim() : undefined;
+  const language = typeof section?.language === "string" && SUBTITLE_LANGUAGE.test(section.language) ? section.language : "en";
+  return { apiKey, language };
+}
+
+/** Whether subtitles can be looked up, and in which language. The key itself is never returned. */
+export function loadSubtitleSettings(options: { readonly defaultConfigPath: string; readonly environment?: NodeJS.ProcessEnv; readonly platform?: NodeJS.Platform }): SubtitleSettings {
+  const environment = options.environment ?? process.env;
+  const { apiKey, language } = subtitleSection(environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath, options.platform ?? process.platform);
+  return { key: apiKey ? "saved" : environment[OPENSUBTITLES_KEY_VARIABLE]?.trim() ? "environment" : "missing", language };
+}
+
+/** The key and language to search with; a key saved here wins over the environment's. */
+export function loadSubtitleRuntime(options: { readonly defaultConfigPath: string; readonly environment?: NodeJS.ProcessEnv; readonly platform?: NodeJS.Platform }): { readonly apiKey: string; readonly language: string } {
+  const environment = options.environment ?? process.env;
+  const { apiKey, language } = subtitleSection(environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath, options.platform ?? process.platform);
+  const key = apiKey ?? environment[OPENSUBTITLES_KEY_VARIABLE]?.trim();
+  if (!key) throw new Error("Add your OpenSubtitles API key in Settings to look up subtitles.");
+  return { apiKey: key, language };
+}
+
+/** Replace only the `subtitles` section. A key left out stays as it was; `clearApiKey` removes it. */
+export function writeSubtitleSettings(path: string, input: SubtitleSettingsInput, environment: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): SubtitleSettings {
+  if (typeof input !== "object" || input === null || Object.keys(input).some((key) => !["apiKey", "clearApiKey", "language"].includes(key))) throw new Error("Subtitle settings are invalid");
+  if (typeof input.language !== "string" || !SUBTITLE_LANGUAGE.test(input.language)) throw new Error("Choose a two-letter language code, such as en");
+  const apiKey = input.apiKey?.trim();
+  if (input.apiKey !== undefined && (typeof input.apiKey !== "string" || !apiKey || apiKey.length > 200 || /\s/u.test(apiKey))) throw new Error("That OpenSubtitles API key is invalid");
+  if (input.clearApiKey !== undefined && typeof input.clearApiKey !== "boolean") throw new Error("Subtitle settings are invalid");
+  if (apiKey && input.clearApiKey) throw new Error("Choose either a new key or removing the saved one");
+  const document = readConfigDocument(path, platform) ?? {};
+  const previous = subtitleSection(path, platform).apiKey;
+  const kept = input.clearApiKey ? undefined : apiKey ?? previous;
+  writeConfigDocument(path, { ...document, version: 1, subtitles: { language: input.language, ...(kept ? { apiKey: kept } : {}) } });
+  return { key: kept ? "saved" : environment[OPENSUBTITLES_KEY_VARIABLE]?.trim() ? "environment" : "missing", language: input.language };
 }
 
 /**

@@ -16,6 +16,7 @@ import { AddToLibrary } from "./AddToLibrary";
 import { DailyQuote } from "./DailyQuote";
 import { listAllWorks } from "./works-list";
 import { listAllWorkLinks } from "./work-links";
+import { useContainedDisplay } from "./library-display";
 import { orderShelf, shelfPlacements, type ShelfPlacement, type ShelfSort } from "./shelf-order";
 import { CollectionManager, TagManager } from "./Organization";
 
@@ -61,6 +62,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<ShelfSort>("grouped");
   const [placements, setPlacements] = useState<ReadonlyMap<BookId, ShelfPlacement>>(new Map());
+  const display = useContainedDisplay();
   const [collection, setCollection] = useState<CollectionId | "">(initialCollectionId ?? "");
   const [tag, setTag] = useState<TagId | "">(initialTagId ?? "");
   const [error, setError] = useState("");
@@ -95,14 +97,18 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           window.leaflogue.organization.listCollections(),
           window.leaflogue.organization.listTags(),
         ]);
-        // Episodes live on their show's page; the shelf holds the show.
-        const shelved = result.filter((book) => book.archived === (shelf === "archived") && book.medium !== "episode");
+        // Episodes and songs on an album live on their show's or album's page, unless the reader lists them too.
+        const separate = display === "separate";
+        const listed = result.filter((book) => book.archived === (shelf === "archived") && (separate || book.medium !== "episode"));
+        // Songs (and listed episodes) group under their album or show. Only those are asked; a failure just leaves them ungrouped.
+        const links = await Promise.all(listed.filter(({ medium }) => medium === "album" || (separate && medium === "show")).map(({ id }) => listAllWorkLinks(id)))
+          .then((pages) => pages.flat(), () => []);
+        const placed = shelfPlacements(listed, links);
+        const shelved = separate ? listed : listed.filter((work) => !(work.medium === "recording" && placed.has(work.id)));
         const entries = await Promise.all(shelved.map(async (book) => [book.id, await window.leaflogue.organization.getBook(book.id)] as const));
         if (!active) return;
         setBooks(shelved);
-        // Songs group under their album. Only albums are asked, and a failure just leaves songs ungrouped.
-        void Promise.all(shelved.filter(({ medium }) => medium === "album").map(({ id }) => listAllWorkLinks(id)))
-          .then((links) => { if (active) setPlacements(shelfPlacements(shelved, links.flat())); }, () => undefined);
+        setPlacements(placed);
         setCollections(nextCollections);
         setTags(nextTags);
         setCollection((current) => current && !nextCollections.some(({ id }) => id === current) ? "" : current);
@@ -116,7 +122,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       }
     })();
     return () => { active = false; };
-  }, [shelf, version]);
+  }, [shelf, version, display]);
 
   const needle = search.trim().toLocaleLowerCase();
   const [filtersOpen, setFiltersOpen] = useState(Boolean(initialCollectionId || initialTagId));

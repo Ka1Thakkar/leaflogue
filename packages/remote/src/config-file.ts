@@ -32,6 +32,10 @@ export interface ConfigFile extends Record<string, unknown> {
   readonly dashboards?: unknown;
   readonly widgets?: unknown;
   readonly shortcuts?: unknown;
+  readonly subtitles?: {
+    readonly apiKey?: unknown;
+    readonly language?: unknown;
+  };
 }
 
 /** Where the active configuration lives: the environment's override, else the default. */

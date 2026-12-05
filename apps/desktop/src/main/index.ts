@@ -4,10 +4,10 @@ import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatR
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
 import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
-import { validateAddCatalogEpisodes, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import { validateAddCatalogEpisodes, validateAddCatalogTracks, validateAlbumSearch, validateFindCatalogLyrics, validateSaveCatalogSubtitles, validateSetContainedStatus, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
   WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_CONTAINED_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
-  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_CONTAINED_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
+  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_CONTAINED_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_CONTAINED_STATUS_CHANNEL, WORKS_SET_STATUS_CHANNEL,
   WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
 } from "@leaflogue/contracts";
 import { isUuid, suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
@@ -16,7 +16,10 @@ import { ArticleCapture } from "./article-capture";
 import { chosenAiConnection, normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
-import { fetchTvmazeEpisodes, findTvmazeShows, searchCatalog, searchWorkCatalog } from "@leaflogue/catalog";
+import { downloadOpenSubtitles, fetchLrclibLyrics, fetchMusicBrainzTracks, fetchTvmazeEpisodes, findMusicBrainzReleases, findTvmazeShows, searchCatalog, searchOpenSubtitles, searchWorkCatalog } from "@leaflogue/catalog";
+import { UNKEPT_SOURCE_REVISION, type SaveWorkSource, type SubtitleSettingsInput, type WorkSource } from "@leaflogue/contracts";
+import { isTimedSource, textSourceKind } from "@leaflogue/domain";
+import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_LYRICS_CHANNEL, CATALOG_FIND_SUBTITLES_CHANNEL, CATALOG_SAVE_SUBTITLES_CHANNEL, SUBTITLES_DESCRIBE_CHANNEL, SUBTITLES_SAVE_SETTINGS_CHANNEL } from "@leaflogue/contracts";
 import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { ReaderStore } from "./reader-store";
@@ -226,7 +229,7 @@ import {
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
-import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
+import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
@@ -736,6 +739,7 @@ void app.whenReady().then(async () => {
   handle(WORKS_CREATE_CHANNEL, (input: unknown) => works().createWork(validateNewWork(input)));
   handle(WORKS_UPDATE_METADATA_CHANNEL, (input: unknown) => works().updateWorkMetadata(validateUpdateWorkMetadata(input)));
   handle(WORKS_SET_STATUS_CHANNEL, (input: unknown) => works().setWorkReadingStatus(validateSetBookReadingStatus(input)));
+  handle(WORKS_SET_CONTAINED_STATUS_CHANNEL, (input: unknown) => works().setContainedStatus(validateSetContainedStatus(input)));
   handle(WORKS_PIN_QUOTE_CHANNEL, (input: unknown) => works().pinQuote(validatePinQuote(input)));
   handle(WORKS_PREVIEW_MEDIUM_CHANNEL, (id: unknown, medium: unknown) => {
     const request = validateWorkMediumPreview(id, medium);
@@ -785,6 +789,69 @@ void app.whenReady().then(async () => {
     const request = validateSaveWorkSourceText(input);
     return works().saveWorkSource(sourceFromText(request, sourceFormats(request.workId)));
   });
+  // Online sources are asked only when the reader asks, and only about that one work.
+  /** The album or show holding `id`, with the link that places it there. */
+  const holder = (id: WorkId) => {
+    const link = works().listWorkLinks(id, { limit: 200 }).items.find((item) => item.kind === "contains" && item.toWorkId === id);
+    const parent = link ? works().getWork(link.fromWorkId) : undefined;
+    return link && parent ? { link, parent } : undefined;
+  };
+  /** Kept in the library, or only shown: built the same way, never written. */
+  const fetchedSource = (source: SaveWorkSource, keep: boolean): WorkSource => {
+    if (keep) return works().saveWorkSource(source);
+    const now = Date.now();
+    return {
+      workId: source.workId, kind: textSourceKind(works().getWork(source.workId)!.medium)!, format: source.format, ...(source.name ? { name: source.name } : {}),
+      timed: isTimedSource(source.cues), cues: source.cues, createdAt: now, updatedAt: now, revision: UNKEPT_SOURCE_REVISION,
+    };
+  };
+  const liveWork = (id: WorkId, media: readonly WorkMedium[]) => {
+    const work = works().getWork(id);
+    if (!work || work.archived || !media.includes(work.medium)) throw new Error("That work changed elsewhere or can't be looked up");
+    return work;
+  };
+  handle(CATALOG_FIND_ALBUMS_CHANNEL, (title: unknown, artist: unknown) => {
+    const search = validateAlbumSearch(title, artist);
+    return findMusicBrainzReleases(search.title, search.artist);
+  });
+  handle(CATALOG_ADD_TRACKS_CHANNEL, async (input: unknown) => {
+    const request = validateAddCatalogTracks(input);
+    liveWork(request.albumId, ["album"]);
+    const tracks = await fetchMusicBrainzTracks(request.releaseId);
+    return works().addTracks({ albumId: request.albumId, tracks });
+  });
+  handle(CATALOG_FIND_LYRICS_CHANNEL, async (input: unknown) => {
+    const request = validateFindCatalogLyrics(input);
+    const song = liveWork(request.workId, ["recording"]);
+    const album = holder(song.id)?.parent;
+    const duration = "durationSeconds" in song.details ? song.details.durationSeconds : undefined;
+    const found = await fetchLrclibLyrics({
+      title: song.title, ...(song.authors[0] ? { artist: song.authors[0] } : {}),
+      ...(album?.medium === "album" ? { album: album.title } : {}), ...(duration ? { durationSeconds: duration } : {}),
+    });
+    if (!found) return undefined;
+    return fetchedSource(sourceFromText({ workId: song.id, text: found.text, expectedRevision: request.expectedRevision, fileName: `${found.name}.${found.timed ? "lrc" : "txt"}` }, sourceFormats(song.id)), request.keep);
+  });
+  const subtitleRuntime = () => loadSubtitleRuntime({ defaultConfigPath: remoteConfigPath() });
+  handle(CATALOG_FIND_SUBTITLES_CHANNEL, (id: unknown) => {
+    const work = liveWork(validateSourceWorkId(id), ["film", "episode"]);
+    const { apiKey, language } = subtitleRuntime();
+    if (work.medium === "film") return searchOpenSubtitles(apiKey, { title: work.title, ...(work.releaseYear ? { year: work.releaseYear } : {}), language });
+    // An episode is found by its show's title and its place in the show.
+    const place = holder(work.id);
+    if (!place || place.parent.medium !== "show" || place.link.season === undefined || place.link.number === undefined) {
+      throw new Error("Subtitles are found by the show's title, season and episode number. Give this episode a number on its show's page first.");
+    }
+    return searchOpenSubtitles(apiKey, { title: place.parent.title, season: place.link.season, episode: place.link.number, language });
+  });
+  handle(CATALOG_SAVE_SUBTITLES_CHANNEL, async (input: unknown) => {
+    const request = validateSaveCatalogSubtitles(input);
+    liveWork(request.workId, ["film", "episode"]);
+    const { text, fileName } = await downloadOpenSubtitles(subtitleRuntime().apiKey, request.fileId);
+    return fetchedSource(sourceFromText({ workId: request.workId, text, expectedRevision: request.expectedRevision, fileName }, sourceFormats(request.workId)), request.keep);
+  });
+  handle(SUBTITLES_DESCRIBE_CHANNEL, () => loadSubtitleSettings({ defaultConfigPath: remoteConfigPath() }));
+  handle(SUBTITLES_SAVE_SETTINGS_CHANNEL, (input: unknown) => writeSubtitleSettings(activeConfigPath(), input as SubtitleSettingsInput));
   handle(SOURCES_REMOVE_CHANNEL, (input: unknown) => works().removeWorkSource(validateRemoveWorkSource(input)));
   handle(SOURCES_LIST_REFERENCES_CHANNEL, (id: unknown) => works().listWorkReferences(validateSourceWorkId(id)));
   handle(SOURCES_ADD_REFERENCE_CHANNEL, (input: unknown) => works().addWorkReference(validateNewWorkReference(input)));

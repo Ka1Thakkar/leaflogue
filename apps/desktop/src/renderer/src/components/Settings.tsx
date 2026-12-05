@@ -33,6 +33,7 @@ import { describeSyncProgress, describeSyncResult, describeSyncStatus, useSyncSt
 import { useConfirm } from "./Confirm";
 import { ExportLibrary } from "./Library";
 import { ShortcutSettings } from "./ShortcutSettings";
+import { LibrarySettings } from "./LibrarySettings";
 import { countOf, InlineError, Loading } from "./shared";
 import styles from "./settings.module.css";
 import { ipcErrorMessage } from "../ipc-error";
@@ -50,6 +51,7 @@ function credentialLabel(credential: AiConnectionSummary["credential"] | undefin
 const SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName>> = {
   "settings-appearance": "palette",
   "settings-shortcuts": "keyboard",
+  "settings-library": "library",
   "settings-sync": "cloud",
   "settings-account": "profile",
   "settings-mcp": "threads",
@@ -150,6 +152,7 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
           >
             <div hidden={hide("settings-appearance")}><AppearancePanel configFile={capabilities?.storagePaths.configFile} /></div>
             {desktop && <div hidden={hide("settings-shortcuts")}><ShortcutSettings /></div>}
+            <div hidden={hide("settings-library")}><LibrarySettings desktop={desktop} /></div>
             {desktop
               ? <div id="settings-sync" hidden={hide("settings-sync")}><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
               : <div hidden={hide("settings-account")}><AccountPanel /></div>}

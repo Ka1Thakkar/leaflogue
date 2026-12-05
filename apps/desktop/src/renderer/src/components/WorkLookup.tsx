@@ -3,6 +3,7 @@ import { CATALOG_WORK_MEDIA, type CatalogWork, type CatalogWorkMedium, type Work
 import { getWorkAdapter, workLabel } from "@leaflogue/domain";
 import { CatalogLookup } from "./CatalogLookup";
 import { addEpisodesFromTvmaze } from "./Episodes";
+import { addSongsForAlbum, canAddSongsOnline } from "./album-songs";
 import { WorkForm, type EditableMedium, type WorkSeed } from "./WorkForm";
 import styles from "./knowledge.module.css";
 
@@ -48,9 +49,11 @@ export function AddWorkForm({ medium, preset, onClose, onSaved, onBusyChange }: 
   const noun = workLabel({ medium, details: preset ?? {} }).toLocaleLowerCase();
   const article = /^[aeiou]/u.test(noun) ? "an" : "a";
   const [chosen, setChosen] = useState<CatalogWork>();
-  // Off until the reader ticks it: a long show can have hundreds of episodes.
-  const [withEpisodes, setWithEpisodes] = useState(false);
+  // A show's episodes and an album's songs come with it unless the reader unticks it.
+  const [withEpisodes, setWithEpisodes] = useState(true);
+  const [withSongs, setWithSongs] = useState(true);
   const tvmazeId = medium === "show" && window.leaflogue.catalog?.addEpisodes ? chosen?.tvmazeId : undefined;
+  const songsOnline = medium === "album" && chosen !== undefined && canAddSongsOnline();
 
   const name = (item: CatalogWork) => item.releaseYear ? `${item.title} (${item.releaseYear})` : item.title;
   return <>
@@ -59,7 +62,7 @@ export function AddWorkForm({ medium, preset, onClose, onSaved, onBusyChange }: 
       formLabel={`Look up ${article} ${noun}`}
       label="Search online"
       placeholder="Title"
-      privacy={`Search sends only what you type to Wikidata${medium === "show" ? ", and a chosen show's TVmaze ID to TVmaze if you add its episodes" : ""}. Your library and notes are not sent.`}
+      privacy={`Search sends only what you type to Wikidata${medium === "show" ? ", and a chosen show's TVmaze ID to TVmaze if you add its episodes" : medium === "album" ? ", and a chosen album's title and artist to MusicBrainz if you add its songs" : ""}. Your library and notes are not sent.`}
       searchLabel="Search"
       resultsLabel="Lookup results"
       failure="Search is unavailable right now. Try again, or enter the details below."
@@ -67,7 +70,7 @@ export function AddWorkForm({ medium, preset, onClose, onSaved, onBusyChange }: 
       choose="Choose one to fill in the details below, then check them."
       keyOf={(item) => item.providerId}
       chosen={chosen}
-      onChoose={(item) => { setChosen(item); setWithEpisodes(false); }}
+      onChoose={(item) => { setChosen(item); setWithEpisodes(true); setWithSongs(true); }}
       item={(item) => ({ label: `Use ${name(item)}`, body: <>
         <strong>{name(item)}</strong>
         {item.authors.length > 0 && <span>{item.authors.join(", ")}</span>}
@@ -80,11 +83,18 @@ export function AddWorkForm({ medium, preset, onClose, onSaved, onBusyChange }: 
           <span>Also add its episodes from TVmaze</span>
         </label>
       )}
+      {songsOnline && (
+        <label className={styles.checkRow}>
+          <input type="checkbox" checked={withSongs} onChange={(event) => setWithSongs(event.target.checked)} />
+          <span>Also add its songs from MusicBrainz</span>
+        </label>
+      )}
     </CatalogLookup>}
     <WorkForm key={chosen?.providerId ?? "typed"} medium={medium} {...(chosen || preset ? { seed: withPreset(chosen ? seedFromCatalog(chosen, medium) : { title: "", authors: [] }, preset) } : {})} onClose={onClose}
       onSaved={(work) => {
         // The show's page says how adding its episodes went; the show itself is already saved.
         if (withEpisodes && tvmazeId !== undefined) void addEpisodesFromTvmaze(work.id, tvmazeId);
+        if (withSongs && songsOnline) void addSongsForAlbum(work);
         onSaved(work);
       }} onBusyChange={onBusyChange} />
   </>;

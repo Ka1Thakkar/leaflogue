@@ -1,4 +1,4 @@
-import type { NewWork, PinQuote, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
+import type { ContainedStatusChange, NewWork, PinQuote, SetContainedStatus, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
 import { requireRevision, type ReadingStatus, type ReadingStatusEvent, type ReadingStatusEventId, type SetBookReadingStatus, type UpdateBookMetadata, type UpdateWorkMetadata, type WorkMetadata, type WorkReadingStatusChange } from "@leaflogue/contracts";
 import { bookAsWork, getWorkAdapter, showStatusAfterEpisode, normalizeBookMetadata, normalizeWorkDetails, normalizeWorkMetadata, type NormalizedBookMetadata } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
@@ -100,10 +100,45 @@ export class LocalWorks  {
     return writeTransaction(this.database, () => {
       const event = this.recordStatus(input.id, input.status, input.expectedRevision, now, label);
       const parent = current.medium === "episode" ? this.followShow(input.id, input.status, now) : undefined;
+      // A show marked watched has had every episode watched; marking it anything else leaves them as they are.
+      if (current.medium === "show" && input.status === "finished") this.markEpisodes(input.id, "finished", now);
       const work = this.getWork(input.id);
       if (!work) throw new Error(`${label} no longer exists`);
       return { changed: true, work, event, ...(parent ? { parent } : {}) };
     });
+  }
+
+  /**
+   * Mark every live episode of a show watched or not watched in one write,
+   * each with its own dated history entry as if clicked, then move the show
+   * once, as the last of those clicks would have.
+   */
+  setContainedStatus(input: SetContainedStatus): ContainedStatusChange {
+    if (input.status !== "finished" && input.status !== "unread") throw new Error("Episode status is invalid");
+    return writeTransaction(this.database, () => {
+      const show = this.getWork(input.parentId);
+      if (!show || show.medium !== "show" || show.archived) throw new Error("Show changed elsewhere or no longer exists");
+      const now = Date.now();
+      const marked = this.markEpisodes(input.parentId, input.status, now);
+      if (marked.length > 0) this.followShow(marked.at(-1)!, input.status, now);
+      return { changed: marked.length, parent: this.getWork(input.parentId)! };
+    });
+  }
+
+  /**
+   * Give every live episode of a show `status`, each with its own dated
+   * history entry, leaving those already there as they were. Returns the
+   * episodes changed. Call inside a write.
+   */
+  private markEpisodes(showId: WorkId, status: ReadingStatus, now: number): WorkId[] {
+    const episodes = this.database.prepare(
+      `SELECT episode.id, episode.revision FROM work_links AS link
+       JOIN books AS episode ON episode.id = link.to_work_id
+       WHERE link.from_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL
+         AND episode.medium = 'episode' AND episode.archived = 0 AND episode.deleted_at IS NULL AND episode.status <> ?`,
+    ).all(showId, status) as unknown as { id: WorkId; revision: number }[];
+    for (const episode of episodes) this.recordStatus(episode.id, status, episode.revision, now, "Episode");
+    return episodes.map(({ id }) => id);
   }
 
   /**

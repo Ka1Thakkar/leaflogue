@@ -182,6 +182,7 @@ export function importedHighlightDiffers(
 export * from "./works";
 export * from "./work-links";
 export * from "./episodes";
+export * from "./tracks";
 export * from "./library-settings";
 export * from "./medium-change";
 export * from "./quote-locations";

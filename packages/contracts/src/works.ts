@@ -229,6 +229,10 @@ export interface WorkRepository {
   createContainedWork(input: NewContainedWork): ContainedWork;
   /** Add a show's listed episodes it does not have yet, all in one write. */
   addEpisodes(input: AddEpisodes): EpisodesAdded;
+  /** Mark every episode of a show watched or not watched at once. */
+  setContainedStatus(input: SetContainedStatus): ContainedStatusChange;
+  /** Add an album's listed songs it does not have yet, all in one write. */
+  addTracks(input: AddTracks): TracksAdded;
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage;
   /** The works inside `id` (a show's episodes, an album's songs) with the links that place them, read at once. */
   listContainedWorks(id: WorkId): readonly ContainedWork[];
@@ -284,6 +288,19 @@ export type QuoteLocation =
   | { readonly version: 1; readonly kind: "scene"; readonly scene?: string; readonly episode?: string; readonly chapter?: string; readonly character?: string };
 
 export type UpdateWorkMetadata = NewWork & { readonly id: WorkId; readonly expectedRevision: number };
+/** Mark every episode of a show watched, or every one not watched, in one write. */
+export interface SetContainedStatus {
+  readonly parentId: WorkId;
+  readonly status: "finished" | "unread";
+}
+
+export interface ContainedStatusChange {
+  /** Episodes whose status changed; those already marked are left as they were. */
+  readonly changed: number;
+  /** The show, after following its episodes as one click on each would have moved it. */
+  readonly parent: Work;
+}
+
 export interface WorkReadingStatusChange {
   readonly changed: boolean;
   readonly work: Work;
@@ -366,6 +383,29 @@ export const MAX_EPISODES_PER_ADD = 1_000;
 export interface AddEpisodes {
   readonly showId: WorkId;
   readonly episodes: readonly EpisodeListing[];
+}
+
+/** One song as a release lists it (MusicBrainz, or any later source): its disc, place and running time. */
+export interface TrackListing {
+  readonly disc: number;
+  readonly position: number;
+  readonly title: string;
+  readonly durationSeconds?: number;
+}
+
+/** The most songs one listing may add. */
+export const MAX_TRACKS_PER_ADD = 500;
+
+export interface AddTracks {
+  readonly albumId: WorkId;
+  readonly tracks: readonly TrackListing[];
+}
+
+export interface TracksAdded {
+  /** Songs new to the album. */
+  readonly added: number;
+  /** Listed songs the album already had, left as they were. */
+  readonly kept: number;
 }
 
 export interface EpisodesAdded {

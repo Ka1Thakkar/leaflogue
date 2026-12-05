@@ -37,6 +37,7 @@ const isObject = (value: unknown): value is object => typeof value === "object" 
 
 const bridge: LeaflogueBridge = Object.freeze({
   catalog: Object.freeze(invokers("catalog")),
+  subtitles: Object.freeze(invokers("subtitles")),
   calibre: Object.freeze(invokers("calibre")),
   articles: Object.freeze(invokers("articles")),
   reader: Object.freeze(invokers("reader")),

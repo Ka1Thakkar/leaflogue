@@ -15,17 +15,24 @@ const compareText = (a: string, b: string) => a.localeCompare(b, undefined, { nu
 
 /**
  * Songs shelve under one album: the first by title when a song is on several.
- * Links from albums missing from `works` (archived, filtered out) are ignored.
+ * Episodes, when the library lists them, shelve under their show by season
+ * and number. Links from works missing from `works` (archived, filtered out)
+ * are ignored.
  */
 export function shelfPlacements(works: readonly Work[], links: readonly WorkLink[]): ReadonlyMap<WorkId, ShelfPlacement> {
   const byId = new Map(works.map((work) => [work.id, work]));
   const placements = new Map<WorkId, ShelfPlacement>();
   for (const link of links) {
     const parent = byId.get(link.fromWorkId);
-    if (link.kind !== "contains" || parent?.medium !== "album" || byId.get(link.toWorkId)?.medium !== "recording") continue;
+    const child = byId.get(link.toWorkId)?.medium;
+    const song = parent?.medium === "album" && child === "recording";
+    const episode = parent?.medium === "show" && child === "episode";
+    if (link.kind !== "contains" || !parent || !(song || episode)) continue;
     const current = placements.get(link.toWorkId);
     if (current && compareText(current.parentTitle, parent.title) <= 0) continue;
-    placements.set(link.toWorkId, { parentId: parent.id, parentTitle: parent.title, disc: link.disc ?? 1, position: link.position ?? Number.MAX_SAFE_INTEGER });
+    placements.set(link.toWorkId, song
+      ? { parentId: parent.id, parentTitle: parent.title, disc: link.disc ?? 1, position: link.position ?? Number.MAX_SAFE_INTEGER }
+      : { parentId: parent.id, parentTitle: parent.title, disc: link.season ?? 0, position: link.number ?? Number.MAX_SAFE_INTEGER });
   }
   return placements;
 }
@@ -41,7 +48,7 @@ function groupKey(work: Work, placements: ReadonlyMap<WorkId, ShelfPlacement>) {
 /**
  * The shelf's order. "grouped" keeps a book series, and an album with its songs
  * by disc and track, together where the group's name falls alphabetically.
- * Episodes never reach the shelf: they live on their show's page.
+ * Episodes reach the shelf only when the library lists them; they group under their show.
  */
 export function orderShelf(works: readonly Work[], sort: ShelfSort, placements: ReadonlyMap<WorkId, ShelfPlacement> = new Map()): Work[] {
   if (sort !== "grouped") {

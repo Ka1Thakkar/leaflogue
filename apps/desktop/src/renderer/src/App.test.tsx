@@ -1068,7 +1068,7 @@ describe("in the web app", () => {
     expect(document.body.textContent).not.toContain("Themes folder");
     expect(button("Open folder")).toBeUndefined();
     expect(button("Export theme")).toBeUndefined();
-    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Account", "Optional AI"]);
+    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Library", "Account", "Optional AI"]);
   });
 });
 

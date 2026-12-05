@@ -11,6 +11,9 @@ export type { CatalogBook, CatalogSearch } from "@leaflogue/contracts";
 export { CatalogUnavailableError, normalizeCatalogQuery, type CatalogOptions } from "./http";
 export { searchWorkCatalog, wikimediaImageUrl } from "./works";
 export { fetchTvmazeEpisodes, findTvmazeShows, tvmazeEpisodeListings, tvmazeShowListings, validTvmazeId } from "./tvmaze";
+export { bestLyrics, fetchLrclibLyrics, type LyricsFound, type LyricsQuery } from "./lrclib";
+export { fetchMusicBrainzTracks, findMusicBrainzReleases, musicBrainzReleaseListings, musicBrainzTrackListings, validMusicBrainzId } from "./musicbrainz";
+export { downloadOpenSubtitles, openSubtitleListings, searchOpenSubtitles, validSubtitleLanguage, type SubtitleQuery } from "./opensubtitles";
 
 const MAX_RESULTS = 20;
 const GOOGLE_COVER_HOSTS = new Set(["books.google.com", "books.googleusercontent.com"]);

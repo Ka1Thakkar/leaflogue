@@ -141,8 +141,8 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate"]);
-    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "sync", "system", "threads", "updates", "widgets", "works"]);
-    expect(Object.keys(bridge.works).sort()).toEqual(["changeMedium", "create", "createContained", "createLink", "deleteLink", "get", "getContents", "getDailyMedia", "list", "listContained", "listLinks", "pinQuote", "previewMediumChange", "setDailyMedia", "setStatus", "updateLink", "updateMetadata"]);
+    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "subtitles", "sync", "system", "threads", "updates", "widgets", "works"]);
+    expect(Object.keys(bridge.works).sort()).toEqual(["changeMedium", "create", "createContained", "createLink", "deleteLink", "get", "getContents", "getDailyMedia", "list", "listContained", "listLinks", "pinQuote", "previewMediumChange", "setContainedStatus", "setDailyMedia", "setStatus", "updateLink", "updateMetadata"]);
   });
 
   it("routes lyrics, transcripts and reference links through fixed channels", async () => {
@@ -177,7 +177,7 @@ describe("preload IPC bridge", () => {
     const showId = "00000000-0000-4000-8000-000000000001" as import("@leaflogue/contracts").WorkId;
     await bridge.catalog!.addEpisodes!({ showId, tvmazeId: 3521 });
     expect(electron.invoke).toHaveBeenCalledWith(CATALOG_ADD_EPISODES_CHANNEL, { showId, tvmazeId: 3521 });
-    expect(Object.keys(bridge.catalog!).sort()).toEqual(["addEpisodes", "findShows", "search", "searchWorks"]);
+    expect(Object.keys(bridge.catalog!).sort()).toEqual(["addEpisodes", "addTracks", "findAlbums", "findLyrics", "findShows", "findSubtitles", "saveSubtitles", "search", "searchWorks"]);
   });
 
   it("subscribes to appearance changes without exposing raw IPC", () => {

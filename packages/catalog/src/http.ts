@@ -12,10 +12,20 @@ export interface CatalogOptions {
 }
 
 export class CatalogUnavailableError extends Error {
-  constructor(message = "Book lookup is unavailable right now. Try again shortly.") {
+  /** The provider's HTTP status, when it answered with a refusal rather than not at all. */
+  readonly status: number | undefined;
+  constructor(message = "Book lookup is unavailable right now. Try again shortly.", status?: number) {
     super(message);
     this.name = "CatalogUnavailableError";
+    this.status = status;
   }
+}
+
+/** What a request sends besides its URL. Only GET and a JSON POST are needed. */
+export interface CatalogRequest {
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly method?: "GET" | "POST";
+  readonly body?: string;
 }
 
 // Wikimedia and TVmaze ask API clients to say who they are; nothing about the person searching.
@@ -83,21 +93,42 @@ async function cappedText(response: Response, maxBytes: number): Promise<string>
 }
 
 export async function requestJson(url: URL, options: CatalogOptions, headers?: Readonly<Record<string, string>>): Promise<unknown> {
-  const fetchImplementation = options.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
+  const body = await requestText(url, options, headers ? { headers } : {});
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    throw new CatalogUnavailableError();
+  }
+}
+
+/**
+ * One bounded, timed request, retried with backoff while the provider is
+ * busy. Anything else that isn't a success is final, and keeps its status so
+ * a caller can tell a refused key from an outage.
+ */
+export async function requestText(url: URL, options: CatalogOptions, init: CatalogRequest = {}): Promise<string> {
+  const fetchImplementation = options.fetch ?? ((input: string, request?: RequestInit) => fetch(input, request));
   const sleep = options.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
   for (let attempt = 0; ; attempt += 1) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetchImplementation(url.toString(), { signal: controller.signal, redirect: "error", ...(headers ? { headers } : {}) });
+      const response = await fetchImplementation(url.toString(), {
+        signal: controller.signal, redirect: "error",
+        ...(init.headers ? { headers: init.headers } : {}), ...(init.method ? { method: init.method } : {}), ...(init.body !== undefined ? { body: init.body } : {}),
+      });
       // A busy provider is retried with backoff; anything else is final.
       if ((response.status === 429 || response.status >= 500) && attempt < RETRY_ATTEMPTS - 1) {
         await response.body?.cancel();
       } else {
-        if (!response.ok) throw new CatalogUnavailableError();
-        return JSON.parse(await cappedText(response, MAX_RESPONSE_BYTES)) as unknown;
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new CatalogUnavailableError(undefined, response.status);
+        }
+        return await cappedText(response, MAX_RESPONSE_BYTES);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof CatalogUnavailableError) throw error;
       throw new CatalogUnavailableError();
     } finally {
       clearTimeout(timer);

@@ -1,5 +1,6 @@
-import { isUuid, WORK_MEDIA, type AddCatalogEpisodes, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewContainedWork, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type AddCatalogEpisodes, type AddCatalogTracks, type FindCatalogLyrics, type SaveCatalogSubtitles, type SetContainedStatus, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewContainedWork, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
+import { validMusicBrainzId } from "@leaflogue/catalog";
 
 /**
  * Checks for work requests arriving from the renderer. The shared domain rules
@@ -129,4 +130,38 @@ export function validateAddCatalogEpisodes(value: unknown): AddCatalogEpisodes {
 export function validateShowSearch(query: unknown, year: unknown): { readonly query: string; readonly year?: number } {
   if (typeof query !== "string" || (year !== undefined && (!positive(year) || year > 9999))) throw new Error("Enter a title to look up.");
   return { query, ...(year !== undefined ? { year } : {}) };
+}
+
+/** A request to add an album's songs from MusicBrainz: the album and a release ID, nothing else. */
+export function validateAddCatalogTracks(value: unknown): AddCatalogTracks {
+  const input = only(value, ["albumId", "releaseId"], "Track request is invalid");
+  if (!uuid(input.albumId) || !validMusicBrainzId(input.releaseId)) throw new Error("Track request is invalid");
+  return { albumId: input.albumId as WorkId, releaseId: input.releaseId };
+}
+
+/** A MusicBrainz album search: a title, and an artist when the album names one. */
+export function validateAlbumSearch(title: unknown, artist: unknown): { readonly title: string; readonly artist?: string } {
+  if (typeof title !== "string" || (artist !== undefined && typeof artist !== "string")) throw new Error("Enter the album's title to look it up.");
+  return { title, ...(artist ? { artist } : {}) };
+}
+
+/** A request to find a song's lyrics: the song and the lyrics' revision it would replace. */
+export function validateFindCatalogLyrics(value: unknown): FindCatalogLyrics {
+  const input = only(value, ["workId", "expectedRevision", "keep"], "Lyrics request is invalid");
+  if (!uuid(input.workId) || (input.expectedRevision !== null && !positive(input.expectedRevision)) || typeof input.keep !== "boolean") throw new Error("Lyrics request is invalid");
+  return { workId: input.workId as WorkId, expectedRevision: input.expectedRevision, keep: input.keep };
+}
+
+/** A request to keep chosen subtitles: the work, OpenSubtitles' file ID and the transcript revision it replaces. */
+export function validateSaveCatalogSubtitles(value: unknown): SaveCatalogSubtitles {
+  const input = only(value, ["workId", "fileId", "expectedRevision", "keep"], "Subtitle request is invalid");
+  if (!uuid(input.workId) || !positive(input.fileId) || (input.expectedRevision !== null && !positive(input.expectedRevision)) || typeof input.keep !== "boolean") throw new Error("Subtitle request is invalid");
+  return { workId: input.workId as WorkId, fileId: input.fileId, expectedRevision: input.expectedRevision, keep: input.keep };
+}
+
+/** Mark every episode of a show: the show and one of the two statuses an episode has. */
+export function validateSetContainedStatus(value: unknown): SetContainedStatus {
+  const input = only(value, ["parentId", "status"], "Episode request is invalid");
+  if (!uuid(input.parentId) || (input.status !== "finished" && input.status !== "unread")) throw new Error("Episode request is invalid");
+  return { parentId: input.parentId as WorkId, status: input.status };
 }
