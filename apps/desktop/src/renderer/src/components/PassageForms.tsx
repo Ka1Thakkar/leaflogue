@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "../components/icons";
 import type { BookId, HighlightId, HighlightListEntry, Note, QuoteLocation, WorkMedium } from "@leaflogue/contracts";
+import { getWorkAdapter } from "@leaflogue/domain";
 import { useConfirm } from "./Confirm";
 import { markKinds, QuoteLocationFields, readQuoteLocation } from "./quote-location";
 import { InlineError, PassageText } from "./shared";
@@ -28,7 +29,7 @@ export function HighlightForm({
   const [committed, setCommitted] = useState(false);
   // A quote already marked by page keeps that mark: the form has no page field to edit it with.
   const marked = markKinds(medium).length > 0 && highlight?.location?.kind !== "page";
-  const noun = medium === "book" ? "passage" : "quote";
+  const noun = getWorkAdapter(medium).quoteLabels.noun;
   return (
     <form
       className={styles.form}

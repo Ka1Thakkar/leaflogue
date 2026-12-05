@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
-import { containedPlace, getWorkAdapter, workLabel } from "@leaflogue/domain";
+import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
@@ -88,7 +88,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
   readonly onWorkChanged: (work: Work) => void;
 }) {
   const adapter = getWorkAdapter(work.medium);
-  const statusWord = adapter.statuses.find(({ value }) => value === work.status)?.label;
+  const statusWord = statusLabelFor(work.medium, work.status);
   const [quotesVersion, setQuotesVersion] = useState(0);
   // A quote kept anywhere (this page's form, or a line chosen in the side panel) refreshes the list once.
   useEffect(() => {
@@ -284,12 +284,10 @@ export function WritingPanel({ noun, quoteCount, noteCount, quotes, notes, empty
 /** Who made the work, in its own words: "Directed by …", "Written by …", "Starring …" (the first two). */
 function Byline({ work }: { readonly work: Work }) {
   const credits = "credits" in work.details ? work.details.credits ?? [] : [];
-  const named = (roles: RegExp, limit = 3) => credits.filter((credit) => roles.test(credit.role)).slice(0, limit).map((credit) => credit.name);
-  const lead = work.medium === "film" || work.medium === "episode" ? "Directed by" : work.medium === "show" ? "Created by" : "by";
+  const { lead, rows } = getWorkAdapter(work.medium).byline;
   const parts: (readonly [string, readonly string[]])[] = [
     [lead, work.authors],
-    ...(work.medium === "film" || work.medium === "episode" ? [["Written by", named(/^writer$/iu)] as const] : []),
-    ...(work.medium === "film" || work.medium === "episode" || work.medium === "show" ? [["Starring", named(/cast/iu, 2)] as const] : []),
+    ...rows.map(({ label, roles, limit = 3 }) => [label, credits.filter((credit) => roles.includes(credit.role)).slice(0, limit).map((credit) => credit.name)] as const),
   ];
   const shown = parts.filter(([, names]) => names.length > 0);
   if (shown.length === 0) return null;
@@ -530,7 +528,7 @@ function WorkDetails({ work, editable, onWorkChanged }: { readonly work: Work; r
           <>
             <dt>Status</dt>
             <dd>
-              {!editable ? adapter.statuses.find(({ value }) => value === work.status)?.label : <Select className="ll-field" aria-label="Status" value={work.status} disabled={pending} onValueChange={(value) => void setStatus(value as ReadingStatus)}>
+              {!editable ? statusLabelFor(work.medium, work.status) : <Select className="ll-field" aria-label="Status" value={work.status} disabled={pending} onValueChange={(value) => void setStatus(value as ReadingStatus)}>
                 {adapter.statuses.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
               </Select>}
             </dd>

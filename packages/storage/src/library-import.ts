@@ -71,8 +71,8 @@ export function insertImportedWork(database: DatabaseSync, incoming: ImportBook,
       incoming.series ?? null, incoming.seriesNumber ?? null, incoming.language ?? null, incoming.isbn13 ?? null, status, completedOn, now, now);
     return;
   }
-  const book = medium === "book" ? Object.fromEntries((["publisher", "series", "seriesNumber", "isbn13"] as const)
-    .filter((field) => incoming[field] !== undefined).map((field) => [field, incoming[field]])) : {};
+  const book = Object.fromEntries(getWorkAdapter(medium).rootFields
+    .filter((field) => incoming[field] !== undefined).map((field) => [field, incoming[field]]));
   const metadata = normalizeWorkMetadata({
     medium, title: incoming.title, authors: incoming.authors, ...book,
     ...(incoming.description !== undefined ? { description: incoming.description } : {}),

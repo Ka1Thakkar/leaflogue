@@ -1,5 +1,5 @@
 import {
-  requireRevision, type ChangeWorkMedium, type HighlightId, type ReadingStatus, type WorkId,
+  requireRevision, WORK_ROOT_FIELDS, type ChangeWorkMedium, type WorkRootField, type HighlightId, type ReadingStatus, type WorkId,
   type WorkLinkId,
   type WorkMedium,
   type WorkMediumChange, type WorkMediumChangePreview, type WorkRepository
@@ -110,8 +110,8 @@ export class LocalMediumChanges {
     if (!work || work.archived) throw new Error("Restore the work before changing its medium");
     const rawStatus = this.database.prepare("SELECT status FROM books WHERE id = ?").get(id) as { status: ReadingStatus };
     const status = target.statuses.some(({ value }) => value === rawStatus.status) ? rawStatus.status : "unread";
-    const clearedFields: string[] = (["publisher", "series", "seriesNumber", "isbn13"] as const).filter((field) =>
-      medium !== "book" && work[field] !== undefined);
+    const clearedFields: string[] = WORK_ROOT_FIELDS.filter((field) =>
+      !target.rootFields.includes(field) && (work as Partial<Record<WorkRootField, string>>)[field] !== undefined);
     const { details: retainedDetails, cleared } = retainedWorkDetails(work.details, medium);
     clearedFields.push(...cleared);
     const links = this.database.prepare(`SELECT links.id, links.revision, links.from_work_id, source.medium AS from_medium, target.medium AS to_medium
@@ -131,7 +131,8 @@ export class LocalMediumChanges {
       const { clearTyped, clearLegacy } = quoteLocationClearance(work.medium, medium, location, row.source_location !== null);
       return clearTyped || clearLegacy ? [{ id: row.id, revision: row.revision, clearTyped, clearLegacy }] : [];
     });
-    const requiresReaderDetach = work.medium === "book" && medium !== "book";
+    // A medium that opens in the reader loses its file link when it becomes one that does not.
+    const requiresReaderDetach = getWorkAdapter(work.medium).capabilities.reader && !target.capabilities.reader;
     const detachedImportSourceIds = requiresReaderDetach ? activeWorkImportSourceIds(this.database, id) : [];
     const preview: WorkMediumChangePreview = { work, medium, clearedFields, clearedQuoteLocations: locations.map(({ id }) => id),
       removedLinkIds: removedLinks.map(({ id }) => id), resetsStatus: status !== rawStatus.status, requiresReaderDetach, detachedImportSourceIds,

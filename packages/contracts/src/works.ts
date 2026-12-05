@@ -140,6 +140,10 @@ export type WorkDetailField<M extends WorkMedium = WorkMedium> = M extends "book
 }[keyof WorkDetailsByMedium[M]] : never;
 
 /** Medium policy only: transports, persistence and UI components are shared by callers. */
+/** The root fields a medium may keep; only books have any today. */
+export const WORK_ROOT_FIELDS = Object.freeze(["publisher", "series", "seriesNumber", "isbn13"] as const);
+export type WorkRootField = typeof WORK_ROOT_FIELDS[number];
+
 interface WorkAdapterDefinition<M extends WorkMedium> {
   readonly medium: M;
   readonly label: string;
@@ -163,6 +167,21 @@ interface WorkAdapterDefinition<M extends WorkMedium> {
   };
   /** Credit roles whose people Statistics lists as voices you quote, beside the creators. */
   readonly voiceRoles: readonly string[];
+  /** Fields this medium keeps on the work itself rather than in its details: a book's publisher, series and ISBN. */
+  readonly rootFields: readonly WorkRootField[];
+  /** How a quote's place is asked for: what a scene-style mark is called, who speaks, and whether there are characters to name. */
+  readonly quoteLabels: {
+    readonly scene?: { readonly name: "scene" | "episode"; readonly label: string };
+    readonly speaker: string;
+    readonly characters: boolean;
+    /** What one of its quotes is called in forms: a book's "passage", every other medium's "quote". */
+    readonly noun: string;
+  };
+  /** The work page's byline: the word before its creators, then rows naming credits by role ("Written by", "Starring"). */
+  readonly byline: {
+    readonly lead: string;
+    readonly rows: readonly { readonly label: string; readonly roles: readonly string[]; readonly limit?: number }[];
+  };
   /** Set on media with their own Statistics tab; works inside another (episodes, songs) count under their parent's. */
   readonly statistics?: WorkStatisticsPolicy;
   readonly capabilities: {

@@ -3,7 +3,7 @@ import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Tags } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
-import { getWorkAdapter, workLabel } from "@leaflogue/domain";
+import { getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
@@ -26,7 +26,7 @@ const ANY_MEDIUM_STATUSES = ["reading", "finished", "unread", "paused"] as const
 
 /** A status in the words of one medium ("Watched", "Playing"), or the shared words across media. */
 function statusWord(status: ReadingStatus, medium: MediumTab): string {
-  return medium === "all" ? statusLabel(status) : getWorkAdapter(medium).statuses.find(({ value }) => value === status)?.label ?? statusLabel(status);
+  return medium === "all" ? statusLabel(status) : statusLabelFor(medium, status) ?? statusLabel(status);
 }
 
 type ShelfLayout = "covers" | "cards";

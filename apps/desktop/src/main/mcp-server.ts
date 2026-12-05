@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { WORK_MEDIA, type Book, type BookId, type ThreadId, type HighlightListEntry, type LibraryRepository, type Note, type Work, type WorkId } from "@leaflogue/contracts";
-import { describeQuoteLocation, getWorkAdapter, workLabel } from "@leaflogue/domain";
+import { describeQuoteLocation, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
 import { LocalLibrary } from "@leaflogue/storage";
 import { mcpAccessEnabled } from "./mcp-access";
 
@@ -29,7 +29,7 @@ const work = (item: Work) => ({
   id: item.id, medium: item.medium, kind: workLabel(item), title: clip(item.title, 1000),
   [getWorkAdapter(item.medium).creatorLabel.toLocaleLowerCase()]: item.authors.slice(0, 20).map(author => clip(author, 500)),
   ...(item.releaseYear ? { releaseYear: item.releaseYear } : {}),
-  ...(item.status ? { status: getWorkAdapter(item.medium).statuses.find(({ value }) => value === item.status)?.label ?? item.status } : {}),
+  ...(item.status ? { status: statusLabelFor(item.medium, item.status) ?? item.status } : {}),
   description: clip(item.description), details: item.details, archived: item.archived,
 });
 /** Every work, read in bounded pages; the library keeps its own limits per page. */

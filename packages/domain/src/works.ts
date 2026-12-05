@@ -1,4 +1,4 @@
-import { isUuid, WORK_MEDIA, type WorkCredit, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption, type Work } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, WORK_ROOT_FIELDS, type WorkCredit, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption, type Work } from "@leaflogue/contracts";
 import { normalizeLibraryMetadata } from "./book-metadata";
 
 function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly WorkStatusOption[] {
@@ -13,6 +13,12 @@ function adapter<const T extends WorkAdapter>(value: T): T {
   if (value.statistics) { if (value.statistics.finished) Object.freeze(value.statistics.finished); Object.freeze(value.statistics); }
   Object.freeze(value.locationKinds);
   Object.freeze(value.capabilities);
+  Object.freeze(value.rootFields);
+  if (value.quoteLabels.scene) Object.freeze(value.quoteLabels.scene);
+  Object.freeze(value.quoteLabels);
+  for (const row of value.byline.rows) { Object.freeze(row.roles); Object.freeze(row); }
+  Object.freeze(value.byline.rows);
+  Object.freeze(value.byline);
   Object.freeze(value.source.formats);
   Object.freeze(value.source);
   return Object.freeze(value);
@@ -35,33 +41,33 @@ const MAX_CREDIT_TEXT = 300;
 
 /** Every supported medium has exactly one stateless policy, checked when the registry changes. */
 const WORK_ADAPTERS = Object.freeze({
-  book: adapter({ medium: "book", locationKinds: ["page", "scene"], detailFields: [], creditRoles: [], voiceRoles: [], label: "Book", plural: "Books", creatorLabel: "Author",
+  book: adapter({ medium: "book", byline: { lead: "by", rows: [] }, quoteLabels: { speaker: "Said by", characters: true, noun: "passage" }, rootFields: WORK_ROOT_FIELDS, locationKinds: ["page", "scene"], detailFields: [], creditRoles: [], voiceRoles: [], label: "Book", plural: "Books", creatorLabel: "Author",
     statistics: { medium: "book", label: "Books", title: "Your reading", finished: { one: "book finished", other: "books finished" } },
     statuses: statuses({ unread: "Want to read", reading: "Reading", finished: "Read", paused: "Paused" }),
     source: READER, capabilities: { reader: true, calibre: true, dialogue: false, lyrics: false } }),
-  film: adapter({ medium: "film", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Film", plural: "Films", creatorLabel: "Director",
+  film: adapter({ medium: "film", byline: { lead: "Directed by", rows: [{ label: "Written by", roles: ["Writer"] }, { label: "Starring", roles: ["Cast"], limit: 2 }] }, quoteLabels: { scene: { name: "scene", label: "Scene" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Film", plural: "Films", creatorLabel: "Director",
     creditRoles: ["Director", "Writer", "Cast", "Music", "Cinematography", "Producer"], voiceRoles: ["Director", "Writer"],
     statistics: { medium: "film", label: "Films", title: "Your watching", finished: { one: "film watched", other: "films watched" } },
     statuses: statuses({ unread: "Want to watch", finished: "Watched" }),
     source: TRANSCRIPT, capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  show: adapter({ medium: "show", locationKinds: ["scene"], detailFields: [SHOW_FORMAT, VERSION, CREDITS], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
+  show: adapter({ medium: "show", byline: { lead: "Created by", rows: [{ label: "Starring", roles: ["Cast", "Voice cast"], limit: 2 }] }, quoteLabels: { scene: { name: "episode", label: "Episode" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["scene"], detailFields: [SHOW_FORMAT, VERSION, CREDITS], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
     creditRoles: ["Created by", "Studio", "Director", "Cast", "Voice cast", "Music"], voiceRoles: ["Created by", "Director"],
     statistics: { medium: "show", label: "Shows", title: "Your watching", finished: { one: "episode watched", other: "episodes watched" }, finishedUnit: "episode" },
     statuses: statuses({ unread: "Want to watch", reading: "Watching", finished: "Watched", paused: "On hold" }),
     source: EPISODES, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  episode: adapter({ medium: "episode", locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Episode", plural: "Episodes", creatorLabel: "Director",
+  episode: adapter({ medium: "episode", byline: { lead: "Directed by", rows: [{ label: "Written by", roles: ["Writer"] }, { label: "Starring", roles: ["Guest cast"], limit: 2 }] }, quoteLabels: { scene: { name: "scene", label: "Scene" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Episode", plural: "Episodes", creatorLabel: "Director",
     creditRoles: ["Director", "Writer", "Guest cast"], voiceRoles: ["Director", "Writer"],
     // Two states, like a film: an episode is short enough to be watched or not.
     statuses: statuses({ unread: "Not watched", finished: "Watched" }), source: TRANSCRIPT, capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  album: adapter({ medium: "album", locationKinds: ["scene"], detailFields: [VERSION, CREDITS], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
+  album: adapter({ medium: "album", byline: { lead: "by", rows: [] }, quoteLabels: { scene: { name: "scene", label: "Track" }, speaker: "Character", characters: false, noun: "quote" }, rootFields: [], locationKinds: ["scene"], detailFields: [VERSION, CREDITS], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
     creditRoles: ["Artist", "Producer", "Label", "Artwork"], voiceRoles: ["Artist"],
     statistics: { medium: "music", label: "Music", title: "Your listening", unfinished: "Listening repeats, so nothing is counted as finished." },
     statuses: statuses({ unread: "Want to listen", reading: "Listening", finished: "Listened", paused: "On hold" }),
     source: TRACKS, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  recording: adapter({ medium: "recording", locationKinds: ["time"], detailFields: [VERSION, DURATION, CREDITS], label: "Song", plural: "Songs", creatorLabel: "Artist",
+  recording: adapter({ medium: "recording", byline: { lead: "by", rows: [] }, quoteLabels: { scene: { name: "scene", label: "Scene" }, speaker: "Sung by", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["time"], detailFields: [VERSION, DURATION, CREDITS], label: "Song", plural: "Songs", creatorLabel: "Artist",
     creditRoles: ["Artist", "Written by", "Composed by", "Lyrics by", "Produced by"], voiceRoles: ["Artist", "Written by", "Lyrics by"],
     statuses: statuses({}), source: LYRICS, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: true } }),
-  game: adapter({ medium: "game", locationKinds: ["scene"], detailFields: [VERSION, PLATFORMS, CREDITS], label: "Game", plural: "Games", creatorLabel: "Studio",
+  game: adapter({ medium: "game", byline: { lead: "by", rows: [] }, quoteLabels: { scene: { name: "scene", label: "Scene or level" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["scene"], detailFields: [VERSION, PLATFORMS, CREDITS], label: "Game", plural: "Games", creatorLabel: "Studio",
     creditRoles: ["Developer", "Publisher", "Director", "Composer", "Voice cast"], voiceRoles: ["Developer", "Director"],
     statistics: { medium: "game", label: "Games", title: "Your playing", finished: { one: "game finished", other: "games finished" } },
     statuses: statuses({ unread: "Want to play", reading: "Playing", finished: "Finished", paused: "On hold" }),
@@ -95,6 +101,11 @@ export function getWorkAdapter(medium: unknown): WorkAdapter;
 export function getWorkAdapter(medium: unknown): WorkAdapter {
   if (typeof medium !== "string" || !Object.hasOwn(WORK_ADAPTERS, medium)) throw new Error("Choose a supported work medium");
   return WORK_ADAPTERS[medium as WorkMedium];
+}
+
+/** What a medium calls a status ("Watched", "Listening"), or undefined when it has no such status. */
+export function statusLabelFor(medium: WorkMedium, status: ReadingStatus | undefined): string | undefined {
+  return status === undefined ? undefined : getWorkAdapter(medium).statuses.find(({ value }) => value === status)?.label;
 }
 
 /**
@@ -136,20 +147,20 @@ export function normalizeWorkMetadata(input: unknown): WorkMetadata {
   const value = record(input, "Work metadata");
   const policy = getWorkAdapter(value.medium);
   const common = ["medium", "title", "authors", "description", "language", "coverUrl", "releaseYear", "details"];
-  const bookFields = ["publisher", "series", "seriesNumber", "isbn13"];
-  const allowed = new Set(policy.medium === "book" ? [...common, ...bookFields] : common);
+  const rootFields: readonly string[] = policy.rootFields;
+  const allowed = new Set([...common, ...rootFields]);
   if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error("Work metadata contains fields unsupported by its medium");
   if (typeof value.title !== "string") throw new Error("Work title is required");
   if (value.authors !== undefined && (!Array.isArray(value.authors) || !value.authors.every((author) => typeof author === "string"))) {
     throw new Error("Work creators are invalid");
   }
-  for (const field of ["description", "language", "coverUrl", ...bookFields]) {
+  for (const field of ["description", "language", "coverUrl", ...rootFields]) {
     if (value[field] !== undefined && typeof value[field] !== "string") throw new Error(`Work ${field} is invalid`);
   }
   const metadata = normalizeLibraryMetadata({
     title: value.title,
     authors: (value.authors ?? []) as readonly string[],
-    ...Object.fromEntries(["description", "language", "coverUrl", ...bookFields].filter((field) => value[field] !== undefined).map((field) => [field, value[field]])),
+    ...Object.fromEntries(["description", "language", "coverUrl", ...rootFields].filter((field) => value[field] !== undefined).map((field) => [field, value[field]])),
   }, "Work");
   const releaseYear = normalizeReleaseYear(value.releaseYear);
   const details = normalizeWorkDetails(policy.medium, value.details);
@@ -179,14 +190,14 @@ export function bookAsWork(book: Book, fields: {
 }): Work {
   const policy = getWorkAdapter(fields.medium);
   const { publisher, series, seriesNumber, isbn13, status, completedOn, ...base } = book;
+  const root = { publisher, series, seriesNumber, isbn13 };
   return {
     ...base,
     medium: policy.medium,
     ...(fields.pinnedHighlightId !== undefined ? { pinnedHighlightId: fields.pinnedHighlightId } : {}),
     ...(fields.releaseYear !== undefined ? { releaseYear: fields.releaseYear } : {}),
     details: fields.details,
-    ...(policy.medium === "book" ? { ...(publisher ? { publisher } : {}), ...(series ? { series } : {}),
-      ...(seriesNumber ? { seriesNumber } : {}), ...(isbn13 ? { isbn13 } : {}) } : {}),
+    ...Object.fromEntries(policy.rootFields.filter((field) => root[field]).map((field) => [field, root[field]])),
     ...(policy.statuses.length > 0 ? { status, ...(completedOn ? { completedOn } : {}) } : {}),
   } as Work;
 }

@@ -13,14 +13,10 @@ export function markKinds(medium: WorkMedium): readonly MarkKind[] {
   return getWorkAdapter(medium).locationKinds.filter((kind): kind is MarkKind => kind !== "page");
 }
 
-/** What a scene-style mark is called for each medium: a show's quotes come from an episode, an album's from a track. */
-const sceneField = (medium: WorkMedium): { readonly name: "scene" | "episode"; readonly label: string } | undefined =>
-  medium === "book" ? undefined
-  : medium === "show" ? { name: "episode", label: "Episode" }
-  : { name: "scene", label: medium === "album" ? "Track" : medium === "game" ? "Scene or level" : "Scene" };
-const speakerLabel = (medium: WorkMedium) => medium === "recording" ? "Sung by" : medium === "book" ? "Said by" : "Character";
-/** An album's tracks have no characters to name. */
-const hasCharacters = (medium: WorkMedium) => medium !== "album";
+/** What a scene-style mark is called, who speaks and whether there are characters: each medium's adapter says. */
+const sceneField = (medium: WorkMedium) => getWorkAdapter(medium).quoteLabels.scene;
+const speakerLabel = (medium: WorkMedium) => getWorkAdapter(medium).quoteLabels.speaker;
+const hasCharacters = (medium: WorkMedium) => getWorkAdapter(medium).quoteLabels.characters;
 const timePlaceholder = "1:02:15";
 
 /**
