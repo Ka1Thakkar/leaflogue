@@ -1,6 +1,7 @@
-import { isUuid, WORK_MEDIA, type AddCatalogEpisodes, type AddCatalogTracks, type FindCatalogLyrics, type SaveCatalogSubtitles, type SetContainedStatus, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewContainedWork, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
+import { WORK_LINK_KINDS, WORK_MEDIA, type AddCatalogEpisodes, type AddCatalogTracks, type FindCatalogLyrics, type SaveCatalogSubtitles, type SetContainedStatus, type HighlightId, type PinQuote, type ChangeWorkMedium, type DeleteWorkLink, type NewContainedWork, type NewWork, type NewWorkLink, type UpdateWorkLink, type UpdateWorkMetadata, type WorkId, type WorkLinkId, type WorkLinkKind, type WorkMedium, type WorkQuery } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
 import { validMusicBrainzId } from "@leaflogue/catalog";
+import { plainObject, uuid } from "./ipc-guards";
 
 /**
  * Checks for work requests arriving from the renderer. The shared domain rules
@@ -8,12 +9,9 @@ import { validMusicBrainzId } from "@leaflogue/catalog";
  * before it reaches the library, with the same messages the editor shows.
  */
 
-const LINK_KINDS: readonly WorkLinkKind[] = ["contains", "adaptation", "same-story", "sequel", "series"];
 /** The library's own page ceiling. */
 const MAX_PAGE = 200;
 
-const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const uuid = (value: unknown): value is string => typeof value === "string" && isUuid(value);
 const revision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const positive = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 const medium = (value: unknown): value is WorkMedium => typeof value === "string" && (WORK_MEDIA as readonly string[]).includes(value);
@@ -34,6 +32,20 @@ export function validateUpdateWorkMetadata(value: unknown): UpdateWorkMetadata {
   return { ...normalizeWorkMetadata(metadata), id: id as WorkId, expectedRevision };
 }
 
+/** A request for every work: only which medium, and whether archived ones count. */
+export function validateListAllWorks(value: unknown): Pick<WorkQuery, "medium" | "includeArchived"> {
+  if (value === undefined) return {};
+  const query = only(value, ["medium", "includeArchived"], "Work query is invalid");
+  if ((query.medium !== undefined && !medium(query.medium)) || (query.includeArchived !== undefined && typeof query.includeArchived !== "boolean")) throw new Error("Work query is invalid");
+  return query as Pick<WorkQuery, "medium" | "includeArchived">;
+}
+
+/** Work ids to read at once: whole UUIDs, at most 1,000. */
+export function validateWorkIds(value: unknown): WorkId[] {
+  if (!Array.isArray(value) || value.length > 1_000 || !value.every(uuid)) throw new Error("Work request is invalid");
+  return value as WorkId[];
+}
+
 export function validateWorkQuery(value: unknown): WorkQuery | undefined {
   if (value === undefined) return undefined;
   const query = only(value, ["medium", "includeArchived", "limit", "offset"], "Work query is invalid");
@@ -49,7 +61,7 @@ export function validateWorkQuery(value: unknown): WorkQuery | undefined {
 const LINK_FIELDS = ["kind", "fromWorkId", "toWorkId", "season", "number", "disc", "position"];
 
 function linkFields(value: Record<string, unknown>): NewWorkLink {
-  if (!LINK_KINDS.includes(value.kind as WorkLinkKind) || !uuid(value.fromWorkId) || !uuid(value.toWorkId) ||
+  if (!(WORK_LINK_KINDS as readonly string[]).includes(value.kind as WorkLinkKind) || !uuid(value.fromWorkId) || !uuid(value.toWorkId) ||
       ["season", "number", "disc", "position"].some((key) => value[key] !== undefined && !positive(value[key]))) {
     throw new Error("Work link is invalid");
   }

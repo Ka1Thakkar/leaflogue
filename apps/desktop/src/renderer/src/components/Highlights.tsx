@@ -23,6 +23,7 @@ import styles from "./knowledge.module.css";
 import sheet from "./highlights.module.css";
 import { HighlightForm, NoteCard, NoteForm } from "./PassageForms";
 import { HighlightTags, HighlightThreads, ImportedOriginal, PassageContext } from "./PassageActions";
+import { announceAnnotationsChanged } from "./annotations-changed";
 
 const PAGE_SIZE = 20;
 
@@ -415,7 +416,7 @@ export function HighlightList({
   // changing its tags: refresh here, then tell the book page and the reader.
   const reload = useCallback(async () => {
     await refreshList();
-    window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+    announceAnnotationsChanged();
   }, [refreshList]);
 
   // Appends the next page instead of re-reading everything already shown.

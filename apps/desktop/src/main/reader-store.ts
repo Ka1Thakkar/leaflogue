@@ -176,8 +176,11 @@ export class ReaderStore {
     if (!link) throw new Error("The linked PDF changed. Relink this edition before reading it.");
     const attachment = link.value;
     const source = attachment.calibre && this.resolveCalibre ? await this.resolveCalibre(attachment.calibre) : attachment.path;
-    const bytes = await readReaderFile(source);
-    if (attachment.sha256 !== sha256 || createHash("sha256").update(bytes).digest("hex") !== sha256 || bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("The linked PDF changed. Relink this edition before reading it.");
+    const { bytes, size, mtimeMs } = await readBookFile(source);
+    // Opening the PDF just checksummed this file; while its size and change time hold, that check stands.
+    const cached = this.editions.get(bookId);
+    const verified = cached?.raw === link.raw && cached.source === source && cached.size === size && cached.mtimeMs === mtimeMs && cached.document.sha256 === sha256;
+    if (attachment.sha256 !== sha256 || (!verified && createHash("sha256").update(bytes).digest("hex") !== sha256) || bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("The linked PDF changed. Relink this edition before reading it.");
     return new Uint8Array(bytes);
   }
   async unlink(bookId: string): Promise<void> {

@@ -224,6 +224,12 @@ export interface WorkRepository {
   getWork(id: WorkId): Work | undefined;
   getWorkContents(id: WorkId): WorkContents | undefined;
   listWorks(query?: WorkQuery): WorkPage;
+  /** Every work matching `query` at once, newest change first. */
+  listAllWorks(query?: Pick<WorkQuery, "medium" | "includeArchived">): readonly Work[];
+  /** Live works by id; missing ids are left out. */
+  getWorks(ids: readonly WorkId[]): readonly Work[];
+  /** Every live "contains" link between live works. */
+  listContainsLinks(): readonly WorkLink[];
   createWorkLink(input: NewWorkLink): WorkLink;
   /** Create a work inside another (an episode in its show) in one transaction: both or neither. */
   createContainedWork(input: NewContainedWork): ContainedWork;
@@ -243,7 +249,9 @@ export interface WorkRepository {
 }
 
 export type WorkLinkId = import("./index").EntityId<"work-link">;
-export type WorkLinkKind = "contains" | "adaptation" | "same-story" | "sequel" | "series";
+/** Every way two works can be linked, in the order editors offer them. */
+export const WORK_LINK_KINDS = Object.freeze(["contains", "adaptation", "same-story", "sequel", "series"] as const);
+export type WorkLinkKind = typeof WORK_LINK_KINDS[number];
 export interface NewWorkLink {
   readonly kind: WorkLinkKind;
   readonly fromWorkId: WorkId;

@@ -69,7 +69,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
   }, [lead, otherKey, version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const picks: Pick[] = [
-    ...(lead && leadWork ? [{ medium: leadWork.medium, work: leadWork, quote: { id: lead.passage.highlightId, text: lead.passage.text } }] : []),
+    ...(lead && leadWork ? [{ medium: leadWork.medium, work: leadWork, quote: { id: lead.passage.highlightId, text: lead.passage.text, ...(lead.passage.location ? { location: lead.passage.location } : {}) } }] : []),
     ...others,
   ];
   const [art, setArt] = useState<ResolvedCoverImage>();

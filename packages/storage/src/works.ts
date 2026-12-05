@@ -7,6 +7,9 @@ import { bookSelect, mapBook, type BookRow } from "./rows";
 import { writeTransaction } from "./sqlite-utils";
 import { requireStatusHistoryCapacity } from "./status-history";
 
+/** The most works one listing returns; far beyond any personal library. */
+const MAX_LISTED_WORKS = 100_000;
+
 interface WorkRow extends BookRow {
   medium: string;
   release_year: number | null;
@@ -235,6 +238,20 @@ export class LocalWorks  {
        ${medium ? "AND books.medium = ?" : ""} ORDER BY books.updated_at DESC, books.id LIMIT ? OFFSET ?`,
     ).all(...(medium ? [medium] : []), limit + 1, offset) as unknown as WorkRow[];
     return { items: rows.slice(0, limit).map((row) => this.mapWork(row)), hasMore: rows.length > limit };
+  }
+
+  /**
+   * Every live work at once, newest change first: one query in place of a
+   * page-by-page walk, which scanned past every earlier page each time.
+   */
+  listAllWorks(query: Pick<WorkQuery, "medium" | "includeArchived"> = {}): Work[] {
+    const medium = query.medium === undefined ? undefined : getWorkAdapter(query.medium).medium;
+    const rows = this.database.prepare(
+      `${workSelect} WHERE books.deleted_at IS NULL ${query.includeArchived ? "" : "AND books.archived = 0"}
+       ${medium ? "AND books.medium = ?" : ""} ORDER BY books.updated_at DESC, books.id LIMIT ${MAX_LISTED_WORKS + 1}`,
+    ).all(...(medium ? [medium] : [])) as unknown as WorkRow[];
+    if (rows.length > MAX_LISTED_WORKS) throw new Error("This library is too large to list at once");
+    return rows.map((row) => this.mapWork(row));
   }
 
   private mapWork(row: WorkRow): Work {

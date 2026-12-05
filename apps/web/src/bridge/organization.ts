@@ -155,6 +155,8 @@ export function createDaily(client: LibraryClient, everyMedium = false): Leaflog
         authors: passage.bookAuthors,
         text: passage.text,
         ...(passage.sourceLocation !== undefined ? { sourceLocation: passage.sourceLocation } : {}),
+        ...(passage.medium !== undefined ? { medium: passage.medium } : {}),
+        ...(passage.location !== undefined ? { location: passage.location } : {}),
         ...(passage.colour !== undefined ? { colour: passage.colour } : {}),
         notes: passageNotes(passage),
       },

@@ -15,6 +15,7 @@ import { getWorkAdapter } from "@leaflogue/domain";
 import { ExplainPassage, PassageContext } from "./PassageActions";
 import { LAYER, useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvider";
 import styles from "./context-panel.module.css";
+import { announceAnnotationsChanged } from "./annotations-changed";
 
 /** `source` is the open work's own view (Lyrics, Tracks, Transcript, Episodes or References); `reader` is a book's. */
 type Tab = "source" | "reader" | "assistant" | "dictionary";
@@ -250,7 +251,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
     </section>}
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
-        context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { window.dispatchEvent(new Event("leaflogue:annotations-changed")); } });
+        context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { announceAnnotationsChanged(); } });
       } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
         ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
         : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}

@@ -4,10 +4,10 @@ import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatR
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
 import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
-import { validateAddCatalogEpisodes, validateAddCatalogTracks, validateAlbumSearch, validateFindCatalogLyrics, validateSaveCatalogSubtitles, validateSetContainedStatus, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import { validateAddCatalogEpisodes, validateAddCatalogTracks, validateAlbumSearch, validateFindCatalogLyrics, validateSaveCatalogSubtitles, validateSetContainedStatus, validateListAllWorks, validateWorkIds, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
   WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_CONTAINED_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
-  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_CONTAINED_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_CONTAINED_STATUS_CHANNEL, WORKS_SET_STATUS_CHANNEL,
+  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_CONTAINED_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_CONTAINED_STATUS_CHANNEL, WORKS_LIST_ALL_CHANNEL, WORKS_GET_MANY_CHANNEL, WORKS_LIST_CONTAINS_LINKS_CHANNEL, WORKS_SET_STATUS_CHANNEL,
   WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
 } from "@leaflogue/contracts";
 import { isUuid, suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
@@ -759,6 +759,9 @@ void app.whenReady().then(async () => {
   handle(WORKS_CREATE_CHANNEL, (input: unknown) => works().createWork(validateNewWork(input)));
   handle(WORKS_UPDATE_METADATA_CHANNEL, (input: unknown) => works().updateWorkMetadata(validateUpdateWorkMetadata(input)));
   handle(WORKS_SET_STATUS_CHANNEL, (input: unknown) => works().setWorkReadingStatus(validateSetBookReadingStatus(input)));
+  handle(WORKS_LIST_ALL_CHANNEL, (query: unknown) => works().listAllWorks(validateListAllWorks(query)));
+  handle(WORKS_GET_MANY_CHANNEL, (ids: unknown) => works().getWorks(validateWorkIds(ids)));
+  handle(WORKS_LIST_CONTAINS_LINKS_CHANNEL, () => works().listContainsLinks());
   handle(WORKS_SET_CONTAINED_STATUS_CHANNEL, (input: unknown) => works().setContainedStatus(validateSetContainedStatus(input)));
   handle(WORKS_PIN_QUOTE_CHANNEL, (input: unknown) => works().pinQuote(validatePinQuote(input)));
   handle(WORKS_PREVIEW_MEDIUM_CHANNEL, (id: unknown, medium: unknown) => {
@@ -1978,12 +1981,8 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
 /** Films, shows, episodes, albums, songs and games in a restored library, so the message names every medium it holds. */
 function countWorksByMedium(restored: LocalLibrary): RestoreReceipt["worksRestored"] {
   const counts: Partial<Record<WorkMedium, number>> = {};
-  for (let offset = 0; ;) {
-    const page = restored.listWorks({ includeArchived: true, limit: 200, offset });
-    for (const { medium } of page.items) if (medium !== "book") counts[medium] = (counts[medium] ?? 0) + 1;
-    if (!page.hasMore || page.items.length === 0) return counts;
-    offset += page.items.length;
-  }
+  for (const { medium } of restored.listAllWorks({ includeArchived: true })) if (medium !== "book") counts[medium] = (counts[medium] ?? 0) + 1;
+  return counts;
 }
 
 function recoverInterruptedRestore(liveLibraryPath: string): void {

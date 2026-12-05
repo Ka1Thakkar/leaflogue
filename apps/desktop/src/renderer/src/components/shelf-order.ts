@@ -1,4 +1,5 @@
 import type { Work, WorkId, WorkLink } from "@leaflogue/contracts";
+import { getWorkAdapter } from "@leaflogue/domain";
 
 export type ShelfSort = "grouped" | "recent" | "title" | "creator" | "quotes";
 
@@ -25,9 +26,9 @@ export function shelfPlacements(works: readonly Work[], links: readonly WorkLink
   for (const link of links) {
     const parent = byId.get(link.fromWorkId);
     const child = byId.get(link.toWorkId)?.medium;
-    const song = parent?.medium === "album" && child === "recording";
-    const episode = parent?.medium === "show" && child === "episode";
-    if (link.kind !== "contains" || !parent || !(song || episode)) continue;
+    // Only the medium a parent holds (an album's songs, a show's episodes) shelves under it.
+    if (link.kind !== "contains" || !parent || !child || getWorkAdapter(parent.medium).childMedium !== child) continue;
+    const song = child === "recording";
     const current = placements.get(link.toWorkId);
     if (current && compareText(current.parentTitle, parent.title) <= 0) continue;
     placements.set(link.toWorkId, song

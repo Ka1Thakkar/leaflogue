@@ -438,6 +438,9 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
   listContainedWorks(id: WorkId): ContainedWork[] { return this.#workLinks.listContainedWorks(id); }
+  listContainsLinks(): WorkLink[] { return this.#workLinks.listContainsLinks(); }
+  listAllWorks(query?: Pick<WorkQuery, "medium" | "includeArchived">): Work[] { return this.#works.listAllWorks(query); }
+  getWorks(ids: readonly WorkId[]): Work[] { return this.#works.getWorks(ids); }
   updateWorkLink(input: UpdateWorkLink): WorkLink { return this.#workLinks.updateWorkLink(input); }
   deleteWorkLink(input: DeleteWorkLink): void { return this.#workLinks.deleteWorkLink(input); }
 
@@ -2540,8 +2543,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   #dailyPassage(highlightId: HighlightId): DailyPassage | undefined {
     const row = this.#database.prepare(
-      `SELECT highlights.book_id, highlights.text, highlights.colour, highlights.source_location,
-              books.title AS book_title, books.authors_json
+      `SELECT highlights.book_id, highlights.text, highlights.colour, highlights.source_location, highlights.location_json,
+              books.title AS book_title, books.authors_json, books.medium
        FROM highlights
        JOIN books ON books.id = highlights.book_id
        WHERE highlights.id = ? AND highlights.archived = 0 AND highlights.deleted = 0
@@ -2551,11 +2554,13 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       text: string;
       colour: import("@leaflogue/contracts").HighlightColour | null;
       source_location: string | null;
+      location_json: string | null;
       book_title: string;
       authors_json: string;
+      medium: WorkMedium;
     } | undefined;
     if (!row) return undefined;
-    let payloadBytes = utf8Bytes(row.text, row.book_title, row.authors_json, row.source_location ?? "");
+    let payloadBytes = utf8Bytes(row.text, row.book_title, row.authors_json, row.source_location ?? "", row.location_json ?? "");
     if (payloadBytes > MAX_DAILY_PASSAGE_BYTES) throw new Error("Daily passage is too large");
     const noteRows = this.#database.prepare(
       `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision
@@ -2576,7 +2581,9 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       authors: parseAuthors(row.authors_json, row.book_id),
       text: row.text,
       ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
+      ...(row.medium !== "book" ? { medium: row.medium } : {}),
+      ...(row.location_json ? { location: normalizeQuoteLocation(row.medium, JSON.parse(row.location_json)) } : {}),
+      ...(row.colour ? { colour: row.colour } : {}),
       notes,
     };
   }

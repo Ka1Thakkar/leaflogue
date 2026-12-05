@@ -21,14 +21,26 @@ import { InlineError } from "./shared";
 import styles from "./epub-reader.module.css";
 import { ipcErrorMessage } from "../ipc-error";
 import { LAYER, useShortcut, useShortcuts } from "../shortcuts/ShortcutProvider";
+import { announceAnnotationsChanged, onAnnotationsChanged } from "./annotations-changed";
 
 type Position = ReaderDocument["position"];
 const escape = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;");
 const GAP = 48;
 /** One chapter as reading markup. Paragraph numbers are chapter-scoped, as saved positions and anchors expect. */
+const splitParagraphs = new WeakMap<ReaderDocument["chapters"][number], readonly string[]>();
+/** A chapter's paragraphs, split once per chapter however often the reader asks. */
+const chapterParagraphs = (item: ReaderDocument["chapters"][number]): readonly string[] => {
+  if (item.paragraphs) return item.paragraphs;
+  let paragraphs = splitParagraphs.get(item);
+  if (!paragraphs) { paragraphs = item.text.split("\n\n"); splitParagraphs.set(item, paragraphs); }
+  return paragraphs;
+};
+/** Fingerprint of what the reader draws from a book's contents: refreshes that change none of it are skipped. */
+const contentsKey = ({ book, highlights, standaloneNotes }: BookContents) =>
+  [book.revision, ...highlights.map(({ id, revision, notes }) => `${id}:${revision}:${notes.map((note) => `${note.id}:${note.revision}`).join(",")}`), "|", ...standaloneNotes.map(({ id, revision }) => `${id}:${revision}`)].join(";");
 const chapterMarkup = (book: ReaderDocument, index: number) => {
   const item = book.chapters[index]!;
-  return `<article data-chapter="${index}" data-path="${escape(item.id)}" aria-label="${escape(item.title)}">${item.html ?? item.text.split("\n\n").map((text, paragraph) => `<p data-paragraph="${paragraph}">${escape(text)}</p>`).join("")}</article>`;
+  return `<article data-chapter="${index}" data-path="${escape(item.id)}" aria-label="${escape(item.title)}">${item.html ?? chapterParagraphs(item).map((text, paragraph) => `<p data-paragraph="${paragraph}">${escape(text)}</p>`).join("")}</article>`;
 };
 const tagParagraphs = (root: ParentNode) => {
   for (const node of root.querySelectorAll<HTMLElement>("[data-paragraph]")) node.dataset.chapter = node.closest<HTMLElement>("article[data-chapter]")!.dataset.chapter;
@@ -203,12 +215,21 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [annotationVersion, setAnnotationVersion] = useState(0);
   useEffect(() => {
     let active = true;
-    const refresh = () => { void window.leaflogue.library.getBookContents(bookId).then((next) => { if (active) setContents(next); }).catch(() => undefined); };
+    // Focus and every sync pass refetch; the page only redraws when something it shows changed.
+    let shown = "";
+    const refresh = () => {
+      void window.leaflogue.library.getBookContents(bookId).then((next) => {
+        const key = next ? contentsKey(next) : "";
+        if (!active || (shown !== "" && key === shown)) return;
+        shown = key;
+        setContents(next);
+      }).catch(() => undefined);
+    };
     refresh();
-    window.addEventListener("leaflogue:annotations-changed", refresh);
+    const stopAnnotations = onAnnotationsChanged(refresh);
     window.addEventListener("focus", refresh);
     const stop = window.leaflogue.sync.onStatus((status) => { if (status.state !== "syncing") refresh(); });
-    return () => { active = false; window.removeEventListener("leaflogue:annotations-changed", refresh); window.removeEventListener("focus", refresh); stop(); };
+    return () => { active = false; stopAnnotations(); window.removeEventListener("focus", refresh); stop(); };
   }, [bookId]);
   // Highlights are placed against the whole book, so counts and the highlights
   // list do not depend on which chapter is on the page.
@@ -473,7 +494,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
         // Only a chapter with text has a paragraph 0 the saved position can name.
         if (anchor.current.chapter === rendered) return;
         const item = book.chapters[rendered]!;
-        if ((item.paragraphs ?? item.text.split("\n\n")).length) save.current({ chapter: rendered, paragraph: 0 });
+        if (chapterParagraphs(item).length) save.current({ chapter: rendered, paragraph: 0 });
         else anchor.current = { chapter: rendered, paragraph: 0 };
         return;
       }
@@ -647,7 +668,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       } else {
         explained = await window.leaflogue.library.createHighlight({ bookId, text: selected.text, sourceLocation: selected.sourceLocation, ...(note.trim() ? { noteMarkdown: note.trim() } : {}) });
       }
-      window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+      announceAnnotationsChanged();
       clearSelection();
       if (explain && explained) onExplain?.(explained, false);
     } catch { setError("The highlight could not be saved. Your selection has been kept so you can retry."); }
@@ -659,7 +680,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     if (!await confirm({ title: "Remove highlight?", message: highlight.notes.length ? `This removes the saved highlight and its ${highlight.notes.length} attached reflection${highlight.notes.length === 1 ? "" : "s"} from your library and connected devices.` : "This removes the saved highlight from your library and connected devices. The book text stays unchanged.", confirmLabel: "Remove highlight", destructive: true })) return;
     try {
       await window.leaflogue.library.deleteHighlight({ bookId, id: highlight.id, expectedRevision: highlight.revision });
-      setActiveHighlight(undefined); window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+      setActiveHighlight(undefined); announceAnnotationsChanged();
     } catch { setError("This highlight could not be removed. It may have changed elsewhere; try again."); }
   }
   async function noteActiveHighlight() {
@@ -667,7 +688,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     setSavingHighlight(true);
     try {
       await window.leaflogue.library.createNote({ bookId, highlightId: activeHighlight.id, markdown: note.trim() });
-      setActiveHighlight(undefined); setNote(""); window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+      setActiveHighlight(undefined); setNote(""); announceAnnotationsChanged();
     } catch { setError("The reflection could not be saved. Your draft has been kept."); }
     finally { setSavingHighlight(false); }
   }
@@ -808,7 +829,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
             <div className={styles.toolBody}>
             <p className="ll-muted">Saved on this device for this edition.</p>
             <button className="ll-button-secondary" disabled={savingBookmark || bookmarks.length >= 500} onClick={bookmarkHere}>Bookmark this page</button>
-            <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter]?.paragraphs ?? book.chapters[item.chapter]?.text.split("\n\n"))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks(bookmarks.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>
+            <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter] && chapterParagraphs(book.chapters[item.chapter]!))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks(bookmarks.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>
             </div>
           </details>
           <details className={styles.readerTools}>

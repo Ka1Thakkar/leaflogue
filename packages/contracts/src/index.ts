@@ -525,6 +525,10 @@ export interface DailyPassage {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  /** The quote's work when it is not a book. Absent from older hosts. */
+  readonly medium?: import("./works").WorkMedium;
+  /** Where in its work the quote was marked: a time, page or scene. */
+  readonly location?: import("./works").QuoteLocation;
   readonly notes: readonly Note[];
 }
 
@@ -2479,6 +2483,9 @@ export const WORKS_CREATE_CHANNEL = "works:create";
 export const WORKS_UPDATE_METADATA_CHANNEL = "works:update-metadata";
 export const WORKS_SET_STATUS_CHANNEL = "works:set-status";
 export const WORKS_SET_CONTAINED_STATUS_CHANNEL = "works:set-contained-status";
+export const WORKS_LIST_ALL_CHANNEL = "works:list-all";
+export const WORKS_GET_MANY_CHANNEL = "works:get-many";
+export const WORKS_LIST_CONTAINS_LINKS_CHANNEL = "works:list-contains-links";
 export const WORKS_PIN_QUOTE_CHANNEL = "works:pin-quote";
 export const WORKS_PREVIEW_MEDIUM_CHANNEL = "works:preview-medium";
 export const WORKS_CHANGE_MEDIUM_CHANNEL = "works:change-medium";
@@ -2817,6 +2824,12 @@ export interface LeaflogueBridge {
     setStatus(input: SetBookReadingStatus): Promise<WorkReadingStatusChange>;
     /** Mark every episode of a show watched or not watched at once. Desktop only. */
     setContainedStatus?(input: SetContainedStatus): Promise<ContainedStatusChange>;
+    /** Every work matching `query` in one call, newest change first. Hosts without it are paged through `list`. */
+    listAll?(query?: Pick<WorkQuery, "medium" | "includeArchived">): Promise<readonly Work[]>;
+    /** Live works by id in one call (at most 1,000); missing ids are left out. */
+    getMany?(ids: readonly WorkId[]): Promise<readonly Work[]>;
+    /** Every live "contains" link in one call, for grouping songs and episodes. Desktop only. */
+    listContainsLinks?(): Promise<readonly WorkLink[]>;
     /** Keep one of the work's quotes at the top of its page, or clear it with null. */
     pinQuote(input: PinQuote): Promise<Work>;
     /** What changing the medium would drop, with the token that confirms it. */
@@ -2944,7 +2957,8 @@ export const BRIDGE_CHANNELS = {
   remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
   works: {
     list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
-    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, setContainedStatus: WORKS_SET_CONTAINED_STATUS_CHANNEL, pinQuote: WORKS_PIN_QUOTE_CHANNEL,
+    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, setContainedStatus: WORKS_SET_CONTAINED_STATUS_CHANNEL,
+    listAll: WORKS_LIST_ALL_CHANNEL, getMany: WORKS_GET_MANY_CHANNEL, listContainsLinks: WORKS_LIST_CONTAINS_LINKS_CHANNEL, pinQuote: WORKS_PIN_QUOTE_CHANNEL,
     previewMediumChange: WORKS_PREVIEW_MEDIUM_CHANNEL, changeMedium: WORKS_CHANGE_MEDIUM_CHANNEL,
     listLinks: WORKS_LIST_LINKS_CHANNEL, listContained: WORKS_LIST_CONTAINED_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, createContained: WORKS_CREATE_CONTAINED_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
     getDailyMedia: WORKS_DAILY_MEDIA_CHANNEL, setDailyMedia: WORKS_SET_DAILY_MEDIA_CHANNEL,

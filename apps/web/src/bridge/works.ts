@@ -78,7 +78,12 @@ export function createWorks(reads: WorkReads): LeaflogueBridge["works"] {
       const page = works.slice(offset, query?.limit === undefined ? undefined : offset + query.limit);
       return { items: page, hasMore: offset + page.length < works.length };
     },
+    async listAll(query) {
+      const all = await reads.list(query?.includeArchived === true);
+      return query?.medium === undefined ? all : all.filter((work) => work.medium === query.medium);
+    },
     get: (id) => reads.get(id),
+    getMany: async (ids) => (await Promise.all(ids.map((id) => reads.get(id)))).filter((work): work is Work => work !== undefined),
     getContents: (id) => reads.getContents(id),
     create: () => later("Adding works"),
     updateMetadata: () => later("Editing works"),

@@ -43,7 +43,7 @@ beforeEach(() => {
   Object.defineProperty(window, "leaflogue", { configurable: true, value: {
     reader: epub,
     appearance: { describe: vi.fn().mockResolvedValue(undefined), onChanged: vi.fn().mockReturnValue(() => undefined) },
-    library: { getBookContents: vi.fn().mockImplementation(() => Promise.resolve({ book: { id: bookId, title: "Quiet Book", archived: false }, highlights })) },
+    library: { getBookContents: vi.fn().mockImplementation(() => Promise.resolve({ book: { id: bookId, title: "Quiet Book", archived: false, revision: 1 }, highlights, standaloneNotes: [] })) },
     sync: { onStatus: vi.fn().mockReturnValue(() => undefined) },
   } });
   container = document.createElement("div"); document.body.append(container);

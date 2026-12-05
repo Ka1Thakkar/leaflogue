@@ -19,6 +19,7 @@ import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Lo
 import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
+import { onAnnotationsChanged } from "./annotations-changed";
 
 /** The page of a film, show, album, song or game. Books keep their reader-backed BookPage. */
 export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
@@ -48,8 +49,8 @@ export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
     const changed = () => {
       void Promise.resolve().then(() => window.leaflogue.works.getContents(workId)).then((next) => { if (active && next) setContents(next); }, () => undefined);
     };
-    window.addEventListener("leaflogue:annotations-changed", changed);
-    return () => { active = false; window.removeEventListener("leaflogue:annotations-changed", changed); };
+    const stop = onAnnotationsChanged(changed);
+    return () => { active = false; stop(); };
   }, [workId]);
   const work = contents?.work;
   const holder = useHolder(work);
@@ -115,8 +116,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
   // A quote kept anywhere (this page's form, or a line chosen in the side panel) refreshes the list once.
   useEffect(() => {
     const changed = () => setQuotesVersion((value) => value + 1);
-    window.addEventListener("leaflogue:annotations-changed", changed);
-    return () => window.removeEventListener("leaflogue:annotations-changed", changed);
+    return onAnnotationsChanged(changed);
   }, []);
   // An archived work is kept, not worked on: no new writing, pins or edits until it is restored.
   // Where this medium can't be changed (the web app, for now), the page only reads: its
@@ -234,8 +234,7 @@ function useContainedWriting(work: Work, enabled: boolean) {
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
   useEffect(() => {
-    window.addEventListener("leaflogue:annotations-changed", reload);
-    return () => window.removeEventListener("leaflogue:annotations-changed", reload);
+    return onAnnotationsChanged(reload);
   }, [reload]);
   useEffect(() => {
     let active = true;
@@ -377,12 +376,19 @@ export function RelatedWorks({ work, readOnly = false }: { readonly work: Work; 
     void Promise.resolve().then(async () => {
       const { items } = await window.leaflogue.works.listLinks(work.id, { limit: RELATED_LIMIT });
       // A show's own episodes have their own panel; from an episode, its show still reads "Part of".
-      const rows = await Promise.all(items.filter((link) => !(link.kind === "contains" && link.fromWorkId === work.id)).map(async (link) => {
-        const fromHere = link.fromWorkId === work.id;
-        const other = await window.leaflogue.works.get(fromHere ? link.toWorkId : link.fromWorkId);
-        return other ? [{ link, words: linkWords(link, fromHere, other), other }] : [];
-      }));
-      if (active) setRelated(rows.flat());
+      const shown = items.filter((link) => !(link.kind === "contains" && link.fromWorkId === work.id));
+      const otherId = (link: WorkLink) => link.fromWorkId === work.id ? link.toWorkId : link.fromWorkId;
+      // The other works in one read where the host can, not one per link.
+      const bridge = window.leaflogue.works;
+      const others = bridge.getMany
+        ? await bridge.getMany(shown.map(otherId))
+        : (await Promise.all(shown.map((link) => bridge.get(otherId(link))))).filter((other): other is Work => other !== undefined);
+      const byId = new Map(others.map((other) => [other.id, other]));
+      const rows = shown.flatMap((link) => {
+        const other = byId.get(otherId(link));
+        return other ? [{ link, words: linkWords(link, link.fromWorkId === work.id, other), other }] : [];
+      });
+      if (active) setRelated(rows);
     }).catch(() => undefined);
     return () => { active = false; };
   }, [work.id, version]);

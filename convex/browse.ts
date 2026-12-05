@@ -182,12 +182,10 @@ async function activeNotes(ctx: Reader, libraryId: string, highlightId: string) 
 async function highlightTagsOf(ctx: Reader, libraryId: string, highlightId: string) {
   const links = await ctx.db.query("highlightTags")
     .withIndex("by_library_and_highlight", (q) => q.eq("libraryId", libraryId).eq("highlightId", highlightId)).take(100);
-  const tags = [];
-  for (const link of links) {
-    const tag = await ctx.db.query("tags").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", link.tagId)).unique();
-    if (tag && tag.deletedAt === undefined) tags.push({ id: tag.id, name: tag.name, ...(tag.color !== undefined ? { color: tag.color } : {}) });
-  }
-  return tags.sort((a, b) => a.name.localeCompare(b.name));
+  // The tags are read together, not one after another.
+  const found = await Promise.all(links.map((link) => ctx.db.query("tags").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", link.tagId)).unique()));
+  return found.flatMap((tag) => tag && tag.deletedAt === undefined ? [{ id: tag.id, name: tag.name, ...(tag.color !== undefined ? { color: tag.color } : {}) }] : [])
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -249,23 +247,24 @@ async function noteSearchPage(ctx: Reader, libraryId: string, bookId: string | u
       return bookId ? scoped.eq("bookId", bookId) : scoped;
     })
     .paginate(pagination);
-  const found: (Highlight | null)[] = [];
-  for (const note of notes.page) {
+  // Each note is checked on its own, so the page's notes are checked together; the page keeps its order.
+  const found = await Promise.all(notes.page.map(async (note): Promise<(Highlight | null)[]> => {
     const highlightId = note.highlightId;
-    if (highlightId === undefined) continue;
-    const first = await ctx.db.query("notes")
-      .withSearchIndex("search_markdown", (q) => q.search("markdown", search)
-        .eq("libraryId", libraryId).eq("highlightId", highlightId).eq("deletedAt", undefined))
-      .first();
-    if (first?._id !== note._id) continue;
-    const textMatch = await ctx.db.query("highlights")
-      .withSearchIndex("search_text", (q) => q.search("text", search)
-        .eq("libraryId", libraryId).eq("deletedAt", undefined).eq("id", highlightId))
-      .first();
-    if (textMatch) continue;
-    found.push(await ctx.db.query("highlights").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", highlightId)).unique());
-  }
-  return { page: found, isDone: notes.isDone, continueCursor: NOTE_SEARCH_CURSOR + notes.continueCursor };
+    if (highlightId === undefined) return [];
+    const [first, textMatch] = await Promise.all([
+      ctx.db.query("notes")
+        .withSearchIndex("search_markdown", (q) => q.search("markdown", search)
+          .eq("libraryId", libraryId).eq("highlightId", highlightId).eq("deletedAt", undefined))
+        .first(),
+      ctx.db.query("highlights")
+        .withSearchIndex("search_text", (q) => q.search("text", search)
+          .eq("libraryId", libraryId).eq("deletedAt", undefined).eq("id", highlightId))
+        .first(),
+    ]);
+    if (first?._id !== note._id || textMatch) return [];
+    return [await ctx.db.query("highlights").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", highlightId)).unique()];
+  }));
+  return { page: found.flat(), isDone: notes.isDone, continueCursor: NOTE_SEARCH_CURSOR + notes.continueCursor };
 }
 
 /**

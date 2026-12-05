@@ -235,6 +235,30 @@ it("deletes a show's episodes with it, but keeps an album's songs", () => {
   expect(library.getWork(song.id)?.title).toBe("Idioteque");
 });
 
+it("gives a film's daily pick its medium and the moment it was marked", () => {
+  using library = new LocalLibrary(":memory:");
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  library.createHighlight({ bookId: film.id, text: "A line", location: { kind: "time", version: 1, at: 12.5 } });
+  library.setDailyMedia(["film"], 0);
+  const daily = library.ensureDailyHighlight({ timezone: "UTC" });
+  expect(daily?.passage).toMatchObject({ medium: "film", location: { kind: "time", version: 1, at: 12.5 } });
+});
+
+it("lists every work, and every live contains link, in one read each", () => {
+  using library = new LocalLibrary(":memory:");
+  const show = library.createWork({ medium: "show", title: "Mushishi" });
+  const { work: episode, link } = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "The Green Seat" }, season: 1, number: 1 });
+  const film = library.createWork({ medium: "film", title: "Arrival" });
+  library.createWorkLink({ fromWorkId: film.id, toWorkId: show.id, kind: "same-story" });
+  library.setBookArchived({ id: film.id, archived: true, expectedRevision: library.getWork(film.id)!.revision });
+
+  expect(library.listAllWorks().map(({ id }) => id).sort()).toEqual([show.id, episode.id].sort());
+  expect(library.listAllWorks({ includeArchived: true })).toHaveLength(3);
+  expect(library.listAllWorks({ medium: "episode" }).map(({ id }) => id)).toEqual([episode.id]);
+  expect(library.listContainsLinks().map(({ id }) => id)).toEqual([link.id]);
+  expect(library.getWorks([film.id, episode.id]).map(({ id }) => id).sort()).toEqual([film.id, episode.id].sort());
+});
+
 it("keeps multimedia queued instead of projecting it into the old book-only protocol", () => {
   using library = new LocalLibrary(":memory:");
   library.createWork({ medium: "film", title: "Arrival" });

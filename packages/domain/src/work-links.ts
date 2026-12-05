@@ -1,4 +1,4 @@
-import { earlierCreatedWins, isUuid, type NewWorkLink, type Work, type WorkLinkKind, type WorkMedium } from "@leaflogue/contracts";
+import { earlierCreatedWins, isUuid, WORK_LINK_KINDS, type NewWorkLink, type Work, type WorkLinkKind, type WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter } from "./works";
 
 /** Editors may link only live works; an existing link survives archiving either one. */
@@ -11,7 +11,7 @@ export function normalizeWorkLink(input: NewWorkLink, from: Work, to: Work): New
 
 /** Link direction and occurrence fields have one meaning for storage, sync and editors. */
 export function normalizeWorkLinkBetween(input: NewWorkLink, fromMedium: WorkMedium, toMedium: WorkMedium): NewWorkLink {
-  if (!["contains", "adaptation", "same-story", "sequel", "series"].includes(input.kind) ||
+  if (!(WORK_LINK_KINDS as readonly string[]).includes(input.kind) ||
       !isUuid(input.fromWorkId) || !isUuid(input.toWorkId) || input.fromWorkId === input.toWorkId) {
     throw new Error("Work link is invalid");
   }

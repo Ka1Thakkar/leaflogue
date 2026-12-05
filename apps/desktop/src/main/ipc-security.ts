@@ -1,6 +1,7 @@
 import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
 import type { AiChatRequest, AiChatTurn, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
+import { plainObject, uuid } from "./ipc-guards";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
@@ -50,8 +51,8 @@ export function validateCommitImport(value: unknown): CommitImport {
     throw new Error("Import review is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.token !== "string" || !isUuid(input.token) ||
-      typeof input.sourceId !== "string" || !isUuid(input.sourceId)) {
+  if (!uuid(input.token) ||
+      !uuid(input.sourceId)) {
     throw new Error("Import review is invalid");
   }
   if (input.newSourceName !== undefined &&
@@ -65,7 +66,7 @@ export function validateCommitImport(value: unknown): CommitImport {
     bookSelections = input.bookSelections.map((selection: unknown) => {
       if (!selection || typeof selection !== "object" || Array.isArray(selection)) throw new Error("Import book selection is invalid");
       const row = selection as Record<string, unknown>;
-      if (typeof row.providerRecordId !== "string" || !row.providerRecordId || row.providerRecordId.length > 2000 || seen.has(row.providerRecordId) || (row.bookId !== null && (typeof row.bookId !== "string" || !isUuid(row.bookId)))) throw new Error("Import book selection is invalid");
+      if (typeof row.providerRecordId !== "string" || !row.providerRecordId || row.providerRecordId.length > 2000 || seen.has(row.providerRecordId) || (row.bookId !== null && (!uuid(row.bookId)))) throw new Error("Import book selection is invalid");
       seen.add(row.providerRecordId);
       return { providerRecordId: row.providerRecordId, bookId: row.bookId as NonNullable<CommitImport["bookSelections"]>[number]["bookId"] };
     });
@@ -85,7 +86,7 @@ export function validateConflictResolution(value: unknown): ResolveImportConflic
     throw new Error("Import conflict resolution is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.resolution !== "keep-local" && input.resolution !== "use-incoming")) {
     throw new Error("Import conflict resolution is invalid");
   }
@@ -97,7 +98,7 @@ export function validateSyncConflictResolution(value: unknown): ResolveSyncConfl
     throw new Error("Sync conflict resolution is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.resolution !== "restore" && input.resolution !== "discard") ||
       typeof input.expectedRevision !== "number" || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
     throw new Error("Sync conflict resolution is invalid");
@@ -127,7 +128,7 @@ export function validateSetBookReadingStatus(value: unknown): SetBookReadingStat
     throw new Error("Reading status is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.status !== "unread" && input.status !== "reading" && input.status !== "finished" && input.status !== "paused") ||
       typeof input.expectedRevision !== "number" || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
     throw new Error("Reading status is invalid");
@@ -144,7 +145,7 @@ export function validateSetBookCompletionDate(value: unknown): SetBookCompletion
     throw new Error("Completion date is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.completedOn !== undefined && (typeof input.completedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(input.completedOn))) ||
       typeof input.expectedRevision !== "number" || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
     throw new Error("Completion date is invalid");
@@ -177,7 +178,7 @@ export function validateReflectionQuery(value: unknown): ReflectionQuery {
   if (Object.keys(input).some((key) => !["medium", "bookId", "includeContained", "offset", "limit"].includes(key)) ||
       (input.includeContained !== undefined && typeof input.includeContained !== "boolean") ||
       (input.medium !== undefined && (typeof input.medium !== "string" || !["any", ...WORK_MEDIA].includes(input.medium))) ||
-      (input.bookId !== undefined && (typeof input.bookId !== "string" || !isUuid(input.bookId))) ||
+      (input.bookId !== undefined && (!uuid(input.bookId))) ||
       !integer("offset", 0, 1_000_000) || !integer("limit", 1, MAX_HIGHLIGHT_PAGE)) {
     throw new Error("Reflection query is invalid");
   }
@@ -261,7 +262,6 @@ export function validateDailyRequest(value: unknown): EnsureDailyHighlight {
 const AI_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const aiId = (value: unknown): value is string => typeof value === "string" && AI_ID.test(value);
 const aiModel = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
-const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const onlyKeys = (input: Record<string, unknown>, allowed: readonly string[]) => Object.keys(input).every((key) => allowed.includes(key));
 
 export function validateAiSettings(value: unknown): AiSettingsInput {
@@ -319,7 +319,7 @@ export function validateChatHistory(value: unknown): AiChatTurn[] {
 
 export function validateAiChatRequest(value: unknown): AiChatRequest {
   if (!plainObject(value) || !onlyKeys(value, ["requestId", "choice", "question", "history"]) ||
-      typeof value.requestId !== "string" || !isUuid(value.requestId) || typeof value.question !== "string" || !Array.isArray(value.history) || value.history.length > MAX_COMPANION_HISTORY) throw new Error("AI request is invalid");
+      !uuid(value.requestId) || typeof value.question !== "string" || !Array.isArray(value.history) || value.history.length > MAX_COMPANION_HISTORY) throw new Error("AI request is invalid");
   const choice = validateAiChoice(value.choice);
   if (!choice) throw new Error("Choose an AI connection and model");
   const history = validateChatHistory(value.history);
@@ -378,7 +378,7 @@ function threadRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function threadId(value: unknown): never {
-  if (typeof value !== "string" || !isUuid(value)) throw new Error("Thread identifier is invalid");
+  if (!uuid(value)) throw new Error("Thread identifier is invalid");
   return value as never;
 }
 function threadRevision(value: unknown): number {

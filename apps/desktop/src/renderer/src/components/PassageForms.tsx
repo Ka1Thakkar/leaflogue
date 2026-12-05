@@ -6,6 +6,7 @@ import { useConfirm } from "./Confirm";
 import { markKinds, QuoteLocationFields, readQuoteLocation } from "./quote-location";
 import { InlineError, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
+import { announceAnnotationsChanged } from "./annotations-changed";
 
 export function HighlightForm({
   bookId,
@@ -72,7 +73,7 @@ export function HighlightForm({
           setPending(false);
           return;
         }
-        window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+        announceAnnotationsChanged();
         setCommitted(true);
         try {
           await onSaved();
@@ -141,7 +142,7 @@ export function NoteForm({
           setPending(false);
           return;
         }
-        window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+        announceAnnotationsChanged();
         setCommitted(true);
         try {
           await onSaved();
@@ -218,7 +219,7 @@ export function NoteCard({ note, readOnly, onSaved, focused = false }: {
               }
               setDeleted(true);
               // Like the forms above, a committed change announces itself once.
-              window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+              announceAnnotationsChanged();
               try {
                 await onSaved();
               } catch {

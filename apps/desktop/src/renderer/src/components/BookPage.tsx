@@ -25,6 +25,7 @@ import { ChangeMedium } from "./ChangeMedium";
 import { useAction } from "./useAction";
 import { useCommands } from "../palette/commands";
 import { MetadataForm, ResetMetadata, resettableFields } from "./BookForms";
+import { onAnnotationsChanged } from "./annotations-changed";
 
 const NO_HIGHLIGHTS: readonly Highlight[] = [];
 
@@ -119,8 +120,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
 
   useEffect(() => {
     const changed = () => { setPassagesVersion((value) => value + 1); void refreshBook(); };
-    window.addEventListener("leaflogue:annotations-changed", changed);
-    return () => window.removeEventListener("leaflogue:annotations-changed", changed);
+    return onAnnotationsChanged(changed);
   }, [refreshBook]);
 
   const refreshHistory = useCallback(async () => {

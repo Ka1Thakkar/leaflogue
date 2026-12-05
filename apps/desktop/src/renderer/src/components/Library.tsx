@@ -105,8 +105,11 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         const separate = display === "separate";
         const listed = result.filter((book) => book.archived === (shelf === "archived") && (separate || book.medium !== "episode"));
         // Songs (and listed episodes) group under their album or show. Only those are asked; a failure just leaves them ungrouped.
-        const links = await Promise.all(listed.filter(({ medium }) => medium === "album" || (separate && medium === "show")).map(({ id }) => listAllWorkLinks(id)))
-          .then((pages) => pages.flat(), () => []);
+        const parents = listed.filter(({ medium }) => medium === "album" || (separate && medium === "show"));
+        const bridge = window.leaflogue.works;
+        const links = parents.length === 0 ? [] : bridge.listContainsLinks
+          ? await bridge.listContainsLinks().then((all) => [...all], () => [])
+          : await Promise.all(parents.map(({ id }) => listAllWorkLinks(id))).then((pages) => pages.flat(), () => []);
         const placed = shelfPlacements(listed, links);
         const shelved = separate ? listed : listed.filter((work) => !(work.medium === "recording" && placed.has(work.id)));
         const entries = await Promise.all(shelved.map(async (book) => [book.id, await window.leaflogue.organization.getBook(book.id)] as const));

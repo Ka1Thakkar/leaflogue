@@ -85,6 +85,18 @@ export class LocalWorkLinks {
     });
   }
 
+  /** Every live "contains" link between live works, at once: how the library groups songs and episodes. */
+  listContainsLinks(): WorkLink[] {
+    const rows = this.database.prepare(
+      `SELECT link.* FROM work_links AS link
+       JOIN books AS parent ON parent.id = link.from_work_id AND parent.deleted_at IS NULL
+       JOIN books AS child ON child.id = link.to_work_id AND child.deleted_at IS NULL
+       WHERE link.deleted_at IS NULL AND link.kind = 'contains' ORDER BY link.id LIMIT 100001`,
+    ).all() as unknown as LinkRow[];
+    if (rows.length > 100_000) throw new Error("This library holds too many links to list at once");
+    return rows.map(mapLink);
+  }
+
   deleteWorkLink(input: DeleteWorkLink): void {
     requireRevision(input.expectedRevision, "Work link");
     const now = Date.now();

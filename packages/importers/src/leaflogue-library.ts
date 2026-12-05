@@ -1,4 +1,4 @@
-import { isUuid, normalizeHighlightColour, WORK_MEDIA } from "@leaflogue/contracts";
+import { isUuid, normalizeHighlightColour, WORK_LINK_KINDS, WORK_MEDIA } from "@leaflogue/contracts";
 import type {
   ImportAnnotation, ImportBook, ImportContainer, ImportDocument, ImportLibrary, ImportMembership, ImportPreview, ImportWarning, ImportWork,
   ReadingStatus, ReadingStatusEvent, WorkLinkKind, WorkMedium,
@@ -14,7 +14,6 @@ const MAX_ANNOTATIONS = 500_000;
 /** Version 4 holds books only; version 5 added films, shows, music and games. */
 const SUPPORTED_VERSIONS = new Set([4, 5]);
 const STATUSES: readonly ReadingStatus[] = ["unread", "reading", "finished", "paused"];
-const LINK_KINDS: readonly WorkLinkKind[] = ["contains", "adaptation", "same-story", "sequel", "series"];
 const NOTE_ORIGINS = ["reader", "import", "ai"] as const;
 
 /**
@@ -184,7 +183,7 @@ function workLinkEnds(value: unknown): string[] {
 function workLink(value: unknown, index: number): ImportLibrary["workLinks"][number] {
   const label = `Work link ${index + 1}`;
   const item = record(value, label);
-  if (!LINK_KINDS.includes(item.kind as WorkLinkKind)) throw new Error(`${label} kind is invalid`);
+  if (!(WORK_LINK_KINDS as readonly string[]).includes(item.kind as WorkLinkKind)) throw new Error(`${label} kind is invalid`);
   const createdAt = optionalNumber(item.createdAt, `${label} createdAt`);
   const positions = Object.fromEntries((["season", "number", "disc", "position"] as const)
     .map((field) => [field, optionalNumber(item[field], `${label} ${field}`)])

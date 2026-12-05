@@ -1,4 +1,4 @@
-import { HIGHLIGHT_COLOURS, WORK_MEDIA } from "@leaflogue/contracts";
+import { HIGHLIGHT_COLOURS, WORK_LINK_KINDS, WORK_MEDIA } from "@leaflogue/contracts";
 import { v } from "convex/values";
 export const highlightColourValidator = v.union(...HIGHLIGHT_COLOURS.map((colour) => v.literal(colour)));
 export const quoteLocationValidator = v.union(
@@ -20,9 +20,7 @@ const syncedWorkValidator = v.object({
   medium: workMediumValidator, releaseYear: v.optional(v.number()), details: workDetailsValidator,
   pinnedHighlightId: v.optional(v.string()),
 });
-export const workLinkKindValidator = v.union(
-  v.literal("contains"), v.literal("adaptation"), v.literal("same-story"), v.literal("sequel"), v.literal("series"),
-);
+export const workLinkKindValidator = v.union(...WORK_LINK_KINDS.map((kind) => v.literal(kind)));
 /** Library settings that sync; each key has one fixed identity (LIBRARY_SETTING_IDS). */
 export const librarySettingKeyValidator = v.literal("daily.media");
 export const syncEntityTypeValidator = v.union(
