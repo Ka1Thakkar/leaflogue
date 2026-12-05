@@ -78,16 +78,17 @@
 
 @media (prefers-reduced-motion: reduce) { .cover, .recent button { transition: none; } }
 
-/* Narrow: the quote takes the full width, under a row of today's cover and the other media's. */
+/* Narrow: today's cover front and centre, the other media's beneath it, and the quote at full width. */
 @media (max-width: 720px) {
   .spot {
-    grid-template-columns: 72px minmax(0, 1fr);
-    grid-template-areas: "cover recent" "body body";
-    gap: 16px; padding: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "cover" "recent" "body";
+    justify-items: center;
+    gap: 16px; padding: 20px 16px;
   }
-  .cover { grid-area: cover; }
-  .body { grid-area: body; }
-  .recent { grid-area: recent; display: flex; justify-content: flex-end; align-items: flex-end; align-self: end; }
+  .cover { grid-area: cover; width: 120px; }
+  .body { grid-area: body; justify-self: stretch; }
+  .recent { grid-area: recent; display: flex; justify-content: center; }
   .recent button { width: 32px; }
   .recent button[aria-pressed="true"] { transform: translateY(-3px); }
 }
