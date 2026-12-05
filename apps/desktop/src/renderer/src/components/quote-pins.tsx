@@ -1,8 +1,9 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { createContext, useContext, useState, type MouseEvent } from "react";
 import type { Highlight, HighlightId, Work } from "@leaflogue/contracts";
 import { ChevronDown, Pin } from "./icons";
 import { navigate } from "../router";
 import { InlineError } from "./shared";
+import { useScrollFade } from "./scroll-fade";
 import styles from "./quote-pins.module.css";
 
 /**
@@ -99,20 +100,7 @@ export function PinnedQuote({ pins, emptyHint, className }: {
   readonly className?: string;
 }) {
   const { quote } = pins;
-  // A long quote scrolls inside a box of a few lines, so the page never moves.
-  // Only then is it a tab stop, so the keyboard can scroll it too.
-  const text = useRef<HTMLQuoteElement>(null);
-  const [scrolls, setScrolls] = useState(false);
-  const [atEnd, setAtEnd] = useState(false);
-  useLayoutEffect(() => {
-    const element = text.current;
-    setScrolls(element ? element.scrollHeight > element.clientHeight + 1 : false);
-    setAtEnd(false);
-  }, [quote?.text]);
-  const onScroll = () => {
-    const element = text.current;
-    if (element) setAtEnd(element.scrollTop + element.clientHeight >= element.scrollHeight - 1);
-  };
+  const [quoteRef, quoteScroll] = useScrollFade<HTMLQuoteElement>(quote?.text);
   if (!quote && emptyHint === undefined && !pins.error) return null;
   const classes = [styles.pull, className].filter(Boolean).join(" ");
   // The pinned quote is a way to its place in the list, where its own pin unpins it: one way to unpin.
@@ -124,7 +112,7 @@ export function PinnedQuote({ pins, emptyHint, className }: {
           <button type="button" className={`ll-icon-button ${styles.reveal}`} aria-label="Show this quote in the list" title="Show this quote in the list" onClick={reveal}>
             <ChevronDown size={14} aria-hidden="true" />
           </button>
-          <blockquote ref={text} className="font-reader" {...(scrolls ? { "data-scrolls": atEnd ? "end" : "", tabIndex: 0, onScroll } : {})}>{quote.text}</blockquote>        </>
+          <blockquote ref={quoteRef} className="font-reader" {...quoteScroll}>{quote.text}</blockquote>        </>
       ) : (
         <>
           <div className={styles.head}><Pin size={12} aria-hidden="true" />No pinned quote</div>

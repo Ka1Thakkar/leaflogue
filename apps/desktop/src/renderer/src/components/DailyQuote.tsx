@@ -7,6 +7,7 @@ import { artStyle, Cover, creatorsLabel, Dialog, Loading } from "./shared";
 import { AddHighlight } from "./Highlights";
 import { HighlightThreads } from "./PassageActions";
 import { Network } from "./icons";
+import { useScrollFade } from "./scroll-fade";
 import styles from "./daily-quote.module.css";
 
 /** One medium's quote for today. The lead carries only what the daily pick holds; the others are full entries. */
@@ -72,9 +73,10 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
     ...others,
   ];
   const [art, setArt] = useState<ResolvedCoverImage>();
+  const current = picks.find(({ medium }) => medium === chosen) ?? picks[0];
+  const [quoteRef, quoteScroll] = useScrollFade<HTMLQuoteElement>(current?.quote.text);
   // Nothing until the day's pick is known, so the shelf below doesn't jump twice.
   if (lead === undefined) return null;
-  const current = picks.find(({ medium }) => medium === chosen) ?? picks[0];
   if (!current) return null;
   const { work, quote } = current;
   // The cover and Open both go to the work's page at this quote, lit for a moment.
@@ -91,7 +93,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
           <span>{work.title} · {label}</span>
         </p>
         <figure className={styles.figure}>
-          <blockquote className={`font-reader ${styles.quote}`}>{quote.text}</blockquote>
+          <blockquote ref={quoteRef} className={`font-reader ${styles.quote}`} {...quoteScroll}>{quote.text}</blockquote>
           {/* Where the line comes from when it was marked; who made the work otherwise. */}
           {(quote.location || creatorsLabel(work)) && <figcaption className={styles.cite}>{quote.location ? describeQuoteLocation(quote.location) : creatorsLabel(work)}</figcaption>}
         </figure>
