@@ -109,8 +109,9 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
       </div>
       {picks.length > 1 && (
         <div className={styles.recent} role="group" aria-label="Quote of the day by medium">
-          {picks.map((pick) => (
-            <button key={pick.medium} type="button" aria-label={`${getWorkAdapter(pick.medium).label}: ${pick.work.title}`} aria-pressed={pick.medium === current.medium} onClick={() => setChosen(pick.medium)}>
+          {/* The other media's covers only: today's is already the big one. */}
+          {picks.filter((pick) => pick.medium !== current.medium).map((pick) => (
+            <button key={pick.medium} type="button" aria-label={`${getWorkAdapter(pick.medium).label}: ${pick.work.title}`} title={`${getWorkAdapter(pick.medium).label}: ${pick.work.title}`} onClick={() => setChosen(pick.medium)}>
               <Cover book={pick.work} />
             </button>
           ))}

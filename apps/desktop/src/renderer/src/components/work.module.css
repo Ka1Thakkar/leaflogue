@@ -129,9 +129,18 @@
   .side > [data-details] { order: -1; }
 }
 @container workspace (max-width: 640px) {
-  /* On a phone a long title would sink the cover beside it: it stays at the top instead. */
-  .hero { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; align-items: start; }
-  .title { font-size: 32px; }
+  /* On a phone the cover leads as a centred poster, and everything about the work is centred under it. */
+  .page { gap: 12px; }
+  .hero { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 16px; padding: 8px 0 4px; text-align: center; }
+  .heroCover { width: 152px; }
+  .heroCover:has(> [data-medium="album"]) { width: 200px; }
+  .heroCover:has(> [data-medium="episode"]) { width: min(100%, 300px); }
+  .heroText { justify-items: center; gap: 10px; padding-bottom: 0; }
+  .eyebrow, .byline, .actions { justify-content: center; }
+  .title { font-size: 30px; line-height: 1.05; }
+  /* The leading action takes its own full-width row; the rest share the one under it. */
+  .actions { width: 100%; margin-top: 4px; }
+  .actions > :global(.ll-button) { flex: 1 0 100%; justify-content: center; }
 }
 
 /* A reflection gathered from an episode or song onto its show's or album's page, under its place. */

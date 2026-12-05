@@ -1272,9 +1272,12 @@ describe("library", () => {
     expect(filmRead!.offset).toBeGreaterThanOrEqual(0);
     expect(filmRead!.offset).toBeLessThan(3);
     const media = spotlight?.querySelector("[role='group'][aria-label='Quote of the day by medium']");
-    expect(Array.from(media?.querySelectorAll("button") ?? []).map((choice) => choice.getAttribute("aria-label"))).toEqual(["Book: Piranesi", "Film: Perfect Days"]);
+    // Only the other media's covers: the day's own is already the big one.
+    const choices = () => Array.from(spotlight?.querySelectorAll("[role='group'] button") ?? []).map((choice) => choice.getAttribute("aria-label"));
+    expect(choices()).toEqual(["Film: Perfect Days"]);
     await click(media?.querySelector("button[aria-label='Film: Perfect Days']"));
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
+    expect(choices()).toEqual(["Book: Piranesi"]);
     // The cover and Open go to the same place: the film's page at this quote.
     expect(spotlight?.querySelector("a[aria-label='Open this quote in Perfect Days']")?.getAttribute("href")).toMatch(new RegExp(`^#/works/${filmId}\\?highlight=`));
     expect(Array.from(spotlight?.querySelectorAll("a") ?? []).find((link) => link.textContent === "Open film")?.getAttribute("href")).toBe(spotlight?.querySelector("a[aria-label='Open this quote in Perfect Days']")?.getAttribute("href"));

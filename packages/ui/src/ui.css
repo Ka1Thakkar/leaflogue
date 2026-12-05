@@ -464,6 +464,11 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-title-row { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
 .ui-title-row > .ui-sub { font-size: var(--ui-text-md); }
 .ui-title-row > :last-child:not(:first-child):not(.ui-sub) { margin-left: auto; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+/* Phones: three or more actions share an even grid instead of leaving one alone on a second line. */
+@media (max-width: 640px) {
+  .ui-title-row > :last-child:not(:first-child):not(.ui-sub):has(> :nth-child(3)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; margin-left: 0; gap: 8px; }
+  .ui-title-row > :last-child:not(:first-child):not(.ui-sub):has(> :nth-child(3)) > * { justify-content: center; }
+}
 
 /* --- charts --------------------------------------------------------------- */
 
