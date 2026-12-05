@@ -52,5 +52,9 @@
   "dependencies": {
     "@auth/core": "^0.41.3",
     "@convex-dev/auth": "^0.0.95"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "ws": "^8.23.1"
   }
 }
