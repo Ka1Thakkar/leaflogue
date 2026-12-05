@@ -147,6 +147,8 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     const refreshed = passage(page, concurrent);
     await expect(refreshed).toBeVisible();
     await expect(page.getByText("This stale edit must not win.")).toHaveCount(0);
+    // The quote's tools show while the pointer is over it, as for the edits above.
+    await refreshed.hover();
     await refreshed.getByRole("button", { name: "Edit quote" }).click();
     await refreshed.getByRole("textbox", { name: "Quote" }).fill(MANUAL_PASSAGE);
     await refreshed.getByRole("button", { name: "Save changes" }).click();
