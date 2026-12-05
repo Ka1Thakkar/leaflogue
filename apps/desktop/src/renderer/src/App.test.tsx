@@ -1745,7 +1745,8 @@ describe("work page", () => {
     override({ library: { getBookContents: vi.fn().mockResolvedValue(null) }, works: { get: vi.fn().mockResolvedValue(film()) } });
     await render(`#/library/${filmId}`);
     await act(async () => { await tick(); await tick(); });
-    expect(window.location.hash).toBe(`#/works/${filmId}`);
+    // One route for every work: the film's own page opens at the link it came from.
+    expect(document.querySelector("[data-work-page]")).not.toBeNull();
     expect(document.body.textContent).not.toContain("Book not found");
   });
 

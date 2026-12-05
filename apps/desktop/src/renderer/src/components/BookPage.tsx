@@ -216,12 +216,6 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
     );
     return () => { active = false; };
   }, [bookId]);
-  // Threads, the daily quote and older links reach every work through the book route.
-  // A film or song is not "not found": it has its own page, which replaces this one in history.
-  const elsewhere = contents === null && bookWork !== undefined && bookWork.medium !== "book";
-  useEffect(() => {
-    if (elsewhere) window.location.replace(href.work(bookId));
-  }, [elsewhere, bookId]);
   // Pins, medium changes and links live on the work record, which only the desktop app changes for now;
   // elsewhere the pinned passage and related works show without ways to change them.
   const worksEditable = useEditsEveryMedium();
@@ -245,7 +239,6 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
       </div>
     );
   }
-  if (elsewhere) return <Loading>Opening…</Loading>;
   if (contents === null || !book) {
     return (
       <div className="ll-empty">
