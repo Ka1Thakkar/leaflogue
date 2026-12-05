@@ -75,7 +75,7 @@ export function DailyHighlight() {
         {passage && (
           <div className={styles.actions}>
             {passage.notes.length > 0 && (
-              <button className="ui-icon-btn" data-outline="" aria-label={revealed ? "Hide notes" : "Reveal notes"} title={revealed ? "Hide notes" : "Reveal notes"} aria-expanded={revealed} aria-controls={noteId} onClick={() => setRevealedId(revealed ? null : passage.highlightId)}>
+              <button className="ui-icon-btn" data-outline="" aria-label={revealed ? "Hide reflections" : "Reveal reflections"} title={revealed ? "Hide reflections" : "Reveal reflections"} aria-expanded={revealed} aria-controls={noteId} onClick={() => setRevealedId(revealed ? null : passage.highlightId)}>
                 <StickyNote size={15} aria-hidden="true" />
               </button>
             )}
@@ -84,7 +84,7 @@ export function DailyHighlight() {
                 <Icon name="shuffle" size={15} />
               </button>
             )}
-            <a className="ui-icon-btn" data-outline="" aria-label="Open book" title="Open book" href={href.book(passage.bookId, passage.highlightId)}>
+            <a className="ui-icon-btn" data-outline="" aria-label={`Open ${passage.bookTitle}`} title={`Open ${passage.bookTitle}`} href={href.book(passage.bookId, passage.highlightId)}>
               <Icon name="open" size={15} />
             </a>
           </div>

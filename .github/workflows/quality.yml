@@ -303,6 +303,16 @@ jobs:
           LEAFLOGUE_E2E_NO_SANDBOX: "1"
         run: xvfb-run -a npm run test:e2e
 
+      # A failure's page snapshot (error-context.md) is the only view of what the window showed.
+      - name: Keep the end-to-end failure snapshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-desktop-e2e-results
+          path: test-results/e2e
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Build and extract the verified x64 AppImage
         run: |
           npm run package:linux:x64 --workspace @leaflogue/desktop

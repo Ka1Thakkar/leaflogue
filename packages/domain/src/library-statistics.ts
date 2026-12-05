@@ -1,9 +1,13 @@
 import type { Book, Highlight, LibraryBookStatistics, LibraryExportDocument, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics } from "@leaflogue/contracts";
 import { knownFinishedYear } from "./widgets";
+import { mediaStatistics, type MediaStatisticsOptions } from "./media-statistics";
+import { dayKey, excerpt } from "./text";
 
 /**
  * Reading statistics (roadmap: reader features), computed from the same
- * snapshot the exports use, so nothing new is stored or tracked. Archived
+ * snapshot the exports use, so nothing new is stored or tracked. The fields
+ * here count books, for the book pages and reading charts; `media` counts
+ * every medium for the Statistics page. Archived
  * books count towards history (finished per year, highlights over time) but
  * not towards what is on the shelf now.
  */
@@ -12,27 +16,10 @@ const TOP = 10;
 const MONTHS = 12;
 /** Passages listed by "on this day" and "recently kept". */
 const PASSAGES = 8;
-/** Long passages are cut here for the dashboard; the book page has the rest. */
-const EXCERPT = 280;
-
-/** The reader's own calendar day, in this computer's time zone. */
-function dayKey(timestamp: number): string {
-  const date = new Date(timestamp);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
 function monthKey(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(0, 7);
 }
 
-
-function excerpt(text: string): string {
-  const trimmed = text.trim();
-  if (trimmed.length <= EXCERPT) return trimmed;
-  const cut = trimmed.slice(0, EXCERPT);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > EXCERPT * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
-}
 
 function passage(book: Book, highlight: Highlight): LibraryPassageStatistic {
   return {
@@ -49,7 +36,7 @@ function keptAt(highlight: Highlight): number {
   return highlight.sourceCreatedAt ?? highlight.createdAt;
 }
 
-export function libraryStatistics(document: LibraryExportDocument, now = new Date()): LibraryStatistics {
+export function libraryStatistics(document: LibraryExportDocument, now = new Date(), options: MediaStatisticsOptions = {}): LibraryStatistics {
   const books = document.books.map(({ book }) => book);
   const shelf = books.filter((book) => !book.archived);
   const highlights = document.books.flatMap(({ highlights: list }) => list);
@@ -215,5 +202,6 @@ export function libraryStatistics(document: LibraryExportDocument, now = new Dat
     highlightsByMonth,
     topBooks,
     topAuthors,
+    media: mediaStatistics(document, now, options),
   };
 }

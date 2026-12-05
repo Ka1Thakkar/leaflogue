@@ -8,6 +8,7 @@ import {
   MAX_ANNOTATIONS,
   MAX_LOCATION,
   nonEmpty,
+  numeric,
   plausibleTime,
   sha256Hex,
   skippedWarning,
@@ -249,12 +250,6 @@ function pageFrom(position: string): string | undefined {
 function idText(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
   if (typeof value === "bigint") return value.toString();
-  return undefined;
-}
-
-function numeric(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "bigint" && Number.isSafeInteger(Number(value))) return Number(value);
   return undefined;
 }
 

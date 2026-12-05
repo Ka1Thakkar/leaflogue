@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isUuid } from "@leaflogue/contracts";
 
 const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
@@ -330,6 +331,3 @@ function positiveInteger(value: number | undefined, fallback: number): number {
   return value === undefined ? fallback : Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
-}

@@ -11,7 +11,7 @@ Open a book and choose **Read → Attach book file**, or **Link from Calibre** a
 choose **PDF** under **Book format**. Leaflogue reads the original file in
 place without copying or changing it. A book can have one linked EPUB, KEPUB,
 or PDF at a time. Unlink the current file in reader options before attaching
-another format. Unlinking keeps the book, highlights, notes and original file.
+another format. Unlinking keeps the book, highlights, reflections and original file.
 
 ## Read and annotate
 
@@ -28,9 +28,9 @@ When zoomed, scroll within the current page; keyboard page turns still work.
 Expand the reader panel when you need more room. Page position is remembered
 on this device. Search and bookmarks work with extracted text and page positions.
 
-Select text and choose **Highlight** or **Add note** to save it. Selecting
+Select text and choose **Highlight** or **Add reflection** to save it. Selecting
 alone does not create a highlight. Reader highlights and the book page use
-the same records: notes, removal and normal library sync continue to work.
+the same records: reflections, removal and normal library sync continue to work.
 Click an existing reader highlight to open its actions, choose a
 [theme-adapted colour](/library/epub/#highlight-colours), or return to
 the book page. **Read in context** opens a matched passage in its PDF page.

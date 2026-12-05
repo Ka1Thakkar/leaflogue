@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConvexSyncTransport, assertCompatibleConvexDeployment, ensureConvexLibrary } from "@leaflogue/remote";
+import { makeFunctionReference } from "convex/server";
+import { CONVEX_SYNC_CAPABILITIES, ConvexSyncTransport, assertCompatibleConvexDeployment, ensureConvexLibrary } from "@leaflogue/remote";
 import { LocalLibrary } from "@leaflogue/storage";
 import schema from "../../../../convex/schema";
 import { convexFetch } from "./convex-test-backend.test-support";
@@ -46,8 +47,9 @@ async function device(name: string, syncKey = SYNC_KEY) {
   const { deviceId } = library.getSyncState();
   // Every device resolves the same one library through the key.
   await expect(ensureConvexLibrary(options)).resolves.toBe(libraryId);
+  // As the desktop does once the deployment's exact versions are confirmed.
   const runner = () => createSyncRunner({
-    ledger: library,
+    ledger: library.syncLedgerFor(CONVEX_SYNC_CAPABILITIES),
     transport: new ConvexSyncTransport({ ...options, session: { libraryId, deviceId } }),
   });
   return {
@@ -114,7 +116,7 @@ describe("two-device sync convergence through Convex", () => {
 
   it("brings a second installation up to date, including organization, and keeps device identities", async () => {
     await expect(assertCompatibleConvexDeployment(DEPLOYMENT, { fetch: convexFetch(() => backend) }))
-      .resolves.toEqual({ mutationContractVersion: 24 });
+      .resolves.toEqual({ mutationContractVersion: 26 });
     const first = await device("first");
     const second = await device("second");
     const book = first.library.createBook({ title: "Piranesi" });
@@ -386,4 +388,186 @@ it("settles deletion before an item's first sync without creating orphan writing
   expect(first.library.listPendingSyncChanges()).toEqual([]);
   const fresh = await device("unsynced-fresh"); await fresh.sync();
   expect(fresh.library.listBooks({ includeArchived: true })).toEqual([]);
+});
+
+/** The same multimedia cases the PostgreSQL convergence suite proves, through Convex schema 18 / contract 25. */
+describe("multimedia sync convergence through Convex", () => {
+  it("carries a film's medium, year and credits, in role order, to another device and edits back", async () => {
+    const laptop = await device("credits-laptop");
+    const phone = await device("credits-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival", releaseYear: 2016, details: { durationSeconds: 6_960, credits: [
+      { role: "Cast", name: "Amy Adams", character: "Louise Banks" }, { role: "Director", name: "Denis Villeneuve" },
+    ] } });
+    await laptop.sync();
+    await phone.sync();
+    const received = phone.library.getWork(film.id)!;
+    expect(received).toMatchObject({ medium: "film", releaseYear: 2016, details: { durationSeconds: 6_960,
+      credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Cast", name: "Amy Adams", character: "Louise Banks" }] } });
+    expect(phone.library.listBooks()).toEqual([]);
+
+    phone.library.updateWorkMetadata({ id: film.id, expectedRevision: received.revision, medium: "film", title: "Arrival",
+      details: { credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Music", name: "Jóhann Jóhannsson" }] } });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getWork(film.id)?.details).toEqual({ credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Music", name: "Jóhann Jóhannsson" }] });
+  });
+
+  it("carries a pinned quote to another device and clears it from there", async () => {
+    const laptop = await device("pin-laptop");
+    const phone = await device("pin-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const quote = laptop.library.createHighlight({ bookId: film.id, text: "Despite knowing the journey, I embrace it." });
+    laptop.library.pinQuote({ workId: film.id, highlightId: quote.id, expectedRevision: laptop.library.getWork(film.id)!.revision });
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.getWork(film.id)?.pinnedHighlightId).toBe(quote.id);
+
+    phone.library.pinQuote({ workId: film.id, highlightId: null, expectedRevision: phone.library.getWork(film.id)!.revision });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getWork(film.id)?.pinnedHighlightId).toBeUndefined();
+  });
+
+  it("links an album's songs and a show's episodes across devices, edits and removes a link, and drops it with a deleted work", async () => {
+    const laptop = await device("links-laptop");
+    const phone = await device("links-phone");
+    const album = laptop.library.createWork({ medium: "album", title: "Blue" });
+    const { work: song, link: track } = laptop.library.createContainedWork({ parentId: album.id, work: { medium: "recording", title: "River" }, disc: 1, position: 7 });
+    const show = laptop.library.createWork({ medium: "show", title: "Severance" });
+    const episode = laptop.library.createWork({ medium: "episode", title: "Good News About Hell" });
+    const link = laptop.library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id, season: 1, number: 1 });
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.getWork(song.id)).toMatchObject({ medium: "recording", title: "River" });
+    expect(phone.library.listWorkLinks(album.id).items).toEqual([expect.objectContaining({ id: track.id, toWorkId: song.id, disc: 1, position: 7 })]);
+    const received = phone.library.listWorkLinks(show.id).items;
+    expect(received).toEqual([expect.objectContaining({ id: link.id, kind: "contains", fromWorkId: show.id, toWorkId: episode.id, season: 1, number: 1 })]);
+
+    phone.library.updateWorkLink({ ...link, expectedRevision: received[0]!.revision, number: 2 });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.listWorkLinks(show.id).items).toEqual([expect.objectContaining({ id: link.id, number: 2 })]);
+
+    laptop.library.deleteWorkLink({ id: link.id, expectedRevision: laptop.library.listWorkLinks(show.id).items[0]!.revision });
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const sequel = laptop.library.createWorkLink({ kind: "sequel", fromWorkId: show.id, toWorkId: film.id });
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.listWorkLinks(show.id).items.map(({ id }) => id)).toEqual([sequel.id]);
+
+    const archived = phone.library.setBookArchived({ id: film.id, archived: true, expectedRevision: phone.library.getWork(film.id)!.revision });
+    phone.library.deleteBook({ id: film.id, expectedRevision: archived.revision });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.listWorkLinks(show.id).items).toEqual([]);
+    for (const installation of [laptop, phone]) expect(installation.library.listPendingSyncChanges()).toEqual([]);
+  });
+
+  it("carries a medium change, with the quote locations and links it clears, to another device", async () => {
+    const laptop = await device("medium-laptop");
+    const phone = await device("medium-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const quote = laptop.library.createHighlight({ bookId: film.id, text: "A line", location: { version: 1, kind: "time", at: 754 } });
+    const show = laptop.library.createWork({ medium: "show", title: "Severance" });
+    const episode = laptop.library.createWork({ medium: "episode", title: "Pilot" });
+    laptop.library.createWorkLink({ kind: "contains", fromWorkId: show.id, toWorkId: episode.id });
+    await laptop.sync();
+    await phone.sync();
+
+    for (const [work, medium] of [[film, "book"], [show, "film"]] as const) {
+      const preview = laptop.library.previewWorkMediumChange(work.id, medium);
+      laptop.library.changeWorkMedium({ id: work.id, medium, expectedRevision: preview.work.revision, confirmationToken: preview.confirmationToken });
+    }
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.getWork(film.id)).toMatchObject({ medium: "book" });
+    expect(phone.library.getWorkContents(film.id)!.highlights).toEqual([expect.not.objectContaining({ location: expect.anything() })]);
+    expect(phone.library.getWorkContents(film.id)!.highlights[0]).toMatchObject({ id: quote.id, text: "A line" });
+    expect(phone.library.getWork(show.id)).toMatchObject({ medium: "film" });
+    expect(phone.library.listWorkLinks(episode.id).items).toEqual([]);
+    const fresh = await device("medium-fresh");
+    await fresh.sync();
+    expect(fresh.library.getWork(show.id)).toMatchObject({ medium: "film" });
+    expect(fresh.library.listWorkLinks(episode.id).items).toEqual([]);
+  });
+
+  it("retires a work's links when the web deletes it, so they never keep holding a slot", async () => {
+    const laptop = await device("deleted-links-laptop");
+    const first = laptop.library.createWork({ medium: "show", title: "First" });
+    const second = laptop.library.createWork({ medium: "show", title: "Second" });
+    const episode = laptop.library.createWork({ medium: "episode", title: "Pilot" });
+    laptop.library.createWorkLink({ kind: "contains", fromWorkId: first.id, toWorkId: episode.id });
+    await laptop.sync();
+
+    const setArchived = makeFunctionReference<"mutation", { libraryId: string; id: string; archived: boolean; expectedRevision: number }, { revision: number }>("library:setBookArchived");
+    const deleteBook = makeFunctionReference<"mutation", { libraryId: string; id: string; expectedRevision: number }, null>("library:deleteBook");
+    type Row = { readonly id: string; readonly revision: number; readonly deletedAt?: number };
+    const stored = (await backend.run((ctx) => ctx.db.query("books").collect()) as Row[]).find((row) => row.id === first.id);
+    const archived = await backend.mutation(setArchived, { libraryId, id: first.id, archived: true, expectedRevision: Number(stored?.revision) });
+    await backend.mutation(deleteBook, { libraryId, id: first.id, expectedRevision: archived.revision });
+    await laptop.sync();
+
+    const refiled = laptop.library.createWorkLink({ kind: "contains", fromWorkId: second.id, toWorkId: episode.id });
+    await laptop.sync();
+    await laptop.sync();
+    expect(laptop.library.listWorkLinks(episode.id).items.map(({ id }) => id)).toEqual([refiled.id]);
+    expect((await backend.run((ctx) => ctx.db.query("workLinks").collect()) as Row[]).filter((row) => row.deletedAt === undefined).map(({ id }) => id))
+      .toEqual([refiled.id]);
+  });
+
+  it("carries a reflection's tags and threads between devices", async () => {
+    const laptop = await device("reflection-laptop");
+    const phone = await device("reflection-phone");
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    const note = laptop.library.createNote({ bookId: film.id, markdown: "Language shapes time." });
+    const tag = laptop.library.createTag({ name: "Language" });
+    const thread = laptop.library.createThread({ name: "Time" });
+    laptop.library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: note.revision, tagIds: [tag.id], threadIds: [thread.id] });
+    await laptop.sync();
+    await phone.sync();
+    const received = phone.library.getNoteMembership(film.id, note.id)!;
+    expect(received).toMatchObject({ tagIds: [tag.id], threadIds: [thread.id] });
+
+    phone.library.setNoteMembership({ workId: film.id, noteId: note.id, expectedRevision: received.revision, tagIds: [tag.id], threadIds: [] });
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getNoteMembership(film.id, note.id)).toMatchObject({ tagIds: [tag.id], threadIds: [] });
+  });
+
+  it("shares the daily-media choice, and two offline edits settle on one value everywhere", async () => {
+    const laptop = await device("settings-laptop");
+    const phone = await device("settings-phone");
+    laptop.library.setDailyMedia(["book", "film"], 0);
+    await laptop.sync();
+    await phone.sync();
+    expect(phone.library.getDailyMedia().media).toEqual(["book", "film"]);
+
+    laptop.library.setDailyMedia(["album"], laptop.library.getDailyMedia().revision);
+    phone.library.setDailyMedia(["game"], phone.library.getDailyMedia().revision);
+    await laptop.sync();
+    await phone.sync();
+    await laptop.sync();
+    expect(laptop.library.getDailyMedia().media).toEqual(phone.library.getDailyMedia().media);
+    expect([["album"], ["game"]]).toContainEqual(laptop.library.getDailyMedia().media);
+    expect((await backend.run((ctx) => ctx.db.query("librarySettings").collect())).map(({ value }) => value))
+      .toEqual([laptop.library.getDailyMedia().media]);
+  });
+
+  it("settles two links made offline for the same works on the earlier one everywhere", async () => {
+    const laptop = await device("pair-laptop");
+    const phone = await device("pair-phone");
+    const story = laptop.library.createWork({ medium: "book", title: "Story of Your Life" });
+    const film = laptop.library.createWork({ medium: "film", title: "Arrival" });
+    await laptop.sync();
+    await phone.sync();
+    const first = laptop.library.createWorkLink({ kind: "adaptation", fromWorkId: story.id, toWorkId: film.id });
+    const second = phone.library.createWorkLink({ kind: "adaptation", fromWorkId: story.id, toWorkId: film.id });
+    const winner = first.createdAt < second.createdAt || (first.createdAt === second.createdAt && first.id < second.id) ? first : second;
+    await phone.sync();
+    await laptop.sync();
+    await phone.sync();
+    for (const library of [laptop.library, phone.library]) {
+      expect(library.listWorkLinks(story.id).items.map(({ id }) => id)).toEqual([winner.id]);
+    }
+  });
 });

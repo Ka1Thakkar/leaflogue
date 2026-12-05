@@ -1,3 +1,4 @@
+import { AiFailure } from "./failure";
 export type AiProviderId = "openai" | "anthropic" | "gemini" | "mistral" | "xai" | "deepseek" | "openai-compatible";
 
 export interface AiRuntimeProvider {
@@ -31,13 +32,13 @@ export type AiLimitScope = "minute" | "day" | "unknown";
  * meter per minute and per day, so the reader is told which one was reached and
  * when it is worth trying again instead of seeing a bare status code.
  */
-export class AiRateLimitError extends Error {
+export class AiRateLimitError extends AiFailure {
   readonly provider: AiProviderId;
   readonly scope: AiLimitScope;
   readonly retryAfterMs?: number;
 
   constructor(message: string, details: { provider: AiProviderId; scope: AiLimitScope; retryAfterMs?: number }) {
-    super(message);
+    super("rate-limit", message);
     this.name = "AiRateLimitError";
     this.provider = details.provider;
     this.scope = details.scope;

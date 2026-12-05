@@ -1,14 +1,46 @@
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Icon } from "@leaflogue/ui";
+import { AssistantChat } from "./AssistantChat";
+import { saveAiChoice } from "./AiChoicePicker";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
+import { Icon, KeyHint, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
-import type { AiConfigurationSummary, BookId, HighlightId, HighlightListEntry } from "@leaflogue/contracts";
-import { BookOpen, Sparkles, X } from "./icons";
+import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type ResolvedCoverImage, type Work, type WorkSourceView } from "@leaflogue/contracts";
+import { BookOpen } from "./icons";
+import { Cover } from "./shared";
+import { PanelArtwork } from "./ArtworkWorkspace";
 import { Reader } from "./Reader";
+import { WorkSourcePanel, type SourceTarget } from "./WorkSourcePanel";
+import { getWorkAdapter } from "@leaflogue/domain";
 import { ExplainPassage, PassageContext } from "./PassageActions";
+import { LAYER, useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvider";
 import styles from "./context-panel.module.css";
+import { announceAnnotationsChanged } from "./annotations-changed";
 
-type Tab = "reader" | "assistant";
+/** `source` is the open work's own view (Lyrics, Tracks, Transcript, Episodes or References); `reader` is a book's. */
+type Tab = "source" | "reader" | "assistant" | "dictionary";
+interface TabItem { readonly id: Tab; readonly label: string; readonly icon: IconName }
+const READER_TAB: TabItem = { id: "reader", label: "Reader", icon: "reader" };
+const ASSISTANT_TAB: TabItem = { id: "assistant", label: "Assistant", icon: "explain" };
+const DICTIONARY_TAB: TabItem = { id: "dictionary", label: "Dictionary", icon: "book" };
+/** Each source view's tab icon; the adapter names the tab. */
+const SOURCE_ICONS: Readonly<Record<WorkSourceView, IconName>> = {
+  reader: "reader", lyrics: "passages", transcript: "note-paper", tracks: "disk", episodes: "rows", references: "open",
+};
+
+/**
+ * The panel's tabs, in order. A film, show, album, song or game page leads
+ * with its own source; the Reader stays only while a book is open in it, so
+ * a book can still be read beside any page. The dictionary needs a host that
+ * can look words up.
+ */
+function panelTabs(sourceWork: Work | undefined, readingBook: boolean): readonly TabItem[] {
+  const source = sourceWork && getWorkAdapter(sourceWork.medium).source;
+  const lead = source && source.view !== "reader"
+    ? [{ id: "source" as const, label: source.label, icon: SOURCE_ICONS[source.view] }, ...(readingBook ? [READER_TAB] : [])]
+    : [READER_TAB];
+  return [...lead, ASSISTANT_TAB, ...(window.leaflogue.system.lookupWord ? [DICTIONARY_TAB] : [])];
+}
 interface PassageSelection {
   highlight: HighlightListEntry;
   reload: () => Promise<void>;
@@ -17,17 +49,25 @@ interface PassageSelection {
 interface Workspace {
   open: boolean;
   tab: Tab;
+  dictionaryTarget?: DictionaryTarget;
+  showDictionary: (word?: string) => void;
   book?: { id: BookId; title: string };
   passage?: PassageSelection;
   readerTarget?: { highlightId: HighlightId; requestId: number };
+  /** A film, song or episode quote to find in its lyrics or transcript. */
+  sourceTarget?: SourceTarget;
   showPassage: (highlight: HighlightListEntry) => void;
   expanded: boolean;
   setExpanded: (value: boolean) => void;
   showReader: (id: BookId, title: string) => void;
   showAssistant: (selection: PassageSelection) => void;
   selectTab: (tab: Tab) => void;
+  /** Open the panel on this tab. */
+  show: (tab: Tab) => void;
   toggle: () => void;
   close: () => void;
+  newChat: () => void;
+  chatId: number;
 }
 const ContextWorkspace = createContext<Workspace | undefined>(undefined);
 export function useContextWorkspace() { return useContext(ContextWorkspace); }
@@ -35,9 +75,13 @@ export function useContextWorkspace() { return useContext(ContextWorkspace); }
 export function ContextWorkspaceProvider({ children }: { readonly children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("reader");
+  const [dictionaryTarget, setDictionaryTarget] = useState<DictionaryTarget>();
+  const dictionaryRequest = useRef(0);
   const [book, setBook] = useState<Workspace["book"]>();
+  const [chatId, setChatId] = useState(0);
   const [passage, setPassage] = useState<PassageSelection>();
   const [readerTarget, setReaderTarget] = useState<Workspace["readerTarget"]>();
+  const [sourceTarget, setSourceTarget] = useState<SourceTarget>();
   const readerRequest = useRef(0);
   const [expanded, setExpanded] = useState(false);
   const route = parseRoute(useHash());
@@ -51,34 +95,79 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     return () => { active = false; };
   }, [routeBookId]);
   return <ContextWorkspace.Provider value={{
-    open, tab, book, passage, readerTarget, expanded, setExpanded,
-    showPassage: (highlight) => { setBook({ id: highlight.bookId, title: highlight.bookTitle }); setReaderTarget({ highlightId: highlight.id, requestId: ++readerRequest.current }); setTab("reader"); setOpen(true); },
+    open, tab, book, passage, readerTarget, sourceTarget, expanded, setExpanded, chatId, dictionaryTarget,
+    showDictionary: (word = "") => { setDictionaryTarget({ word, requestId: ++dictionaryRequest.current }); setTab("dictionary"); setOpen(true); },
+    newChat: () => { setPassage(undefined); setChatId(value => value + 1); setTab("assistant"); },
+    // A book's passage opens in the reader; any other work's quote, at its line in the work's own source.
+    showPassage: (highlight) => {
+      if (highlight.medium) {
+        setSourceTarget({ workId: highlight.bookId, highlightId: highlight.id, text: highlight.text, location: highlight.location, requestId: ++readerRequest.current });
+        setTab("source");
+      } else {
+        setBook({ id: highlight.bookId, title: highlight.bookTitle });
+        setReaderTarget({ highlightId: highlight.id, requestId: ++readerRequest.current });
+        setTab("reader");
+      }
+      setOpen(true);
+    },
     showReader: (id, title) => { setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
-    toggle: () => { setOpen((value) => !value); setExpanded(false); },
+    show: (next) => { setTab(next); setOpen(true); },
+    // A film, show, album, song or game page opens the panel on that work's own source.
+    toggle: () => { if (!open && route.name === "work") setTab("source"); setOpen((value) => !value); setExpanded(false); },
     close: () => { setOpen(false); setExpanded(false); },
   }}>{children}</ContextWorkspace.Provider>;
 }
 
 export function ContextPanelToggle() {
   const context = useContextWorkspace();
-  return <button className="ll-icon-button" aria-label={context?.open ? "Close context panel" : "Open context panel"} aria-expanded={context?.open ?? false} title={context?.open ? "Close context panel" : "Open context panel"} aria-controls="reading-context" onClick={() => context?.toggle()}>
+  const keys = useShortcutKeys("panel.toggle");
+  const label = context?.open ? "Close context panel" : "Open context panel";
+  return <button className="ll-icon-button" aria-label={label} aria-expanded={context?.open ?? false} title={keys ? `${label} (${keys.label})` : label} aria-keyshortcuts={keys?.aria} aria-controls="reading-context" onClick={() => context?.toggle()}>
     <Icon name="sidebar-right" size={17} aria-hidden="true" />
+    <KeyHint keys={keys?.label} />
   </button>;
 }
+
+/** The panel's width until the reader drags it; the same whether or not storage is available. */
+const DEFAULT_WIDTH = 360;
 
 function initialWidth() {
   try {
     const saved = Number(localStorage.getItem("leaflogue.context-width.v2"));
-    return Number.isFinite(saved) && saved >= 300 && saved <= 640 ? saved : 360;
-  } catch { return 440; }
+    return Number.isFinite(saved) && saved >= 300 && saved <= 640 ? saved : DEFAULT_WIDTH;
+  } catch { return DEFAULT_WIDTH; }
 }
 
-export function ContextPanel() {
+/** The open work, for its cover and art; undefined until read or when it cannot be. */
+function useOpenWork(id: BookId | undefined): Work | undefined {
+  const [work, setWork] = useState<Work>();
+  useEffect(() => {
+    let active = true;
+    setWork(undefined);
+    if (!id) return;
+    void Promise.resolve().then(() => window.leaflogue.works.get(id)).then((next) => { if (active) setWork(next); }, () => undefined);
+    return () => { active = false; };
+  }, [id]);
+  return work;
+}
+
+/** `sidebarToggle`: shown first in the header while the panel is expanded, since the page header that otherwise carries it is hidden. */
+export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: ReactNode } = {}) {
   const context = useContextWorkspace();
   const [width, setWidth] = useState(initialWidth);
   const [ai, setAi] = useState<AiConfigurationSummary>();
+  const work = useOpenWork(context?.book?.id);
+  // The panel's work's art, from its title's cover, for while the page beside it has none.
+  const [panelArt, setPanelArt] = useState<ResolvedCoverImage>();
+  const route = parseRoute(useHash());
+  const onOtherMedium = route.name === "work";
+  const routeWorkId = route.name === "work" ? route.workId : undefined;
+  const routeWork = useOpenWork(routeWorkId);
+  // The page's own work, once read: the source tab follows the page.
+  const sourceWork = routeWork && routeWork.id === routeWorkId && getWorkAdapter(routeWork.medium).source.view !== "reader" ? routeWork : undefined;
+  const tabs = panelTabs(sourceWork, Boolean(context?.book));
   useEffect(() => {
     if (!context?.open) return;
     let active = true;
@@ -86,8 +175,18 @@ export function ContextPanel() {
     refresh();
     window.addEventListener("leaflogue:ai-saved", refresh);
     return () => { active = false; window.removeEventListener("leaflogue:ai-saved", refresh); };
-  }, [context?.open, context?.tab]);
-  const tabs = useRef<HTMLDivElement>(null);
+  }, [context?.open]);
+  // The conversation answers with the library's AI choice; switching it here changes it everywhere.
+  const current = ai && usableAiConnection(ai);
+  // Stable while the choice is: Explain re-reads its disclosure only when the connection or model really changes.
+  const connectionId = current?.id;
+  const model = current?.selectedModel;
+  const choice = useMemo<AiChoice | undefined>(() => connectionId && model !== undefined ? { connectionId, model } : undefined, [connectionId, model]);
+  const setChoice = (next: AiChoice) => {
+    const connection = ai?.connections.find(({ id }) => id === next.connectionId);
+    if (!ai || !connection) return;
+    void saveAiChoice(connection, next.model, ai.enabled).then(() => window.dispatchEvent(new Event("leaflogue:ai-saved")), () => undefined);
+  };
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     try { localStorage.setItem("leaflogue.context-width.v2", String(width)); } catch { /* session-only preference */ }
@@ -95,9 +194,15 @@ export function ContextPanel() {
   useEffect(() => {
     if (context?.open) panel.current?.querySelector<HTMLElement>(`[role="tab"][aria-selected="true"]`)?.focus();
   }, [context?.open, context?.tab]);
+  usePanelShortcuts(context, tabs, panel);
   if (!context) return null;
   // Remain mounted when collapsed so tab changes and reopening preserve work.
-  const { open, tab, book, passage, readerTarget, expanded } = context;
+  const { open, book, passage, readerTarget, sourceTarget, expanded } = context;
+  // A remembered tab that this page doesn't offer shows the nearest one that it does.
+  const sourcePending = Boolean(routeWorkId) && routeWork?.id !== routeWorkId;
+  const tab: Tab = context.tab === "source" && !sourceWork && !sourcePending ? "reader"
+    : context.tab === "reader" && sourceWork && !book ? "source" : context.tab;
+  const titled = tab === "source" ? sourceWork : work;
   const resize = (value: number) => setWidth(Math.min(640, Math.max(300, value)));
   return <aside ref={panel} id="reading-context" aria-label="Reading context" data-reading-context data-expanded={expanded} hidden={!open} className={styles.panel} style={{ "--context-width": `${width}px` } as CSSProperties}>
     <div role="separator" aria-label="Resize context panel" aria-orientation="vertical" aria-valuemin={300} aria-valuemax={640} aria-valuenow={width} tabIndex={expanded ? -1 : 0} className={styles.resize}
@@ -110,28 +215,77 @@ export function ContextPanel() {
       onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(event.currentTarget.parentElement!.getBoundingClientRect().right - event.clientX); }}
       onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     />
+    <PanelArtwork art={titled ? panelArt : undefined} />
     <header className={styles.header}>
-      <div role="tablist" aria-label="Context views" ref={tabs} className={styles.tabs} onKeyDown={(event) => {
-        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      {expanded && sidebarToggle}
+      <div role="tablist" aria-label="Context views" className={styles.tabs} onKeyDown={(event) => {
+        const at = tabs.findIndex((item) => item.id === tab);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (at + 1) % tabs.length : event.key === "ArrowLeft" ? (at - 1 + tabs.length) % tabs.length : undefined;
+        if (next === undefined) return;
         event.preventDefault();
-        context.selectTab(event.key === "Home" ? "reader" : event.key === "End" ? "assistant" : tab === "reader" ? "assistant" : "reader");
+        context.selectTab(tabs[next]!.id);
       }}>
-        <button role="tab" id="context-reader-tab" aria-controls="context-reader" aria-selected={tab === "reader"} tabIndex={tab === "reader" ? 0 : -1} onClick={(event) => { context.selectTab("reader"); if (event.detail > 0) requestAnimationFrame(() => panel.current?.querySelector<HTMLIFrameElement>("iframe")?.contentWindow?.focus()); }}><BookOpen size={15} aria-hidden="true" />Reader</button>
-        <button role="tab" id="context-assistant-tab" aria-controls="context-assistant" aria-selected={tab === "assistant"} tabIndex={tab === "assistant" ? 0 : -1} onClick={() => context.selectTab("assistant")}><Sparkles size={15} aria-hidden="true" />Assistant</button>
+        {tabs.map((item) => (
+          <button key={item.id} role="tab" id={`context-${item.id}-tab`} aria-label={item.label} title={item.label} aria-controls={`context-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
+            onClick={(event) => {
+              context.selectTab(item.id);
+              // A click on Reader hands the keys to the book, so page turns work at once.
+              if (item.id === "reader" && event.detail > 0) requestAnimationFrame(() => panel.current?.querySelector<HTMLIFrameElement>("iframe")?.contentWindow?.focus());
+            }}>
+            <Icon name={item.icon} size={15} aria-hidden="true" /><span className={styles.tabLabel}>{item.label}</span>
+          </button>
+        ))}
       </div>
+      {/* The work title appears when the panel expands over the work page. */}
+      {titled && <span className={styles.contextTitle} data-context-title {...(expanded ? {} : { "aria-hidden": true })}>
+        <Cover book={titled} onArt={setPanelArt} />
+        <b>{titled.title}</b>
+      </span>}
+      {tab === "assistant" && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
-      <button className="ll-icon-button" aria-label="Collapse context panel" title="Collapse context panel" onClick={() => { context.close(); document.querySelector<HTMLButtonElement>('button[aria-controls="reading-context"]')?.focus(); }}><X size={16} aria-hidden="true" /></button>
+      {/* Expanded, the page and its header are hidden, so the panel carries its own close. */}
+      {expanded && <ContextPanelToggle />}
     </header>
-    <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" hidden={tab !== "reader"} className={styles.body}>
+    {sourceWork && <section role="tabpanel" id="context-source" aria-labelledby="context-source-tab" data-context-view="source" hidden={tab !== "source"} className={styles.body}>
+      <WorkSourcePanel key={sourceWork.id} work={sourceWork} target={sourceTarget} active={open && tab === "source"} />
+    </section>}
+    <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
-        context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { window.dispatchEvent(new Event("leaflogue:annotations-changed")); } });
-      } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" /><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></div>}
+        context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { announceAnnotationsChanged(); } });
+      } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
+        ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
+        : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}
     </section>
-    <section role="tabpanel" id="context-assistant" aria-labelledby="context-assistant-tab" hidden={tab !== "assistant"} className={styles.body}>
+    <section role="tabpanel" id="context-assistant" aria-labelledby="context-assistant-tab" data-context-view="assistant" hidden={tab !== "assistant"} className={styles.body}>
       {passage ? <PassageContext.Provider value={{ tags: [], reload: passage.reload, readOnly: passage.readOnly, aiEnabled: true }}>
-        <p className="ui-label">Selected passage</p><blockquote className={styles.quote}>{passage.highlight.text}</blockquote>
-        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} onClose={context.close} />
-      </PassageContext.Provider> : <div className={styles.empty}><Sparkles size={28} aria-hidden="true" /><h2>Think through a passage</h2><p>Choose Explain this passage on a highlight to open your reading companion here.</p><p className="ll-muted">{ai === undefined ? "Checking AI settings…" : aiAvailable(ai) ? "Your AI provider is ready. Nothing is sent until you choose a passage." : ai.enabled ? "Add a provider key in Settings to use the assistant." : "AI is disabled. Enable it in Settings to use the assistant."}</p><a className="ll-button-secondary" href={href.settings()}>AI settings</a></div>}
+        <ExplainPassage key={passage.highlight.id} highlight={passage.highlight} connections={ai?.connections ?? []} choice={choice} onChoiceChange={setChoice} />
+      </PassageContext.Provider> : <AssistantChat key={context.chatId} summary={ai} choice={choice} onChoice={setChoice} />}
+    </section>
+    <section role="tabpanel" id="context-dictionary" aria-labelledby="context-dictionary-tab" data-context-view="dictionary" hidden={tab !== "dictionary"} className={styles.body}>
+      <DictionaryPanel target={context.dictionaryTarget} active={open && tab === "dictionary"} />
     </section>
   </aside>;
+}
+
+/**
+ * The panel's own shortcuts: open or close it, go straight to a tab, fill the
+ * workspace, and close it when ⌘W finds no dialog above it.
+ */
+function usePanelShortcuts(context: Workspace | undefined, tabs: readonly TabItem[], panel: RefObject<HTMLElement | null>) {
+  const has = (tab: Tab) => tabs.some(({ id }) => id === tab);
+  const open = context?.open ?? false;
+  useShortcut("panel.toggle", context && (() => context.toggle()));
+  useShortcut("panel.first", context && (() => context.show(tabs[0]!.id)));
+  useShortcut("panel.assistant", context && has("assistant") ? () => context.show("assistant") : undefined);
+  useShortcut("panel.dictionary", context && has("dictionary") ? () => context.show("dictionary") : undefined);
+  useShortcut("panel.expand", context && (() => {
+    if (!open) { context.show(context.tab); context.setExpanded(true); return; }
+    context.setExpanded(!context.expanded);
+  }));
+  useShortcut("close", context && open ? () => {
+    // Focus inside the panel would be left nowhere once it hides.
+    const hadFocus = panel.current?.contains(document.activeElement) ?? false;
+    context.close();
+    if (hadFocus) document.getElementById("content")?.focus();
+  } : undefined, LAYER.panel);
 }

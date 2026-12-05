@@ -88,7 +88,7 @@ published downloads and checksums, and the
 Mac builds are ad-hoc signed without Apple notarization; Windows builds are
 unsigned. OS trust prompts may block installation. Pending native and
 accessibility acceptance is tracked in the
-[beta release checklist](docs/beta-desktop-validation.md).
+[beta release checklist](docs/releasing.md#cross-platform-beta-validation).
 
 ## Desktop and web, one library
 
@@ -214,8 +214,8 @@ npm run package:linux:arm64 --workspace @leaflogue/desktop
 ```
 
 These commands create local candidate files; they do not publish a release.
-See the [release process](docs/release-process.md) and
-[cross-platform beta validation](docs/beta-desktop-validation.md) for evidence,
+See the [release process](docs/releasing.md#release-process) and
+[cross-platform beta validation](docs/releasing.md#cross-platform-beta-validation) for evidence,
 signing, native tests, and release gates.
 
 ## Contribute
@@ -255,7 +255,7 @@ npm run test:visual             # platform-specific visual regression checks
 Desktop tests require a graphical session. Run Playwright suites one at a time;
 use the baseline for the OS on which you are testing. Tests use isolated sample
 libraries. Native manual and accessibility acceptance are tracked separately
-in the [release checklist](docs/release-readiness.md).
+in the [release process](docs/releasing.md#stable-releases).
 
 ### Find your way around
 
@@ -273,8 +273,8 @@ in the [release checklist](docs/release-readiness.md).
 
 Start with the [architecture](docs/architecture.md),
 [design system](docs/design-system.md), and [decisions](docs/decisions/).
-The [release-readiness page](docs/release-readiness.md) tracks the current beta;
-the versioned roadmap describes upcoming work.
+The [release process](docs/releasing.md#release-process) lists the gates every release
+must pass; the [roadmap](docs/roadmap.md) describes upcoming work.
 
 ## Licence
 

@@ -13,17 +13,17 @@ function transport(fetch: typeof globalThis.fetch) {
 }
 
 describe("Convex sync transport", () => {
-  it("sends colours, thread membership and reading history without downgrading them", async () => {
+  it("preserves colour, typed location and thread membership on the wire", async () => {
     const sent: unknown[] = [];
     const current = transport(async (_input, init) => {
       sent.push((JSON.parse(String(init?.body)) as { args: Array<{ change: unknown }> }).args[0]!.change);
       return Response.json({ status: "success", value: "applied", logLines: [] });
     });
     const change = { entityType: "highlight", operation: "upsert", deviceId: SESSION.deviceId, deviceRevision: 1,
-      highlight: { id: "h", bookId: "b", text: "Passage", colour: "blue", createdAt: 1, updatedAt: 2, revision: 1 },
+      highlight: { id: "h", bookId: "b", text: "Passage", colour: "blue", location: { version: 1, kind: "page", page: 12 }, createdAt: 1, updatedAt: 2, revision: 1 },
       tagIds: [], threadIds: ["thread"] } as unknown as SyncedChange;
     expect(await current.submit([{ change, entries: [] }])).toEqual({ operationIds: [] });
-    expect(sent).toEqual([expect.objectContaining({ highlight: expect.objectContaining({ colour: "blue" }), threadIds: ["thread"] })]);
+    expect(sent).toEqual([expect.objectContaining({ highlight: expect.objectContaining({ colour: "blue", location: { version: 1, kind: "page", page: 12 } }), threadIds: ["thread"] })]);
   });
 
   it("projects local changes onto the exact provider shape", () => {
@@ -38,6 +38,27 @@ describe("Convex sync transport", () => {
     });
     expect(convexSyncedChange({ entityType: "tag", operation: "tombstone", deviceId: SESSION.deviceId, deviceRevision: 1, entityId: "t" } as SyncedChange))
       .toEqual({ entityType: "tag", operation: "tombstone", deviceId: SESSION.deviceId, deviceRevision: 1, entityId: "t" });
+  });
+
+  it("projects contract 25's work credits and pin, links, reflection membership and settings", () => {
+    const claim = { operation: "upsert", deviceId: SESSION.deviceId, deviceRevision: 2 } as const;
+    const book = { id: "b", title: "Arrival", authors: [], status: "unread", archived: false, createdAt: 1, updatedAt: 2, revision: 2, highlightCount: 0 };
+    expect(convexSyncedChange({ ...claim, entityType: "book", book, collectionIds: [], tagIds: [],
+      work: { medium: "film", releaseYear: 2016, pinnedHighlightId: "h",
+        details: { credits: [{ role: "Director", name: "Denis Villeneuve", character: undefined }, { role: "Cast", name: "Amy Adams", character: "Louise" }] } },
+    } as unknown as SyncedChange)).toMatchObject({ work: { medium: "film", releaseYear: 2016, pinnedHighlightId: "h",
+      details: { credits: [{ role: "Director", name: "Denis Villeneuve" }, { role: "Cast", name: "Amy Adams", character: "Louise" }] } } });
+    expect(convexSyncedChange({ ...claim, entityType: "work-link",
+      link: { id: "l", kind: "contains", fromWorkId: "s", toWorkId: "e", season: 1, number: undefined, createdAt: 1, updatedAt: 2, revision: 1 },
+    } as unknown as SyncedChange)).toEqual({ ...claim, entityType: "work-link",
+      link: { id: "l", kind: "contains", fromWorkId: "s", toWorkId: "e", season: 1, createdAt: 1, updatedAt: 2, revision: 1 } });
+    expect(convexSyncedChange({ ...claim, entityType: "note", tagIds: ["t"], threadIds: [],
+      note: { id: "n", bookId: "b", markdown: "On time", origin: "reader", createdAt: 1, updatedAt: 2, revision: 1 },
+    } as unknown as SyncedChange)).toMatchObject({ tagIds: ["t"], threadIds: [] });
+    expect(convexSyncedChange({ ...claim, entityType: "setting",
+      setting: { id: "s", key: "daily.media", value: ["book", "film"], createdAt: 1, updatedAt: 2, revision: 1 },
+    } as unknown as SyncedChange)).toEqual({ ...claim, entityType: "setting",
+      setting: { id: "s", key: "daily.media", value: ["book", "film"], createdAt: 1, updatedAt: 2, revision: 1 } });
   });
 
   it("sends the sync key only as a function argument and classifies failures by code only", async () => {

@@ -18,6 +18,24 @@ export function normalizeOrganizationName(value: string): string {
   return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 }
 
+/** A collection, tag or thread name as stored: spaces collapsed, required, and within `maximum` both raw and normalized. */
+export function organizationName(value: string, label: string, maximum: number): string {
+  const name = value.trim().replace(/\s+/gu, " ");
+  if (!name) throw new Error(`${label} name is required`);
+  if (name.length > maximum || normalizeOrganizationName(name).length > maximum) {
+    throw new Error(`${label} name is too long`);
+  }
+  return name;
+}
+
+/** An optional organization description: trimmed, and absent when blank. */
+export function organizationOptionalText(value: string | undefined, label: string, maximum: number): string | undefined {
+  if (value === undefined) return undefined;
+  const text = value.trim();
+  if (text.length > maximum) throw new Error(`${label} is too long`);
+  return text || undefined;
+}
+
 export interface FeatureFlags {
   readonly ai: boolean;
   readonly metadata: boolean;
@@ -95,6 +113,118 @@ export interface CatalogSearch {
   readonly source: "google-books" | "open-library";
 }
 
+/** The media other than books that can be looked up online. */
+export const CATALOG_WORK_MEDIA = ["film", "show", "album", "recording", "game"] as const;
+export type CatalogWorkMedium = typeof CATALOG_WORK_MEDIA[number];
+
+/** A film, show, album, song or game found online, to fill the add form with. */
+export interface CatalogWork {
+  readonly provider: "wikidata";
+  /** Wikidata's item ID, such as Q20022969. */
+  readonly providerId: string;
+  readonly medium: CatalogWorkMedium;
+  readonly title: string;
+  /** Director, creator, artist or developer, as the medium names them. */
+  readonly authors: readonly string[];
+  readonly releaseYear?: number;
+  readonly durationSeconds?: number;
+  /** The first few cast members, for films and shows. */
+  readonly cast?: readonly string[];
+  readonly coverUrl?: string;
+  /** A show's TVmaze ID (Wikidata P8600), from which its episodes can be listed. */
+  readonly tvmazeId?: number;
+}
+
+/** A show on TVmaze, offered for the reader to confirm before its episodes are added. */
+export interface CatalogShowListing {
+  readonly tvmazeId: number;
+  readonly title: string;
+  readonly premieredYear?: number;
+  /** The channel or service it aired on, to tell same-named shows apart. */
+  readonly network?: string;
+}
+
+/** An album release on MusicBrainz, offered for the reader to confirm before its songs are added. */
+export interface CatalogAlbumListing {
+  /** MusicBrainz's release ID, a UUID. */
+  readonly releaseId: string;
+  readonly title: string;
+  readonly artist?: string;
+  readonly year?: number;
+  readonly trackCount?: number;
+  /** Where and how it was released ("GB · CD"), to tell editions apart. */
+  readonly edition?: string;
+}
+
+/** Add an album's songs from a MusicBrainz release the reader confirmed. */
+export interface AddCatalogTracks {
+  readonly albumId: WorkId;
+  readonly releaseId: string;
+}
+
+/** Find a song's lyrics on LRCLIB and keep the best match as its lyrics. */
+export interface FindCatalogLyrics {
+  readonly workId: WorkId;
+  /** The lyrics' revision being replaced, or null when the song has none yet. */
+  readonly expectedRevision: number | null;
+  /** False shows what was found without writing it to the library; see `UNKEPT_SOURCE_REVISION`. */
+  readonly keep: boolean;
+}
+
+/**
+ * The revision of lyrics or subtitles fetched to read but not kept, because
+ * the reader chose not to keep online text on this computer. Nothing is
+ * stored, so there is nothing to replace or remove.
+ */
+export const UNKEPT_SOURCE_REVISION = 0;
+
+/** Subtitles on OpenSubtitles for one film or episode, offered for the reader to choose. */
+export interface CatalogSubtitleListing {
+  readonly fileId: number;
+  /** The release the subtitles were timed against, such as a Blu-ray rip's name. */
+  readonly release: string;
+  readonly language: string;
+  readonly downloads: number;
+  readonly hearingImpaired: boolean;
+}
+
+/** Download one listed subtitle file and keep it as the work's transcript. */
+export interface SaveCatalogSubtitles {
+  readonly workId: WorkId;
+  readonly fileId: number;
+  readonly expectedRevision: number | null;
+  /** False shows the subtitles without writing them to the library. */
+  readonly keep: boolean;
+}
+
+/**
+ * The reader's own OpenSubtitles key and language. The key never leaves this
+ * device except to OpenSubtitles, and is never shown again once saved.
+ */
+export interface SubtitleSettings {
+  /** Whether a key is saved here, read from OPENSUBTITLES_API_KEY, or missing. */
+  readonly key: "saved" | "environment" | "missing";
+  /** Two-letter language code subtitles are searched in. */
+  readonly language: string;
+}
+
+export interface SubtitleSettingsInput {
+  readonly apiKey?: string;
+  readonly clearApiKey?: boolean;
+  readonly language: string;
+}
+
+/** Add a show's episodes listed on TVmaze; the show must be one the reader chose or confirmed. */
+export interface AddCatalogEpisodes {
+  readonly showId: WorkId;
+  readonly tvmazeId: number;
+}
+
+export interface CatalogWorkSearch {
+  readonly items: readonly CatalogWork[];
+  readonly source: "wikidata";
+}
+
 export interface NewBook {
   readonly title: string;
   readonly authors?: readonly string[];
@@ -123,6 +253,7 @@ export interface NewHighlight {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  readonly location?: import("./works").QuoteLocation;
   /** Optional reader note created atomically with the passage. */
   readonly noteMarkdown?: string;
 }
@@ -133,6 +264,8 @@ export interface UpdateHighlight {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  /** Omitted keeps the saved location; null explicitly clears it. */
+  readonly location?: import("./works").QuoteLocation | null;
   readonly expectedRevision: number;
 }
 
@@ -392,6 +525,10 @@ export interface DailyPassage {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  /** The quote's work when it is not a book. Absent from older hosts. */
+  readonly medium?: import("./works").WorkMedium;
+  /** Where in its work the quote was marked: a time, page or scene. */
+  readonly location?: import("./works").QuoteLocation;
   readonly notes: readonly Note[];
 }
 
@@ -443,6 +580,7 @@ export interface Highlight {
   readonly text: string;
   readonly colour?: HighlightColour;
   readonly sourceLocation?: string;
+  readonly location?: import("./works").QuoteLocation;
   readonly sourceCreatedAt?: number;
   readonly createdAt: number;
   readonly updatedAt: number;
@@ -461,7 +599,7 @@ export const MAX_HIGHLIGHT_SEARCH_LENGTH = 200;
 /** Shared active-note bound that keeps provider mutations predictably atomic. */
 export const MAX_NOTES_PER_HIGHLIGHT = 200;
 /** UTF-8 body ceiling that keeps the worst valid Convex note cascade bounded. */
-export const MAX_NOTE_BYTES = 24 * 1024;
+export { MAX_NOTE_BYTES } from "./validation";
 
 /**
  * The device ID recorded for edits made in a web client, on every backend.
@@ -478,6 +616,16 @@ export const WEB_DEVICE_ID = "00000000-0000-4000-8000-000000000001";
  */
 export interface HighlightQuery {
   readonly bookId?: BookId;
+  /**
+   * With `bookId`, also the works inside it by their containment links: a
+   * show's episodes, an album's songs. Each entry stays its own work's.
+   */
+  readonly includeContained?: boolean;
+  /**
+   * Whose quotes the shared list holds: one medium, or `any` for every one.
+   * Left out, it keeps to books, as the web server does. A `bookId` overrides it.
+   */
+  readonly medium?: WorkMedium | "any";
   readonly search?: string;
   readonly source?: "imported" | "manual";
   readonly notes?: "with" | "without";
@@ -494,8 +642,35 @@ export interface HighlightQuery {
 export interface HighlightListEntry extends Highlight {
   readonly bookTitle: string;
   readonly authors: readonly string[];
+  /** The medium of the quote's work when it is not a book; absent for book passages. */
+  readonly medium?: WorkMedium;
   readonly imported: boolean;
   readonly tagIds: readonly TagId[];
+}
+
+/** Reflections on a whole work, from across the library, newest first. */
+export interface ReflectionQuery {
+  readonly medium?: WorkMedium | "any";
+  readonly bookId?: BookId;
+  /**
+   * With `bookId`, also the works inside it by their containment links: a
+   * show's episodes, an album's songs. Each entry stays its own work's.
+   */
+  readonly includeContained?: boolean;
+  readonly offset?: number;
+  readonly limit?: number;
+}
+
+export interface ReflectionListEntry extends Note {
+  readonly bookTitle: string;
+  readonly authors: readonly string[];
+  /** The medium of the reflection's work when it is not a book. */
+  readonly medium?: WorkMedium;
+}
+
+export interface ReflectionPage {
+  readonly entries: readonly ReflectionListEntry[];
+  readonly hasMore: boolean;
 }
 
 export interface HighlightPage {
@@ -609,6 +784,7 @@ export interface LibraryRepository {
   getBook(id: BookId): Book | undefined;
   getBookContents(id: BookId): BookContents | undefined;
   listHighlights(query: HighlightQuery): HighlightPage;
+  listReflections(query: ReflectionQuery): ReflectionPage;
   listBooks(options?: { readonly includeArchived?: boolean }): readonly Book[];
   createHighlight(input: NewHighlight): Highlight;
   updateHighlight(input: UpdateHighlight): Highlight;
@@ -689,12 +865,18 @@ export interface OnlineDailySelectionMutations {
   ensureDailySelection(input: EnsureDailySelection): Promise<DailySelection>;
 }
 
+export { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "./convex-version";
+
 /** Books and passages carry their complete organization membership sets.
  * Membership changes advance both the owning container and member revision, so
  * links never need unstable composite change identifiers and a fresh replica
  * can reconstruct them without a separate change stream.
  */
-export type SyncEntityType = "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection";
+export const SYNC_ENTITY_TYPES = Object.freeze(["book", "highlight", "note", "collection", "tag", "thread", "daily-selection", "work-link", "setting"] as const);
+export type SyncEntityType = typeof SYNC_ENTITY_TYPES[number];
+export function isSyncEntityType(value: unknown): value is SyncEntityType {
+  return (SYNC_ENTITY_TYPES as readonly unknown[]).includes(value);
+}
 export type SyncOperation = "upsert" | "tombstone";
 export const MAX_SYNC_CHANGE_PAGE = 100;
 /** Keeps one owner snapshot bounded while still allowing unusually rich organization. */
@@ -759,6 +941,7 @@ export interface SyncedBookUpsert {
   readonly deviceId: string;
   readonly deviceRevision: number;
   readonly book: Book;
+  readonly work?: import("./works").SyncedWorkFields;
   readonly collectionIds: readonly CollectionId[];
   readonly tagIds: readonly TagId[];
   /**
@@ -809,6 +992,13 @@ export interface SyncedNoteUpsert {
   readonly deviceId: string;
   readonly deviceRevision: number;
   readonly note: Note;
+  /**
+   * A reflection's complete tag and thread membership (always empty for a
+   * passage's own note). Absent only from a provider that cannot store it, in
+   * which case the receiver keeps the memberships it already has.
+   */
+  readonly tagIds?: readonly TagId[];
+  readonly threadIds?: readonly ThreadId[];
 }
 
 export interface SyncedNoteTombstone {
@@ -895,20 +1085,81 @@ export interface SyncedDailySelectionTombstone {
 }
 
 /**
- * Whether `candidate` keeps a (day, time zone) slot against `other`: the
- * earlier `createdAt` wins, then the lower ID. Both fields are immutable.
+ * Whether `candidate` keeps a slot only one entity may hold (a day's pick, a
+ * pair of linked works) against `other`: the earlier `createdAt` wins, then the
+ * lower ID. Both fields are immutable, so every node settles it the same way.
  */
-export function dailySelectionWins(
+export function earlierCreatedWins(
   candidate: { readonly id: string; readonly createdAt: number },
   other: { readonly id: string; readonly createdAt: number },
 ): boolean {
   return candidate.createdAt < other.createdAt || (candidate.createdAt === other.createdAt && candidate.id < other.id);
 }
 
+/** Whether `candidate` keeps a (day, time zone) slot against `other`. */
+export const dailySelectionWins = earlierCreatedWins;
+
+/**
+ * A link between two works. Two devices can link the same works (or file one
+ * episode under two shows) while offline; the earlier link keeps the slot and
+ * the other is retired on every node, whichever arrives first.
+ */
+export interface SyncedWorkLinkUpsert {
+  readonly entityType: "work-link";
+  readonly operation: "upsert";
+  readonly deviceId: string;
+  readonly deviceRevision: number;
+  readonly link: import("./works").WorkLink;
+}
+
+export interface SyncedWorkLinkTombstone {
+  readonly entityType: "work-link";
+  readonly operation: "tombstone";
+  readonly deviceId: string;
+  readonly deviceRevision: number;
+  readonly entityId: import("./works").WorkLinkId;
+}
+
+/**
+ * Library-wide preferences that sync, with last writer wins. Every other
+ * setting lives only in that device's config.json. Each key has one identity
+ * on every replica, so independent devices claim the same entity.
+ */
+export interface LibrarySettingValues {
+  readonly "daily.media": readonly import("./works").WorkMedium[];
+}
+export type LibrarySettingKey = keyof LibrarySettingValues;
+export const LIBRARY_SETTING_IDS: Readonly<Record<LibrarySettingKey, string>> = Object.freeze({
+  "daily.media": "785ca8aa-f932-4861-8c2f-5c600575e904",
+});
+export type LibrarySetting = { [K in LibrarySettingKey]: {
+  readonly id: string;
+  readonly key: K;
+  readonly value: LibrarySettingValues[K];
+  readonly createdAt: number;
+  readonly updatedAt: number;
+  readonly revision: number;
+} }[LibrarySettingKey];
+
+/** Settings are never deleted, so they have no tombstone. */
+export interface SyncedSettingUpsert {
+  readonly entityType: "setting";
+  readonly operation: "upsert";
+  readonly deviceId: string;
+  readonly deviceRevision: number;
+  readonly setting: LibrarySetting;
+}
+
 export type SyncedChange = SyncedBookUpsert | SyncedBookTombstone |
   SyncedHighlightUpsert | SyncedHighlightTombstone | SyncedNoteUpsert | SyncedNoteTombstone |
   SyncedCollectionUpsert | SyncedCollectionTombstone | SyncedTagUpsert | SyncedTagTombstone |
-  SyncedThreadUpsert | SyncedThreadTombstone | SyncedDailySelectionUpsert | SyncedDailySelectionTombstone;
+  SyncedThreadUpsert | SyncedThreadTombstone | SyncedDailySelectionUpsert | SyncedDailySelectionTombstone |
+  SyncedWorkLinkUpsert | SyncedWorkLinkTombstone | SyncedSettingUpsert;
+
+/** Both works a link joins; a link waits for both and dies with either. */
+export function syncedLinkedWorkIds(change: SyncedChange): readonly BookId[] {
+  return change.entityType === "work-link" && change.operation === "upsert" ? [change.link.fromWorkId, change.link.toWorkId] : [];
+}
 
 /** Annotation upserts inherit their parent's deletion; an absent parent still requires ordered replay. */
 export function syncedParentBookId(change: SyncedChange): BookId | undefined {
@@ -916,6 +1167,31 @@ export function syncedParentBookId(change: SyncedChange): BookId | undefined {
   if (change.entityType === "highlight") return change.highlight.bookId;
   if (change.entityType === "note") return change.note.bookId;
   return undefined;
+}
+
+/** The identity of the entity a replayed change writes or deletes. */
+export function syncedEntityId(change: SyncedChange): string {
+  if (change.operation === "tombstone") return change.entityId;
+  if (change.entityType === "book") return change.book.id;
+  if (change.entityType === "highlight") return change.highlight.id;
+  if (change.entityType === "note") return change.note.id;
+  if (change.entityType === "collection") return change.collection.id;
+  if (change.entityType === "tag") return change.tag.id;
+  if (change.entityType === "thread") return change.thread.id;
+  if (change.entityType === "work-link") return change.link.id;
+  if (change.entityType === "setting") return change.setting.id;
+  return change.dailySelection.id;
+}
+
+/**
+ * The reader's own writing a change carries, validated: a passage's text or a
+ * note's Markdown. These are the bodies sync never discards silently (ADR 0005).
+ */
+export function syncedBody(change: SyncedChange): string | undefined {
+  if (change.operation === "tombstone" || (change.entityType !== "highlight" && change.entityType !== "note")) return undefined;
+  return change.entityType === "highlight"
+    ? requiredText(change.highlight.text, "Highlight", 100_000)
+    : requiredNote(change.note.markdown);
 }
 
 /**
@@ -1019,7 +1295,7 @@ export function assertSyncChangePage(cursor: SyncCursor, page: SyncChangePage): 
     if (!Number.isSafeInteger(change.sequence) || change.sequence <= previous ||
         !Number.isSafeInteger(change.revision) || change.revision < 1 ||
         !Number.isSafeInteger(change.changedAt) || change.changedAt < 0 ||
-        !["book", "highlight", "note", "collection", "tag", "thread", "daily-selection"].includes(change.entityType) || !isUuid(change.entityId) ||
+        !isSyncEntityType(change.entityType) || !isUuid(change.entityId) ||
         (change.checkpoint !== undefined && !isCanonicalUuid(change.checkpoint))) {
       throw new Error("Sync change is invalid");
     }
@@ -1038,14 +1314,6 @@ function assertSyncCursor(cursor: SyncCursor): void {
   }
 }
 
-function isCanonicalUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value);
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value);
-}
-
 export interface ImportBook {
   readonly providerRecordId: string;
   readonly title: string;
@@ -1056,7 +1324,28 @@ export interface ImportBook {
   readonly series?: string;
   readonly seriesNumber?: string;
   readonly language?: string;
-  readonly status?: Exclude<ReadingStatus, "paused">;
+  /** A status the work's medium has; any other is imported as "unread". */
+  readonly status?: ReadingStatus;
+  /** Films, shows, music and games: the medium, year and details. Absent for a book. */
+  readonly work?: ImportWork;
+  readonly coverUrl?: string;
+  /** The day the work was finished, watched or played (YYYY-MM-DD), when the source knows it. */
+  readonly completedOn?: string;
+  readonly archived?: boolean;
+  /**
+   * Left out unless the reader asks for it in the review, such as a film
+   * logged on Letterboxd without a review. Nothing opt-in is written by default.
+   */
+  readonly optIn?: boolean;
+  /** When it was added to the Leaflogue library it came from. */
+  readonly addedAt?: number;
+}
+
+/** The medium-specific part of an imported work, validated by the work adapters before it is stored. */
+export interface ImportWork {
+  readonly medium: Exclude<import("./works").WorkMedium, "book">;
+  readonly releaseYear?: number;
+  readonly details?: object;
 }
 
 export interface ImportAnnotation {
@@ -1066,12 +1355,61 @@ export interface ImportAnnotation {
   readonly note?: string;
   readonly location?: string;
   readonly createdAt?: number;
+  /**
+   * A reflection on a quote, given as its own record: the quote's
+   * providerRecordId. Lets a quote keep more than one reflection.
+   */
+  readonly quoteRecordId?: string;
+  /** Where in a film, song, show or game the quote comes from. */
+  readonly quoteLocation?: import("./works").QuoteLocation;
+  readonly colour?: HighlightColour;
+  /** Who wrote a reflection; imported reflections are otherwise marked as imported. */
+  readonly origin?: Note["origin"];
+  /** When it was added to the Leaflogue library it came from; `createdAt` is the source's own date. */
+  readonly addedAt?: number;
+}
+
+/**
+ * What a Leaflogue export carries beyond works and their writing. Its
+ * records keep their Leaflogue ids as providerRecordIds, so a record already
+ * in this library is recognised by id and never imported twice.
+ */
+export interface ImportLibrary {
+  readonly collections: readonly (ImportContainer & { readonly description?: string })[];
+  readonly tags: readonly (ImportContainer & { readonly color?: string })[];
+  readonly threads: readonly (ImportContainer & { readonly description?: string })[];
+  /** Work ids are book providerRecordIds. */
+  readonly workLinks: readonly (import("./works").NewWorkLink & { readonly id: string; readonly createdAt?: number })[];
+  /** Book ids are book providerRecordIds; each event keeps its id. */
+  readonly statusEvents: readonly ReadingStatusEvent[];
+  /** Collections, tags and threads of a work, quote or reflection, by providerRecordId. */
+  readonly memberships: readonly ImportMembership[];
+  /** A work's pinned quote, both by providerRecordId. */
+  readonly pins: readonly { readonly bookRecordId: string; readonly quoteRecordId: string }[];
+  readonly dailyMedia?: readonly import("./works").WorkMedium[];
+}
+
+export interface ImportContainer {
+  readonly id: string;
+  readonly name: string;
+  readonly createdAt?: number;
+}
+
+export interface ImportMembership {
+  readonly recordId: string;
+  readonly collectionIds?: readonly string[];
+  readonly tagIds?: readonly string[];
+  readonly threadIds?: readonly string[];
+  /** When the quote joined each thread, by thread id, where the export kept it. */
+  readonly threadAddedAt?: Readonly<Record<string, number>>;
 }
 
 export interface ImportDocument {
   readonly formatVersion: 1;
   readonly books: readonly ImportBook[];
   readonly annotations: readonly ImportAnnotation[];
+  /** Present only when the file is a Leaflogue library export. */
+  readonly library?: ImportLibrary;
 }
 
 export interface ImportWarning {
@@ -1086,8 +1424,16 @@ export interface ImportPreview {
 }
 
 export { IMPORT_PROVIDERS, IMPORT_PROVIDER_NAMES, isImportProvider, suggestedImportSourceName } from "./import-providers";
+export { causallySuperseded, isCanonicalUuid, isUuid, optionalText, requiredNote, requiredText, requireRevision } from "./validation";
+import { isCanonicalUuid, isUuid, requiredNote, requiredText } from "./validation";
 export type { ImportProvider } from "./import-providers";
+import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSourceText, WorkReference, WorkSource } from "./sources";
 import type { ImportProvider } from "./import-providers";
+import type { ShortcutOverrides } from "./shortcuts";
+import type {
+  ChangeWorkMedium, ContainedWork, DailyMediaSetting, DeleteWorkLink, EpisodesAdded, TracksAdded, SetContainedStatus, ContainedStatusChange, NewContainedWork, NoteMembership, NewWork, NewWorkLink, PinQuote, UpdateWorkLink, UpdateWorkMetadata, Work, WorkContents, WorkId,
+  WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange,
+} from "./works";
 
 export interface ImportSourceProfile {
   readonly id: string;
@@ -1098,8 +1444,16 @@ export interface ImportSourceProfile {
 
 export interface ImportBookMatch {
   readonly providerRecordId: string;
-  readonly candidates: readonly { readonly bookId: BookId; readonly title: string; readonly authors: readonly string[]; readonly archived: boolean }[];
+  readonly candidates: readonly { readonly bookId: BookId; readonly title: string; readonly authors: readonly string[]; readonly archived: boolean; readonly releaseYear?: number }[];
   readonly links: readonly { readonly sourceId: string; readonly bookId: BookId }[];
+  /**
+   * The match rests on shared passages, an earlier import of this book, its
+   * ISBN, its Leaflogue id, or (for a film, show, album or game) one work
+   * with the same title and year. A book's title and author alone are not
+   * enough: an edition or translation can share both, so such a match is only
+   * offered, never chosen for the reader.
+   */
+  readonly confident: boolean;
 }
 export interface ImportBookSelection { readonly providerRecordId: string; readonly bookId: BookId | null }
 
@@ -1117,6 +1471,8 @@ export interface PendingImport {
 
 export interface CommitImport {
   readonly bookSelections?: readonly ImportBookSelection[];
+  /** Also import the opt-in works, such as films logged without a review. */
+  readonly includeOptIn?: boolean;
   readonly token: string;
   readonly sourceId: string;
   readonly newSourceName?: string;
@@ -1226,10 +1582,23 @@ export type DashboardId = (typeof DASHBOARD_IDS)[number];
  * Every widget either dashboard can show. Tiles are the small numbered cards;
  * the rest are panels. Any widget can go on either dashboard.
  */
-export const DASHBOARD_TILE_IDS = ["passages", "notes", "books", "finished", "active-days", "longest-run", "busiest-day"] as const;
-export const DASHBOARD_PANEL_IDS = ["activity", "top-books", "top-authors", "months", "weekdays", "coverage", "lengths", "finished-years", "series", "daily", "on-this-day", "reading-now", "hours", "recent", "pick-up"] as const;
+export const DASHBOARD_TILE_IDS = ["quotes", "reflections", "works", "finished", "active-days", "longest-run", "busiest-day"] as const;
+export const DASHBOARD_PANEL_IDS = ["activity", "top-works", "voices", "months", "weekdays", "coverage", "lengths", "finished-years", "progress", "threads", "daily", "on-this-day", "reading-now", "hours", "recent", "pick-up"] as const;
 export const DASHBOARD_WIDGET_IDS = [...DASHBOARD_TILE_IDS, ...DASHBOARD_PANEL_IDS] as const;
 export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
+
+/**
+ * Widgets renamed when Statistics came to count every medium, by their old
+ * ID. Layouts saved before then are read with the new IDs.
+ */
+export const DASHBOARD_WIDGET_RENAMES: Readonly<Record<string, DashboardWidgetId>> = Object.freeze({
+  passages: "quotes",
+  notes: "reflections",
+  books: "works",
+  "top-books": "top-works",
+  "top-authors": "voices",
+  series: "progress",
+});
 
 /** How much of the row a panel takes. Tiles always take one sixth. */
 export const DASHBOARD_WIDTHS = ["third", "half", "two-thirds", "full"] as const;
@@ -1238,6 +1607,10 @@ export type DashboardWidth = (typeof DASHBOARD_WIDTHS)[number];
 /**
  * Where the library page's own list of books sits among its widgets: those
  * placed after it show below the books. Only the library layout has it.
+ */
+/**
+ * The library page's books, from when the library had a dashboard. No page
+ * shows it now; settings files may still hold it, so it is still read and kept.
  */
 export const DASHBOARD_SHELF = "shelf";
 
@@ -1392,14 +1765,24 @@ export interface WidgetImportReceipt {
 export interface RestoreReceipt {
   readonly fileName: string;
   readonly booksRestored: number;
+  /** Films, shows, episodes, albums, songs and games restored, by medium. Absent from older builds. */
+  readonly worksRestored?: Partial<Record<import("./works").WorkMedium, number>>;
   readonly databaseSchemaVersion: number;
 }
 
 export interface LibraryExportDocument {
   readonly format: "leaflogue-library";
-  readonly formatVersion: 4;
+  readonly formatVersion: 5;
   readonly exportedAt: string;
   readonly books: readonly BookContents[];
+  /** Films, shows, episodes, albums, songs and games, archived ones included. */
+  readonly works: readonly WorkContents[];
+  /** How works relate: an episode in its show, a film adapted from a book. Each link once. */
+  readonly workLinks: readonly WorkLink[];
+  /** Reflections tagged or added to threads; reflections with neither are left out. */
+  readonly noteMemberships: readonly NoteMembership[];
+  /** Which media the daily quote draws from. */
+  readonly dailyMedia: { readonly media: readonly WorkMedium[] };
   readonly collections: readonly Collection[];
   readonly tags: readonly Tag[];
   readonly organizations: readonly BookOrganization[];
@@ -1487,6 +1870,131 @@ export interface LibraryStatistics {
   readonly recent: readonly LibraryPassageStatistic[];
   /** Books on the shelf being read or set aside, most recently highlighted first. */
   readonly inProgress: readonly LibraryProgressStatistic[];
+  /** Every medium's statistics, by tab and period. The fields above count books only. */
+  readonly media: MediaStatistics;
+}
+
+/** What a host cannot provide for statistics: the web app has no links between works yet. */
+export type StatisticsGap = "work-links";
+
+/**
+ * Statistics for every medium, worked out for each tab and period at once so
+ * switching between them needs no second read. Only what the library holds is
+ * counted: no time is inferred, and an import's own timestamp is never a
+ * finish date.
+ */
+export interface MediaStatistics {
+  /** Media with at least one work in the library, in tab order. */
+  readonly media: readonly import("./works").StatisticsMedium[];
+  readonly gaps: readonly StatisticsGap[];
+  /** Every tab's statistics; media the library does not have are left out. */
+  readonly scopes: { readonly [S in import("./works").StatisticsScope]?: { readonly [P in import("./works").StatisticsPeriod]: ScopeStatistics } };
+}
+
+/** A count for one medium. */
+export interface MediumCount<M extends string = import("./works").StatisticsMedium> {
+  readonly medium: M;
+  readonly count: number;
+}
+
+/**
+ * One tab in one period. Writing is quotes and reflections, each counted on
+ * the day it was kept: highlighted, when the device said so, or saved.
+ */
+export interface ScopeStatistics {
+  readonly quotes: number;
+  readonly reflections: number;
+  /** Quotes with at least one reflection. */
+  readonly quotesWithReflection: number;
+  /** Works with writing, each counted once whatever it sits inside. */
+  readonly works: number;
+  readonly worksByMedium: readonly MediumCount<import("./works").WorkMedium>[];
+  /**
+   * Finished works of each medium that finishes, in its own unit. This year
+   * counts only known finish dates; all time counts every finished work.
+   */
+  readonly finished: readonly MediumCount[];
+  /** Days with writing, and the days they could have fallen on. */
+  readonly activeDays: number;
+  readonly spanDays: number;
+  readonly longestRun: number;
+  readonly busiest?: { readonly day: string; readonly count: number };
+  /**
+   * Writing per local day (`YYYY-MM-DD`) over at most the last 53 weeks,
+   * oldest first, with the medium most of it came from.
+   */
+  readonly days: readonly { readonly day: string; readonly count: number; readonly medium: import("./works").StatisticsMedium }[];
+  /** Writing per month of this year (`YYYY-MM`), or per year (`YYYY`) for all time, by medium. */
+  readonly buckets: readonly { readonly key: string; readonly counts: readonly MediumCount[] }[];
+  /** The works with the most writing, most first. */
+  readonly topWorks: readonly StatisticsWork[];
+  /** Creators and credited people of works with quotes, most quoted first. */
+  readonly voices: readonly StatisticsVoice[];
+  /** Book series, shows and albums, with how far through each the library goes. */
+  readonly progress: readonly StatisticsProgress[];
+  /** Threads whose writing spans more than one medium. */
+  readonly threads: readonly StatisticsThread[];
+  /** Dated finishes per year, each medium in its own unit. */
+  readonly finishedByYear: readonly { readonly year: number; readonly counts: readonly MediumCount[] }[];
+  /** A quote for today from this tab, the same all day. */
+  readonly today?: LibraryPassageStatistic & { readonly medium: import("./works").WorkMedium };
+  /** How much of this tab carries the data each panel relies on. */
+  readonly coverage: readonly StatisticsCoverage[];
+}
+
+export interface StatisticsWork {
+  readonly workId: BookId;
+  readonly medium: import("./works").WorkMedium;
+  readonly title: string;
+  readonly creators: readonly string[];
+  readonly coverUrl?: string;
+  readonly quotes: number;
+  readonly reflections: number;
+}
+
+export interface StatisticsVoice {
+  readonly name: string;
+  /** "Author", "Director", "Written by": every role they hold on the works counted. */
+  readonly roles: readonly string[];
+  /** Their media, most quoted first. */
+  readonly media: readonly import("./works").StatisticsMedium[];
+  readonly quotes: number;
+}
+
+export interface StatisticsProgress {
+  /** A book series by name, or a show or album by its work. */
+  readonly kind: "series" | "show" | "album";
+  readonly title: string;
+  readonly workId?: BookId;
+  readonly medium: import("./works").StatisticsMedium;
+  /** Books finished, episodes watched, or songs with quotes. */
+  readonly done: number;
+  readonly of: number;
+  /** Quotes and reflections on it, its books, episodes or songs. */
+  readonly writing: number;
+}
+
+export interface StatisticsThread {
+  readonly threadId: ThreadId;
+  readonly name: string;
+  readonly works: readonly { readonly workId: BookId; readonly title: string; readonly medium: import("./works").WorkMedium }[];
+  readonly media: readonly import("./works").StatisticsMedium[];
+}
+
+/**
+ * - `dates`: quotes with the day they were kept (a book's from its device, others saved in Leaflogue)
+ * - `finish-dates`: finished works with a known finish date
+ * - `series`: books in a series
+ * - `credits`: works with a creator or credit
+ * - `episodes`: shows with their episodes listed
+ * - `tracks`: albums with their songs listed
+ */
+export type StatisticsCoverageKey = "dates" | "finish-dates" | "series" | "credits" | "episodes" | "tracks";
+
+export interface StatisticsCoverage {
+  readonly key: StatisticsCoverageKey;
+  readonly have: number;
+  readonly of: number;
 }
 
 /** One passage as a statistic shows it; the text is shortened for long passages. */
@@ -1532,6 +2040,8 @@ export interface MarkdownExportOptions {
 export interface MarkdownExportReceipt {
   readonly folderName: string;
   readonly booksExported: number;
+  /** Films, shows, episodes, albums, songs and games. */
+  readonly worksExported: number;
   readonly highlightsExported: number;
   readonly notesExported: number;
 }
@@ -1539,6 +2049,8 @@ export interface MarkdownExportReceipt {
 export interface LibraryExportReceipt {
   readonly fileName: string;
   readonly booksExported: number;
+  /** Films, shows, episodes, albums, songs and games. */
+  readonly worksExported: number;
   readonly highlightsExported: number;
   readonly notesExported: number;
 }
@@ -1652,28 +2164,88 @@ export interface SyncStatus {
   readonly lastError?: string;
 }
 
-export interface AiProviderConfigurationSummary {
+/**
+ * One way to reach a model: a provider plus the reader's sign-in for it. A
+ * reader can keep several for the same provider (two Claude folders, a work
+ * key and a personal key), each with its own name, model and accepted terms.
+ */
+export interface AiConnectionSummary {
   readonly id: string;
+  readonly provider: string;
+  /** The reader's name for it, such as "Personal" or "Work". */
+  readonly label: string;
   readonly models: readonly string[];
   readonly defaultModel: string;
   readonly selectedModel: string;
   readonly endpoint?: string;
   readonly capabilities: readonly string[];
-  readonly credential: "saved" | "environment" | "missing";
-  /** Whether the reader has accepted what this provider receives. */
+  /** "local" uses a subscription CLI or a user-defined executable instead of an API key. */
+  readonly credential: "saved" | "environment" | "missing" | "local";
+  /** Whether the reader has accepted what this connection receives. */
   readonly consented: boolean;
+  /** Built-in connections can be changed but not removed. */
+  readonly removable: boolean;
+  /** Chosen Codex executable, otherwise found automatically. */
+  readonly codexCommand?: string;
+  /** Custom Codex account folder (CODEX_HOME), otherwise ~/.codex. */
+  readonly codexConfigDirectory?: string;
+  /** Chosen Claude Code executable, otherwise found automatically. */
+  readonly claudeCommand?: string;
+  /** The reader's Claude folder when it is not the default (CLAUDE_CONFIG_DIR). */
+  readonly claudeConfigDirectory?: string;
+  /** Custom local agent: executable and literal arguments; no shell expansion. */
+  readonly agentCommand?: string;
+  readonly agentArgs?: readonly string[];
 }
+
+/** A provider a new connection can be made with, and its models. */
+export interface AiProviderOption {
+  readonly id: string;
+  readonly models: readonly string[];
+  readonly defaultModel: string;
+}
+
+/** A one-off pick for a single request; the default connection and model stay as they are. */
+export interface AiChoice {
+  readonly connectionId: string;
+  readonly model: string;
+}
+
+/** What Settings shows about the reader's own Claude Code. Never the account's name or email. */
+export type LocalClaudeStatus =
+  | { readonly state: "ready"; readonly command: string; readonly plan?: string }
+  | { readonly state: "signed-out"; readonly command: string }
+  | { readonly state: "missing" };
 
 export interface AiConfigurationSummary {
   readonly enabled: boolean;
-  readonly selectedProvider?: string;
-  readonly providers: readonly AiProviderConfigurationSummary[];
+  /** The default connection; a request may still pick another. */
+  readonly selectedConnection?: string;
+  readonly connections: readonly AiConnectionSummary[];
+  readonly providers: readonly AiProviderOption[];
+}
+
+/** The connection a request uses: the one picked for it, else the default, else the first. */
+export function chosenAiConnection(summary: AiConfigurationSummary, connectionId?: string): AiConnectionSummary | undefined {
+  const id = connectionId ?? summary.selectedConnection;
+  return id === undefined ? summary.connections[0] : summary.connections.find((connection) => connection.id === id);
+}
+
+/**
+ * The connection AI features answer with: the chosen one when it can answer,
+ * otherwise the first that can. One rule for the sidebar, Explain and the palette.
+ */
+export function usableAiConnection(summary: AiConfigurationSummary): AiConnectionSummary | undefined {
+  const chosen = chosenAiConnection(summary);
+  return chosen && chosen.credential !== "missing" ? chosen : summary.connections.find((connection) => connection.credential !== "missing");
 }
 
 /** What one AI task would transmit, shown before the reader's first request. */
 export interface AiTaskDisclosure {
-  /** Opaque, short-lived binding for the exact provider, model, and material shown. */
+  /** Opaque, short-lived binding for the exact connection, model, and material shown. */
   readonly disclosureId: string;
+  readonly connectionId: string;
+  readonly connectionLabel: string;
   readonly providerId: string;
   readonly providerName: string;
   readonly model: string;
@@ -1692,6 +2264,19 @@ export interface AiTaskDisclosure {
   readonly notes: readonly string[];
 }
 
+/** One turn of a conversation with an AI connection, as sent back for context. */
+export interface AiChatTurn {
+  readonly role: "reader" | "companion";
+  readonly text: string;
+}
+
+export interface AiChatRequest {
+  readonly requestId: string;
+  readonly choice: AiChoice;
+  readonly question: string;
+  readonly history: readonly AiChatTurn[];
+}
+
 export interface ExplainPassageRequest {
   readonly requestId: string;
   /** Issued by describeExplainTask; the renderer cannot supply task material. */
@@ -1703,7 +2288,7 @@ export interface ExplainPassageRequest {
    */
   readonly followUp?: {
     readonly question: string;
-    readonly history: readonly { readonly role: "reader" | "companion"; readonly text: string }[];
+    readonly history: readonly AiChatTurn[];
   };
 }
 
@@ -1717,10 +2302,36 @@ export interface PassageExplanation {
 
 export interface AiSettingsInput {
   readonly enabled: boolean;
-  readonly selectedProvider: string;
-  readonly selectedModel: string;
+  /** The default connection. */
+  readonly selectedConnection: string;
+}
+
+/** Add a connection (no id) or change one. */
+export interface AiConnectionInput {
+  readonly id?: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly model: string;
   readonly apiKey?: string;
   readonly clearSavedApiKey?: boolean;
+  /** Explicit catalog for API connections and custom local agents. */
+  readonly models?: readonly string[];
+  readonly endpoint?: string;
+  readonly agentCommand?: string;
+  readonly agentArgs?: readonly string[];
+  /** Codex subscription: executable path (accepts ~/), or null to find it automatically. */
+  readonly codexCommand?: string | null;
+  /** Codex subscription: account folder path (accepts ~/), or null for ~/.codex. */
+  readonly codexConfigDirectory?: string | null;
+  /** Claude subscription: executable path (accepts ~/), or null to find it automatically. */
+  readonly claudeCommand?: string | null;
+  /** Claude subscription: a path to the Claude folder (accepts ~/), or null for Claude Code's default. */
+  readonly claudeConfigDirectory?: string | null;
+}
+
+export interface AiConnectionSaved {
+  readonly connectionId: string;
+  readonly summary: AiConfigurationSummary;
 }
 
 export type AppearanceMode = "light" | "dark" | "system";
@@ -1759,9 +2370,13 @@ export interface ThemeDefinition {
   readonly dark: ThemeTokens;
 }
 
+/** How much a work's cover or poster colours the page around it. */
+export type ArtworkStrength = "subtle" | "immersive";
+
 export interface AppearanceConfiguration {
   readonly themeId: string;
   readonly mode: AppearanceMode;
+  readonly artwork: ArtworkStrength;
   readonly themes: readonly ThemeDefinition[];
   readonly problem?: string;
 }
@@ -1774,6 +2389,8 @@ export interface ThemeExportReceipt {
 export interface AppearanceSettingsInput {
   readonly themeId: string;
   readonly mode: AppearanceMode;
+  /** Left out, the saved choice stays as it is (Subtle when there is none). */
+  readonly artwork?: ArtworkStrength;
 }
 
 export const SYSTEM_CAPABILITIES_CHANNEL = "system:get-capabilities";
@@ -1785,6 +2402,7 @@ export const LIBRARY_UPDATE_METADATA_CHANNEL = "library:update-book-metadata";
 export const LIBRARY_METADATA_SOURCE_CHANNEL = "library:get-metadata-source";
 export const LIBRARY_GET_CONTENTS_CHANNEL = "library:get-contents";
 export const LIBRARY_LIST_HIGHLIGHTS_CHANNEL = "library:list-highlights";
+export const LIBRARY_LIST_REFLECTIONS_CHANNEL = "library:list-reflections";
 export const LIBRARY_CREATE_HIGHLIGHT_CHANNEL = "library:create-highlight";
 export const LIBRARY_UPDATE_HIGHLIGHT_CHANNEL = "library:update-highlight";
 export const LIBRARY_CREATE_NOTE_CHANNEL = "library:create-note";
@@ -1844,6 +2462,8 @@ export const UPDATES_INSTALL_CHANNEL = "updates:install";
 export const UPDATES_DESCRIBE_CHANNEL = "updates:describe";
 export const UPDATES_SET_AUTOMATIC_CHANNEL = "updates:set-automatic";
 export const UPDATES_AVAILABLE_CHANNEL = "updates:available";
+/** Main tells the window whether it is in full screen, where macOS hides its traffic lights. */
+export const WINDOW_FULL_SCREEN_CHANNEL = "window:full-screen";
 export const DASHBOARDS_DESCRIBE_CHANNEL = "dashboards:describe";
 export const DASHBOARDS_SAVE_CHANNEL = "dashboards:save";
 export const WIDGETS_SAVE_CHANNEL = "widgets:save";
@@ -1856,11 +2476,43 @@ export const REMOTE_CHECK_CHANNEL = "remote:check";
 export const REMOTE_INITIALIZE_CHANNEL = "remote:initialize";
 export const REMOTE_SAVE_CHANNEL = "remote:save";
 export const AI_DESCRIBE_CHANNEL = "ai:describe";
+export const WORKS_LIST_CHANNEL = "works:list";
+export const WORKS_GET_CHANNEL = "works:get";
+export const WORKS_CONTENTS_CHANNEL = "works:contents";
+export const WORKS_CREATE_CHANNEL = "works:create";
+export const WORKS_UPDATE_METADATA_CHANNEL = "works:update-metadata";
+export const WORKS_SET_STATUS_CHANNEL = "works:set-status";
+export const WORKS_SET_CONTAINED_STATUS_CHANNEL = "works:set-contained-status";
+export const WORKS_LIST_ALL_CHANNEL = "works:list-all";
+export const WORKS_GET_MANY_CHANNEL = "works:get-many";
+export const WORKS_LIST_CONTAINS_LINKS_CHANNEL = "works:list-contains-links";
+export const WORKS_PIN_QUOTE_CHANNEL = "works:pin-quote";
+export const WORKS_PREVIEW_MEDIUM_CHANNEL = "works:preview-medium";
+export const WORKS_CHANGE_MEDIUM_CHANNEL = "works:change-medium";
+export const WORKS_LIST_LINKS_CHANNEL = "works:list-links";
+export const WORKS_LIST_CONTAINED_CHANNEL = "works:list-contained";
+export const WORKS_CREATE_LINK_CHANNEL = "works:create-link";
+export const WORKS_CREATE_CONTAINED_CHANNEL = "works:create-contained";
+export const WORKS_UPDATE_LINK_CHANNEL = "works:update-link";
+export const WORKS_DELETE_LINK_CHANNEL = "works:delete-link";
+export const WORKS_DAILY_MEDIA_CHANNEL = "works:daily-media";
+export const WORKS_SET_DAILY_MEDIA_CHANNEL = "works:set-daily-media";
+export const SOURCES_GET_CHANNEL = "sources:get";
+export const SOURCES_IMPORT_FILE_CHANNEL = "sources:import-file";
+export const SOURCES_SAVE_TEXT_CHANNEL = "sources:save-text";
+export const SOURCES_REMOVE_CHANNEL = "sources:remove";
+export const SOURCES_LIST_REFERENCES_CHANNEL = "sources:list-references";
+export const SOURCES_ADD_REFERENCE_CHANNEL = "sources:add-reference";
+export const SOURCES_REMOVE_REFERENCE_CHANNEL = "sources:remove-reference";
 export const AI_SAVE_CHANNEL = "ai:save";
+export const AI_SAVE_CONNECTION_CHANNEL = "ai:save-connection";
+export const AI_REMOVE_CONNECTION_CHANNEL = "ai:remove-connection";
 export const AI_ACCEPT_TERMS_CHANNEL = "ai:accept-terms";
 export const AI_DESCRIBE_TASK_CHANNEL = "ai:describe-explain-task";
+export const AI_CHAT_CHANNEL = "ai:chat";
 export const AI_EXPLAIN_CHANNEL = "ai:explain-passage";
 export const AI_CANCEL_CHANNEL = "ai:cancel";
+export const AI_LOCAL_CLAUDE_CHANNEL = "ai:local-claude";
 export const APPEARANCE_DESCRIBE_CHANNEL = "appearance:describe";
 export const APPEARANCE_SAVE_CHANNEL = "appearance:save";
 export const APPEARANCE_CHANGED_CHANNEL = "appearance:changed";
@@ -1890,6 +2542,9 @@ export interface DictionaryResult {
 export const DICTIONARY_LOOKUP_CHANNEL = "dictionary:lookup";
 export const MCP_DESCRIBE_CHANNEL = "mcp:describe";
 export const MCP_CONFIGURE_CHANNEL = "mcp:configure";
+export const SHORTCUTS_DESCRIBE_CHANNEL = "shortcuts:describe";
+export const SHORTCUTS_SAVE_CHANNEL = "shortcuts:save";
+export const WINDOW_CLOSE_CHANNEL = "window:close";
 
 export interface McpConfiguration {
   readonly enabled: boolean;
@@ -1897,6 +2552,16 @@ export interface McpConfiguration {
 }
 
 export const CATALOG_SEARCH_CHANNEL = "catalog:search";
+export const CATALOG_SEARCH_WORKS_CHANNEL = "catalog:search-works";
+export const CATALOG_FIND_SHOWS_CHANNEL = "catalog:find-shows";
+export const CATALOG_ADD_EPISODES_CHANNEL = "catalog:add-episodes";
+export const CATALOG_FIND_ALBUMS_CHANNEL = "catalog:find-albums";
+export const CATALOG_ADD_TRACKS_CHANNEL = "catalog:add-tracks";
+export const CATALOG_FIND_LYRICS_CHANNEL = "catalog:find-lyrics";
+export const CATALOG_FIND_SUBTITLES_CHANNEL = "catalog:find-subtitles";
+export const CATALOG_SAVE_SUBTITLES_CHANNEL = "catalog:save-subtitles";
+export const SUBTITLES_DESCRIBE_CHANNEL = "subtitles:describe";
+export const SUBTITLES_SAVE_SETTINGS_CHANNEL = "subtitles:save-settings";
 
 export const CALIBRE_DESCRIBE_CHANNEL = "calibre:describe";
 export const CALIBRE_CHOOSE_CHANNEL = "calibre:choose";
@@ -1959,7 +2624,30 @@ export interface LeaflogueBridge {
     search(bookId: BookId, query: string): Promise<CalibreSearch>;
     link(bookId: BookId, bookUuid: string, format?: CalibreFormat): Promise<ReaderDocument>;
   };
-  readonly catalog?: { search(query: string): Promise<CatalogSearch> };
+  readonly catalog?: {
+    search(query: string): Promise<CatalogSearch>;
+    /** Look up a film, show, album, song or game on Wikidata. Desktop only for now. */
+    searchWorks?(medium: CatalogWorkMedium, query: string): Promise<CatalogWorkSearch>;
+    /** Find a show on TVmaze by title (and year), for the reader to confirm. Desktop only. */
+    findShows?(query: string, year?: number): Promise<readonly CatalogShowListing[]>;
+    /** Add the episodes TVmaze lists for a show that the show does not have yet. Desktop only. */
+    addEpisodes?(input: AddCatalogEpisodes): Promise<EpisodesAdded>;
+    /** Find an album's releases on MusicBrainz by title (and artist), for the reader to confirm. Desktop only. */
+    findAlbums?(title: string, artist?: string): Promise<readonly CatalogAlbumListing[]>;
+    /** Add the songs a MusicBrainz release lists that the album does not have yet. Desktop only. */
+    addTracks?(input: AddCatalogTracks): Promise<TracksAdded>;
+    /** Find a song's lyrics on LRCLIB, kept when asked; undefined when LRCLIB has none. Desktop only. */
+    findLyrics?(input: FindCatalogLyrics): Promise<WorkSource | undefined>;
+    /** Subtitles on OpenSubtitles for a film or episode, with the reader's own key. Desktop only. */
+    findSubtitles?(workId: WorkId): Promise<readonly CatalogSubtitleListing[]>;
+    /** Download chosen subtitles to read, and keep them as the work's transcript when asked. Desktop only. */
+    saveSubtitles?(input: SaveCatalogSubtitles): Promise<WorkSource>;
+  };
+  /** The reader's own OpenSubtitles key. Desktop only. */
+  readonly subtitles?: {
+    describe(): Promise<SubtitleSettings>;
+    save(input: SubtitleSettingsInput): Promise<SubtitleSettings>;
+  };
   /** Desktop-only, local book files. Never automatically uploaded with library sync. */
   readonly reader?: {
     unlink?(bookId: BookId): Promise<void>;
@@ -1981,6 +2669,12 @@ export interface LeaflogueBridge {
     lookupWord?(this: void, word: string): Promise<DictionaryResult>;
     describeMcp?(this: void): Promise<McpConfiguration>;
     configureMcp?(this: void, enabled: boolean): Promise<McpConfiguration>;
+    /** Keyboard shortcuts changed from their defaults, kept in the desktop config file. */
+    describeShortcuts?(this: void): Promise<ShortcutOverrides>;
+    /** Replace every change from the defaults; returns what was saved. */
+    saveShortcuts?(this: void, overrides: ShortcutOverrides): Promise<ShortcutOverrides>;
+    /** Close this window, as the system's own Close Window would. */
+    closeWindow?(this: void): Promise<void>;
   };
   readonly library: {
     listBooks(options?: { readonly includeArchived?: boolean }): Promise<readonly Book[]>;
@@ -1991,6 +2685,8 @@ export interface LeaflogueBridge {
     getMetadataSource(id: BookId): Promise<BookMetadataSource | undefined>;
     getBookContents(id: BookId): Promise<BookContents | undefined>;
     listHighlights(query: HighlightQuery): Promise<HighlightPage>;
+    /** Absent where reflections on every work aren't available yet (the web). */
+    listReflections?(query: ReflectionQuery): Promise<ReflectionPage>;
     createHighlight(input: NewHighlight): Promise<Highlight>;
     updateHighlight(input: UpdateHighlight): Promise<Highlight>;
     createNote(input: NewNote): Promise<Note>;
@@ -2114,15 +2810,72 @@ export interface LeaflogueBridge {
     check(): Promise<RemoteDatabaseStatus>;
     initialize(): Promise<RemoteDatabaseStatus>;
   };
+  /**
+   * Every medium's works: books, films, shows and episodes, albums and songs,
+   * games. The web reads them on Convex (books only on apps/server) and leaves
+   * adding, editing, linking and pinning to the desktop until the hosted upgrade.
+   */
+  readonly works: {
+    list(query?: WorkQuery): Promise<WorkPage>;
+    get(id: WorkId): Promise<Work | undefined>;
+    getContents(id: WorkId): Promise<WorkContents | undefined>;
+    create(input: NewWork): Promise<Work>;
+    updateMetadata(input: UpdateWorkMetadata): Promise<Work>;
+    setStatus(input: SetBookReadingStatus): Promise<WorkReadingStatusChange>;
+    /** Mark every episode of a show watched or not watched at once. Desktop only. */
+    setContainedStatus?(input: SetContainedStatus): Promise<ContainedStatusChange>;
+    /** Every work matching `query` in one call, newest change first. Hosts without it are paged through `list`. */
+    listAll?(query?: Pick<WorkQuery, "medium" | "includeArchived">): Promise<readonly Work[]>;
+    /** Live works by id in one call (at most 1,000); missing ids are left out. */
+    getMany?(ids: readonly WorkId[]): Promise<readonly Work[]>;
+    /** Every live "contains" link in one call, for grouping songs and episodes. Desktop only. */
+    listContainsLinks?(): Promise<readonly WorkLink[]>;
+    /** Keep one of the work's quotes at the top of its page, or clear it with null. */
+    pinQuote(input: PinQuote): Promise<Work>;
+    /** What changing the medium would drop, with the token that confirms it. */
+    previewMediumChange(id: WorkId, medium: WorkMedium): Promise<WorkMediumChangePreview>;
+    changeMedium(input: ChangeWorkMedium): Promise<WorkMediumChange>;
+    listLinks(id: WorkId, query?: WorkLinkQuery): Promise<WorkLinkPage>;
+    /** The works inside this one (a show's episodes, an album's songs) with the links that place them. */
+    listContained(id: WorkId): Promise<readonly ContainedWork[]>;
+    createLink(input: NewWorkLink): Promise<WorkLink>;
+    /** Add a work inside another, such as an episode in its show: both or neither. */
+    createContained(input: NewContainedWork): Promise<ContainedWork>;
+    updateLink(input: UpdateWorkLink): Promise<WorkLink>;
+    deleteLink(input: DeleteWorkLink): Promise<void>;
+    getDailyMedia(): Promise<DailyMediaSetting>;
+    setDailyMedia(media: readonly WorkMedium[], expectedRevision: number): Promise<DailyMediaSetting>;
+  };
+  /**
+   * Desktop only: the lyrics, transcript or reference links kept beside a
+   * work on this device. Not synced; the web has none yet.
+   */
+  readonly sources?: {
+    get(workId: WorkId): Promise<WorkSource | undefined>;
+    /** Choose a file in the system dialog; undefined when the reader cancels. Null revision adds the first one. */
+    importFile(workId: WorkId, expectedRevision: number | null): Promise<WorkSource | undefined>;
+    /** Keep pasted lyrics or a pasted transcript. */
+    saveText(input: SaveWorkSourceText): Promise<WorkSource>;
+    remove(input: RemoveWorkSource): Promise<void>;
+    listReferences(workId: WorkId): Promise<readonly WorkReference[]>;
+    addReference(input: NewWorkReference): Promise<WorkReference>;
+    removeReference(input: RemoveWorkReference): Promise<void>;
+  };
   readonly ai: {
     describe(): Promise<AiConfigurationSummary>;
     save(input: AiSettingsInput): Promise<AiConfigurationSummary>;
-    /** Record that the reader accepted what this provider receives. */
-    acceptTerms(providerId: string): Promise<AiConfigurationSummary>;
-    /** What an explanation would transmit, without sending anything. */
-    describeExplainTask(bookId: BookId, highlightId: HighlightId, includeNotes: boolean): Promise<AiTaskDisclosure>;
+    saveConnection(input: AiConnectionInput): Promise<AiConnectionSaved>;
+    removeConnection(connectionId: string): Promise<AiConfigurationSummary>;
+    /** Record that the reader accepted what this connection receives. */
+    acceptTerms(connectionId: string): Promise<AiConfigurationSummary>;
+    /** Desktop conversation containing only user-provided messages, without library context. */
+    chat(input: AiChatRequest): Promise<PassageExplanation>;
+    /** What an explanation would transmit, without sending anything. A choice overrides the default connection and model. */
+    describeExplainTask(bookId: BookId, highlightId: HighlightId, includeNotes: boolean, choice?: AiChoice): Promise<AiTaskDisclosure>;
     explainPassage(input: ExplainPassageRequest): Promise<PassageExplanation>;
     cancel(requestId: string): Promise<void>;
+    /** Whether the reader's own Claude Code for this connection is installed and signed in (desktop only). */
+    localClaude(connectionId: string): Promise<LocalClaudeStatus>;
   };
   readonly appearance: {
     describe(): Promise<AppearanceConfiguration>;
@@ -2134,3 +2887,114 @@ export interface LeaflogueBridge {
     onChanged(listener: (configuration: AppearanceConfiguration) => void): () => void;
   };
 }
+
+type BridgeChannelTable = {
+  readonly [N in keyof LeaflogueBridge]?: { readonly [M in keyof NonNullable<LeaflogueBridge[N]>]?: string };
+};
+
+/**
+ * Which desktop IPC channel answers each request-and-reply bridge method. The
+ * preload builds the bridge from this table and the main process types each
+ * handler's reply from it, so a channel, its method and its result type are
+ * declared once. Event subscriptions (`on…`) are not requests and are not here.
+ */
+export const BRIDGE_CHANNELS = {
+  catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL, findShows: CATALOG_FIND_SHOWS_CHANNEL, addEpisodes: CATALOG_ADD_EPISODES_CHANNEL,
+    findAlbums: CATALOG_FIND_ALBUMS_CHANNEL, addTracks: CATALOG_ADD_TRACKS_CHANNEL, findLyrics: CATALOG_FIND_LYRICS_CHANNEL,
+    findSubtitles: CATALOG_FIND_SUBTITLES_CHANNEL, saveSubtitles: CATALOG_SAVE_SUBTITLES_CHANNEL },
+  subtitles: { describe: SUBTITLES_DESCRIBE_CHANNEL, save: SUBTITLES_SAVE_SETTINGS_CHANNEL },
+  calibre: { describe: CALIBRE_DESCRIBE_CHANNEL, choose: CALIBRE_CHOOSE_CHANNEL, search: CALIBRE_SEARCH_CHANNEL, link: CALIBRE_LINK_CHANNEL },
+  articles: { preview: ARTICLE_PREVIEW_CHANNEL, save: ARTICLE_SAVE_CHANNEL, cancel: ARTICLE_CANCEL_CHANNEL },
+  reader: {
+    unlink: READER_UNLINK_CHANNEL, attach: READER_ATTACH_CHANNEL, open: READER_OPEN_CHANNEL, readPdf: PDF_BYTES_CHANNEL,
+    saveAnchor: READER_ANCHOR_CHANNEL, saveBookmarks: READER_BOOKMARKS_CHANNEL, savePosition: READER_POSITION_CHANNEL,
+    relocate: READER_RELOCATE_CHANNEL,
+  },
+  system: {
+    describeMcp: MCP_DESCRIBE_CHANNEL, configureMcp: MCP_CONFIGURE_CHANNEL, lookupWord: DICTIONARY_LOOKUP_CHANNEL,
+    describeShortcuts: SHORTCUTS_DESCRIBE_CHANNEL, saveShortcuts: SHORTCUTS_SAVE_CHANNEL, closeWindow: WINDOW_CLOSE_CHANNEL,
+    getCapabilities: SYSTEM_CAPABILITIES_CHANNEL, completeSetup: SYSTEM_COMPLETE_SETUP_CHANNEL, openExternal: SYSTEM_OPEN_EXTERNAL_CHANNEL,
+  },
+  library: {
+    findDuplicates: LIBRARY_DUPLICATES_CHANNEL, listBooks: LIBRARY_LIST_CHANNEL, createBook: LIBRARY_CREATE_CHANNEL,
+    updateBookMetadata: LIBRARY_UPDATE_METADATA_CHANNEL, getMetadataSource: LIBRARY_METADATA_SOURCE_CHANNEL,
+    getBookContents: LIBRARY_GET_CONTENTS_CHANNEL, listHighlights: LIBRARY_LIST_HIGHLIGHTS_CHANNEL, listReflections: LIBRARY_LIST_REFLECTIONS_CHANNEL,
+    createHighlight: LIBRARY_CREATE_HIGHLIGHT_CHANNEL, updateHighlight: LIBRARY_UPDATE_HIGHLIGHT_CHANNEL,
+    createNote: LIBRARY_CREATE_NOTE_CHANNEL, updateNote: LIBRARY_UPDATE_NOTE_CHANNEL, deleteHighlight: LIBRARY_DELETE_HIGHLIGHT_CHANNEL,
+    deleteNote: LIBRARY_DELETE_NOTE_CHANNEL, getHighlightSource: LIBRARY_HIGHLIGHT_SOURCE_CHANNEL,
+    resetHighlightToSource: LIBRARY_RESET_HIGHLIGHT_CHANNEL, deleteBook: LIBRARY_DELETE_BOOK_CHANNEL,
+    setBookArchived: LIBRARY_SET_BOOK_ARCHIVED_CHANNEL, listReadingStatusHistory: LIBRARY_LIST_READING_STATUS_CHANNEL,
+    setBookReadingStatus: LIBRARY_SET_READING_STATUS_CHANNEL, setBookCompletionDate: LIBRARY_SET_COMPLETION_DATE_CHANNEL,
+    mergeBooks: LIBRARY_MERGE_BOOKS_CHANNEL,
+  },
+  covers: { resolve: COVER_RESOLVE_CHANNEL, cancel: COVER_CANCEL_CHANNEL },
+  organization: {
+    listCollections: ORGANIZATION_LIST_COLLECTIONS_CHANNEL, listTags: ORGANIZATION_LIST_TAGS_CHANNEL,
+    getBook: ORGANIZATION_GET_BOOK_CHANNEL, createCollection: ORGANIZATION_CREATE_COLLECTION_CHANNEL,
+    updateCollection: ORGANIZATION_UPDATE_COLLECTION_CHANNEL, deleteCollection: ORGANIZATION_DELETE_COLLECTION_CHANNEL,
+    createTag: ORGANIZATION_CREATE_TAG_CHANNEL, updateTag: ORGANIZATION_UPDATE_TAG_CHANNEL, deleteTag: ORGANIZATION_DELETE_TAG_CHANNEL,
+    setBookCollection: ORGANIZATION_SET_BOOK_COLLECTION_CHANNEL, setBookTag: ORGANIZATION_SET_BOOK_TAG_CHANNEL,
+    setHighlightTag: ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL,
+  },
+  threads: {
+    list: THREAD_LIST_CHANNEL, get: THREAD_GET_CHANNEL, getHighlightMembership: THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
+    create: THREAD_CREATE_CHANNEL, update: THREAD_UPDATE_CHANNEL, delete: THREAD_DELETE_CHANNEL,
+    setHighlightMembership: THREAD_SET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
+  },
+  daily: { get: DAILY_GET_CHANNEL, ensure: DAILY_ENSURE_CHANNEL },
+  imports: {
+    chooseFile: IMPORT_CHOOSE_CHANNEL, chooseFolder: IMPORT_CHOOSE_FOLDER_CHANNEL, listReaders: IMPORT_READERS_LIST_CHANNEL,
+    chooseReader: IMPORT_READER_CHOOSE_CHANNEL, commit: IMPORT_COMMIT_CHANNEL, listConflicts: IMPORT_CONFLICTS_LIST_CHANNEL,
+    resolveConflict: IMPORT_CONFLICT_RESOLVE_CHANNEL,
+  },
+  sync: { listConflicts: SYNC_CONFLICTS_LIST_CHANNEL, resolveConflict: SYNC_CONFLICT_RESOLVE_CHANNEL, run: SYNC_RUN_CHANNEL, status: SYNC_STATUS_CHANNEL },
+  backups: { create: BACKUP_CREATE_CHANNEL, restore: BACKUP_RESTORE_CHANNEL },
+  exports: { create: LIBRARY_EXPORT_CHANNEL, createMarkdown: LIBRARY_EXPORT_MARKDOWN_CHANNEL },
+  statistics: { get: LIBRARY_STATISTICS_CHANNEL },
+  dashboards: { describe: DASHBOARDS_DESCRIBE_CHANNEL, save: DASHBOARDS_SAVE_CHANNEL },
+  widgets: { save: WIDGETS_SAVE_CHANNEL, delete: WIDGETS_DELETE_CHANNEL, evaluate: WIDGETS_EVALUATE_CHANNEL, export: WIDGETS_EXPORT_CHANNEL, import: WIDGETS_IMPORT_CHANNEL },
+  updates: { check: UPDATES_CHECK_CHANNEL, install: UPDATES_INSTALL_CHANNEL, describe: UPDATES_DESCRIBE_CHANNEL, setAutomaticCheck: UPDATES_SET_AUTOMATIC_CHANNEL },
+  remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
+  works: {
+    list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
+    updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, setContainedStatus: WORKS_SET_CONTAINED_STATUS_CHANNEL,
+    listAll: WORKS_LIST_ALL_CHANNEL, getMany: WORKS_GET_MANY_CHANNEL, listContainsLinks: WORKS_LIST_CONTAINS_LINKS_CHANNEL, pinQuote: WORKS_PIN_QUOTE_CHANNEL,
+    previewMediumChange: WORKS_PREVIEW_MEDIUM_CHANNEL, changeMedium: WORKS_CHANGE_MEDIUM_CHANNEL,
+    listLinks: WORKS_LIST_LINKS_CHANNEL, listContained: WORKS_LIST_CONTAINED_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, createContained: WORKS_CREATE_CONTAINED_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
+    getDailyMedia: WORKS_DAILY_MEDIA_CHANNEL, setDailyMedia: WORKS_SET_DAILY_MEDIA_CHANNEL,
+  },
+  sources: {
+    get: SOURCES_GET_CHANNEL, importFile: SOURCES_IMPORT_FILE_CHANNEL, saveText: SOURCES_SAVE_TEXT_CHANNEL, remove: SOURCES_REMOVE_CHANNEL,
+    listReferences: SOURCES_LIST_REFERENCES_CHANNEL, addReference: SOURCES_ADD_REFERENCE_CHANNEL, removeReference: SOURCES_REMOVE_REFERENCE_CHANNEL,
+  },
+  ai: {
+    describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
+    chat: AI_CHAT_CHANNEL, explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,
+    saveConnection: AI_SAVE_CONNECTION_CHANNEL, removeConnection: AI_REMOVE_CONNECTION_CHANNEL,
+  },
+  appearance: {
+    describe: APPEARANCE_DESCRIBE_CHANNEL, save: APPEARANCE_SAVE_CHANNEL, exportTheme: APPEARANCE_EXPORT_THEME_CHANNEL,
+    importTheme: APPEARANCE_IMPORT_THEME_CHANNEL, openThemesFolder: APPEARANCE_OPEN_THEMES_FOLDER_CHANNEL,
+  },
+} as const satisfies BridgeChannelTable;
+
+type BridgeTable = typeof BRIDGE_CHANNELS;
+type BridgeMethod<N extends keyof BridgeTable, M extends keyof BridgeTable[N]> =
+  Extract<NonNullable<LeaflogueBridge[N]>[M & keyof NonNullable<LeaflogueBridge[N]>], (...args: never[]) => unknown>;
+
+/** Every request-and-reply desktop IPC channel. */
+export type BridgeChannel = { [N in keyof BridgeTable]: BridgeTable[N][keyof BridgeTable[N]] }[keyof BridgeTable];
+
+/** What the main process must reply on `C`: the resolved result of its bridge method. */
+export type BridgeChannelResult<C extends BridgeChannel> = {
+  [N in keyof BridgeTable]: {
+    [M in keyof BridgeTable[N]]: BridgeTable[N][M] extends C ? Awaited<ReturnType<BridgeMethod<N, M>>> : never
+  }[keyof BridgeTable[N]]
+}[keyof BridgeTable];
+
+/** The bridge methods `namespace` exposes through the table, with their exact types. */
+export type BridgeInvokers<N extends keyof BridgeTable> = Pick<NonNullable<LeaflogueBridge[N]>, keyof BridgeTable[N] & keyof NonNullable<LeaflogueBridge[N]>>;
+
+export * from "./works";
+export * from "./sources";
+export * from "./shortcuts";

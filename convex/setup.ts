@@ -1,3 +1,4 @@
+import { CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { queryGeneric } from "convex/server";
 import { v } from "convex/values";
 
@@ -10,7 +11,7 @@ export const status = queryGeneric({
   }),
   handler: () => ({
     product: "leaflogue" as const,
-    schemaVersion: 17,
-    mutationContractVersion: 24,
+    schemaVersion: CONVEX_SCHEMA_VERSION,
+    mutationContractVersion: CONVEX_MUTATION_CONTRACT_VERSION,
   }),
 });

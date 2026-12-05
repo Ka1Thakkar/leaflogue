@@ -53,7 +53,7 @@ type BookRow = Parameters<typeof mapBookRow>[0];
 export async function books(client: PostgresClient, libraryId: string) {
   const rows = await client.query<BookRow>(`
     SELECT ${BOOK_COLUMNS} FROM leaflogue.books AS books
-    WHERE books.library_id = $1 AND books.archived = false AND books.deleted_at IS NULL
+    WHERE books.library_id = $1 AND books.medium = 'book' AND books.archived = false AND books.deleted_at IS NULL
     ORDER BY books.id LIMIT $2
   `, [libraryId, MAX_BOOKS + 1]);
   if (rows.rows.length > MAX_BOOKS) throw new ServerError("LEAFLOGUE_LIBRARY_TOO_LARGE", "This library has too many books to show at once", 413);
@@ -78,7 +78,7 @@ function withMemberships(book: ReturnType<typeof mapBookRow>, collectionIds: str
 export async function book(client: PostgresClient, libraryId: string, bookId: string) {
   if (!isUuid(bookId)) return null;
   const row = (await client.query<BookRow>(
-    `SELECT ${BOOK_COLUMNS} FROM leaflogue.books AS books WHERE books.library_id = $1 AND books.id = $2 AND books.deleted_at IS NULL`,
+    `SELECT ${BOOK_COLUMNS} FROM leaflogue.books AS books WHERE books.library_id = $1 AND books.medium = 'book' AND books.id = $2 AND books.deleted_at IS NULL`,
     [libraryId, bookId],
   )).rows[0];
   if (!row) return null;
@@ -114,7 +114,7 @@ interface PassageRow extends Record<string, unknown> {
 /** Live passages on books still on the shelf, with their latest web-import link. */
 const PASSAGE_FROM = `
   FROM leaflogue.highlights AS h
-  JOIN leaflogue.books AS b ON b.library_id = h.library_id AND b.id = h.book_id AND b.deleted_at IS NULL AND b.archived = false
+  JOIN leaflogue.books AS b ON b.library_id = h.library_id AND b.id = h.book_id AND b.medium = 'book' AND b.deleted_at IS NULL AND b.archived = false
   LEFT JOIN LATERAL (
     SELECT links.incoming, links.updated_at, links.highlight_revision, links.attached_note_id, links.attached_note_revision
     FROM leaflogue_web.import_source_annotations AS links

@@ -11,7 +11,12 @@ const OWNED = [
 const OPEN_POPUPS = 'dialog[open],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]';
 
 function shown(element: Element) {
-  return element.getClientRects().length > 0 && !element.closest("[hidden]") && (element as HTMLElement).dataset?.state !== "closed";
+  return element.getClientRects().length > 0 && !element.closest("[hidden], dialog:not([open])") && (element as HTMLElement).dataset?.state !== "closed";
+}
+
+/** Dialogs, menus and lists open anywhere in the window, in document order. */
+export function openPopups(root: Document = document): Element[] {
+  return Array.from(root.querySelectorAll(OPEN_POPUPS)).filter(shown);
 }
 
 /**
@@ -23,7 +28,7 @@ export function readerKeyAction(event: KeyboardEvent, root: Document = document)
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return undefined;
   const target = event.target as Element | null;
   if (target?.closest?.(OWNED)) return undefined;
-  if (Array.from(root.querySelectorAll(OPEN_POPUPS)).some(shown)) return undefined;
+  if (openPopups(root).length > 0) return undefined;
   if ((event.shiftKey && event.key === "F10") || event.key === "ContextMenu") return "menu";
   if (event.shiftKey && event.key !== " ") return undefined;
   if (target?.closest?.('[role="tab"]') && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return undefined;

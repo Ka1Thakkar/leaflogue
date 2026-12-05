@@ -1,3 +1,5 @@
+import { useReaderPopover } from "./reader-popover";
+import { isDictionaryWord } from "./DictionaryPanel";
 import { HIGHLIGHT_COLOURS } from "@leaflogue/contracts";
 import { ReaderPreferenceControls, READER_TABS, type ReaderTab } from "./ReaderPreferences";
 import { applyReaderTypography, useReaderPreferences, type ReaderTypography } from "./reader-preferences";
@@ -17,14 +19,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { BookId, HighlightId, ReaderDocument, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
 import { InlineError } from "./shared";
 import styles from "./epub-reader.module.css";
+import { ipcErrorMessage } from "../ipc-error";
+import { LAYER, useShortcut, useShortcuts } from "../shortcuts/ShortcutProvider";
+import { announceAnnotationsChanged, onAnnotationsChanged } from "./annotations-changed";
 
 type Position = ReaderDocument["position"];
 const escape = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;");
 const GAP = 48;
 /** One chapter as reading markup. Paragraph numbers are chapter-scoped, as saved positions and anchors expect. */
+const splitParagraphs = new WeakMap<ReaderDocument["chapters"][number], readonly string[]>();
+/** A chapter's paragraphs, split once per chapter however often the reader asks. */
+const chapterParagraphs = (item: ReaderDocument["chapters"][number]): readonly string[] => {
+  if (item.paragraphs) return item.paragraphs;
+  let paragraphs = splitParagraphs.get(item);
+  if (!paragraphs) { paragraphs = item.text.split("\n\n"); splitParagraphs.set(item, paragraphs); }
+  return paragraphs;
+};
+/** Fingerprint of what the reader draws from a book's contents: refreshes that change none of it are skipped. */
+const contentsKey = ({ book, highlights, standaloneNotes }: BookContents) =>
+  [book.revision, ...highlights.map(({ id, revision, notes }) => `${id}:${revision}:${notes.map((note) => `${note.id}:${note.revision}`).join(",")}`), "|", ...standaloneNotes.map(({ id, revision }) => `${id}:${revision}`)].join(";");
 const chapterMarkup = (book: ReaderDocument, index: number) => {
   const item = book.chapters[index]!;
-  return `<article data-chapter="${index}" data-path="${escape(item.id)}" aria-label="${escape(item.title)}">${item.html ?? item.text.split("\n\n").map((text, paragraph) => `<p data-paragraph="${paragraph}">${escape(text)}</p>`).join("")}</article>`;
+  return `<article data-chapter="${index}" data-path="${escape(item.id)}" aria-label="${escape(item.title)}">${item.html ?? chapterParagraphs(item).map((text, paragraph) => `<p data-paragraph="${paragraph}">${escape(text)}</p>`).join("")}</article>`;
 };
 const tagParagraphs = (root: ParentNode) => {
   for (const node of root.querySelectorAll<HTMLElement>("[data-paragraph]")) node.dataset.chapter = node.closest<HTMLElement>("article[data-chapter]")!.dataset.chapter;
@@ -66,7 +82,7 @@ export interface OpenFailure { readonly kind: ReaderFailureKind | "unknown"; rea
 export function describeOpenFailure(failure: unknown): OpenFailure {
   const text = failure instanceof Error ? failure.message : String(failure);
   const marker = /\s*\[book-file:(missing|changed|unreadable|invalid-link)(\+calibre)?\]/u.exec(text);
-  const detail = text.replace(/^Error invoking remote method '[^']+': (?:Error: )?/u, "").replace(/\s*\[book-file:[^\]]*\]/u, "").trim();
+  const detail = ipcErrorMessage(text).replace(/\s*\[book-file:[^\]]*\]/u, "").trim();
   return { kind: (marker?.[1] as ReaderFailureKind | undefined) ?? "unknown", calibre: Boolean(marker?.[2]), detail };
 }
 
@@ -75,7 +91,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [book, setBook] = useState<ReaderDocument>();
   const [confirm, confirmDialog] = useConfirm();
   // `keyboard` marks actions opened from the highlights list: they take focus and return it to the page.
-  const [activeHighlight, setActiveHighlight] = useState<{ id: HighlightId; left: number; top: number; note?: boolean; keyboard?: boolean }>();
+  const [activeHighlight, setActiveHighlight] = useState<{ id: HighlightId; left: number; top: number; above?: number; note?: boolean; keyboard?: boolean }>();
   const highlightActions = useRef<HTMLDivElement>(null);
   const keyboardHighlight = useRef(false);
   const [noteMarkers, setNoteMarkers] = useState<{ id: HighlightId; left: number; top: number; label: string }[]>([]);
@@ -86,6 +102,11 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [error, setError] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  // Key presses inside the book's pages go to the app's shortcuts through this.
+  const { dispatch: dispatchShortcut } = useShortcuts();
+  const shortcutKeys = useRef(dispatchShortcut);
+  useEffect(() => { shortcutKeys.current = dispatchShortcut; }, [dispatchShortcut]);
+  const readerSection = useRef<HTMLElement>(null);
   const anchor = useRef<Position>({ chapter: 0, paragraph: 0 });
   const pageRef = useRef(0);
   const countRef = useRef(1);
@@ -176,7 +197,8 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [calibreOpen, setCalibreOpen] = useState(false);
   const [contents, setContents] = useState<BookContents>();
-  const [selected, setSelected] = useState<{ text: string; sourceLocation: string; left: number; top: number }>();
+  const selectionActions = useRef<HTMLDivElement>(null);
+  const [selected, setSelected] = useState<{ text: string; sourceLocation: string; left: number; top: number; above: number }>();
   const [addingNote, setAddingNote] = useState(false);
   const [note, setNote] = useState("");
   const [savingHighlight, setSavingHighlight] = useState(false);
@@ -188,15 +210,26 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const [shownHighlights, setShownHighlights] = useState<readonly SavedHighlight[]>([]);
   const selectionLocked = useRef(false);
   const selectedRange = useRef<Range | undefined>(undefined);
+  useReaderPopover(highlightActions, frame, activeHighlight);
+  useReaderPopover(selectionActions, frame, selected);
   const [annotationVersion, setAnnotationVersion] = useState(0);
   useEffect(() => {
     let active = true;
-    const refresh = () => { void window.leaflogue.library.getBookContents(bookId).then((next) => { if (active) setContents(next); }).catch(() => undefined); };
+    // Focus and every sync pass refetch; the page only redraws when something it shows changed.
+    let shown = "";
+    const refresh = () => {
+      void window.leaflogue.library.getBookContents(bookId).then((next) => {
+        const key = next ? contentsKey(next) : "";
+        if (!active || (shown !== "" && key === shown)) return;
+        shown = key;
+        setContents(next);
+      }).catch(() => undefined);
+    };
     refresh();
-    window.addEventListener("leaflogue:annotations-changed", refresh);
+    const stopAnnotations = onAnnotationsChanged(refresh);
     window.addEventListener("focus", refresh);
     const stop = window.leaflogue.sync.onStatus((status) => { if (status.state !== "syncing") refresh(); });
-    return () => { active = false; window.removeEventListener("leaflogue:annotations-changed", refresh); window.removeEventListener("focus", refresh); stop(); };
+    return () => { active = false; stopAnnotations(); window.removeEventListener("focus", refresh); stop(); };
   }, [bookId]);
   // Highlights are placed against the whole book, so counts and the highlights
   // list do not depend on which chapter is on the page.
@@ -231,7 +264,14 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   }, [book, placed, loaded, annotationVersion, windowVersion]);
   const options = useRef<HTMLDivElement>(null);
   const jump = useRef<(chapter: number) => void>(() => undefined);
-  useEffect(() => { if (optionsOpen) options.current?.focus(); }, [optionsOpen]);
+  const findField = useRef<HTMLInputElement>(null);
+  const findRequested = useRef(false);
+  useEffect(() => {
+    if (!optionsOpen) return;
+    // ⌘F opens the options at the Book tab with the cursor in "Find in this book".
+    if (findRequested.current) { findRequested.current = false; findField.current?.focus(); findField.current?.select(); }
+    else options.current?.focus();
+  }, [optionsOpen]);
   useEffect(() => {
     if (!optionsOpen || calibreOpen) return;
     const close = (event: KeyboardEvent) => {
@@ -278,6 +318,12 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     const range = goTo.current(position.chapter, (doc) => readerTextRange(doc, position, length));
     if (!range) { setError("This location could not be opened in this edition."); return; }
     setOptionsOpen(false); save.current(position); frame.current?.focus();
+  };
+  const bookmarkHere = () => {
+    if (savingBookmark || bookmarks.length >= 500) return;
+    const current = { ...anchor.current };
+    if (bookmarks.some((item) => item.chapter === current.chapter && item.paragraph === current.paragraph && (item.offset ?? 0) === (current.offset ?? 0))) { setSaved("This location is already bookmarked"); return; }
+    void updateBookmarks([...bookmarks, current]);
   };
   const updateBookmarks = async (next: readonly Position[]) => {
     if (!book || savingBookmark) return;
@@ -354,7 +400,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
         if (!rect) continue;
         let top = frameBounds.top + rect.top;
         while (markers.some((marker) => Math.abs(marker.top - top) < 20)) top += 20;
-        markers.push({ id: highlight.id, left: Math.min(frameBounds.right - 22, frameBounds.left + bounds.right + 2), top: Math.min(frameBounds.bottom - 24, top), label: `${highlight.notes.length} note${highlight.notes.length === 1 ? "" : "s"}: ${highlight.text.slice(0, 80)}` });
+        markers.push({ id: highlight.id, left: Math.min(frameBounds.right - 22, frameBounds.left + bounds.right + 2), top: Math.min(frameBounds.bottom - 24, top), label: `${highlight.notes.length} reflection${highlight.notes.length === 1 ? "" : "s"}: ${highlight.text.slice(0, 80)}` });
       }
       setNoteMarkers(markers);
     };
@@ -448,7 +494,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
         // Only a chapter with text has a paragraph 0 the saved position can name.
         if (anchor.current.chapter === rendered) return;
         const item = book.chapters[rendered]!;
-        if ((item.paragraphs ?? item.text.split("\n\n")).length) save.current({ chapter: rendered, paragraph: 0 });
+        if (chapterParagraphs(item).length) save.current({ chapter: rendered, paragraph: 0 });
         else anchor.current = { chapter: rendered, paragraph: 0 };
         return;
       }
@@ -509,7 +555,13 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       else if (action === "last") { if (pdf) showPdf(countRef.current - 1); else showPage(book.chapters.length - 1, Infinity); }
       else turnBy(action === "next" ? 1 : -1);
     };
-    window.addEventListener("keydown", key, true); doc.addEventListener("keydown", key, true);
+    // Keys pressed in the page beside the reader (scrolling Highlights with
+    // PageDown, say) are that page's; in the app window the reader takes only
+    // keys pressed on its own controls. Inside its pages, every key is its own.
+    const appKey = (event: KeyboardEvent) => { if (readerSection.current?.contains(event.target as Node)) key(event); };
+    // Key presses inside the book's pages never reach the app window; hand them to its shortcuts.
+    const shortcut = (event: KeyboardEvent) => shortcutKeys.current(event);
+    window.addEventListener("keydown", appKey, true); doc.addEventListener("keydown", key, true); doc.addEventListener("keydown", shortcut);
     let accumulated = 0; let lastTurn = 0; let lastEvent = 0;
     const wheel = (event: WheelEvent) => {
       if (!visible() || event.ctrlKey || event.metaKey || (pdf && geometry.current.pdfZoom !== "page")) return;
@@ -524,7 +576,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       if (hit) {
         const bounds = frame.current!.getBoundingClientRect();
         setSelected(undefined); setNote("");
-        setActiveHighlight({ id: hit.highlight.id, left: Math.max(8, Math.min(bounds.left + event.clientX, window.innerWidth - 344)), top: Math.max(8, Math.min(bounds.top + event.clientY + 12, window.innerHeight - 160)) });
+        setActiveHighlight({ id: hit.highlight.id, left: bounds.left + event.clientX, top: bounds.top + event.clientY + 12 });
         return;
       }
       setActiveHighlight(undefined);
@@ -561,7 +613,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       const rect = selection.range.getBoundingClientRect(); const bounds = frame.current!.getBoundingClientRect();
       setActiveHighlight(undefined); selectedRange.current = selection.range;
       selectionLocked.current = false; setAddingNote(false); setNote("");
-      setSelected({ text: selection.text, sourceLocation: selection.sourceLocation, left: Math.max(8, Math.min(rect.left + bounds.left, window.innerWidth - 344)), top: Math.min(rect.bottom + bounds.top + 8, bounds.bottom - 80) });
+      setSelected({ text: selection.text, sourceLocation: selection.sourceLocation, left: rect.left + bounds.left, top: rect.bottom + bounds.top + 8, above: rect.top + bounds.top });
       window.dispatchEvent(new CustomEvent("leaflogue:reader-selection", { detail: null }));
     };
     const selectionChanged = () => {
@@ -571,7 +623,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     };
     doc.addEventListener("selectionchange", selectionChanged);
     doc.addEventListener("wheel", wheel, { passive: false }); doc.addEventListener("click", click); doc.addEventListener("mouseup", selection); doc.addEventListener("keyup", selection);
-    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); observer.disconnect(); window.removeEventListener("keydown", key, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
+    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); observer.disconnect(); window.removeEventListener("keydown", appKey, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("keydown", shortcut); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
   }, [book, opened, loaded]);
 
   // Typography first, then layout: each runs only for the preferences it uses.
@@ -616,7 +668,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       } else {
         explained = await window.leaflogue.library.createHighlight({ bookId, text: selected.text, sourceLocation: selected.sourceLocation, ...(note.trim() ? { noteMarkdown: note.trim() } : {}) });
       }
-      window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+      announceAnnotationsChanged();
       clearSelection();
       if (explain && explained) onExplain?.(explained, false);
     } catch { setError("The highlight could not be saved. Your selection has been kept so you can retry."); }
@@ -625,10 +677,10 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   async function removeActiveHighlight() {
     const highlight = contents?.highlights.find((item) => item.id === activeHighlight?.id);
     if (!highlight || contents?.book.archived) return;
-    if (!await confirm({ title: "Remove highlight?", message: highlight.notes.length ? `This removes the saved highlight and its ${highlight.notes.length} attached note${highlight.notes.length === 1 ? "" : "s"} from your library and connected devices.` : "This removes the saved highlight from your library and connected devices. The book text stays unchanged.", confirmLabel: "Remove highlight", destructive: true })) return;
+    if (!await confirm({ title: "Remove highlight?", message: highlight.notes.length ? `This removes the saved highlight and its ${highlight.notes.length} attached reflection${highlight.notes.length === 1 ? "" : "s"} from your library and connected devices.` : "This removes the saved highlight from your library and connected devices. The book text stays unchanged.", confirmLabel: "Remove highlight", destructive: true })) return;
     try {
       await window.leaflogue.library.deleteHighlight({ bookId, id: highlight.id, expectedRevision: highlight.revision });
-      setActiveHighlight(undefined); window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+      setActiveHighlight(undefined); announceAnnotationsChanged();
     } catch { setError("This highlight could not be removed. It may have changed elsewhere; try again."); }
   }
   async function noteActiveHighlight() {
@@ -636,8 +688,8 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     setSavingHighlight(true);
     try {
       await window.leaflogue.library.createNote({ bookId, highlightId: activeHighlight.id, markdown: note.trim() });
-      setActiveHighlight(undefined); setNote(""); window.dispatchEvent(new Event("leaflogue:annotations-changed"));
-    } catch { setError("The note could not be saved. Your draft has been kept."); }
+      setActiveHighlight(undefined); setNote(""); announceAnnotationsChanged();
+    } catch { setError("The reflection could not be saved. Your draft has been kept."); }
     finally { setSavingHighlight(false); }
   }
   const activePassage = contents?.highlights.find((highlight) => highlight.id === activeHighlight?.id);
@@ -654,7 +706,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     if (!range) return;
     const rect = range.getBoundingClientRect(); const bounds = frame.current?.getBoundingClientRect();
     setSelected(undefined); setNote("");
-    setActiveHighlight({ id, keyboard: true, left: Math.max(8, Math.min((bounds?.left ?? 0) + rect.left, window.innerWidth - 344)), top: Math.max(8, Math.min((bounds?.top ?? 0) + rect.bottom + 8, window.innerHeight - 160)) });
+    setActiveHighlight({ id, keyboard: true, left: (bounds?.left ?? 0) + rect.left, top: (bounds?.top ?? 0) + rect.bottom + 8, above: (bounds?.top ?? 0) + rect.top });
   }
   async function unlink() {
     const calibreLinked = book?.calibre ?? openFailure?.calibre ?? false;
@@ -686,8 +738,23 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     try { const next = await window.leaflogue.reader!.attach(bookId); if (next) { anchor.current = next.position; setBook(next); setChapter(0); setOpened(true); } }
     catch (failure) { setError(describeOpenFailure(failure).detail || "The book file could not be linked."); } finally { setBusy(false); }
   }
+  // The reader's shortcuts, only while its pages are on screen.
+  const reading = () => Boolean(opened && book && active && viewport.current?.clientWidth && !viewport.current.closest("[hidden]"));
+  useShortcut("reader.bookmark", () => (reading() ? bookmarkHere() : false), LAYER.panel);
+  useShortcut("reader.keep", () => {
+    if (!reading() || !selected || contents?.book.archived) return false;
+    void createHighlight();
+  }, LAYER.panel);
+  // ⌘F finds in this book while the reader has the keyboard; elsewhere it searches the page.
+  useShortcut("search.page", () => {
+    if (!reading() || !readerSection.current?.contains(document.activeElement)) return false;
+    setOptionsTab("Book");
+    if (optionsOpen) { findField.current?.focus(); findField.current?.select(); return; }
+    findRequested.current = true;
+    setOptionsOpen(true);
+  }, LAYER.panel);
   if (!window.leaflogue.reader) return null;
-  return <section className={styles.reader} aria-label={book?.format === "article" ? "Local article reader" : book?.format === "pdf" ? "Local PDF reader" : "Local EPUB reader"}>
+  return <section ref={readerSection} tabIndex={book ? 0 : undefined} className={styles.reader} aria-label={book?.format === "article" ? "Local article reader" : book?.format === "pdf" ? "Local PDF reader" : "Local EPUB reader"}>
     {confirmDialog}
     {!book && openFailure && <div role="group" aria-label="Book file problem" className={styles.failure}>
       <InlineError>{openFailure.kind === "unknown" ? "This book file could not be opened." : FAILURES[openFailure.kind]}</InlineError>
@@ -707,22 +774,22 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       <div className={styles.viewport} ref={viewport} style={{ background: preferences.surround === "app" ? "var(--ui-bg)" : readerPaper }} role="region" aria-label="Book pages" onContextMenu={(event) => { event.preventDefault(); menu.current(event.clientX, event.clientY); }}>
         <iframe ref={frame} className={styles.frame} title={book.format === "article" ? "Article pages" : book.format === "pdf" ? "PDF pages" : "EPUB pages"} sandbox="allow-same-origin" srcDoc={source} onLoad={() => setLoaded((value) => value + 1)} />
       </div>
-      {!optionsOpen && !calibreOpen && active && noteMarkers.map((marker) => <button key={marker.id} className={styles.noteMarker} aria-label={marker.label} title={marker.label} style={{ left: marker.left, top: marker.top }} onClick={() => { setSelected(undefined); setActiveHighlight({ id: marker.id, left: Math.min(marker.left, window.innerWidth - 344), top: marker.top }); }}><Icon name="note-paper" size={15} aria-hidden="true" /></button>)}
-      {activeHighlight && activePassage && !optionsOpen && <div ref={highlightActions} tabIndex={-1} data-reader-selection role="dialog" aria-label="Saved highlight actions" className={styles.selection} style={{ left: activeHighlight.left, top: Math.min(activeHighlight.top, window.innerHeight - (activeHighlight.note ? 280 : 160)) }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setActiveHighlight(undefined); } }}>
-        {activeHighlight.note ? <><label className="ll-label">Note<textarea autoFocus className="ll-field" rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="ll-button" disabled={savingHighlight || !note.trim()} onClick={() => void noteActiveHighlight()}>Save note</button></> : <>
+      {!optionsOpen && !calibreOpen && active && noteMarkers.map((marker) => <button key={marker.id} className={styles.noteMarker} aria-label={marker.label} title={marker.label} style={{ left: marker.left, top: marker.top }} onClick={() => { setSelected(undefined); setActiveHighlight({ id: marker.id, left: marker.left, top: marker.top }); }}><Icon name="note-paper" size={15} aria-hidden="true" /></button>)}
+      {activeHighlight && activePassage && !optionsOpen && <div ref={highlightActions} tabIndex={-1} data-reader-selection role="dialog" aria-label="Saved highlight actions" className={styles.selection} style={{ left: activeHighlight.left, top: activeHighlight.top }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setActiveHighlight(undefined); } }}>
+        {activeHighlight.note ? <><label className="ll-label">Reflection<textarea autoFocus className="ll-field" rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="ll-button" disabled={savingHighlight || !note.trim()} onClick={() => void noteActiveHighlight()}>Save reflection</button></> : <>
           <HighlightColourPicker highlight={activePassage} /><p className={styles.activeExcerpt}>{activePassage.text.length > 100 ? `${activePassage.text.slice(0, 100)}…` : activePassage.text}</p>
           {activePassage.notes.length > 0 && <div className={styles.activeNotes}>{activePassage.notes.map((note) => <MarkdownText key={note.id} text={note.markdown} />)}</div>}
           {onExplain && <button className="ll-button-secondary" onClick={() => { clearSelection(); onExplain(activePassage, contents?.book.archived ?? false); }}>Explain this passage</button>}
           <button className="ll-button-secondary" onClick={() => { onOpenInBook?.(activePassage.id); setActiveHighlight(undefined); }}>Open in book</button>
-          {!contents?.book.archived && <><button className="ll-button-secondary" onClick={() => { setNote(""); setActiveHighlight((value) => value ? { ...value, note: true } : value); }}>Add note</button><button className="ll-button-secondary" onClick={() => void removeActiveHighlight()}>Remove highlight</button></>}
+          {!contents?.book.archived && <><button className="ll-button-secondary" onClick={() => { setNote(""); setActiveHighlight((value) => value ? { ...value, note: true } : value); }}>Add reflection</button><button className="ll-button-secondary" onClick={() => void removeActiveHighlight()}>Remove highlight</button></>}
         </>}
         <button className="ll-button-secondary" onClick={() => setActiveHighlight(undefined)}>Cancel</button>
       </div>}
-      {selected && !optionsOpen && <div data-reader-selection className={styles.selection} role={addingNote ? "dialog" : "toolbar"} aria-label={addingNote ? "Note for selected text" : "Selected text actions"} style={{ left: selected.left, top: Math.max(8, Math.min(selected.top, window.innerHeight - (addingNote ? 280 : 80))) }} onMouseDown={(event) => { if (!addingNote) event.preventDefault(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); clearSelection(); } }}>
-        {addingNote ? <><label className="ll-label">Note<textarea autoFocus className="ll-field" rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="ll-button" disabled={savingHighlight} onClick={() => void createHighlight()}>Save highlight and note</button></> : <>
-          {!contents?.book.archived && <><button className="ll-button-secondary" disabled={savingHighlight} onClick={() => void createHighlight()}>{savingHighlight ? "Saving…" : "Highlight"}</button><button className="ll-button-secondary" onClick={() => { selectionLocked.current = true; setAddingNote(true); }}>Add note</button></>}
+      {selected && !optionsOpen && <div ref={selectionActions} data-reader-selection className={styles.selection} role={addingNote ? "dialog" : "toolbar"} aria-label={addingNote ? "Reflection for selected text" : "Selected text actions"} style={{ left: selected.left, top: selected.top }} onMouseDown={(event) => { if (!addingNote) event.preventDefault(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); clearSelection(); } }}>
+        {addingNote ? <><label className="ll-label">Reflection<textarea autoFocus className="ll-field" rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="ll-button" disabled={savingHighlight} onClick={() => void createHighlight()}>Save highlight and reflection</button></> : <>
+          {!contents?.book.archived && <><button className="ll-button-secondary" disabled={savingHighlight} onClick={() => void createHighlight()}>{savingHighlight ? "Saving…" : "Highlight"}</button><button className="ll-button-secondary" onClick={() => { selectionLocked.current = true; setAddingNote(true); }}>Add reflection</button></>}
           {onExplain && !contents?.book.archived && <button className="ll-button-secondary" disabled={savingHighlight} onClick={() => void createHighlight(true)}>Save &amp; explain</button>}
-          {/^[\p{L}][\p{L}\p{M}'’-]{0,59}$/u.test(selected.text) && <button className="ll-button-secondary" onClick={() => { window.dispatchEvent(new CustomEvent("leaflogue:reader-define", { detail: selected.text })); clearSelection(); }}>Define</button>}
+          {isDictionaryWord(selected.text) && <button className="ll-button-secondary" onClick={() => { window.dispatchEvent(new CustomEvent("leaflogue:reader-define", { detail: selected.text })); clearSelection(); }}>Define</button>}
         </>}
         <button className="ll-button-secondary" disabled={savingHighlight} onClick={clearSelection}>Cancel</button>
       </div>}
@@ -743,36 +810,42 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
           }}>{tab}</button>)}</div>
           <div role="tabpanel" id="reader-preferences-panel" aria-labelledby={`reader-tab-${optionsTab}`} className={styles.preferencePanel}>
           <ReaderPreferenceControls tab={optionsTab} pdf={book.format === "pdf"} preferences={preferences} onChange={updatePreferences} override={override} onOverride={setOverride} savedBookSettings={savedBookSettings} onForgetBookSettings={forgetBookSettings} presets={presets} onSavePreset={savePreset} onRemovePreset={removePreset} />
-          <div hidden={optionsTab !== "Book"}>
-          <div className={styles.progress}><span>Page {page + 1} of {count}</span><span>{Math.round((page + 1) / count * 100)}%</span></div><progress className={styles.progressBar} value={page + 1} max={count} aria-label="Reading progress" />
-          <label className="ll-label">Contents<Select aria-label="Chapter" value={String(chapter)} onValueChange={(value) => { jump.current(Number(value)); setOptionsOpen(false); }}>{book.chapters.map((item, index) => <SelectItem value={String(index)} key={item.id}>{index + 1}. {item.title}</SelectItem>)}</Select></label>
+          <div hidden={optionsTab !== "Book"} className={styles.bookTab}>
+          <section className={styles.whereabouts} aria-label="Where you are">
+            <span className="ui-label">Now reading</span>
+            <strong>{book.chapters[chapter]?.title || `Section ${chapter + 1}`}</strong>
+            <div className={styles.progress}><span>Page {page + 1} of {count}</span><span>{Math.round((page + 1) / count * 100)}%</span></div>
+            <progress className={styles.progressBar} value={page + 1} max={count} aria-label="Reading progress" />
+          </section>
+          <div className={styles.goTo}>
+            <label className={styles.field}><span className="ui-label">Go to</span><Select aria-label="Chapter" value={String(chapter)} onValueChange={(value) => { jump.current(Number(value)); setOptionsOpen(false); }}>{book.chapters.map((item, index) => <SelectItem value={String(index)} key={item.id}>{index + 1}. {item.title}</SelectItem>)}</Select></label>
+            <label className={styles.field}><span className="ui-label">Find in this book</span><input ref={findField} className="ll-field" type="search" aria-label="Search this book" placeholder="A word or phrase" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
+            {query.trim() && <p role="status" className="ll-muted">{results.length === 100 ? "First 100 matches — narrow your search for more" : results.length === 1 ? "1 match" : `${results.length} matches`}</p>}
+            {query.trim() && results.length > 0 && <ol className={styles.locationList}>{results.map((result) => <li key={`${result.chapter}:${result.paragraph}:${result.offset}`}><button className="ll-button-secondary" onClick={() => visit(result, result.length)}><strong>{book.chapters[result.chapter]?.title}</strong><span>{result.excerpt}</span></button></li>)}</ol>}
+            {book.format === "pdf" && <><label className="ll-label">Zoom<Select aria-label="PDF zoom" value={pdfZoom} onValueChange={setPdfZoom}><SelectItem value="page">Fit page</SelectItem><SelectItem value="width">Fit width</SelectItem>{[100, 150, 200].map((value) => <SelectItem key={value} value={String(value)}>{value}%</SelectItem>)}</Select></label><p className="ll-muted">PDF pages keep their original layout.</p></>}
+          </div>
           <details className={styles.readerTools}>
-            <summary>Search this book</summary>
-            <label className="ll-label">Find text<input className="ll-input" type="search" aria-label="Search this book" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
-            {query.trim() && <p role="status" className="ll-muted">{results.length === 100 ? "First 100 matches — narrow your search for more" : `${results.length} matches`}</p>}
-            <ol className={styles.locationList}>{results.map((result) => <li key={`${result.chapter}:${result.paragraph}:${result.offset}`}><button className="ll-button-secondary" onClick={() => visit(result, result.length)}><strong>{book.chapters[result.chapter]?.title}</strong><span>{result.excerpt}</span></button></li>)}</ol>
-          </details>
-          <details className={styles.readerTools}>
-            <summary>Bookmarks ({bookmarks.length})</summary>
+            <summary><span>Bookmarks</span><span className={styles.count}>{bookmarks.length}</span></summary>
+            <div className={styles.toolBody}>
             <p className="ll-muted">Saved on this device for this edition.</p>
-            <button className="ll-button-secondary" disabled={savingBookmark || bookmarks.length >= 500} onClick={() => {
-              const current = { ...anchor.current };
-              if (bookmarks.some((item) => item.chapter === current.chapter && item.paragraph === current.paragraph && (item.offset ?? 0) === (current.offset ?? 0))) { setSaved("This location is already bookmarked"); return; }
-              void updateBookmarks([...bookmarks, current]);
-            }}>Bookmark this location</button>
-            {!bookmarks.length && <p className="ll-muted">No bookmarks yet.</p>}
-            <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter]?.paragraphs ?? book.chapters[item.chapter]?.text.split("\n\n"))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks(bookmarks.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>
-          </details>
-          {book.format === "pdf" && <><label className="ll-label">Zoom<Select aria-label="PDF zoom" value={pdfZoom} onValueChange={setPdfZoom}><SelectItem value="page">Fit page</SelectItem><SelectItem value="width">Fit width</SelectItem>{[100, 150, 200].map((value) => <SelectItem key={value} value={String(value)}>{value}%</SelectItem>)}</Select></label><p className="ll-muted">PDF pages keep their original layout.</p></>}
-          <details className={styles.readerTools}>
-            <summary>Highlights in this book ({matchStatus.matched})</summary>
-            <p className="ll-muted">Choose a highlight to go to it and open its actions.</p>
-            {!matchStatus.matched && <p className="ll-muted">No saved highlights are shown in this book yet.</p>}
-            <ol className={styles.locationList} aria-label="Highlights in this book">{shownHighlights.map((highlight) => <li key={highlight.id}><button className="ll-button-secondary" onClick={() => openHighlight(highlight.id)}><span>{highlight.text.length > 140 ? `${highlight.text.slice(0, 140)}…` : highlight.text}</span>{highlight.notes.length > 0 && <small>{highlight.notes.length} note{highlight.notes.length === 1 ? "" : "s"}</small>}</button></li>)}</ol>
+            <button className="ll-button-secondary" disabled={savingBookmark || bookmarks.length >= 500} onClick={bookmarkHere}>Bookmark this page</button>
+            <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter] && chapterParagraphs(book.chapters[item.chapter]!))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks(bookmarks.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>
+            </div>
           </details>
           <details className={styles.readerTools}>
-            <summary>Review highlight locations</summary>
-            <p className="ll-muted">Choose a passage and confirm where it belongs. Your imported text, source location and notes stay unchanged. Reviews stay on this device.</p>
+            <summary><span>Highlights in this book</span><span className={styles.count}>{matchStatus.matched}</span></summary>
+            <div className={styles.toolBody}>
+            {matchStatus.matched ? <p className="ll-muted">Choose one to go to it and open its actions.</p> : <p className="ll-muted">No saved highlights are shown in this book yet.</p>}
+            <ol className={styles.locationList} aria-label="Highlights in this book">{shownHighlights.map((highlight) => <li key={highlight.id}><button className="ll-button-secondary" onClick={() => openHighlight(highlight.id)}><span>{highlight.text.length > 140 ? `${highlight.text.slice(0, 140)}…` : highlight.text}</span>{highlight.notes.length > 0 && <small>{highlight.notes.length} reflection{highlight.notes.length === 1 ? "" : "s"}</small>}</button></li>)}</ol>
+            </div>
+          </details>
+          <section className={styles.fileSection} aria-labelledby="reader-file-heading">
+            <h3 id="reader-file-heading" className="ui-label">This edition</h3>
+            <p className="ll-muted">{matchStatus.matched} {matchStatus.matched === 1 ? "highlight" : "highlights"} shown{matchStatus.unmatched ? ` · ${matchStatus.unmatched} could not be matched to this edition` : ""}</p>
+            <details className={styles.readerTools}>
+              <summary><span>Review highlight locations</span></summary>
+              <div className={styles.toolBody}>
+              <p className="ll-muted">Choose a passage and confirm where it belongs. Your imported text, source location and reflections stay unchanged. Reviews stay on this device.</p>
             <ol className={styles.locationList}>{(contents?.highlights ?? []).map((highlight) => <li key={highlight.id}><button className="ll-button-secondary" onClick={() => {
               const doc = annotationDocument(book, frame.current);
               if (doc) setReview({ id: highlight.id, candidates: readerHighlightCandidates(doc, book, highlight.text) });
@@ -783,10 +856,13 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
               <ol className={styles.locationList}>{review.candidates.map((candidate) => <li key={candidate.location}><div><strong>{book.chapters[candidate.chapter]?.title}</strong><p>{candidate.excerpt}</p><button className="ll-button-secondary" onClick={() => { const location = parseReaderLocation(candidate.location); if (location) goTo.current(location.chapter, (doc) => readerLocationRange(doc, location)); setOptionsOpen(false); }}>Preview location</button><button className="ll-button-secondary" disabled={savingAnchor} onClick={() => void saveReviewedLocation(review.id, candidate.location)}>Use this location</button></div></li>)}</ol>
               {localAnchors[review.id] && <button className="ll-button-secondary" disabled={savingAnchor} onClick={() => void saveReviewedLocation(review.id, null)}>Reset reviewed location</button>}
             </div>}
-          </details>
-          <p className="ll-muted">{matchStatus.matched} highlights shown{matchStatus.unmatched ? ` · ${matchStatus.unmatched} could not be matched to this edition` : ""}</p>
-          {window.leaflogue.calibre && <button className="ll-button-secondary" onClick={() => setCalibreOpen(true)}>Manage Calibre link</button>}
-          {window.leaflogue.reader?.unlink && <button className="ll-button-secondary" onClick={() => void unlink()}>Unlink book file</button>}
+              </div>
+            </details>
+            {(window.leaflogue.calibre || window.leaflogue.reader?.unlink) && <div className={styles.fileActions}>
+              {window.leaflogue.calibre && <button className="ll-button-secondary" onClick={() => setCalibreOpen(true)}>Manage Calibre link</button>}
+              {window.leaflogue.reader?.unlink && <button className="ll-button-secondary" onClick={() => void unlink()}>Unlink book file</button>}
+            </div>}
+          </section>
           <details className={styles.shortcuts}><summary>Keyboard shortcuts</summary><dl><dt>Next page</dt><dd>→ / Space / Page Down</dd><dt>Previous page</dt><dd>← / Shift+Space / Page Up</dd><dt>Reader options</dt><dd>Shift+F10</dd></dl></details>
           </div></div>
         </div>

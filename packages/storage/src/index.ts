@@ -1,10 +1,7 @@
-import { normalizeHighlightColour, syncedParentBookId } from "@leaflogue/contracts";
-import { chmodSync, constants as fsConstants, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { backup, DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
-import { createHash } from "node:crypto";
+import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSource, WorkReference, WorkSource, WorkSourceRepository } from "@leaflogue/contracts";
 import type {
+  AddEpisodes, AddTracks, TracksAdded, SetContainedStatus, ContainedStatusChange,
+  EpisodesAdded,
   AnnotationDeletionReceipt,
   Book,
   BookArchiveChange,
@@ -12,67 +9,58 @@ import type {
   BookId,
   BookMetadataSource,
   BookOrganization,
-  BookReadingStatusChange,
-  Collection,
+  BookReadingStatusChange, ChangeWorkMedium, Collection,
   CollectionId,
   DailyHighlight,
   DailyPassage,
   DailySelection,
-  DailySelectionId,
-  DeleteThread,
+  DeleteBook,
   DeleteCollection,
   DeleteHighlight,
   DeleteNote,
   DeleteTag,
-  EnsureDailyHighlight,
+  DeleteThread, DeleteWorkLink, EnsureDailyHighlight,
   HighlightId,
   HighlightPage,
+  ReflectionPage,
+  ReflectionQuery,
   HighlightQuery,
   HighlightSource,
+  ImportAnnotation,
   ImportBook,
   ImportBookMatch,
   ImportBookSelection,
-  ImportDocument,
-  ImportAnnotation,
   ImportConflict,
   ImportConflictId,
+  ImportDocument,
   ImportProvider,
-  ReadingStatusSource,
   ImportReceipt,
-  ImportSourceProfile,
   ImportWarning,
   LibraryRepository,
   MergeBooks,
   MergeBooksReceipt,
+  NewBook,
   NewCollection,
   NewHighlight,
-  NewBook,
   NewNote,
   NewTag,
-  NewThread,
-  Note,
-  NoteId,
-  ReadingStatus,
-  ReadingStatusEvent,
-  ReadingStatusEventId,
-  ResetHighlightToSource,
+  NewThread, NewWork, NewWorkLink, NewContainedWork, ContainedWork, Note,
+  NoteId, NoteMembership, ReadingStatus,
+  ReadingStatusEvent, ResetHighlightToSource,
+  ResolvedSyncBatch,
   ResolveImportConflict,
   ResolveSyncConflict,
+  SetBookArchived,
+  SetBookCollectionMembership,
+  SetBookCompletionDate,
+  SetBookReadingStatus,
+  SetBookTagMembership,
+  SetHighlightTagMembership,
+  SetHighlightThreadMembership, SetNoteMembership, SyncAcknowledgement,
   SyncConflict,
   SyncConflictId,
   SyncConflictPage,
-  SetBookArchived,
-  DeleteBook,
-  SetBookCompletionDate,
-  SetBookReadingStatus,
-  SetBookCollectionMembership,
-  SetBookTagMembership,
-  SetHighlightTagMembership,
-  SetHighlightThreadMembership,
-  ResolvedSyncBatch,
-  ResolvedSyncChange,
   SyncCursor,
-  SyncedChange,
   SyncedChangeOutcome,
   SyncOutboxEntry,
   Tag,
@@ -88,187 +76,110 @@ import type {
   UpdateHighlight,
   UpdateNote,
   UpdateTag,
-  UpdateThread,
+  UpdateThread, UpdateWorkLink, UpdateWorkMetadata, PinQuote, Work, WorkContents, WorkId, WorkLink, WorkLinkPage, WorkLinkQuery, WorkMedium, WorkMediumChange, WorkMediumChangePreview, WorkPage, WorkQuery, WorkReadingStatusChange, WorkRepository
 } from "@leaflogue/contracts";
-import { dailySelectionWins, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, MAX_SYNC_CONFLICT_PAGE, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, assertSyncAcknowledgement, normalizeOrganizationName } from "@leaflogue/contracts";
-import type { SyncAcknowledgement } from "@leaflogue/contracts";
-import { assertUniqueImportIds, chooseDailyHighlightId, normalizeBookText, normalizeBookMetadata, normalizeIsbn13, resolveLocalDay, validateCompletionDate, type NormalizedBookMetadata } from "@leaflogue/domain";
-import { applyMigrations, latestSchemaVersion, migrations } from "./migrations";
+import {
+  isUuid,
+  MAX_HIGHLIGHT_PAGE,
+  MAX_HIGHLIGHT_SEARCH_LENGTH,
+  MAX_NOTES_PER_HIGHLIGHT,
+  MAX_STATUS_EVENTS_PER_BOOK,
+  MAX_SYNC_CHANGE_PAGE,
+  MAX_SYNC_CONFLICT_PAGE,
+  MAX_SYNC_ORGANIZATION_MEMBERSHIPS,
+  normalizeHighlightColour,
+  normalizeOrganizationName,
+  optionalText,
+  organizationName,
+  organizationOptionalText,
+  requiredNote,
+  requiredText,
+  requireRevision,
+  WORK_MEDIA,
+} from "@leaflogue/contracts";
+import {
+  assertUniqueImportIds,
+  chooseDailyHighlightId,
+  normalizeBookMetadata,
+  normalizeBookText, type NormalizedBookMetadata, normalizeIsbn13, normalizeQuoteLocation, planEpisodeAdditions, planTrackAdditions, resolveLocalDay,
+  validateCompletionDate
+} from "@leaflogue/domain";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { backup, DatabaseSync } from "node:sqlite";
+import { readAnnotations } from "./annotations";
+import { existingLibraryWork, importedMedium, importedRecordId, importLibraryRecord, insertImportedWork, requireNoteCapacity, restoreLibraryOrganisation } from "./library-import";
+import { LocalMediumChanges } from "./medium-change";
+import { requireThreadEntryCapacity } from "./membership-capacity";
+import { applyMigrations, latestSchemaVersion } from "./migrations";
+import { detachNoteMemberships, detachNotesFromContainer, LocalNoteMembership } from "./note-membership";
+import { snapshotBeforeMigration } from "./recovery";
+import {
+  type BookRow,
+  BOOKS_ONLY,
+  bookSelect,
+  type CollectionRow,
+  type ConflictRow,
+  type DailyCandidateRow,
+  type DailySelectionRow,
+  type HighlightRow,
+  mapBook,
+  mapCollection,
+  mapDailySelection,
+  mapNote,
+  mapReadingStatusEvent,
+  mapTag,
+  mapThread,
+  type NoteRow,
+  parseAuthors,
+  type ReadingStatusEventRow,
+  type SourceAnnotationLink,
+  type StoredImportSourceProfile,
+  type SyncConflictRow,
+  type TagRow,
+  type ThreadPassageRow,
+  type ThreadRow,
+} from "./rows";
+import { fingerprint, readSnapshot, writeTransaction } from "./sqlite-utils";
+import { LocalSync } from "./sync";
+import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LEGACY_SYNC, LocalSyncState, type SyncCapabilities } from "./sync-state";
+import { tombstoneBook } from "./tombstones";
+import { LocalWorkLinks } from "./work-links";
+import { getDailyMedia, setDailyMedia } from "./daily-media";
+import { LocalWorks, requireUniqueIsbn } from "./works";
+import { LocalWorkSources } from "./work-sources";
 
 export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
 const MAX_DAILY_PASSAGE_BYTES = 1024 * 1024;
 
-interface BookRow {
-  id: string;
-  title: string;
-  authors_json: string;
-  description: string | null;
-  publisher: string | null;
-  series: string | null;
-  series_number: string | null;
-  language: string | null;
-  isbn13: string | null;
-  cover_url: string | null;
-  status: ReadingStatus;
-  completed_on: string | null;
-  archived: number;
-  created_at: number;
-  updated_at: number;
-  revision: number;
-  highlight_count: number;
-}
-
-interface HighlightRow {
-  colour: import("@leaflogue/contracts").HighlightColour | null;
-  id: string;
-  book_id: string;
-  text: string;
-  source_location: string | null;
-  source_created_at: number | null;
-  created_at: number;
-  updated_at: number;
-  revision: number;
-}
-
-interface ReadingStatusEventRow {
-  id: string;
-  book_id: string;
-  status: ReadingStatus;
-  source: ReadingStatusSource;
-  changed_at: number;
-  completed_on: string | null;
-  book_revision: number;
-}
-
-interface NoteRow {
-  id: string;
-  book_id: string;
-  highlight_id: string | null;
-  markdown: string;
-  origin: "reader" | "import" | "ai";
-  created_at: number;
-  updated_at: number;
-  revision: number;
-}
-
-interface CollectionRow {
-  id: string;
-  name: string;
-  description: string | null;
-  book_count: number;
-  created_at: number;
-  updated_at: number;
-  revision: number;
-}
-
-interface TagRow {
-  id: string;
-  name: string;
-  color: string | null;
-  book_count: number;
-  highlight_count: number;
-  created_at: number;
-  updated_at: number;
-  revision: number;
-}
-
-interface ThreadRow {
-  id: string;
-  name: string;
-  description: string | null;
-  passage_count: number;
-  created_at: number;
-  updated_at: number;
-  revision: number;
-}
-
-interface DailySelectionRow {
-  id: string;
-  local_day: string;
-  timezone: string;
-  highlight_id: string | null;
-  candidate_digest: string;
-  recent_highlight_ids_json: string;
-  selected_at: number;
-  updated_at: number;
-  revision: number;
-  created_at?: number;
-}
-
-interface DailyCandidateRow {
-  readonly id: HighlightId;
-  readonly bookId: BookId;
-}
-
-interface ThreadPassageRow {
-  colour: import("@leaflogue/contracts").HighlightColour | null;
-  highlight_id: string;
-  added_at: number;
-  book_id: string;
-  text: string;
-  source_location: string | null;
-  book_title: string;
-  authors_json: string;
-}
-
-interface ConflictRow {
-  id: string;
-  source_name: string;
-  book_title: string;
-  highlight_id: string | null;
-  base_json: string;
-  local_json: string;
-  incoming_json: string;
-  created_at: number;
-}
-
-interface SyncConflictRow {
-  id: string;
-  entity_type: "highlight" | "note";
-  entity_id: string;
-  book_id: string;
-  losing_body: string;
-  losing_device_id: string | null;
-  created_at: number;
-}
-
-type StoredImportSourceProfile = ImportSourceProfile & {
-  readonly pathHintHash?: string;
-};
-
-interface SourceAnnotationLink {
-  readonly source_fingerprint: string;
-  readonly canonical_json: string;
-  readonly highlight_id: string | null;
-  readonly note_id: string | null;
-  readonly attached_note_id: string | null;
-  readonly detached: number;
-}
-
-
 /**
- * Local-only synchronization metadata. It deliberately contains no endpoint,
- * credential, or renderer-facing transport state.
+ * A condition on `column` for one work, or with `contained` also the works
+ * inside it by their live `contains` links (a show's episodes, an album's
+ * songs), so a parent's page can list its children's writing while every
+ * entry stays counted at its own work.
  */
-export interface LocalSyncState {
-  readonly deviceId: string;
-  readonly remoteCursor?: SyncCursor;
-  readonly snapshotRequired: boolean;
+function workAndContained(column: string, contained: boolean | undefined): string {
+  return contained
+    ? `(${column} = ? OR ${column} IN (SELECT to_work_id FROM work_links WHERE from_work_id = ? AND kind = 'contains' AND deleted_at IS NULL))`
+    : `${column} = ?`;
 }
 
-
-export interface ApplyIncomingSyncChange {
-  readonly change: SyncedChange;
-  readonly sequence: number;
-  readonly expectedCursor: SyncCursor;
-  readonly nextCursor: SyncCursor;
+function workAndContainedParameters(id: string, contained: boolean | undefined): string[] {
+  return contained ? [id, id] : [id];
 }
 
-export class LocalLibrary implements Disposable, LibraryRepository {
+export class LocalLibrary implements Disposable, LibraryRepository, WorkRepository, WorkSourceRepository {
   readonly schemaVersion: number;
   readonly #database: DatabaseSync;
+  readonly #sync: LocalSync;
+  readonly #works: LocalWorks;
+  readonly #mediumChanges: LocalMediumChanges;
+  readonly #workLinks: LocalWorkLinks;
+  readonly #noteMembership: LocalNoteMembership;
+  readonly #sources: LocalWorkSources;
 
   constructor(path: string, options: { readonly readOnly?: boolean } = {}) {
     if (options.readOnly) {
@@ -282,6 +193,12 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         if (version !== latestSchemaVersion) throw new Error("Open this library in the matching Leaflogue desktop app before using MCP");
         database.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000");
         this.#database = database;
+        this.#works = new LocalWorks(database);
+        this.#mediumChanges = new LocalMediumChanges(database, this.#works);
+        this.#noteMembership = new LocalNoteMembership(database);
+        this.#workLinks = new LocalWorkLinks(database, this.#works);
+        this.#sources = new LocalWorkSources(database, this.#works);
+        this.#sync = new LocalSync(database, (id) => this.getBookOrganization(id));
         this.schemaVersion = version;
       } catch (error) { database.close(); throw error; }
       return;
@@ -318,59 +235,29 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       throw error;
     }
     this.#database = database;
+    this.#works = new LocalWorks(database);
+    this.#mediumChanges = new LocalMediumChanges(database, this.#works);
+    this.#noteMembership = new LocalNoteMembership(database);
+    this.#workLinks = new LocalWorkLinks(database, this.#works);
+    this.#sources = new LocalWorkSources(database, this.#works);
+    this.#sync = new LocalSync(database, (id) => this.getBookOrganization(id));
     this.schemaVersion = schemaVersion;
   }
 
   readSnapshot<T>(read: () => T): T {
-    this.#database.exec("BEGIN");
-    try {
-      const result = read();
-      this.#database.exec("COMMIT");
-      return result;
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    return readSnapshot(this.#database, read);
   }
 
   getSyncState(): LocalSyncState {
-    const row = this.#database.prepare(
-      `SELECT device_id, remote_generation, remote_sequence, remote_checkpoint, snapshot_required
-       FROM sync_state WHERE singleton = 1`,
-    ).get() as {
-      device_id: string;
-      remote_generation: number | null;
-      remote_sequence: number;
-      remote_checkpoint: string | null;
-      snapshot_required: number;
-    } | undefined;
-    if (!row) throw new Error("Local synchronization state is unavailable");
-    return {
-      deviceId: row.device_id,
-      ...(row.remote_generation === null
-        ? {}
-        : { remoteCursor: {
-            generation: row.remote_generation,
-            afterSequence: row.remote_sequence,
-            ...(row.remote_checkpoint ? { checkpoint: row.remote_checkpoint } : {}),
-          } }),
-      snapshotRequired: row.snapshot_required === 1,
-    };
+    return this.#sync.getSyncState();
   }
 
   countPendingSyncChanges(): number {
-    return Number((this.#database.prepare("SELECT count(*) AS count FROM sync_outbox WHERE acknowledged_at IS NULL").get() as { count: number }).count);
+    return this.#sync.countPendingSyncChanges();
   }
 
   listPendingSyncChanges(limit = 100): readonly SyncOutboxEntry[] {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000) {
-      throw new Error("Sync outbox limit is invalid");
-    }
-    const rows = this.#database.prepare(
-      `SELECT sequence, device_id, entity_type, entity_id, revision, operation, created_at
-       FROM sync_outbox WHERE acknowledged_at IS NULL ORDER BY sequence LIMIT ?`,
-    ).all(limit) as unknown as OutboxRow[];
-    return rows.map(mapOutboxEntry);
+    return this.#sync.listPendingSyncChanges(limit);
   }
 
   /**
@@ -387,236 +274,14 @@ export class LocalLibrary implements Disposable, LibraryRepository {
    * provider at the front of the queue on every attempt.
    */
   resolvePendingSyncChanges(limit: number = MAX_SYNC_CHANGE_PAGE): ResolvedSyncBatch {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SYNC_CHANGE_PAGE) {
-      throw new Error("Sync outbox limit is invalid");
-    }
-    return this.readSnapshot(() => {
-      const rows = this.#database.prepare(
-        `SELECT sequence, device_id, entity_type, entity_id, revision, operation, created_at
-         FROM sync_outbox
-         WHERE acknowledged_at IS NULL AND entity_type IN ('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection')
-         ORDER BY sequence LIMIT ?`,
-      ).all(limit + 1) as unknown as OutboxRow[];
-      const groups = new Map<string, { type: SyncedEntityType; id: string; first: number; entries: SyncOutboxEntry[] }>();
-      for (const entry of rows.slice(0, limit).map(mapOutboxEntry)) {
-        const type = entry.entityType as SyncedEntityType;
-        const key = `${type}:${entry.entityId}`;
-        const group = groups.get(key) ?? { type, id: entry.entityId, first: entry.sequence, entries: [] };
-        group.entries.push(entry);
-        groups.set(key, group);
-      }
-      const resolved: Array<ResolvedSyncChange & { readonly rank: number; readonly first: number }> = [];
-      const superseded: SyncOutboxEntry[] = [];
-      const considered = new Set(groups.keys());
-      for (const group of groups.values()) {
-        const change = this.#resolveOutgoingChange(group.type, group.id, group.entries);
-        if (change) resolved.push({ change, entries: group.entries, rank: SYNCED_ENTITY_RANK[group.type], first: group.first });
-        else superseded.push(...group.entries);
-      }
-      // Walk the growing array so dependencies brought ahead of a member bring
-      // their own dependencies too (for example note -> passage -> tag).
-      for (let index = 0; index < resolved.length; index += 1) {
-        const { change } = resolved[index]!;
-        if (change.operation !== "upsert") continue;
-        const parents: Array<readonly [SyncedEntityType, string]> = change.entityType === "book"
-          ? [...change.collectionIds.map((id) => ["collection", id] as const),
-              ...change.tagIds.map((id) => ["tag", id] as const)]
-          : change.entityType === "highlight"
-            ? [["book", change.highlight.bookId], ...change.tagIds.map((id) => ["tag", id] as const),
-                ...(change.threadIds ?? []).map((id) => ["thread", id] as const)]
-            : change.entityType === "note"
-              ? [["book", change.note.bookId], ...(change.note.highlightId ? [["highlight", change.note.highlightId] as const] : [])]
-              : [];
-        for (const [type, id] of parents) {
-          const key = `${type}:${id}`;
-          if (considered.has(key)) continue;
-          considered.add(key);
-          const first = this.#pendingLocalWrite(type, id);
-          const parent = first === undefined ? undefined : this.#resolveOutgoingChange(type, id, []);
-          if (parent && first !== undefined) resolved.push({ change: parent, entries: [], rank: SYNCED_ENTITY_RANK[type], first });
-        }
-      }
-      resolved.sort((left, right) => left.rank - right.rank || left.first - right.first);
-      return {
-        changes: resolved.map(({ change, entries }) => ({ change, entries })),
-        superseded: superseded.sort((left, right) => left.sequence - right.sequence),
-        hasMore: rows.length > limit,
-      };
-    });
-  }
-
-  /**
-   * One entity's current state as this device's claim, or undefined when that
-   * state was written by an incoming change instead. Every local revision change
-   * appends an outbox row in its own transaction and incoming replay suppresses
-   * them, so a row at the current revision is exactly the evidence that this
-   * device wrote what is there now.
-   */
-  #resolveOutgoingChange(
-    type: SyncedEntityType,
-    id: string,
-    entries: readonly SyncOutboxEntry[],
-  ): SyncedChange | undefined {
-    const query = type === "book" ? `${bookSelect} WHERE books.id = ?`
-      : type === "highlight"
-        ? `SELECT id, book_id, text, colour, source_location, source_created_at, created_at, updated_at, revision, archived, deleted
-           FROM highlights WHERE id = ?`
-        : type === "note"
-          ? `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision, deleted
-             FROM notes WHERE id = ?`
-          : type === "collection"
-            ? `SELECT id, name, description, created_at, updated_at, revision, deleted_at,
-                 (SELECT count(*) FROM collection_books WHERE collection_id = collections.id) AS book_count
-               FROM collections WHERE id = ?`
-            : type === "tag"
-              ? `SELECT id, name, color, created_at, updated_at, revision, deleted_at,
-                   (SELECT count(*) FROM book_tags WHERE tag_id = tags.id) AS book_count,
-                   (SELECT count(*) FROM highlight_tags WHERE tag_id = tags.id) AS highlight_count
-                 FROM tags WHERE id = ?`
-              : type === "thread"
-                ? `SELECT id, name, description, created_at, updated_at, revision, deleted_at,
-                     (SELECT count(*) FROM thread_highlights WHERE thread_id = threads.id) AS passage_count
-                   FROM threads WHERE id = ?`
-                : `SELECT id, local_day, timezone, highlight_id, candidate_digest, recent_highlight_ids_json,
-                     selected_at, updated_at, revision, created_at
-                   FROM daily_selections WHERE id = ?`;
-    const current = this.#database.prepare(query).get(id) as { revision: number } | undefined;
-    // A pick retired by a winning same-day pick from another device is gone;
-    // its pending writes are superseded, not an error.
-    if (!current && type === "daily-selection") return undefined;
-    if (!current) throw new Error("A pending sync entry refers to a missing local entity");
-    if (entries.some((entry) => entry.revision > current.revision)) {
-      throw new Error("A pending sync entry is newer than its local entity");
-    }
-    const writer = this.#database.prepare(
-      `SELECT device_id FROM sync_outbox
-       WHERE entity_type = ? AND entity_id = ? AND revision = ?
-       ORDER BY sequence DESC LIMIT 1`,
-    ).get(type, id, current.revision) as { device_id: string } | undefined;
-    if (!writer) return undefined;
-    const claim = { deviceId: writer.device_id, deviceRevision: current.revision };
-    let change: SyncedChange;
-    if (type === "book") {
-      const row = current as BookRow & { deleted_at: number | null };
-      const organization = row.deleted_at === null ? this.getBookOrganization(row.id as BookId) : undefined;
-      const statusEvents = row.deleted_at === null ? this.#database.prepare(
-        `SELECT id, book_id, status, source, changed_at, completed_on, book_revision
-         FROM reading_status_events WHERE book_id = ? ORDER BY changed_at, sequence LIMIT ?`,
-      ).all(row.id, MAX_SYNCED_STATUS_EVENTS_PER_BOOK + 1) as unknown as ReadingStatusEventRow[] : [];
-      if (statusEvents.length > MAX_SYNCED_STATUS_EVENTS_PER_BOOK) throw new Error("A book's reading history is too long to synchronize");
-      change = row.deleted_at !== null
-        ? { entityType: "book", operation: "tombstone", ...claim, entityId: row.id as BookId }
-        : { entityType: "book", operation: "upsert", ...claim, book: mapBook(row),
-            collectionIds: organization?.collectionIds ?? [], tagIds: organization?.tagIds ?? [],
-            statusEvents: statusEvents.map(mapReadingStatusEvent) };
-    } else if (type === "highlight") {
-      const row = current as HighlightRow & { archived: number; deleted: number };
-      // SyncedChange has no archived passage, and replay would unarchive it on
-      // every other device. Nothing in this build archives a passage, so this
-      // is fail-closed protection for legacy rows rather than a normal path.
-      if (row.archived === 1 && row.deleted !== 1) throw new Error("An archived passage cannot be synchronized yet");
-      const tagIds = this.#database.prepare(
-        "SELECT tag_id FROM highlight_tags WHERE highlight_id = ? ORDER BY tag_id",
-      ).all(id) as unknown as Array<{ tag_id: TagId }>;
-      const threadIds = this.#database.prepare(
-        "SELECT thread_id FROM thread_highlights WHERE highlight_id = ? ORDER BY thread_id",
-      ).all(id) as unknown as Array<{ thread_id: ThreadId }>;
-      change = row.deleted === 1
-        ? { entityType: "highlight", operation: "tombstone", ...claim, entityId: row.id as HighlightId, bookId: row.book_id as BookId }
-        : { entityType: "highlight", operation: "upsert", ...claim, highlight: {
-          id: row.id as HighlightId,
-          bookId: row.book_id as BookId,
-          text: row.text,
-          ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
-          ...(row.source_created_at !== null ? { sourceCreatedAt: row.source_created_at } : {}),
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-          revision: row.revision,
-        }, tagIds: tagIds.map(({ tag_id }) => tag_id), threadIds: threadIds.map(({ thread_id }) => thread_id) };
-    } else if (type === "note") {
-      const row = current as NoteRow & { deleted: number };
-      change = row.deleted === 1
-        ? { entityType: "note", operation: "tombstone", ...claim, entityId: row.id as NoteId, bookId: row.book_id as BookId }
-        : { entityType: "note", operation: "upsert", ...claim, note: mapNote(row) };
-    } else if (type === "collection") {
-      const row = current as CollectionRow & { deleted_at: number | null };
-      change = row.deleted_at !== null
-        ? { entityType: "collection", operation: "tombstone", ...claim, entityId: row.id as CollectionId }
-        : { entityType: "collection", operation: "upsert", ...claim, collection: mapCollection(row) };
-    } else if (type === "tag") {
-      const row = current as TagRow & { deleted_at: number | null };
-      change = row.deleted_at !== null
-        ? { entityType: "tag", operation: "tombstone", ...claim, entityId: row.id as TagId }
-        : { entityType: "tag", operation: "upsert", ...claim, tag: mapTag(row) };
-    } else if (type === "thread") {
-      const row = current as ThreadRow & { deleted_at: number | null };
-      change = row.deleted_at !== null
-        ? { entityType: "thread", operation: "tombstone", ...claim, entityId: row.id as ThreadId }
-        : { entityType: "thread", operation: "upsert", ...claim, thread: mapThread(row) };
-    } else {
-      const row = current as DailySelectionRow;
-      change = { entityType: "daily-selection", operation: "upsert", ...claim,
-        dailySelection: { ...mapDailySelection(row), createdAt: Number(row.created_at ?? row.selected_at) } };
-    }
-    // Providers validate the same shape; failing here keeps a corrupt local row
-    // from leaving the process at all.
-    validateIncomingChange(change);
-    return change;
-  }
-
-  /** Oldest pending sequence, when the entity's current state is a pending local write. */
-  #pendingLocalWrite(type: SyncedEntityType, id: string): number | undefined {
-    const row = this.#database.prepare(
-      `SELECT min(outbox.sequence) AS first,
-         max(CASE WHEN outbox.revision = current.revision THEN 1 ELSE 0 END) AS current_is_pending
-       FROM sync_outbox AS outbox
-       JOIN (SELECT revision FROM ${SYNCED_ENTITY_TABLE[type]} WHERE id = ?) AS current
-       WHERE outbox.entity_type = ? AND outbox.entity_id = ? AND outbox.acknowledged_at IS NULL`,
-    ).get(id, type, id) as { first: number | null; current_is_pending: number | null } | undefined;
-    return row && row.first !== null && row.current_is_pending === 1 ? row.first : undefined;
+    return this.#sync.resolvePendingSyncChanges(limit);
   }
 
   acknowledgeSyncChanges(
     submitted: readonly SyncOutboxEntry[],
     acknowledgement: SyncAcknowledgement,
   ): void {
-    assertSyncAcknowledgement(submitted, acknowledgement);
-    if (acknowledgement.operationIds.length === 0) return;
-    const acknowledged = new Set(acknowledgement.operationIds);
-    const now = Date.now();
-    this.#database.exec("BEGIN IMMEDIATE");
-    try {
-      for (const entry of submitted) {
-        const operationId = `${entry.deviceId}:${entry.sequence}`;
-        if (!acknowledged.has(operationId)) continue;
-        const result = this.#database.prepare(
-          `UPDATE sync_outbox SET acknowledged_at = ?
-           WHERE sequence = ? AND device_id = ? AND entity_type = ? AND entity_id = ?
-             AND revision = ? AND operation = ? AND acknowledged_at IS NULL`,
-        ).run(now, entry.sequence, entry.deviceId, entry.entityType, entry.entityId, entry.revision, entry.operation);
-        if (Number(result.changes) !== 1) throw new Error("Sync acknowledgement no longer matches local outbox");
-      }
-      // An acknowledged write is only needed while it is its entity's newest:
-      // that row is how incoming replay recognises this device's claim to the
-      // current state. Older acknowledged rows are history nothing reads, and
-      // AUTOINCREMENT keeps their sequences from ever being reused.
-      const compact = this.#database.prepare(
-        `DELETE FROM sync_outbox
-         WHERE entity_type = ? AND entity_id = ? AND acknowledged_at IS NOT NULL
-           AND sequence < (SELECT max(sequence) FROM sync_outbox WHERE entity_type = ? AND entity_id = ?)`,
-      );
-      const entities = new Set(submitted.filter((entry) => acknowledged.has(`${entry.deviceId}:${entry.sequence}`))
-        .map((entry) => JSON.stringify([entry.entityType, entry.entityId])));
-      for (const key of entities) {
-        const [entityType, entityId] = JSON.parse(key) as [string, string];
-        compact.run(entityType, entityId, entityType, entityId);
-      }
-      this.#database.exec("COMMIT");
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    return this.#sync.acknowledgeSyncChanges(submitted, acknowledgement);
   }
 
   /**
@@ -625,7 +290,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
    * inherit an obsolete cursor or resend another installation's outbox entries.
    */
   resetSyncStateAfterRestore(): void {
-    resetSyncStateForRestore(this.#database);
+    return this.#sync.resetSyncStateAfterRestore();
   }
 
   /**
@@ -642,54 +307,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
    * deterministic conflict handling still preserves a differing provider body.
    */
   bootstrapSync(cursor: SyncCursor): { readonly enqueued: number } {
-    if (!Number.isSafeInteger(cursor.generation) || cursor.generation < 1 ||
-        !Number.isSafeInteger(cursor.afterSequence) || cursor.afterSequence < 0) {
-      throw new Error("Sync bootstrap cursor is invalid");
-    }
-    const now = Date.now();
-    this.#database.exec("BEGIN IMMEDIATE");
-    try {
-      const state = this.#database.prepare(
-        "SELECT device_id, snapshot_required FROM sync_state WHERE singleton = 1",
-      ).get() as { device_id: string; snapshot_required: number } | undefined;
-      if (!state) throw new Error("Local synchronization state is unavailable");
-      if (state.snapshot_required !== 1) throw new Error("This library already has a sync cursor");
-      let enqueued = 0;
-      for (const [type, table, deleted] of [
-        ["book", "books", "deleted_at IS NOT NULL"],
-        // Nothing in this build archives a passage, and sending one would
-        // unarchive it elsewhere, so an archived passage is left out.
-        ["highlight", "highlights", "deleted = 1"],
-        ["note", "notes", "deleted = 1"],
-        ["collection", "collections", "deleted_at IS NOT NULL"],
-        ["tag", "tags", "deleted_at IS NOT NULL"],
-        ["thread", "threads", "deleted_at IS NOT NULL"],
-        ["daily-selection", "daily_selections", "0"],
-      ] as const) {
-        const result = this.#database.prepare(
-          `INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
-           SELECT ?, ?, entity.id, entity.revision,
-                  CASE WHEN ${deleted} THEN 'tombstone' ELSE 'upsert' END, ?
-           FROM ${table} AS entity
-           WHERE ${type === "highlight" ? "entity.archived = 0 AND " : ""}NOT EXISTS (
-               SELECT 1 FROM sync_outbox AS pending
-               WHERE pending.entity_type = ? AND pending.entity_id = entity.id
-                 AND pending.revision = entity.revision AND pending.acknowledged_at IS NULL
-             )
-           ORDER BY entity.created_at, entity.id`,
-        ).run(state.device_id, type, now, type);
-        enqueued += Number(result.changes);
-      }
-      this.#database.prepare(
-        `UPDATE sync_state SET remote_generation = ?, remote_sequence = ?, remote_checkpoint = ?, snapshot_required = 0, updated_at = ?
-         WHERE singleton = 1`,
-      ).run(cursor.generation, cursor.afterSequence, cursor.checkpoint ?? null, now);
-      this.#database.exec("COMMIT");
-      return { enqueued };
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    return this.#sync.bootstrapSync(cursor);
   }
 
   /**
@@ -699,555 +317,138 @@ export class LocalLibrary implements Disposable, LibraryRepository {
    * another device wrote is never re-sent as this device's.
    */
   requireSyncSnapshot(): void {
-    const result = this.#database.prepare(
-      `UPDATE sync_state SET remote_generation = NULL, remote_sequence = 0, remote_checkpoint = NULL, snapshot_required = 1, updated_at = ?
-       WHERE singleton = 1`,
-    ).run(Date.now());
-    if (Number(result.changes) !== 1) throw new Error("Local synchronization state is unavailable");
+    return this.#sync.requireSyncSnapshot();
+  }
+
+  /**
+   * Bind replay to a provider whose exact version the caller has already
+   * checked, enabling only the multimedia payloads that version stores. A
+   * capability left unnamed stays off.
+   */
+  syncLedgerFor(capabilities: Partial<SyncCapabilities>): LocalSync {
+    return new LocalSync(this.#database, (id) => this.getBookOrganization(id), { ...LEGACY_SYNC, ...capabilities });
   }
 
   /** Apply one provider change and advance its cursor without echoing an outbox row. */
   applyIncomingSyncedChange(input: ApplyIncomingSyncChange): SyncedChangeOutcome {
-    validateCursorAdvance(input.expectedCursor, input.nextCursor);
-    if (!Number.isSafeInteger(input.sequence) || input.sequence < 1 ||
-        input.nextCursor.afterSequence !== input.sequence) {
-      throw new Error("Incoming sync change sequence does not match its cursor");
-    }
-    validateIncomingChange(input.change);
-    this.#database.exec("BEGIN IMMEDIATE");
-    try {
-      const state = this.#database.prepare(
-        `SELECT device_id, remote_generation, remote_sequence, remote_checkpoint, snapshot_required
-         FROM sync_state WHERE singleton = 1`,
-      ).get() as { device_id: string; remote_generation: number | null; remote_sequence: number; remote_checkpoint: string | null; snapshot_required: number } | undefined;
-      if (!state || state.snapshot_required === 1 || state.remote_generation !== input.expectedCursor.generation ||
-          state.remote_sequence !== input.expectedCursor.afterSequence ||
-          (state.remote_checkpoint ?? undefined) !== input.expectedCursor.checkpoint) {
-        throw new Error("Incoming sync cursor no longer matches local state");
-      }
-      const pendingBefore = Number((this.#database.prepare("SELECT count(*) AS count FROM sync_outbox").get() as { count: number }).count);
-      // Outbox triggers are deliberately state-gated. Removing this singleton
-      // inside the same transaction suppresses echo operations; rollback puts
-      // it back if any entity, conflict, or cursor write fails.
-      this.#database.prepare("DELETE FROM sync_state WHERE singleton = 1").run();
-      const outcome = this.#applyIncomingChange(input.change);
-      this.#database.prepare(
-        `INSERT INTO sync_state
-          (singleton, device_id, remote_generation, remote_sequence, remote_checkpoint, snapshot_required, updated_at)
-         VALUES (1, ?, ?, ?, ?, 0, ?)`,
-      ).run(state.device_id, input.nextCursor.generation, input.nextCursor.afterSequence, input.nextCursor.checkpoint ?? null, Date.now());
-      const pendingAfter = Number((this.#database.prepare("SELECT count(*) AS count FROM sync_outbox").get() as { count: number }).count);
-      if (pendingAfter !== pendingBefore) throw new Error("Incoming sync change attempted to append to the outbox");
-      this.#database.exec("COMMIT");
-      return outcome;
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    return this.#sync.applyIncomingSyncedChange(input);
   }
 
-  #applyIncomingChange(change: SyncedChange): SyncedChangeOutcome {
-    const parentId = syncedParentBookId(change);
-    // A snapshot can contain old child claims after its book tombstone. They
-    // must not block a fresh replica or recreate writing under a deleted item.
-    if (parentId && this.#incomingEntity("book", parentId)?.deleted) return "superseded";
-    const entityId = syncedEntityId(change);
-    const current = this.#incomingEntity(change.entityType, entityId);
-    const recordedWriter = this.#database.prepare(
-      `SELECT device_id, device_revision, operation, entity_revision
-       FROM sync_incoming_writers WHERE entity_type = ? AND entity_id = ?`,
-    ).get(change.entityType, entityId) as { device_id: string; device_revision: number; operation: "upsert" | "tombstone"; entity_revision: number } | undefined;
-    const incomingBody = syncedBody(change);
-    const recordedWriterMatches = Boolean(recordedWriter && current && recordedWriter.entity_revision === current.revision &&
-      ((recordedWriter.operation === "upsert" && !current.deleted) || (recordedWriter.operation === "tombstone" && current.deleted)));
-    const localWriter = current && !recordedWriterMatches ? this.#database.prepare(
-      `SELECT device_id, revision AS device_revision, operation, revision AS entity_revision
-       FROM sync_outbox
-       WHERE entity_type = ? AND entity_id = ? AND revision = ?
-       ORDER BY sequence DESC LIMIT 1`,
-    ).get(change.entityType, entityId, current.revision) as
-      { device_id: string; device_revision: number; operation: "upsert" | "tombstone"; entity_revision: number } | undefined : undefined;
-    // A local interactive write supersedes the last incoming claim. Its outbox
-    // row is the durable causal identity that the provider will receive.
-    const writer = recordedWriterMatches ? recordedWriter : localWriter;
-    const writerMatches = recordedWriterMatches || localWriter !== undefined;
-    if (change.operation === "upsert" && current?.deleted && !writerMatches) {
-      this.#mergeSupersededStatusEvents(change);
-      if ((change.entityType === "highlight" || change.entityType === "note") && incomingBody) {
-        this.#preserveIncomingConflict(change, incomingBody, undefined, change.deviceId, change.deviceRevision, "upsert", "tombstone", current.bookId);
-      }
-      this.#writeIncomingWriter(change, entityId, "tombstone", current.revision);
-      return "superseded";
-    }
-    if (writer && !incomingWriterWins(change, writer)) {
-      this.#mergeSupersededStatusEvents(change);
-      if ((change.entityType === "highlight" || change.entityType === "note") && incomingBody && incomingBody !== current?.body &&
-          !causallySuperseded(change.deviceId, change.deviceRevision, writer.device_id, writer.device_revision) &&
-          !causallySuperseded(change.deviceId, change.deviceRevision,
-            recordedWriter?.device_id, recordedWriter?.device_revision)) {
-        this.#preserveIncomingConflict(change, incomingBody, current?.deleted ? undefined : current?.body,
-          change.deviceId, change.deviceRevision, change.operation, writer.operation, current?.bookId);
-      }
-      return "superseded";
-    }
-    if ((change.entityType === "highlight" || change.entityType === "note") && current?.body && !current.deleted && current.body !== incomingBody &&
-        !(writerMatches && writer?.device_id === change.deviceId && writer.device_revision <= change.deviceRevision)) {
-      this.#preserveIncomingConflict(change, current.body, incomingBody, writer?.device_id, writer?.device_revision,
-        writer?.operation ?? "upsert", change.operation, current.bookId);
-    }
-    const now = Date.now();
-    let revision: number;
-    if (change.entityType === "book") revision = this.#applyIncomingBook(change, current, now);
-    else if (change.entityType === "highlight") revision = this.#applyIncomingHighlight(change, current, now);
-    else if (change.entityType === "note") revision = this.#applyIncomingNote(change, current, now);
-    else if (change.entityType === "collection") revision = this.#applyIncomingCollection(change, current, now);
-    else if (change.entityType === "tag") revision = this.#applyIncomingTag(change, current, now);
-    else if (change.entityType === "thread") revision = this.#applyIncomingThread(change, current, now);
-    else revision = this.#applyIncomingDailySelection(change, current, now);
-    this.#writeIncomingWriter(change, entityId, change.operation, revision);
-    return "applied";
-  }
+  getDailyMedia() { return getDailyMedia(this.#database); }
+  setDailyMedia(media: readonly WorkMedium[], expectedRevision: number) { return setDailyMedia(this.#database, media, expectedRevision); }
 
-  #incomingEntity(entityType: SyncedEntityType, entityId: string): { revision: number; deleted: boolean; body?: string; bookId?: string } | undefined {
-    if (entityType === "book") {
-      const row = this.#database.prepare("SELECT revision, deleted_at FROM books WHERE id = ?").get(entityId) as { revision: number; deleted_at: number | null } | undefined;
-      if (row) return { revision: row.revision, deleted: row.deleted_at !== null };
-    } else if (entityType === "highlight" || entityType === "note") {
-      const row = this.#database.prepare(`SELECT revision, deleted, book_id, ${entityType === "highlight" ? "text" : "markdown"} AS body
-        FROM ${entityType === "highlight" ? "highlights" : "notes"} WHERE id = ?`).get(entityId) as
-        { revision: number; deleted: number; book_id: string; body: string } | undefined;
-      if (row) return { revision: row.revision, deleted: row.deleted === 1, body: row.body, bookId: row.book_id };
-    } else if (entityType === "daily-selection") {
-      const row = this.#database.prepare("SELECT revision FROM daily_selections WHERE id = ?").get(entityId) as
-        { revision: number } | undefined;
-      if (row) return { revision: row.revision, deleted: false };
-    } else {
-      const row = this.#database.prepare(
-        `SELECT revision, deleted_at FROM ${SYNCED_ENTITY_TABLE[entityType]} WHERE id = ?`,
-      ).get(entityId) as { revision: number; deleted_at: number | null } | undefined;
-      if (row) return { revision: row.revision, deleted: row.deleted_at !== null };
-    }
-    const tombstone = this.#database.prepare(
-      "SELECT revision, book_id FROM sync_tombstones WHERE entity_type = ? AND entity_id = ?",
-    ).get(entityType, entityId) as { revision: number; book_id: string } | undefined;
-    return tombstone ? { revision: tombstone.revision, deleted: true, bookId: tombstone.book_id } : undefined;
+  createWork(input: NewWork): Work { return this.#works.createWork(input); }
+  getWork(id: WorkId): Work | undefined { return this.#works.getWork(id); }
+  pinQuote(input: PinQuote): Work { return this.#works.pinQuote(input); }
+  getWorkSource(workId: WorkId): WorkSource | undefined { return this.#sources.getWorkSource(workId); }
+  saveWorkSource(input: SaveWorkSource): WorkSource { return this.#sources.saveWorkSource(input); }
+  removeWorkSource(input: RemoveWorkSource): void { this.#sources.removeWorkSource(input); }
+  listWorkReferences(workId: WorkId): readonly WorkReference[] { return this.#sources.listWorkReferences(workId); }
+  addWorkReference(input: NewWorkReference): WorkReference { return this.#sources.addWorkReference(input); }
+  removeWorkReference(input: RemoveWorkReference): void { this.#sources.removeWorkReference(input); }
+  getWorkContents(id: WorkId): WorkContents | undefined {
+    const work = this.getWork(id);
+    return work ? { work, ...readAnnotations(this.#database, id) } : undefined;
   }
+  listWorks(query?: WorkQuery): WorkPage { return this.#works.listWorks(query); }
 
-  #applyIncomingBook(
-    change: Extract<SyncedChange, { entityType: "book" }>,
-    current: { revision: number; deleted: boolean } | undefined,
-    now: number,
-  ): number {
-    const entityId = syncedEntityId(change);
-    if (change.operation === "tombstone") {
-      return this.#tombstoneBook(entityId, current?.revision, now);
-    }
-    const collectionIds = activeOrTombstonedContainerIds(this.#database, "collection", change.collectionIds);
-    const tagIds = activeOrTombstonedContainerIds(this.#database, "tag", change.tagIds);
-    const metadata = normalizeBookMetadata(change.book);
-    const completedOn = change.book.status === "finished" ? validateCompletionDate(change.book.completedOn) ?? null : null;
-    const revision = current ? current.revision + 1 : 1;
-    if (current) {
-      this.#database.prepare(
-        `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?,
-           series_number = ?, language = ?, isbn13 = ?, cover_url = ?, status = ?, completed_on = ?,
-           archived = ?, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
-      ).run(metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
-        metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
-        metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0, now, revision, entityId);
-    } else {
-      this.#database.prepare(
-        `INSERT INTO books
-          (id, title, authors_json, description, publisher, series, series_number, language, isbn13, cover_url,
-           status, completed_on, archived, created_at, updated_at, revision)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(entityId, metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
-        metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null,
-        metadata.coverUrl ?? null, change.book.status, completedOn, change.book.archived ? 1 : 0,
-        validIncomingEpoch(change.book.createdAt), now, revision);
-    }
-    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'book' AND entity_id = ?").run(entityId);
-    this.#database.prepare("DELETE FROM collection_books WHERE book_id = ?").run(entityId);
-    this.#database.prepare("DELETE FROM book_tags WHERE book_id = ?").run(entityId);
-    const insertCollection = this.#database.prepare(
-      "INSERT INTO collection_books (collection_id, book_id, created_at) VALUES (?, ?, ?)",
-    );
-    for (const collectionId of collectionIds) insertCollection.run(collectionId, entityId, now);
-    const insertTag = this.#database.prepare("INSERT INTO book_tags (tag_id, book_id, created_at) VALUES (?, ?, ?)");
-    for (const tagId of tagIds) insertTag.run(tagId, entityId, now);
-    this.#mergeIncomingStatusEvents(entityId, change.statusEvents, true);
-    return revision;
+  createWorkLink(input: NewWorkLink): WorkLink { return this.#workLinks.createWorkLink(input); }
+  createContainedWork(input: NewContainedWork): ContainedWork {
+    // One write: if the link is refused (a film holds no episodes), the new work goes too.
+    return writeTransaction(this.#database, () => {
+      const work = this.#works.createWork(input.work);
+      const link = this.#workLinks.createWorkLink({
+        kind: "contains", fromWorkId: input.parentId, toWorkId: work.id,
+        ...(input.season !== undefined ? { season: input.season } : {}),
+        ...(input.number !== undefined ? { number: input.number } : {}),
+        ...(input.disc !== undefined ? { disc: input.disc } : {}),
+        ...(input.position !== undefined ? { position: input.position } : {}),
+      });
+      return { work: this.#works.getWork(work.id)!, link };
+    });
   }
-
   /**
-   * History is a grow-only set: a losing book change still contributes the
-   * events it carries, so concurrent status changes on two devices both
-   * survive. It may not move an event, because a stale snapshot of a merged
-   * book would otherwise pull events back to it.
+   * Add the listed episodes the show lacks in one write, each through the
+   * same create-and-link step as a typed episode, so a failure leaves the
+   * show as it was and adding the listing again adds nothing new.
    */
-  #mergeSupersededStatusEvents(change: SyncedChange): void {
-    if (change.entityType !== "book" || change.operation !== "upsert" || !change.statusEvents?.length) return;
-    if (!this.#database.prepare("SELECT 1 FROM books WHERE id = ?").get(change.book.id)) return;
-    this.#mergeIncomingStatusEvents(change.book.id, change.statusEvents, false);
+  addEpisodes(input: AddEpisodes): EpisodesAdded {
+    if (!Array.isArray(input.episodes)) throw new Error("Episode listing is invalid");
+    return writeTransaction(this.#database, () => {
+      const show = this.#works.getWork(input.showId);
+      if (!show || show.medium !== "show" || show.archived) throw new Error("Show changed elsewhere or no longer exists");
+      const existing = this.#database.prepare(
+        `SELECT link.season, link.number, episode.title FROM work_links AS link
+         JOIN books AS episode ON episode.id = link.to_work_id AND episode.deleted_at IS NULL
+         WHERE link.from_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL`,
+      ).all(input.showId) as unknown as { season: number | null; number: number | null; title: string }[];
+      const plan = planEpisodeAdditions(existing.map((row) => ({
+        title: row.title, ...(row.season === null ? {} : { season: row.season }), ...(row.number === null ? {} : { number: row.number }),
+      })), input.episodes, show.coverUrl ? { coverUrl: show.coverUrl } : {});
+      this.#fillContainedCovers(input.showId, show.coverUrl);
+      for (const { season, number, work } of plan.add) this.createContainedWork({ parentId: input.showId, work, season, number });
+      return { added: plan.add.length, kept: plan.kept };
+    });
   }
-
-  #mergeIncomingStatusEvents(bookId: string, events: readonly ReadingStatusEvent[] | undefined, allowMove: boolean): void {
-    if (!events?.length) return;
-    const existing = this.#database.prepare("SELECT book_id FROM reading_status_events WHERE id = ?");
-    const insert = this.#database.prepare(
-      `INSERT INTO reading_status_events (id, book_id, status, source, changed_at, completed_on, book_revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    );
-    const move = this.#database.prepare("UPDATE reading_status_events SET book_id = ? WHERE id = ?");
-    for (const event of events) {
-      const row = existing.get(event.id) as { book_id: string } | undefined;
-      if (!row) {
-        insert.run(event.id, bookId, event.status, event.source, event.changedAt, event.completedOn ?? null, event.bookRevision);
-      } else if (allowMove && row.book_id !== bookId) {
-        move.run(bookId, event.id);
-      }
-    }
-  }
-
-  #applyIncomingHighlight(
-    change: Extract<SyncedChange, { entityType: "highlight" }>,
-    current: { revision: number; deleted: boolean; body?: string; bookId?: string } | undefined,
-    now: number,
-  ): number {
-    const entityId = syncedEntityId(change);
-    const bookId = change.operation === "upsert" ? change.highlight.bookId : current?.bookId ?? change.bookId;
-    if (change.operation === "tombstone") {
-      const revision = current ? current.revision + 1 : this.#nextIncomingTombstoneRevision("highlight", entityId, 1);
-      if (current) this.#database.prepare(
-        "UPDATE highlights SET deleted = 1, deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?",
-      ).run(now, now, revision, entityId);
-      this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(entityId);
-      this.#database.prepare(
-        "UPDATE import_conflicts SET status = 'superseded' WHERE highlight_id = ? AND status = 'pending'",
-      ).run(entityId);
-      // The tombstone itself tells replicas the passage left its threads and
-      // tags. Revising those containers here would leave revisions no device
-      // claims, so a later stale change could overwrite them unchecked.
-      this.#database.prepare("DELETE FROM thread_highlights WHERE highlight_id = ?").run(entityId);
-      this.#database.prepare("DELETE FROM highlight_tags WHERE highlight_id = ?").run(entityId);
-      this.#writeIncomingTombstone("highlight", entityId, bookId, revision, now);
-      return revision;
-    }
-    requireIncomingParent(this.#database, bookId);
-    const tagIds = activeOrTombstonedContainerIds(this.#database, "tag", change.tagIds);
-    // Absent membership comes only from an older provider: keep local links.
-    const threadIds = change.threadIds === undefined
-      ? undefined
-      : activeOrTombstonedContainerIds(this.#database, "thread", change.threadIds);
-    const colour = normalizeHighlightColour(change.highlight.colour);
-    const previous = this.#database.prepare("SELECT text, source_location FROM highlights WHERE id = ?").get(entityId) as { text: string; source_location: string | null } | undefined;
-    const text = requiredText(change.highlight.text, "Highlight", 100_000);
-    const sourceLocation = optionalText(change.highlight.sourceLocation, 2_000);
-    validIncomingEpoch(change.highlight.sourceCreatedAt, true);
-    // A new replica must inherit the observed writer clock. Otherwise its next
-    // edit can tie an older device's edit and lose by device ID ordering.
-    const revision = Math.max(current ? current.revision + 1 : 1, change.deviceRevision, change.highlight.revision);
-    if (current) this.#database.prepare(
-      `UPDATE highlights SET book_id = ?, text = ?, source_location = ?, source_created_at = ?, archived = 0,
-       deleted = 0, deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
-    ).run(bookId, text, sourceLocation ?? null, change.highlight.sourceCreatedAt ?? null, now, revision, entityId);
-    else this.#database.prepare(
-      `INSERT INTO highlights
-        (id, book_id, text, source_location, source_created_at, archived, deleted, created_at, updated_at, revision)
-       VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?)`,
-    ).run(entityId, bookId, text, sourceLocation ?? null, change.highlight.sourceCreatedAt ?? null,
-      validIncomingEpoch(change.highlight.createdAt), now, revision);
-    if (!previous || previous.text !== text || (previous.source_location ?? undefined) !== sourceLocation) this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(entityId);
-    if (colour) this.#database.prepare("UPDATE highlights SET colour = ? WHERE id = ?").run(colour, entityId);
-    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'highlight' AND entity_id = ?").run(entityId);
-    this.#database.prepare("DELETE FROM highlight_tags WHERE highlight_id = ?").run(entityId);
-    const insertTag = this.#database.prepare(
-      "INSERT INTO highlight_tags (tag_id, highlight_id, created_at) VALUES (?, ?, ?)",
-    );
-    for (const tagId of tagIds) insertTag.run(tagId, entityId, now);
-    if (threadIds === undefined) return revision;
-    // Keep each surviving membership's original added time; only new ones get now.
-    const keptThreads = new Map((this.#database.prepare(
-      "SELECT thread_id, added_at FROM thread_highlights WHERE highlight_id = ?",
-    ).all(entityId) as unknown as Array<{ thread_id: string; added_at: number }>).map((row) => [row.thread_id, row.added_at]));
-    this.#database.prepare("DELETE FROM thread_highlights WHERE highlight_id = ?").run(entityId);
-    const insertThread = this.#database.prepare(
-      "INSERT INTO thread_highlights (thread_id, highlight_id, added_at) VALUES (?, ?, ?)",
-    );
-    for (const threadId of threadIds) insertThread.run(threadId, entityId, keptThreads.get(threadId) ?? now);
-    return revision;
-  }
-
-  #applyIncomingNote(
-    change: Extract<SyncedChange, { entityType: "note" }>,
-    current: { revision: number; deleted: boolean; body?: string; bookId?: string } | undefined,
-    now: number,
-  ): number {
-    const entityId = syncedEntityId(change);
-    const bookId = change.operation === "upsert" ? change.note.bookId : current?.bookId ?? change.bookId;
-    if (change.operation === "tombstone") {
-      const revision = current ? current.revision + 1 : this.#nextIncomingTombstoneRevision("note", entityId, 1);
-      const importedAttachment = this.#database.prepare(
-        "SELECT highlight_id FROM notes WHERE id = ? AND origin = 'import'",
-      ).get(entityId) as { highlight_id: string | null } | undefined;
-      if (current) this.#database.prepare(
-        "UPDATE notes SET deleted = 1, deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?",
-      ).run(now, now, revision, entityId);
-      this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE note_id = ?").run(entityId);
-      if (importedAttachment?.highlight_id) {
-        this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?")
-          .run(importedAttachment.highlight_id);
-      }
-      this.#database.prepare(
-        "UPDATE import_conflicts SET status = 'superseded' WHERE note_id = ? AND status = 'pending'",
-      ).run(entityId);
-      this.#writeIncomingTombstone("note", entityId, bookId, revision, now);
-      return revision;
-    }
-    requireIncomingParent(this.#database, bookId);
-    if (change.note.highlightId) {
-      const highlight = this.#database.prepare(
-        "SELECT book_id FROM highlights WHERE id = ? AND deleted = 0",
-      ).get(change.note.highlightId) as { book_id: string } | undefined;
-      if (!highlight || highlight.book_id !== bookId) throw new Error("Incoming note's highlight no longer exists");
-      const count = Number((this.#database.prepare(
-        "SELECT count(*) AS count FROM notes WHERE highlight_id = ? AND deleted = 0 AND id != ?",
-      ).get(change.note.highlightId, entityId) as { count: number }).count);
-      if (count >= MAX_NOTES_PER_HIGHLIGHT) throw new Error(`A passage can have at most ${MAX_NOTES_PER_HIGHLIGHT} active notes`);
-    }
-    const markdown = requiredNote(change.note.markdown);
-    const importedAttachment = this.#database.prepare(
-      "SELECT highlight_id FROM notes WHERE id = ? AND origin = 'import'",
-    ).get(entityId) as { highlight_id: string | null } | undefined;
-    const revision = current ? current.revision + 1 : 1;
-    if (current) this.#database.prepare(
-      `UPDATE notes SET book_id = ?, highlight_id = ?, markdown = ?, origin = ?, deleted = 0,
-       deleted_at = NULL, updated_at = ?, revision = ? WHERE id = ?`,
-    ).run(bookId, change.note.highlightId ?? null, markdown, change.note.origin, now, revision, entityId);
-    else this.#database.prepare(
-      `INSERT INTO notes (id, book_id, highlight_id, markdown, origin, deleted, created_at, updated_at, revision)
-       VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-    ).run(entityId, bookId, change.note.highlightId ?? null, markdown, change.note.origin,
-      validIncomingEpoch(change.note.createdAt), now, revision);
-    this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE note_id = ?").run(entityId);
-    if (importedAttachment?.highlight_id) {
-      this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?")
-        .run(importedAttachment.highlight_id);
-    }
-    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'note' AND entity_id = ?").run(entityId);
-    return revision;
-  }
-
-  #applyIncomingCollection(
-    change: Extract<SyncedChange, { entityType: "collection" }>,
-    current: { revision: number; deleted: boolean } | undefined,
-    now: number,
-  ): number {
-    const entityId = syncedEntityId(change);
-    if (change.operation === "tombstone") {
-      const revision = current ? current.revision + 1 : this.#nextIncomingTombstoneRevision("collection", entityId, 1);
-      if (current) this.#database.prepare(
-        "UPDATE collections SET deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?",
-      ).run(now, now, revision, entityId);
-      this.#database.prepare("DELETE FROM collection_books WHERE collection_id = ?").run(entityId);
-      this.#writeIncomingTombstone("collection", entityId, entityId, revision, now);
-      return revision;
-    }
-    const name = organizationName(change.collection.name, "Collection", 120);
-    const description = organizationOptionalText(change.collection.description, "Collection description", 2_000);
-    const revision = current ? current.revision + 1 : 1;
-    if (current) this.#database.prepare(
-      `UPDATE collections SET name = ?, normalized_name = ?, description = ?, deleted_at = NULL,
-       updated_at = ?, revision = ? WHERE id = ?`,
-    ).run(name, normalizeOrganizationName(name), description ?? null, now, revision, entityId);
-    else this.#database.prepare(
-      `INSERT INTO collections (id, name, normalized_name, description, created_at, updated_at, revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(entityId, name, normalizeOrganizationName(name), description ?? null,
-      validIncomingEpoch(change.collection.createdAt), now, revision);
-    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'collection' AND entity_id = ?").run(entityId);
-    return revision;
-  }
-
-  #applyIncomingTag(
-    change: Extract<SyncedChange, { entityType: "tag" }>,
-    current: { revision: number; deleted: boolean } | undefined,
-    now: number,
-  ): number {
-    const entityId = syncedEntityId(change);
-    if (change.operation === "tombstone") {
-      const revision = current ? current.revision + 1 : this.#nextIncomingTombstoneRevision("tag", entityId, 1);
-      if (current) this.#database.prepare(
-        "UPDATE tags SET deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?",
-      ).run(now, now, revision, entityId);
-      this.#database.prepare("DELETE FROM book_tags WHERE tag_id = ?").run(entityId);
-      this.#database.prepare("DELETE FROM highlight_tags WHERE tag_id = ?").run(entityId);
-      this.#writeIncomingTombstone("tag", entityId, entityId, revision, now);
-      return revision;
-    }
-    const name = organizationName(change.tag.name, "Tag", 80);
-    const color = organizationOptionalText(change.tag.color, "Tag color", 32);
-    const revision = current ? current.revision + 1 : 1;
-    if (current) this.#database.prepare(
-      `UPDATE tags SET name = ?, normalized_name = ?, color = ?, deleted_at = NULL,
-       updated_at = ?, revision = ? WHERE id = ?`,
-    ).run(name, normalizeOrganizationName(name), color ?? null, now, revision, entityId);
-    else this.#database.prepare(
-      `INSERT INTO tags (id, name, normalized_name, color, created_at, updated_at, revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(entityId, name, normalizeOrganizationName(name), color ?? null,
-      validIncomingEpoch(change.tag.createdAt), now, revision);
-    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'tag' AND entity_id = ?").run(entityId);
-    return revision;
-  }
-
-  #applyIncomingThread(
-    change: Extract<SyncedChange, { entityType: "thread" }>,
-    current: { revision: number; deleted: boolean } | undefined,
-    now: number,
-  ): number {
-    const entityId = syncedEntityId(change);
-    if (change.operation === "tombstone") {
-      const revision = current ? current.revision + 1 : this.#nextIncomingTombstoneRevision("thread", entityId, 1);
-      if (current) this.#database.prepare(
-        "UPDATE threads SET deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?",
-      ).run(now, now, revision, entityId);
-      // A thread never owns its passages: deleting it removes only memberships.
-      this.#database.prepare("DELETE FROM thread_highlights WHERE thread_id = ?").run(entityId);
-      this.#writeIncomingTombstone("thread", entityId, entityId, revision, now);
-      return revision;
-    }
-    const name = organizationName(change.thread.name, "Thread", 120);
-    const description = organizationOptionalText(change.thread.description, "Thread description", 1_000);
-    const revision = current ? current.revision + 1 : 1;
-    if (current) this.#database.prepare(
-      `UPDATE threads SET name = ?, normalized_name = ?, description = ?, deleted_at = NULL,
-       updated_at = ?, revision = ? WHERE id = ?`,
-    ).run(name, normalizeOrganizationName(name), description ?? null, now, revision, entityId);
-    else this.#database.prepare(
-      `INSERT INTO threads (id, name, normalized_name, description, created_at, updated_at, revision)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(entityId, name, normalizeOrganizationName(name), description ?? null,
-      validIncomingEpoch(change.thread.createdAt), now, revision);
-    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'thread' AND entity_id = ?").run(entityId);
-    return revision;
-  }
-
   /**
-   * One pick per (day, time zone). When two devices picked offline, the
-   * earlier pick (then the lower ID) keeps the slot everywhere and the other
-   * is retired as a tombstone, whichever arrives first.
+   * Add the listed songs the album lacks in one write, each through the same
+   * create-and-link step as a typed song, so adding the release again adds
+   * nothing and a failure leaves the album as it was.
    */
-  #applyIncomingDailySelection(
-    change: Extract<SyncedChange, { entityType: "daily-selection" }>,
-    current: { revision: number; deleted: boolean } | undefined,
-    now: number,
-  ): number {
-    const entityId = syncedEntityId(change);
-    const retire = (id: string, revision: number | undefined): number => {
-      this.#database.prepare("DELETE FROM daily_selections WHERE id = ?").run(id);
-      const tombstoneRevision = revision ?? this.#nextIncomingTombstoneRevision("daily-selection", id, 1);
-      this.#writeIncomingTombstone("daily-selection", id, id, tombstoneRevision, now);
-      return tombstoneRevision;
-    };
-    if (change.operation === "tombstone") return retire(entityId, current && !current.deleted ? current.revision + 1 : undefined);
-    const incoming = change.dailySelection;
-    const occupant = this.#database.prepare(
-      "SELECT id, revision, created_at, selected_at FROM daily_selections WHERE local_day = ? AND timezone = ? AND id != ?",
-    ).get(incoming.localDay, incoming.timezone, entityId) as
-      { id: string; revision: number; created_at: number; selected_at: number } | undefined;
-    if (occupant) {
-      const occupantKey = { id: occupant.id, createdAt: Number(occupant.created_at || occupant.selected_at) };
-      if (!dailySelectionWins({ id: entityId, createdAt: incoming.createdAt }, occupantKey)) {
-        return retire(entityId, current && !current.deleted ? current.revision + 1 : undefined);
-      }
-      retire(occupant.id, occupant.revision + 1);
-    }
-    // The pick's passage may not exist here (deleted, or not yet synced); keep the pick without it.
-    const highlightId = incoming.highlightId !== undefined &&
-      this.#database.prepare("SELECT 1 FROM highlights WHERE id = ?").get(incoming.highlightId) ? incoming.highlightId : null;
-    const revision = current && !current.deleted ? current.revision + 1 : 1;
-    const values = [highlightId, incoming.candidateDigest, JSON.stringify(incoming.recentHighlightIds),
-      validIncomingEpoch(incoming.selectedAt), now] as const;
-    if (current && !current.deleted) {
-      this.#database.prepare(
-        `UPDATE daily_selections SET highlight_id = ?, candidate_digest = ?, recent_highlight_ids_json = ?,
-         selected_at = ?, updated_at = ?, revision = ? WHERE id = ? AND local_day = ? AND timezone = ?`,
-      ).run(...values, revision, entityId, incoming.localDay, incoming.timezone);
-    } else {
-      this.#database.prepare(
-        `INSERT INTO daily_selections
-          (id, local_day, timezone, highlight_id, candidate_digest, recent_highlight_ids_json,
-           selected_at, updated_at, revision, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(entityId, incoming.localDay, incoming.timezone, ...values, revision, validIncomingEpoch(incoming.createdAt));
-    }
-    this.#database.prepare("DELETE FROM sync_tombstones WHERE entity_type = 'daily-selection' AND entity_id = ?").run(entityId);
-    return revision;
+  addTracks(input: AddTracks): TracksAdded {
+    if (!Array.isArray(input.tracks)) throw new Error("Track listing is invalid");
+    return writeTransaction(this.#database, () => {
+      const album = this.#works.getWork(input.albumId);
+      if (!album || album.medium !== "album" || album.archived) throw new Error("Album changed elsewhere or no longer exists");
+      const existing = this.#database.prepare(
+        `SELECT link.disc, link.position, song.title FROM work_links AS link
+         JOIN books AS song ON song.id = link.to_work_id AND song.deleted_at IS NULL
+         WHERE link.from_work_id = ? AND link.kind = 'contains' AND link.deleted_at IS NULL`,
+      ).all(input.albumId) as unknown as { disc: number | null; position: number | null; title: string }[];
+      const plan = planTrackAdditions(existing.map((row) => ({
+        title: row.title, ...(row.disc === null ? {} : { disc: row.disc }), ...(row.position === null ? {} : { position: row.position }),
+      })), input.tracks, { authors: album.authors, ...(album.coverUrl ? { coverUrl: album.coverUrl } : {}), ...(album.releaseYear ? { releaseYear: album.releaseYear } : {}) });
+      this.#fillContainedCovers(input.albumId, album.coverUrl);
+      for (const { disc, position, work } of plan.add) this.createContainedWork({ parentId: input.albumId, work, disc, position });
+      return { added: plan.add.length, kept: plan.kept };
+    });
   }
-
-  #writeIncomingWriter(change: SyncedChange, entityId: string, operation: "upsert" | "tombstone", revision: number): void {
+  /**
+   * Give the episodes or songs already in `parentId` that have no cover the
+   * parent's, as a listing's new ones get. A cover the reader chose is kept.
+   * Each change is a revision, so it syncs like an edit. Call inside a write.
+   */
+  #fillContainedCovers(parentId: WorkId, coverUrl: string | undefined): void {
+    if (!coverUrl) return;
     this.#database.prepare(
-      `INSERT INTO sync_incoming_writers
-        (entity_type, entity_id, device_id, device_revision, operation, entity_revision, applied_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(entity_type, entity_id) DO UPDATE SET
-         device_id = excluded.device_id, device_revision = excluded.device_revision,
-         operation = excluded.operation, entity_revision = excluded.entity_revision, applied_at = excluded.applied_at`,
-    ).run(change.entityType, entityId, change.deviceId, change.deviceRevision, operation, revision, Date.now());
+      `UPDATE books SET cover_url = ?, updated_at = ?, revision = revision + 1
+       WHERE cover_url IS NULL AND deleted_at IS NULL AND archived = 0 AND id IN (
+         SELECT to_work_id FROM work_links WHERE from_work_id = ? AND kind = 'contains' AND deleted_at IS NULL)`,
+    ).run(coverUrl, Date.now(), parentId);
   }
+  /**
+   * Changes whenever the library does: this connection's writes and any other
+   * connection's commits. Cheap to read, so a derived view can be kept until
+   * the library it was read from changes.
+   */
+  changeVersion(): string {
+    const own = this.#database.prepare("SELECT total_changes() AS changes").get() as { changes: number };
+    const others = this.#database.prepare("PRAGMA data_version").get() as { data_version: number };
+    return `${own.changes}:${others.data_version}`;
+  }
+  listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
+  listContainedWorks(id: WorkId): ContainedWork[] { return this.#workLinks.listContainedWorks(id); }
+  listContainsLinks(): WorkLink[] { return this.#workLinks.listContainsLinks(); }
+  listAllWorks(query?: Pick<WorkQuery, "medium" | "includeArchived">): Work[] { return this.#works.listAllWorks(query); }
+  getWorks(ids: readonly WorkId[]): Work[] { return this.#works.getWorks(ids); }
+  updateWorkLink(input: UpdateWorkLink): WorkLink { return this.#workLinks.updateWorkLink(input); }
+  deleteWorkLink(input: DeleteWorkLink): void { return this.#workLinks.deleteWorkLink(input); }
 
-  #nextIncomingTombstoneRevision(entityType: string, entityId: string, minimum: number): number {
-    const row = this.#database.prepare(
-      "SELECT revision FROM sync_tombstones WHERE entity_type = ? AND entity_id = ?",
-    ).get(entityType, entityId) as { revision: number } | undefined;
-    return row ? Math.max(row.revision + 1, minimum) : minimum;
-  }
+  setNoteMembership(input: SetNoteMembership): NoteMembership { return this.#noteMembership.setNoteMembership(input); }
+  getNoteMembership(workId: WorkId, noteId: NoteId): NoteMembership | undefined { return this.#noteMembership.getNoteMembership(workId, noteId); }
 
-  #writeIncomingTombstone(entityType: string, entityId: string, bookId: string, revision: number, now: number): void {
-    this.#database.prepare(
-      `INSERT INTO sync_tombstones (entity_type, entity_id, book_id, revision, deleted_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(entity_type, entity_id) DO UPDATE SET
-         book_id = excluded.book_id, revision = max(sync_tombstones.revision + 1, excluded.revision),
-         deleted_at = excluded.deleted_at`,
-    ).run(entityType, entityId, bookId, revision, now);
-  }
-
-  #preserveIncomingConflict(
-    change: Extract<SyncedChange, { entityType: "highlight" | "note" }>,
-    losingBody: string,
-    winningBody: string | undefined,
-    losingDeviceId: string | undefined,
-    losingDeviceRevision: number | undefined,
-    losingOperation: "upsert" | "tombstone",
-    winningOperation: "upsert" | "tombstone",
-    resolvedBookId?: string,
-  ): void {
-    const entityId = syncedEntityId(change);
-    const maximum = change.entityType === "note" ? MAX_NOTE_BYTES : 400_000;
-    if (Buffer.byteLength(losingBody, "utf8") > maximum ||
-        (winningBody !== undefined && Buffer.byteLength(winningBody, "utf8") > maximum)) {
-      throw new Error("A synced body exceeds the reviewable conflict limit");
-    }
-    const identity = fingerprint([change.entityType, entityId, losingBody, losingDeviceId ?? null,
-      losingDeviceRevision ?? null, losingOperation]);
-    if (this.#database.prepare("SELECT 1 FROM sync_conflicts WHERE fingerprint = ?").get(identity)) return;
-    const count = Number((this.#database.prepare(
-      "SELECT count(*) AS count FROM sync_conflicts WHERE entity_type = ? AND entity_id = ? AND status = 'pending'",
-    ).get(change.entityType, entityId) as { count: number }).count);
-    if (count >= 20) throw new Error("This synced item has too many pending conflicts to preserve another body");
-    const bookId = resolvedBookId ?? (change.operation === "upsert"
-      ? change.entityType === "highlight" ? change.highlight.bookId : change.note.bookId
-      : change.bookId);
-    this.#database.prepare(
-      `INSERT INTO sync_conflicts
-        (id, entity_type, entity_id, book_id, losing_body, winning_body, losing_device_id,
-         losing_device_revision, losing_operation, winning_operation, fingerprint, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(randomUUID(), change.entityType, entityId, bookId, losingBody, winningBody ?? null,
-      losingDeviceId ?? null, losingDeviceRevision ?? null, losingOperation, winningOperation, identity, Date.now());
-  }
+  previewWorkMediumChange(id: WorkId, medium: WorkMedium): WorkMediumChangePreview { return this.#mediumChanges.previewWorkMediumChange(id, medium); }
+  changeWorkMedium(input: ChangeWorkMedium): WorkMediumChange { return this.#mediumChanges.changeWorkMedium(input); }
 
   createBook(input: NewBook): Book {
     const title = input.title.trim();
@@ -1258,44 +459,23 @@ export class LocalLibrary implements Disposable, LibraryRepository {
 
     const id = randomUUID() as BookId;
     const now = Date.now();
-    this.#database
-      .prepare(
+    writeTransaction(this.#database, () => {
+      requireUniqueIsbn(this.#database, isbn13);
+      this.#database.prepare(
         `INSERT INTO books (id, title, authors_json, isbn13, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(id, title, JSON.stringify(authors), isbn13 ?? null, now, now);
+      ).run(id, title, JSON.stringify(authors), isbn13 ?? null, now, now);
+    });
     return this.getBook(id)!;
   }
 
   updateBookMetadata(input: UpdateBookMetadata): Book {
-    requireRevision(input.expectedRevision, "Book");
-    const metadata = normalizeBookMetadata(input);
-    const now = Date.now();
-    this.#database.exec("BEGIN IMMEDIATE");
-    try {
-      const current = this.#database.prepare("SELECT isbn13 FROM books WHERE id=? AND revision=? AND archived=0 AND deleted_at IS NULL").get(input.id, input.expectedRevision) as { isbn13: string | null } | undefined;
-      if (!current) throw new Error("Book changed elsewhere or no longer exists");
-      // Retained tombstones are sync history, not live ISBN owners.
-      if (metadata.isbn13) {
-        const holder = this.#database.prepare("SELECT id FROM books WHERE isbn13 = ? AND id != ? AND deleted_at IS NULL").get(metadata.isbn13, input.id);
-        if (holder) throw new Error("Another book already has that ISBN-13");
-      }
-      const result = this.#database.prepare(
-        `UPDATE books SET title = ?, authors_json = ?, description = ?, publisher = ?, series = ?,
-           series_number = ?, language = ?, isbn13 = ?, cover_url = ?, updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL`,
-      ).run(
-        metadata.title, JSON.stringify(metadata.authors), metadata.description ?? null, metadata.publisher ?? null,
-        metadata.series ?? null, metadata.seriesNumber ?? null, metadata.language ?? null, metadata.isbn13 ?? null, metadata.coverUrl ?? null,
-        now, input.id, input.expectedRevision,
-      );
-      if (Number(result.changes) !== 1) throw new Error("Book changed elsewhere or no longer exists");
-      this.#database.exec("COMMIT");
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    this.#works.updateBookMetadata(input);
     return this.getBook(input.id)!;
+  }
+
+  updateWorkMetadata(input: UpdateWorkMetadata): Work {
+    return this.#works.updateWorkMetadata(input);
   }
 
   /** The most recently seen import source's values for this book, if any. */
@@ -1319,7 +499,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   getBook(id: BookId): Book | undefined {
-    const row = this.#database.prepare(`${bookSelect} WHERE books.id = ? AND books.deleted_at IS NULL`).get(id) as
+    const row = this.#database.prepare(`${bookSelect} WHERE books.id = ? AND ${BOOKS_ONLY} AND books.deleted_at IS NULL`).get(id) as
       | BookRow
       | undefined;
     return row ? mapBook(row) : undefined;
@@ -1329,7 +509,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     const rows = this.#database
       .prepare(
         `${bookSelect}
-         WHERE books.deleted_at IS NULL AND (? = 1 OR books.archived = 0)
+         WHERE ${BOOKS_ONLY} AND books.deleted_at IS NULL AND (? = 1 OR books.archived = 0)
          ORDER BY updated_at DESC, title COLLATE NOCASE`,
       )
       .all(options.includeArchived ? 1 : 0) as unknown as BookRow[];
@@ -1359,50 +539,14 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   setBookReadingStatus(input: SetBookReadingStatus): BookReadingStatusChange {
-    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
-      throw new Error("Book revision is invalid");
-    }
-    if (!["unread", "reading", "finished", "paused"].includes(input.status)) {
-      throw new Error("Reading status is invalid");
-    }
-    const current = this.getBook(input.id);
-    if (!current || current.archived || current.revision !== input.expectedRevision) {
-      throw new Error("Book changed elsewhere or no longer exists");
-    }
-    if (current.status === input.status) return { changed: false, book: current };
-    const now = Date.now();
-    const completedOn = input.status === "finished" ? new Date(now).toISOString().slice(0, 10) : undefined;
-    const eventId = randomUUID() as ReadingStatusEventId;
-    this.#database.exec("BEGIN IMMEDIATE");
-    try {
-      requireStatusHistoryCapacity(this.#database, [input.id], 1);
-      const updated = this.#database.prepare(
-        `UPDATE books
-         SET status = ?, completed_on = ?, updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0
-         RETURNING revision`,
-      ).get(input.status, completedOn ?? null, now, input.id, input.expectedRevision) as
-        | { revision: number }
-        | undefined;
-      if (!updated) throw new Error("Book changed elsewhere or no longer exists");
-      this.#database.prepare(
-        `INSERT INTO reading_status_events
-          (id, book_id, status, source, changed_at, completed_on, book_revision)
-         VALUES (?, ?, ?, 'reader', ?, ?, ?)`,
-      ).run(eventId, input.id, input.status, now, completedOn ?? null, updated.revision);
-      const book = this.getBook(input.id);
-      if (!book) throw new Error("Book no longer exists");
-      this.#database.exec("COMMIT");
-      return {
-        changed: true,
-        book,
-        event: { id: eventId, bookId: input.id, status: input.status, source: "reader", changedAt: now, ...(completedOn ? { completedOn } : {}), bookRevision: updated.revision },
-      };
-    } catch (error) {
-      this.#database.exec("ROLLBACK");
-      throw error;
-    }
+    const result = this.#works.setWorkReadingStatus(input, true);
+    return { changed: result.changed, book: this.getBook(input.id)!, ...(result.event ? { event: result.event } : {}) };
   }
+
+  setWorkReadingStatus(input: SetBookReadingStatus): WorkReadingStatusChange {
+    return this.#works.setWorkReadingStatus(input);
+  }
+  setContainedStatus(input: SetContainedStatus): ContainedStatusChange { return this.#works.setContainedStatus(input); }
 
   setBookCompletionDate(input: SetBookCompletionDate): Book {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
@@ -1592,6 +736,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       ).run(now, now, input.id, input.expectedRevision);
       if (Number(result.changes) !== 1) throw new Error("Thread changed elsewhere or no longer exists");
       this.#database.prepare("DELETE FROM thread_highlights WHERE thread_id = ?").run(input.id);
+      detachNotesFromContainer(this.#database, "thread", input.id, now);
       this.#database.exec("COMMIT");
     } catch (error) {
       this.#database.exec("ROLLBACK");
@@ -1630,10 +775,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       const removed = [...existing].filter((id) => !wanted.has(id));
       const added = threadIds.filter((id) => !existing.has(id));
       for (const threadId of added) {
-        const count = this.#database.prepare(
-          "SELECT count(*) AS count FROM thread_highlights WHERE thread_id = ?",
-        ).get(threadId) as { count: number };
-        if (Number(count.count) >= 500) throw new Error("A thread can contain at most 500 passages");
+        requireThreadEntryCapacity(this.#database, threadId);
       }
       changed = removed.length > 0 || added.length > 0;
       if (changed) {
@@ -1772,7 +914,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   getBookOrganization(id: BookId): BookOrganization | undefined {
-    if (!this.getBook(id)) return undefined;
+    if (!this.#database.prepare("SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL").get(id)) return undefined;
     const collectionIds = this.#database.prepare(
       `SELECT collection_books.collection_id AS id
        FROM collection_books JOIN collections ON collections.id = collection_books.collection_id
@@ -1926,6 +1068,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         ).run(now, highlightId);
       }
       for (const { book_id: bookId } of affectedBooks) this.#touchOrganizationBook(bookId as BookId, now);
+      detachNotesFromContainer(this.#database, "tag", input.id, now);
       this.#database.exec("COMMIT");
     } catch (error) {
       this.#database.exec("ROLLBACK");
@@ -2040,7 +1183,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   listImportSources(provider: ImportProvider): StoredImportSourceProfile[] {
     const rows = this.#database.prepare(
       `SELECT id, provider, display_name, path_hint_hash, updated_at
-       FROM import_sources WHERE provider = ?
+       FROM import_sources WHERE provider = ? AND retired = 0
        ORDER BY updated_at DESC, display_name COLLATE NOCASE`,
     ).all(provider) as unknown as Array<{
       id: string;
@@ -2327,48 +1470,41 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     ).all(id, options.limit, options.offset) as unknown as NoteRow[]).map(mapNote);
   }
 
+  /** Reflections on whole works, newest first, from works still on the shelf. */
+  listReflections(query: ReflectionQuery): ReflectionPage {
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_HIGHLIGHT_PAGE || !Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000 ||
+        (query.medium !== undefined && query.medium !== "any" && !(WORK_MEDIA as readonly string[]).includes(query.medium)) ||
+        (query.bookId !== undefined && !isUuid(query.bookId))) {
+      throw new Error("Reflection query is invalid");
+    }
+    const conditions = ["notes.highlight_id IS NULL", "notes.deleted = 0", "books.deleted_at IS NULL", "books.archived = 0"];
+    const parameters: (string | number)[] = [];
+    if (query.bookId) { conditions.push(workAndContained("notes.book_id", query.includeContained)); parameters.push(...workAndContainedParameters(query.bookId, query.includeContained)); }
+    if (query.medium !== undefined && query.medium !== "any") { conditions.push("books.medium = ?"); parameters.push(query.medium); }
+    const rows = this.#database.prepare(
+      `SELECT notes.id, notes.book_id, notes.highlight_id, notes.markdown, notes.origin, notes.created_at, notes.updated_at, notes.revision,
+              books.title AS book_title, books.authors_json, books.medium
+       FROM notes JOIN books ON books.id = notes.book_id
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY notes.created_at DESC, notes.id DESC LIMIT ? OFFSET ?`,
+    ).all(...parameters, limit + 1, offset) as unknown as (NoteRow & { book_title: string; authors_json: string; medium: WorkMedium })[];
+    return {
+      entries: rows.slice(0, limit).map((row) => ({
+        ...mapNote(row),
+        bookTitle: row.book_title,
+        authors: JSON.parse(row.authors_json) as string[],
+        ...(row.medium === "book" ? {} : { medium: row.medium }),
+      })),
+      hasMore: rows.length > limit,
+    };
+  }
+
   getBookContents(id: BookId): BookContents | undefined {
     const book = this.getBook(id);
     if (!book) return undefined;
-    const highlightRows = this.#database.prepare(
-      `SELECT id, book_id, text, colour, source_location, source_created_at,
-              created_at, updated_at, revision
-       FROM highlights
-       WHERE book_id = ? AND archived = 0 AND deleted = 0
-       ORDER BY COALESCE(source_created_at, created_at), created_at, id`,
-    ).all(id) as unknown as HighlightRow[];
-    const notes = (this.#database.prepare(
-      `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision
-       FROM notes WHERE book_id = ? AND deleted = 0
-       ORDER BY created_at, id`,
-    ).all(id) as unknown as NoteRow[]).map(mapNote);
-    const notesByHighlight = new Map<string, Note[]>();
-    const standaloneNotes: Note[] = [];
-    for (const note of notes) {
-      if (!note.highlightId) {
-        standaloneNotes.push(note);
-        continue;
-      }
-      const attached = notesByHighlight.get(note.highlightId) ?? [];
-      attached.push(note);
-      notesByHighlight.set(note.highlightId, attached);
-    }
-    return {
-      book,
-      highlights: highlightRows.map((row) => ({
-        id: row.id as HighlightId,
-        bookId: row.book_id as BookId,
-        text: row.text,
-        ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
-        ...(row.source_created_at !== null ? { sourceCreatedAt: row.source_created_at } : {}),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-        revision: row.revision,
-        notes: notesByHighlight.get(row.id) ?? [],
-      })),
-      standaloneNotes,
-    };
+    return { book, ...readAnnotations(this.#database, id) };
   }
 
   listHighlights(query: HighlightQuery): HighlightPage {
@@ -2388,12 +1524,21 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         (query.dateBefore !== undefined && !Number.isSafeInteger(query.dateBefore))) {
       throw new Error("Highlight date filter is invalid");
     }
+    if (query.medium !== undefined && query.medium !== "any" && !(WORK_MEDIA as readonly string[]).includes(query.medium)) {
+      throw new Error("Highlight medium is invalid");
+    }
+    // One work's own quotes come whatever its medium. The shared list holds the
+    // medium asked for, or every one; left unasked, it keeps to books as the web server does.
     const conditions = ["highlights.archived = 0", "highlights.deleted = 0", "books.archived = 0"];
     const parameters: (string | number)[] = [];
+    if (!query.bookId && query.medium !== "any") {
+      conditions.push("books.medium = ?");
+      parameters.push(query.medium ?? "book");
+    }
     const imported = "EXISTS (SELECT 1 FROM source_annotations WHERE source_annotations.highlight_id = highlights.id)";
     if (query.bookId) {
-      conditions.push("highlights.book_id = ?");
-      parameters.push(query.bookId);
+      conditions.push(workAndContained("highlights.book_id", query.includeContained));
+      parameters.push(...workAndContainedParameters(query.bookId, query.includeContained));
     }
     let escapedSearch = "";
     if (search) {
@@ -2446,8 +1591,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     return this.readSnapshot(() => {
       const rows = this.#database.prepare(
         `SELECT highlights.id, highlights.book_id, highlights.text, highlights.colour, highlights.source_location,
-                highlights.source_created_at, highlights.created_at, highlights.updated_at,
-                highlights.revision, books.title AS book_title, books.authors_json,
+                highlights.location_json, highlights.source_created_at, highlights.created_at, highlights.updated_at,
+                highlights.revision, books.title AS book_title, books.authors_json, books.medium,
                 ${imported} AS imported
          FROM highlights JOIN books ON books.id = highlights.book_id
          WHERE ${conditions.join(" AND ")}
@@ -2456,6 +1601,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       ).all(...parameters, ...orderParameters, limit + 1, offset) as unknown as (HighlightRow & {
         book_title: string;
         authors_json: string;
+        medium: WorkMedium;
         imported: number;
       })[];
       const page = rows.slice(0, limit);
@@ -2492,7 +1638,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
           bookId: row.book_id as BookId,
           text: row.text,
           ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
+          ...(row.location_json ? { location: normalizeQuoteLocation(row.medium, JSON.parse(row.location_json)) } : {}),
+          ...(row.colour ? { colour: row.colour } : {}),
           ...(row.source_created_at !== null ? { sourceCreatedAt: row.source_created_at } : {}),
           createdAt: row.created_at,
           updatedAt: row.updated_at,
@@ -2500,6 +1647,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
           notes: notesByHighlight.get(row.id) ?? [],
           bookTitle: row.book_title,
           authors: parseAuthors(row.authors_json, row.book_id),
+          ...(row.medium === "book" ? {} : { medium: row.medium }),
           imported: row.imported === 1,
           tagIds: tagsByHighlight.get(row.id) ?? [],
         })),
@@ -2518,11 +1666,12 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     this.#database.exec("BEGIN IMMEDIATE");
     try {
       this.#requireActiveBook(input.bookId);
+      const location = input.location === undefined ? undefined : normalizeQuoteLocation(this.getWork(input.bookId)!.medium, input.location);
       this.#database.prepare(
         `INSERT INTO highlights
-          (id, book_id, text, source_location, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(id, input.bookId, text, sourceLocation ?? null, now, now);
+          (id, book_id, text, source_location, location_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, input.bookId, text, sourceLocation ?? null, location ? JSON.stringify(location) : null, now, now);
       if (colour) this.#database.prepare("UPDATE highlights SET colour = ? WHERE id = ?").run(colour, id);
       if (noteMarkdown) {
         this.#database.prepare(
@@ -2543,6 +1692,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     const colour = normalizeHighlightColour(input.colour);
     const previous = this.#requireHighlight(input.bookId, input.id);
     const text = requiredText(input.text, "Highlight", 100_000);
+    const location = input.location === undefined ? previous.location
+      : input.location === null ? undefined : normalizeQuoteLocation(this.getWork(input.bookId)!.medium, input.location);
     const sourceLocation = optionalText(input.sourceLocation, 2_000);
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
       throw new Error("Highlight revision is invalid");
@@ -2552,11 +1703,11 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     try {
       const result = this.#database.prepare(
         `UPDATE highlights
-         SET text = ?, source_location = ?, colour = COALESCE(?, colour), updated_at = ?, revision = revision + 1
+         SET text = ?, source_location = ?, location_json = ?, colour = COALESCE(?, colour), updated_at = ?, revision = revision + 1
          WHERE id = ? AND book_id = ? AND revision = ? AND archived = 0 AND deleted = 0`,
-      ).run(text, sourceLocation ?? null, colour ?? null, now, input.id, input.bookId, input.expectedRevision);
+      ).run(text, sourceLocation ?? null, location ? JSON.stringify(location) : null, colour ?? null, now, input.id, input.bookId, input.expectedRevision);
       if (Number(result.changes) !== 1) throw new Error("Highlight changed elsewhere or no longer exists");
-      if (text !== previous.text || sourceLocation !== previous.sourceLocation) this.#database.prepare(
+      if (text !== previous.text || sourceLocation !== previous.sourceLocation || JSON.stringify(location) !== JSON.stringify(previous.location)) this.#database.prepare(
         "UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?",
       ).run(input.id);
       this.#touchBook(input.bookId, now);
@@ -2679,7 +1830,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     }
     return {
       bookId: input.bookId,
-      bookRevision: this.getBook(input.bookId)!.revision,
+      bookRevision: this.getWork(input.bookId)!.revision,
       revision: input.expectedRevision + 1,
       notesDeleted,
       complete: true,
@@ -2709,13 +1860,14 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       if (note.origin === "import" && note.highlight_id) {
         this.#database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(note.highlight_id);
       }
+      detachNoteMemberships(this.#database, input.id, now);
       this.#touchBook(input.bookId, now);
       this.#database.exec("COMMIT");
     } catch (error) {
       this.#database.exec("ROLLBACK");
       throw error;
     }
-    return { bookId: input.bookId, bookRevision: this.getBook(input.bookId)!.revision, revision: input.expectedRevision + 1, notesDeleted: 1, complete: true };
+    return { bookId: input.bookId, bookRevision: this.getWork(input.bookId)!.revision, revision: input.expectedRevision + 1, notesDeleted: 1, complete: true };
   }
 
   getHighlightSource(bookId: BookId, highlightId: HighlightId): HighlightSource | undefined {
@@ -2726,7 +1878,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       ? highlight.notes.find(({ id }) => id === origin.link.attached_note_id)?.markdown
       : undefined;
     const sourceNote = importedNoteBody(origin.annotation.note);
-    const differs = highlight.text !== origin.annotation.text ||
+    const differs = highlight.location !== undefined || highlight.text !== origin.annotation.text ||
       (highlight.sourceLocation ?? undefined) !== origin.annotation.location ||
       attached !== sourceNote;
     return {
@@ -2756,7 +1908,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         throw new Error("The imported original or its attached note changed after it was reviewed");
       }
       const result = this.#database.prepare(
-        `UPDATE highlights SET text = ?, source_location = ?, source_created_at = ?, updated_at = ?, revision = revision + 1
+        `UPDATE highlights SET text = ?, source_location = ?, source_created_at = ?, location_json = NULL, updated_at = ?, revision = revision + 1
          WHERE id = ? AND book_id = ? AND revision = ? AND archived = 0 AND deleted = 0`,
       ).run(
         origin.annotation.text, origin.annotation.location ?? null, origin.annotation.createdAt ?? null, now,
@@ -2835,24 +1987,21 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     });
   }
 
-  #tombstoneBook(id: string, currentRevision: number | undefined, now: number): number {
-    const revision = currentRevision !== undefined ? currentRevision + 1 : this.#nextIncomingTombstoneRevision("book", id, 1);
-    if (currentRevision !== undefined) this.#database.prepare(
-      "UPDATE books SET deleted_at = ?, updated_at = ?, revision = ? WHERE id = ?",
-    ).run(now, now, revision, id);
-    this.#database.prepare("DELETE FROM collection_books WHERE book_id = ?").run(id);
-    this.#database.prepare("DELETE FROM book_tags WHERE book_id = ?").run(id);
-    this.#writeIncomingTombstone("book", id, id, revision, now);
-    return revision;
-  }
-
   deleteBook(input: DeleteBook): void {
     if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) throw new Error("Book revision is invalid");
     this.#database.exec("BEGIN IMMEDIATE");
     try {
       const book = this.#database.prepare("SELECT revision, archived FROM books WHERE id = ? AND deleted_at IS NULL").get(input.id) as { revision: number; archived: number } | undefined;
       if (!book || book.archived !== 1 || book.revision !== input.expectedRevision) throw new Error("Only an unchanged archived item can be deleted");
-      this.#tombstoneBook(input.id, book.revision, Date.now());
+      const now = Date.now();
+      // Episodes live only on their show's page, so they go with it. Songs keep their own place on the shelf.
+      const episodes = this.#database.prepare(
+        `SELECT child.id, child.revision FROM work_links
+         JOIN books AS child ON child.id = work_links.to_work_id AND child.deleted_at IS NULL AND child.medium = 'episode'
+         WHERE work_links.kind = 'contains' AND work_links.from_work_id = ? AND work_links.deleted_at IS NULL`,
+      ).all(input.id) as unknown as Array<{ id: string; revision: number }>;
+      tombstoneBook(this.#database, input.id, book.revision, now);
+      for (const episode of episodes) tombstoneBook(this.#database, episode.id, episode.revision, now);
       this.#database.exec("COMMIT");
     } catch (error) { this.#database.exec("ROLLBACK"); throw error; }
   }
@@ -2899,7 +2048,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       }
       const target = this.#database.prepare(
         `UPDATE books SET updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0
+         WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL AND medium = 'book'
          RETURNING status, completed_on, revision`,
       ).get(now, input.targetBookId, input.expectedTargetRevision) as
         | { status: ReadingStatus; completed_on: string | null; revision: number }
@@ -2908,7 +2057,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
 
       const source = this.#database.prepare(
         `UPDATE books SET archived = 1, updated_at = ?, revision = revision + 1
-         WHERE id = ? AND revision = ? AND archived = 0
+         WHERE id = ? AND revision = ? AND archived = 0 AND deleted_at IS NULL AND medium = 'book'
          RETURNING revision`,
       ).get(now, input.sourceBookId, input.expectedSourceRevision) as { revision: number } | undefined;
       if (!source) throw new Error("Source book changed or no longer exists");
@@ -2995,7 +2144,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     }
     const incomingIds = new Set(document.books.map((book) => book.providerRecordId));
     const sourceLinks = new Map<string, { sourceId: string; bookId: BookId }[]>();
-    for (const row of this.#database.prepare("SELECT provider_record_id, source_id, book_id FROM source_books JOIN import_sources ON import_sources.id=source_books.source_id WHERE import_sources.provider=?").iterate(provider) as Iterable<{ provider_record_id: string; source_id: string; book_id: BookId }>) {
+    for (const row of this.#database.prepare("SELECT provider_record_id, source_id, book_id FROM source_books JOIN import_sources ON import_sources.id=source_books.source_id WHERE import_sources.provider=? AND import_sources.retired=0").iterate(provider) as Iterable<{ provider_record_id: string; source_id: string; book_id: BookId }>) {
       if (!incomingIds.has(row.provider_record_id) || !all.has(row.book_id)) continue;
       sourceLinks.set(row.provider_record_id, [...(sourceLinks.get(row.provider_record_id) ?? []), { sourceId: row.source_id, bookId: row.book_id }]);
     }
@@ -3017,14 +2166,29 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       if (!wanted.has(key)) continue;
       const ids = evidence.get(key) ?? new Set<BookId>(); ids.add(row.book_id); evidence.set(key, ids);
     }
+    const works = this.#importWorkCandidates(document);
     return document.books.flatMap((incoming) => {
       const links = sourceLinks.get(incoming.providerRecordId) ?? [];
+      if (document.library || incoming.work) {
+        const found = works(incoming);
+        for (const link of links) {
+          const linkedWork = this.getWork(link.bookId);
+          if (linkedWork) found.candidates.set(linkedWork.id, linkedWork);
+        }
+        return found.candidates.size ? [{
+          providerRecordId: incoming.providerRecordId, links, confident: found.confident || links.length > 0,
+          candidates: [...found.candidates.values()].slice(0, 20).map(({ id, title, authors, archived, releaseYear }) => ({ bookId: id, title, authors, archived, ...(releaseYear !== undefined ? { releaseYear } : {}) })),
+        }] : [];
+      }
       const authors = new Set(incoming.authors.map(normalizeBookText));
       const isbn = incoming.isbn13 ? normalizeIsbn13(incoming.isbn13) : undefined;
       const candidates = new Map<BookId, Book>();
+      let isbnMatch = false;
       for (const book of [...(isbn ? byIsbn.get(isbn) ?? [] : []), ...(byTitle.get(normalizeBookText(incoming.title)) ?? [])]) {
         if (isbn && book.isbn13 && isbn !== book.isbn13) continue;
-        if (!(isbn && isbn === book.isbn13) && (!authors.size || !book.authors.some((author) => authors.has(normalizeBookText(author))))) continue;
+        const sameIsbn = Boolean(isbn && isbn === book.isbn13);
+        if (!sameIsbn && (!authors.size || !book.authors.some((author) => authors.has(normalizeBookText(author))))) continue;
+        isbnMatch ||= sameIsbn;
         candidates.set(book.id, book);
       }
       const passageMatches = new Set<BookId>();
@@ -3034,8 +2198,43 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         for (const id of passageMatches) candidates.set(id, all.get(id)!);
       }
       for (const link of links) candidates.set(link.bookId, all.get(link.bookId)!);
-      return candidates.size ? [{ providerRecordId: incoming.providerRecordId, links, candidates: [...candidates.values()].slice(0, 20).map(({ id, title, authors, archived }) => ({ bookId: id, title, authors, archived })) }] : [];
+      const confident = passageMatches.size > 0 || links.length > 0 || isbnMatch;
+      return candidates.size ? [{ providerRecordId: incoming.providerRecordId, links, confident, candidates: [...candidates.values()].slice(0, 20).map(({ id, title, authors, archived }) => ({ bookId: id, title, authors, archived })) }] : [];
     });
+  }
+
+  /**
+   * Matching for films, shows, music, games and Leaflogue exports. A record
+   * whose Leaflogue id is a live work here is that work, for certain. Otherwise
+   * a work of the same medium and title is offered; it is chosen for the reader
+   * only when it is the one such work and both carry the same year (remakes
+   * share a title, not a year). A book from an export without an id match
+   * falls back to the title-and-author rule, which is never chosen alone.
+   */
+  #importWorkCandidates(document: ImportDocument): (incoming: ImportBook) => { candidates: Map<BookId, Work>; confident: boolean } {
+    const byTitle = new Map<string, Work[]>();
+    for (const row of this.#database.prepare("SELECT id, medium, title FROM books WHERE deleted_at IS NULL").iterate() as Iterable<{ id: BookId; medium: WorkMedium; title: string }>) {
+      const key = `${row.medium}\u0000${normalizeBookText(row.title)}`;
+      byTitle.set(key, [...(byTitle.get(key) ?? []), row as never]);
+    }
+    const cache = new Map<BookId, Work | undefined>();
+    const work = (id: BookId) => cache.has(id) ? cache.get(id) : cache.set(id, this.getWork(id)).get(id);
+    return (incoming) => {
+      const medium = importedMedium(incoming);
+      const candidates = new Map<BookId, Work>();
+      const byId = document.library && isUuid(incoming.providerRecordId) ? work(incoming.providerRecordId as BookId) : undefined;
+      if (byId?.medium === medium) return { candidates: candidates.set(byId.id, byId), confident: true };
+      const sameTitle = (byTitle.get(`${medium}\u0000${normalizeBookText(incoming.title)}`) ?? []).flatMap(({ id }) => work(id) ?? []);
+      const year = incoming.work?.releaseYear;
+      const sameYear = sameTitle.filter((candidate) => year === undefined || candidate.releaseYear === undefined || candidate.releaseYear === year);
+      if (medium === "book") {
+        const authors = new Set(incoming.authors.map(normalizeBookText));
+        for (const book of sameTitle) if (authors.size && book.authors.some((author) => authors.has(normalizeBookText(author)))) candidates.set(book.id, book);
+        return { candidates, confident: false };
+      }
+      for (const candidate of sameYear) candidates.set(candidate.id, candidate);
+      return { candidates, confident: sameYear.length === 1 && year !== undefined && sameYear[0]!.releaseYear === year };
+    };
   }
 
   importDocument(input: {
@@ -3067,6 +2266,9 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       const selections = new Map((input.bookSelections ?? []).map((selection) => [selection.providerRecordId, selection.bookId]));
       if (selections.size !== (input.bookSelections?.length ?? 0) || [...selections.keys()].some((id) => !input.document.books.some((book) => book.providerRecordId === id))) throw new Error("Import book selection is invalid.");
       const recoveredBooks = new Set<BookId>();
+      const library = input.document.library;
+      // Works, quotes and reflections this import added, for organisation that follows them.
+      const addedRecords = new Set<string>();
       const adoptedHighlights = new Set<string>();
       const adoptedNotes = new Set<string>();
       const incomingPassages = new Map<string, number>();
@@ -3080,6 +2282,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
           .prepare("SELECT book_id FROM source_books WHERE source_id = ? AND provider_record_id = ?")
           .get(sourceId, incoming.providerRecordId) as { book_id: string } | undefined;
         let bookId: BookId;
+        const existing = library ? existingLibraryWork(this.#database, incoming.providerRecordId) : undefined;
         if (linked) {
           bookId = linked.book_id as BookId;
           receipt.booksReused += 1;
@@ -3092,32 +2295,21 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         } else {
           const selected = selections.get(incoming.providerRecordId);
           if (selected) {
-            if (!isUuid(selected) || !this.#database.prepare("SELECT id FROM books WHERE id=? AND deleted_at IS NULL").get(selected)) throw new Error("The reviewed book is no longer available.");
+            if (!isUuid(selected) || !this.#database.prepare("SELECT id FROM books WHERE id=? AND medium=? AND deleted_at IS NULL").get(selected, importedMedium(incoming))) throw new Error("The reviewed book is no longer available.");
             bookId = selected;
             recoveredBooks.add(bookId);
             receipt.booksReused += 1;
+          } else if (existing?.deleted && selected === undefined) {
+            // Deleted here after it was exported: it stays deleted, with its writing.
+            continue;
+          } else if (existing && selected === undefined) {
+            bookId = existing.id;
+            receipt.booksReused += 1;
           } else {
-          bookId = randomUUID() as BookId;
-          this.#database.prepare(
-            `INSERT INTO books
-              (id, title, authors_json, description, publisher, series, series_number,
-               language, isbn13, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).run(
-            bookId,
-            incoming.title.trim() || "Untitled book",
-            JSON.stringify(incoming.authors),
-            incoming.description ?? null,
-            incoming.publisher ?? null,
-            incoming.series ?? null,
-            incoming.seriesNumber ?? null,
-            incoming.language ?? null,
-            incoming.isbn13 ?? null,
-            incoming.status ?? "unread",
-            now,
-            now,
-          );
-          receipt.booksCreated += 1;
+            bookId = importedRecordId(this.#database, "books", library ? incoming.providerRecordId : undefined) as BookId;
+            insertImportedWork(this.#database, incoming, bookId, now, Boolean(library));
+            addedRecords.add(incoming.providerRecordId);
+            receipt.booksCreated += 1;
           }
           this.#database.prepare(
             `INSERT INTO source_books
@@ -3137,7 +2329,16 @@ export class LocalLibrary implements Disposable, LibraryRepository {
 
       for (const incoming of input.document.annotations) {
         const bookId = localBooks.get(incoming.bookProviderRecordId);
+        if (!bookId && library) continue;
         if (!bookId) throw new Error("Import annotation refers to an unavailable book");
+        if (library) {
+          // A Leaflogue export names each record by id: one already here is kept as it is.
+          const added = importLibraryRecord(this.#database, incoming, bookId, now);
+          if (added) addedRecords.add(incoming.providerRecordId);
+          if (added === "highlight") receipt.highlightsCreated += 1;
+          if (added === "note") receipt.notesCreated += 1;
+          continue;
+        }
         const incomingFingerprint = fingerprint(incoming);
         const linked = this.#database.prepare(
           `SELECT source_fingerprint, canonical_json, highlight_id, note_id, attached_note_id, detached
@@ -3214,7 +2415,12 @@ export class LocalLibrary implements Disposable, LibraryRepository {
             const notes = importedNoteBody(incoming.note) ? this.#database.prepare(
               "SELECT id FROM notes WHERE book_id=? AND highlight_id=? AND markdown=? AND origin='import' AND deleted=0 LIMIT 2",
             ).all(bookId, match.id, importedNoteBody(incoming.note)!) as { id: string }[] : [];
-            const attachedNoteId = notes.length === 1 && !adoptedNotes.has(notes[0]!.id) ? notes[0]!.id : match.deleted ? null : this.#reconcileImportedNote(bookId, match.id, null, incoming.note, now, receipt);
+            // A highlight that has ever had a reflection here (kept, rewritten, which
+            // makes it the reader's own, or deleted) has the reader's answer already:
+            // the import must not bring the source's text back as a new one.
+            const handled = this.#database.prepare("SELECT 1 FROM notes WHERE book_id=? AND highlight_id=? LIMIT 1").get(bookId, match.id) !== undefined;
+            const attachedNoteId = notes.length === 1 && !adoptedNotes.has(notes[0]!.id) ? notes[0]!.id
+              : match.deleted || handled ? null : this.#reconcileImportedNote(bookId, match.id, null, incoming.note, now, receipt);
             if (attachedNoteId) adoptedNotes.add(attachedNoteId);
             this.#insertSourceAnnotation(sourceId, incoming.providerRecordId, match.id, null, attachedNoteId, incomingFingerprint, incoming, now);
             if (match.source_location !== (incoming.location ?? null)) this.#database.prepare("UPDATE source_annotations SET detached=1 WHERE source_id=? AND provider_record_id=?").run(sourceId, incoming.providerRecordId);
@@ -3262,6 +2468,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
         }
       }
 
+      if (library) restoreLibraryOrganisation(this.#database, library, localBooks, addedRecords, now);
       this.#database.prepare(
         `INSERT INTO import_runs
           (id, source_id, file_name, provider, format_version, status, books_created,
@@ -3287,6 +2494,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   #dailyCandidateRows(): DailyCandidateRow[] {
+    const { media } = this.getDailyMedia();
+    if (media.length === 0) return [];
     const rows = this.#database.prepare(
       `SELECT highlights.id, highlights.book_id AS bookId
        FROM highlights
@@ -3294,9 +2503,10 @@ export class LocalLibrary implements Disposable, LibraryRepository {
        WHERE highlights.archived = 0 AND highlights.deleted = 0
          AND length(trim(highlights.text)) > 0
          AND books.archived = 0 AND books.deleted_at IS NULL
+         AND books.medium IN (${media.map(() => "?").join(",")})
        ORDER BY highlights.book_id, highlights.id
        LIMIT 10001`,
-    ).all() as unknown as Array<{ id: string; bookId: string }>;
+    ).all(...media) as unknown as Array<{ id: string; bookId: string }>;
     if (rows.length > 10_000 || new Set(rows.map((row) => row.bookId)).size > 500) {
       throw new Error("Library is too large for daily selection");
     }
@@ -3310,9 +2520,10 @@ export class LocalLibrary implements Disposable, LibraryRepository {
        FROM daily_selections WHERE local_day = ? AND timezone = ?`,
     ).get(localDay, timezone) as DailySelectionRow | undefined;
     if (!row?.highlight_id) return undefined;
+    const candidates = this.#dailyCandidateRows();
+    if (!candidates.some(({ id }) => id === row.highlight_id)) return undefined;
     const passage = this.#dailyPassage(row.highlight_id as HighlightId);
     if (!passage) return undefined;
-    const candidates = this.#dailyCandidateRows();
     return {
       selection: mapDailySelection(row),
       passage,
@@ -3332,8 +2543,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
 
   #dailyPassage(highlightId: HighlightId): DailyPassage | undefined {
     const row = this.#database.prepare(
-      `SELECT highlights.book_id, highlights.text, highlights.colour, highlights.source_location,
-              books.title AS book_title, books.authors_json
+      `SELECT highlights.book_id, highlights.text, highlights.colour, highlights.source_location, highlights.location_json,
+              books.title AS book_title, books.authors_json, books.medium
        FROM highlights
        JOIN books ON books.id = highlights.book_id
        WHERE highlights.id = ? AND highlights.archived = 0 AND highlights.deleted = 0
@@ -3343,11 +2554,13 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       text: string;
       colour: import("@leaflogue/contracts").HighlightColour | null;
       source_location: string | null;
+      location_json: string | null;
       book_title: string;
       authors_json: string;
+      medium: WorkMedium;
     } | undefined;
     if (!row) return undefined;
-    let payloadBytes = utf8Bytes(row.text, row.book_title, row.authors_json, row.source_location ?? "");
+    let payloadBytes = utf8Bytes(row.text, row.book_title, row.authors_json, row.source_location ?? "", row.location_json ?? "");
     if (payloadBytes > MAX_DAILY_PASSAGE_BYTES) throw new Error("Daily passage is too large");
     const noteRows = this.#database.prepare(
       `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision
@@ -3368,13 +2581,15 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       authors: parseAuthors(row.authors_json, row.book_id),
       text: row.text,
       ...(row.source_location ? { sourceLocation: row.source_location } : {}),
-        ...(row.colour ? { colour: row.colour } : {}),
+      ...(row.medium !== "book" ? { medium: row.medium } : {}),
+      ...(row.location_json ? { location: normalizeQuoteLocation(row.medium, JSON.parse(row.location_json)) } : {}),
+      ...(row.colour ? { colour: row.colour } : {}),
       notes,
     };
   }
 
   #requireActiveBook(id: BookId): void {
-    const row = this.#database.prepare("SELECT id FROM books WHERE id = ? AND archived = 0").get(id);
+    const row = this.#database.prepare("SELECT id FROM books WHERE id = ? AND archived = 0 AND deleted_at IS NULL").get(id);
     if (!row) throw new Error("Book no longer exists");
   }
 
@@ -3399,7 +2614,7 @@ export class LocalLibrary implements Disposable, LibraryRepository {
 
   #touchBook(id: BookId, now: number): void {
     const result = this.#database.prepare(
-      "UPDATE books SET updated_at = ?, revision = revision + 1 WHERE id = ? AND archived = 0",
+      "UPDATE books SET updated_at = ?, revision = revision + 1 WHERE id = ? AND archived = 0 AND deleted_at IS NULL",
     ).run(now, id);
     if (Number(result.changes) !== 1) throw new Error("Book no longer exists");
   }
@@ -3460,14 +2675,19 @@ export class LocalLibrary implements Disposable, LibraryRepository {
     return thread;
   }
 
+  #annotationsForWork(bookId: BookId): Omit<BookContents, "book"> | undefined {
+    const root = this.#database.prepare("SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL").get(bookId);
+    return root ? readAnnotations(this.#database, bookId) : undefined;
+  }
+
   #requireHighlight(bookId: BookId, highlightId: HighlightId): BookContents["highlights"][number] {
-    const highlight = this.getBookContents(bookId)?.highlights.find((candidate) => candidate.id === highlightId);
+    const highlight = this.#annotationsForWork(bookId)?.highlights.find((candidate) => candidate.id === highlightId);
     if (!highlight) throw new Error("Highlight no longer exists");
     return highlight;
   }
 
   #requireNote(bookId: BookId, noteId: NoteId): Note {
-    const contents = this.getBookContents(bookId);
+    const contents = this.#annotationsForWork(bookId);
     const note = contents && [
       ...contents.standaloneNotes,
       ...contents.highlights.flatMap((highlight) => highlight.notes),
@@ -3486,9 +2706,10 @@ export class LocalLibrary implements Disposable, LibraryRepository {
       throw new Error("Import source path hint is invalid");
     }
     const existing = this.#database.prepare(
-      "SELECT id, provider FROM import_sources WHERE id = ?",
-    ).get(source.id) as { id: string; provider: string } | undefined;
+      "SELECT id, provider, retired FROM import_sources WHERE id = ?",
+    ).get(source.id) as { id: string; provider: string; retired: number } | undefined;
     if (existing) {
+      if (existing.retired) throw new Error("This import source is retained history; choose an active source");
       if (existing.provider !== provider) throw new Error("Import source belongs to another provider");
       this.#database.prepare(
         "UPDATE import_sources SET path_hint_hash = COALESCE(?, path_hint_hash), updated_at = ? WHERE id = ?",
@@ -3548,12 +2769,8 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 
   #requireImportedNoteCapacity(highlightId: string): void {
-    const count = this.#database.prepare(
-      "SELECT COUNT(*) AS count FROM notes WHERE highlight_id = ? AND deleted = 0",
-    ).get(highlightId) as { count: number };
-    if (Number(count.count) >= MAX_NOTES_PER_HIGHLIGHT) {
-      throw new Error(`A passage can have at most ${MAX_NOTES_PER_HIGHLIGHT} active notes; delete one before importing its source note`);
-    }
+    requireNoteCapacity(this.#database, highlightId,
+      `A passage can have at most ${MAX_NOTES_PER_HIGHLIGHT} active notes; delete one before importing its source note`);
   }
 
   #recordImportConflict(
@@ -3718,343 +2935,6 @@ export class LocalLibrary implements Disposable, LibraryRepository {
   }
 }
 
-/** Validates a portable library backup before the desktop replaces live data. */
-/** Pre-upgrade copies kept beside a library, newest schema first. */
-const RETAINED_UPGRADE_SNAPSHOTS = 2;
-
-/**
- * Migrations only run forward and an older release refuses a newer library, so
- * without this copy the only way back to the previous release would be a
- * backup the reader remembered to make. It is an ordinary restorable backup of
- * the library exactly as that release left it, and the copy
- * recoverLibraryAfterRollback puts back when a Mac update is undone. Failing to
- * write it keeps the library closed and unmigrated rather than upgrading
- * without a way back.
- */
-function snapshotBeforeMigration(database: DatabaseSync, path: string): void {
-  const current = Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-  if (!Number.isSafeInteger(current) || current < 1 || current >= latestSchemaVersion) return;
-  const directory = dirname(path);
-  const stem = basename(path).replace(/\.sqlite$/u, "");
-  const target = join(directory, `${stem}.before-upgrade.schema-${current}.sqlite`);
-  const temporary = `${target}.${randomUUID()}.tmp`;
-  try {
-    database.prepare("VACUUM INTO ?").run(temporary);
-    chmodSync(temporary, 0o600);
-    renameSync(temporary, target);
-  } catch (error) {
-    rmSync(temporary, { force: true });
-    throw new Error("Leaflogue could not save a copy of the library before upgrading it", { cause: error });
-  }
-  const prefix = `${stem}.before-upgrade.schema-`;
-  const retained = readdirSync(directory)
-    .filter((name) => name.startsWith(prefix) && name.endsWith(".sqlite"))
-    .map((name) => ({ name, schema: Number(name.slice(prefix.length, -".sqlite".length)) }))
-    .filter((entry) => Number.isSafeInteger(entry.schema) && entry.schema > 0)
-    .sort((first, second) => second.schema - first.schema);
-  for (const stale of retained.slice(RETAINED_UPGRADE_SNAPSHOTS)) rmSync(join(directory, stale.name), { force: true });
-}
-
-/** What happened to a library this app found newer than it supports after an update was undone. */
-export type LibraryRollbackRecovery =
-  | { readonly outcome: "not-needed" }
-  /** The newer library is kept beside it under `setAsidePath`; the pre-update copy is live again. */
-  | { readonly outcome: "restored"; readonly newerSchemaVersion: number; readonly setAsidePath: string }
-  /** No usable pre-update copy: the newer library is left exactly as it was. */
-  | { readonly outcome: "kept-newer"; readonly newerSchemaVersion: number };
-
-/**
- * After a Mac update is undone, the previous release may find the library
- * already migrated by the newer one, which it refuses to open
- * (applyMigrations). The newer release wrote a pre-upgrade copy just before
- * migrating; when that copy exists for exactly this release's schema and was
- * written after the update was installed (`snapshotNotBefore`), it becomes the
- * live library again.
- *
- * Nothing is deleted. The newer library stays as a hard link under a
- * `.newer-schema-N.<time>.sqlite` name, with its write-ahead log folded in
- * first so that file is complete on its own. The live path is swapped in one
- * rename, so a crash leaves either the newer library or the restored copy in
- * place, never neither. Like a backup restore, the restored copy starts sync
- * afresh rather than resuming from a cursor the newer release may have moved.
- */
-export function recoverLibraryAfterRollback(
-  path: string,
-  options: { readonly snapshotNotBefore: number; readonly now?: () => number },
-): LibraryRollbackRecovery {
-  if (!existsSync(path)) return { outcome: "not-needed" };
-  const info = lstatSync(path);
-  if (!info.isFile() || info.isSymbolicLink() || (typeof process.getuid === "function" && info.uid !== process.getuid())) {
-    return { outcome: "not-needed" };
-  }
-  const live = new DatabaseSync(path);
-  let newerSchemaVersion: number;
-  try {
-    newerSchemaVersion = Number(live.prepare("PRAGMA user_version").get()?.user_version ?? 0);
-    if (!Number.isSafeInteger(newerSchemaVersion) || newerSchemaVersion <= latestSchemaVersion) return { outcome: "not-needed" };
-    const checkpoint = live.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
-    if (checkpoint?.busy) throw new Error("The Leaflogue library is still in use");
-  } finally {
-    live.close();
-  }
-
-  const directory = dirname(path);
-  const stem = basename(path).replace(/\.sqlite$/u, "");
-  const snapshot = join(directory, `${stem}.before-upgrade.schema-${latestSchemaVersion}.sqlite`);
-  if (!usableUpgradeSnapshot(snapshot, options.snapshotNotBefore)) return { outcome: "kept-newer", newerSchemaVersion };
-  // A log left beside the live path would be replayed into the restored copy.
-  const wal = `${path}-wal`;
-  if (existsSync(wal) && statSync(wal).size > 0) throw new Error("The Leaflogue library has unsaved changes in its log");
-
-  const staged = `${path}.rollback.${randomUUID()}.tmp`;
-  try {
-    copyFileSync(snapshot, staged, fsConstants.COPYFILE_EXCL);
-    chmodSync(staged, 0o600);
-    const copy = new DatabaseSync(staged, { enableForeignKeyConstraints: true });
-    try {
-      copy.exec("PRAGMA journal_mode = DELETE");
-      resetSyncStateForRestore(copy);
-    } finally {
-      copy.close();
-    }
-    const setAsidePath = join(directory, `${stem}.newer-schema-${newerSchemaVersion}.${(options.now ?? Date.now)()}.sqlite`);
-    linkSync(path, setAsidePath);
-    rmSync(wal, { force: true });
-    rmSync(`${path}-shm`, { force: true });
-    renameSync(staged, path);
-    return { outcome: "restored", newerSchemaVersion, setAsidePath };
-  } finally {
-    rmSync(staged, { force: true });
-  }
-}
-
-function usableUpgradeSnapshot(path: string, notBefore: number): boolean {
-  try {
-    const info = lstatSync(path);
-    if (!info.isFile() || info.isSymbolicLink() || info.mtimeMs < notBefore) return false;
-    validateLibraryBackup(path);
-    const database = new DatabaseSync(path, { readOnly: true });
-    try {
-      return Number(database.prepare("PRAGMA user_version").get()?.user_version) === latestSchemaVersion;
-    } finally {
-      database.close();
-    }
-  } catch {
-    return false;
-  }
-}
-
-export function validateLibraryBackup(path: string): void {
-  const database = new DatabaseSync(path, { readOnly: true });
-  try {
-    database.exec("PRAGMA query_only = ON");
-    const integrity = database.prepare("PRAGMA quick_check(1)").get() as Record<string, unknown> | undefined;
-    if (!integrity || !Object.values(integrity).includes("ok")) throw new Error("Backup is damaged");
-    const metadata = database.prepare("SELECT * FROM pragma_user_version(), pragma_application_id()").get() as
-      | { user_version: number; application_id: number }
-      | undefined;
-    if (!metadata || metadata.user_version < 1 || metadata.user_version > latestSchemaVersion) {
-      throw new Error("Backup schema is not supported");
-    }
-    if (metadata.application_id !== 0 && metadata.application_id !== 1279671367) {
-      throw new Error("File is not a Leaflogue backup");
-    }
-    const required = database.prepare(
-      `SELECT count(*) AS count FROM sqlite_master
-       WHERE type = 'table' AND name IN ('books', 'highlights', 'notes', 'import_sources')`,
-    ).get() as { count: number } | undefined;
-    if (required?.count !== 4) throw new Error("Backup is missing required records");
-    // A restored file becomes the live library, so it may only contain the
-    // schema Leaflogue itself creates at that version. Extra or altered
-    // triggers, views, indexes, or tables would otherwise run against every
-    // later edit and import, and could push damage out through sync.
-    if (schemaFingerprint(database) !== referenceSchemaFingerprint(metadata.user_version)) {
-      throw new Error("Backup contains database objects Leaflogue did not create");
-    }
-  } finally {
-    database.close();
-  }
-}
-
-function schemaFingerprint(database: DatabaseSync): string {
-  const rows = database.prepare(
-    `SELECT type, name, tbl_name, sql FROM sqlite_master
-     WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name`,
-  ).all() as { type: string; name: string; tbl_name: string; sql: string | null }[];
-  return JSON.stringify(rows.map(({ type, name, tbl_name, sql }) => [type, name, tbl_name, sql]));
-}
-
-const referenceSchemas = new Map<number, string>();
-
-/** The schema a fresh library has after migrating to `version`. */
-function referenceSchemaFingerprint(version: number): string {
-  const cached = referenceSchemas.get(version);
-  if (cached) return cached;
-  const reference = new DatabaseSync(":memory:");
-  try {
-    applyMigrations(reference, migrations.filter((migration) => migration.version <= version));
-    const fingerprint = schemaFingerprint(reference);
-    referenceSchemas.set(version, fingerprint);
-    return fingerprint;
-  } finally {
-    reference.close();
-  }
-}
-
-function mapCollection(row: CollectionRow): Collection {
-  return {
-    id: row.id as CollectionId,
-    name: row.name,
-    ...(row.description ? { description: row.description } : {}),
-    bookCount: Number(row.book_count),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    revision: row.revision,
-  };
-}
-
-function mapTag(row: TagRow): Tag {
-  return {
-    id: row.id as TagId,
-    name: row.name,
-    ...(row.color ? { color: row.color } : {}),
-    bookCount: Number(row.book_count),
-    highlightCount: Number(row.highlight_count),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    revision: row.revision,
-  };
-}
-
-function mapThread(row: ThreadRow): Thread {
-  return {
-    id: row.id as ThreadId,
-    name: row.name,
-    ...(row.description ? { description: row.description } : {}),
-    passageCount: Number(row.passage_count),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    revision: row.revision,
-  };
-}
-
-function mapDailySelection(row: DailySelectionRow): DailySelection {
-  if (!isUuid(row.id)) throw new Error("Stored daily selection identifier is invalid");
-  const recent = JSON.parse(row.recent_highlight_ids_json) as unknown;
-  if (!Array.isArray(recent) || recent.length > 7 ||
-      !recent.every((id) => typeof id === "string" && isUuid(id))) {
-    throw new Error("Stored daily selection history is invalid");
-  }
-  return {
-    id: row.id as DailySelectionId,
-    localDay: row.local_day,
-    timezone: row.timezone,
-    ...(row.highlight_id ? { highlightId: row.highlight_id as HighlightId } : {}),
-    candidateDigest: row.candidate_digest,
-    recentHighlightIds: recent as HighlightId[],
-    selectedAt: row.selected_at,
-    updatedAt: row.updated_at,
-    revision: row.revision,
-  };
-}
-
-function mapReadingStatusEvent(row: ReadingStatusEventRow): ReadingStatusEvent {
-  return {
-    id: row.id as ReadingStatusEventId,
-    bookId: row.book_id as BookId,
-    status: row.status,
-    source: row.source,
-    changedAt: row.changed_at,
-    ...(row.completed_on ? { completedOn: row.completed_on } : {}),
-    bookRevision: row.book_revision,
-  };
-}
-
-function mapBook(row: BookRow): Book {
-  const authors = parseAuthors(row.authors_json, row.id);
-  return {
-    id: row.id as BookId,
-    title: row.title,
-    authors,
-    ...(row.description ? { description: row.description } : {}),
-    ...(row.publisher ? { publisher: row.publisher } : {}),
-    ...(row.series ? { series: row.series } : {}),
-    ...(row.series_number ? { seriesNumber: row.series_number } : {}),
-    ...(row.language ? { language: row.language } : {}),
-    ...(row.isbn13 ? { isbn13: row.isbn13 } : {}),
-    ...(row.cover_url ? { coverUrl: row.cover_url } : {}),
-    status: row.status,
-    ...(row.completed_on ? { completedOn: row.completed_on } : {}),
-    archived: row.archived === 1,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    revision: row.revision,
-    highlightCount: row.highlight_count,
-  };
-}
-
-function parseAuthors(json: string, bookId: string): string[] {
-  const authors = JSON.parse(json) as unknown;
-  if (!Array.isArray(authors) || !authors.every((author) => typeof author === "string")) {
-    throw new Error(`Book ${bookId} has invalid authors`);
-  }
-  return authors;
-}
-
-interface OutboxRow {
-  sequence: number;
-  device_id: string;
-  entity_type: SyncOutboxEntry["entityType"];
-  entity_id: string;
-  revision: number;
-  operation: SyncOutboxEntry["operation"];
-  created_at: number;
-}
-
-type SyncedEntityType = SyncedChange["entityType"];
-const SYNCED_ENTITY_RANK: Readonly<Record<SyncedEntityType, number>> = {
-  collection: 0, tag: 1, thread: 2, book: 3, highlight: 4, note: 5, "daily-selection": 6,
-};
-const SYNCED_ENTITY_TABLE: Readonly<Record<SyncedEntityType, string>> = {
-  book: "books", highlight: "highlights", note: "notes", collection: "collections", tag: "tags", thread: "threads",
-  "daily-selection": "daily_selections",
-};
-
-function mapOutboxEntry(row: OutboxRow): SyncOutboxEntry {
-  return {
-    sequence: row.sequence,
-    deviceId: row.device_id,
-    entityType: row.entity_type,
-    entityId: row.entity_id,
-    revision: row.revision,
-    operation: row.operation,
-    createdAt: row.created_at,
-  };
-}
-
-function mapNote(row: NoteRow): Note {
-  return {
-    id: row.id as NoteId,
-    bookId: row.book_id as BookId,
-    ...(row.highlight_id ? { highlightId: row.highlight_id as HighlightId } : {}),
-    markdown: row.markdown,
-    origin: row.origin,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    revision: row.revision,
-  };
-}
-
-const bookSelect = `SELECT books.*,
-  (SELECT count(*) FROM highlights
-   WHERE highlights.book_id = books.id AND highlights.deleted = 0 AND highlights.archived = 0)
-  AS highlight_count
-  FROM books`;
-
-function fingerprint(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
-
 function utf8Bytes(...values: readonly string[]): number {
   return values.reduce((total, value) => total + Buffer.byteLength(value, "utf8"), 0);
 }
@@ -4089,331 +2969,6 @@ function parseStoredAnnotation(json: string): ImportAnnotation {
   };
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
-function isCanonicalUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
-}
-
-function validateCursorAdvance(expected: SyncCursor, next: SyncCursor): void {
-  for (const cursor of [expected, next]) {
-    if (!Number.isSafeInteger(cursor.generation) || cursor.generation < 1 ||
-        !Number.isSafeInteger(cursor.afterSequence) || cursor.afterSequence < 0) {
-      throw new Error("Incoming sync cursor is invalid");
-    }
-  }
-  if (next.generation !== expected.generation || next.afterSequence <= expected.afterSequence) {
-    throw new Error("Incoming sync cursor did not advance");
-  }
-}
-
-function validateIncomingChange(value: unknown): asserts value is SyncedChange {
-  if (!isRecord(value) || typeof value.entityType !== "string" ||
-      !["book", "highlight", "note", "collection", "tag", "thread", "daily-selection"].includes(value.entityType) ||
-      typeof value.operation !== "string" || !["upsert", "tombstone"].includes(value.operation) ||
-      typeof value.deviceId !== "string" || !isCanonicalUuid(value.deviceId) ||
-      !isPositiveSafeInteger(value.deviceRevision)) {
-    throw new Error("Incoming synced change is invalid");
-  }
-  const change = value as unknown as SyncedChange;
-  if (change.operation === "tombstone") {
-    if (typeof change.entityId !== "string" || !isUuid(change.entityId) ||
-        ((change.entityType === "highlight" || change.entityType === "note") &&
-          (typeof change.bookId !== "string" || !isUuid(change.bookId)))) {
-      throw new Error("Incoming synced change is invalid");
-    }
-    return;
-  }
-  if (change.entityType === "daily-selection") {
-    const pick = change.dailySelection as unknown as Record<string, unknown>;
-    if (!isRecord(pick) || typeof pick.id !== "string" || !isUuid(pick.id) || !isPositiveSafeInteger(pick.revision) ||
-        typeof pick.localDay !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(pick.localDay) ||
-        typeof pick.timezone !== "string" || pick.timezone.trim().length < 1 || pick.timezone.length > 100 ||
-        (pick.highlightId !== undefined && (typeof pick.highlightId !== "string" || !isUuid(pick.highlightId))) ||
-        typeof pick.candidateDigest !== "string" || !/^[0-9a-f]{64}$/u.test(pick.candidateDigest) ||
-        !Array.isArray(pick.recentHighlightIds) || pick.recentHighlightIds.length > 7 ||
-        !pick.recentHighlightIds.every((id) => typeof id === "string" && isUuid(id)) ||
-        !isEpoch(pick.selectedAt) || !isEpoch(pick.updatedAt) || !isEpoch(pick.createdAt)) {
-      throw new Error("Incoming synced change is invalid");
-    }
-    return;
-  }
-  const entity = change.entityType === "book" ? change.book :
-    change.entityType === "highlight" ? change.highlight :
-      change.entityType === "note" ? change.note :
-        change.entityType === "collection" ? change.collection :
-          change.entityType === "tag" ? change.tag : change.thread;
-  if (!isRecord(entity) || typeof entity.id !== "string" || !isUuid(entity.id) ||
-      !isPositiveSafeInteger(entity.revision) || !isEpoch(entity.createdAt) || !isEpoch(entity.updatedAt)) {
-    throw new Error("Incoming synced change is invalid");
-  }
-  if (change.entityType === "book") {
-    if (typeof change.book.title !== "string" ||
-        !Array.isArray(change.book.authors) || !change.book.authors.every((author) => typeof author === "string") ||
-        typeof change.book.status !== "string" ||
-        !["unread", "reading", "finished", "paused"].includes(change.book.status) ||
-        typeof change.book.archived !== "boolean" || !Number.isSafeInteger(change.book.highlightCount) ||
-        change.book.highlightCount < 0 ||
-        !validSyncIds(change.collectionIds) || !validSyncIds(change.tagIds) ||
-        !validStatusEvents(change.statusEvents, change.book.id) ||
-        !["description", "publisher", "series", "seriesNumber", "language", "isbn13", "coverUrl", "completedOn"]
-          .every((field) => optionalStringField(change.book as unknown as Record<string, unknown>, field))) {
-      throw new Error("Incoming synced change is invalid");
-    }
-    return;
-  }
-  if (change.entityType === "collection") {
-    if (typeof change.collection.name !== "string" ||
-        !optionalStringField(change.collection as unknown as Record<string, unknown>, "description")) {
-      throw new Error("Incoming synced change is invalid");
-    }
-    return;
-  }
-  if (change.entityType === "tag") {
-    if (typeof change.tag.name !== "string" ||
-        !optionalStringField(change.tag as unknown as Record<string, unknown>, "color")) {
-      throw new Error("Incoming synced change is invalid");
-    }
-    return;
-  }
-  if (change.entityType === "thread") {
-    if (typeof change.thread.name !== "string" ||
-        !optionalStringField(change.thread as unknown as Record<string, unknown>, "description")) {
-      throw new Error("Incoming synced change is invalid");
-    }
-    return;
-  }
-  const annotation = entity as unknown as Record<string, unknown>;
-  if (typeof annotation.bookId !== "string" || !isUuid(annotation.bookId)) {
-    throw new Error("Incoming synced change is invalid");
-  }
-  if (change.entityType === "highlight") {
-    if (typeof change.highlight.text !== "string" ||
-        !optionalStringField(annotation, "sourceLocation") || !optionalEpochField(annotation, "sourceCreatedAt") ||
-        !validSyncIds(change.tagIds) || (change.threadIds !== undefined &&
-          (!validSyncIds(change.threadIds) || change.threadIds.length > MAX_THREADS_PER_HIGHLIGHT))) {
-      throw new Error("Incoming synced change is invalid");
-    }
-    return;
-  }
-  if (typeof change.note.markdown !== "string" || typeof change.note.origin !== "string" ||
-      !["reader", "import", "ai"].includes(change.note.origin) ||
-      !optionalUuidField(annotation, "highlightId")) {
-    throw new Error("Incoming synced change is invalid");
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isPositiveSafeInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
-
-function isEpoch(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function optionalStringField(value: Record<string, unknown>, key: string): boolean {
-  return value[key] === undefined || typeof value[key] === "string";
-}
-
-function optionalEpochField(value: Record<string, unknown>, key: string): boolean {
-  return value[key] === undefined || isEpoch(value[key]);
-}
-
-function optionalUuidField(value: Record<string, unknown>, key: string): boolean {
-  return value[key] === undefined || (typeof value[key] === "string" && isUuid(value[key]));
-}
-
-function validStatusEvents(value: readonly ReadingStatusEvent[] | undefined, bookId: string): boolean {
-  if (value === undefined) return true;
-  return Array.isArray(value) && value.length <= MAX_SYNCED_STATUS_EVENTS_PER_BOOK &&
-    new Set(value.map((event) => isRecord(event) ? event.id : undefined)).size === value.length &&
-    value.every((event) => isRecord(event) && typeof event.id === "string" && isUuid(event.id) && event.bookId === bookId &&
-      (["unread", "reading", "finished", "paused"] as unknown[]).includes(event.status) &&
-      (["reader", "merge", "kindle", "kobo", "portable"] as unknown[]).includes(event.source) && isEpoch(event.changedAt) &&
-      isPositiveSafeInteger(event.bookRevision) &&
-      (event.completedOn === undefined || (typeof event.completedOn === "string" && validateCompletionDate(event.completedOn) === event.completedOn)));
-}
-
-function requireStatusHistoryCapacity(database: DatabaseSync, bookIds: readonly string[], adding: number): void {
-  const count = Number((database.prepare(
-    `SELECT count(*) AS count FROM reading_status_events WHERE book_id IN (${bookIds.map(() => "?").join(", ")})`,
-  ).get(...bookIds) as { count: number }).count);
-  if (count + adding > MAX_STATUS_EVENTS_PER_BOOK) {
-    throw new Error(`A book can keep at most ${MAX_STATUS_EVENTS_PER_BOOK} reading-status changes`);
-  }
-}
-
-function validSyncIds(value: readonly string[]): boolean {
-  return Array.isArray(value) && value.length <= MAX_SYNC_ORGANIZATION_MEMBERSHIPS &&
-    new Set(value).size === value.length && value.every(isUuid);
-}
-
-function syncedEntityId(change: SyncedChange): string {
-  if (change.operation === "tombstone") return change.entityId;
-  if (change.entityType === "book") return change.book.id;
-  if (change.entityType === "highlight") return change.highlight.id;
-  if (change.entityType === "note") return change.note.id;
-  if (change.entityType === "collection") return change.collection.id;
-  if (change.entityType === "tag") return change.tag.id;
-  if (change.entityType === "thread") return change.thread.id;
-  return change.dailySelection.id;
-}
-
-function syncedBody(change: SyncedChange): string | undefined {
-  if (change.operation === "tombstone" || (change.entityType !== "highlight" && change.entityType !== "note")) return undefined;
-  return change.entityType === "highlight"
-    ? requiredText(change.highlight.text, "Highlight", 100_000)
-    : requiredNote(change.note.markdown);
-}
-
-function incomingWriterWins(
-  change: SyncedChange,
-  writer: { readonly device_id: string; readonly device_revision: number; readonly operation: "upsert" | "tombstone" },
-): boolean {
-  if (change.operation !== writer.operation) return change.operation === "tombstone";
-  return change.deviceRevision > writer.device_revision ||
-    (change.deviceRevision === writer.device_revision && change.deviceId > writer.device_id);
-}
-
-function causallySuperseded(
-  losingDeviceId: string | undefined,
-  losingDeviceRevision: number | undefined,
-  winningDeviceId: string | undefined,
-  winningDeviceRevision: number | undefined,
-): boolean {
-  return losingDeviceId !== undefined && winningDeviceId === losingDeviceId &&
-    losingDeviceRevision !== undefined && winningDeviceRevision !== undefined &&
-    losingDeviceRevision <= winningDeviceRevision;
-}
-
-function validIncomingEpoch(value: number | undefined, optional = false): number {
-  if (value === undefined) {
-    if (optional) return 0;
-    throw new Error("Incoming synced timestamp is invalid");
-  }
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error("Incoming synced timestamp is invalid");
-  return value;
-}
-
-function requireIncomingParent(database: DatabaseSync, bookId: string): void {
-  const book = database.prepare("SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL").get(bookId);
-  if (!book) throw new Error("Incoming synced parent no longer exists");
-}
-
-function activeOrTombstonedContainerIds(
-  database: DatabaseSync,
-  entityType: "collection" | "tag" | "thread",
-  ids: readonly string[],
-): string[] {
-  if (!validSyncIds(ids)) throw new Error("Synced organization membership is invalid");
-  const active = database.prepare(
-    `SELECT 1 FROM ${SYNCED_ENTITY_TABLE[entityType]} WHERE id = ? AND deleted_at IS NULL`,
-  );
-  const tombstone = database.prepare(
-    "SELECT 1 FROM sync_tombstones WHERE entity_type = ? AND entity_id = ?",
-  );
-  return ids.filter((id) => {
-    if (active.get(id)) return true;
-    if (tombstone.get(entityType, id)) return false;
-    throw new Error("Synced organization container no longer exists");
-  });
-}
-
-/** See LocalLibrary.resetSyncStateAfterRestore; also used on a staged copy before it goes live. */
-function resetSyncStateForRestore(database: DatabaseSync): void {
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    const result = database.prepare(
-      `UPDATE sync_state
-       SET remote_generation = NULL, remote_sequence = 0, remote_checkpoint = NULL, snapshot_required = 1,
-           updated_at = ?
-       WHERE singleton = 1`,
-    ).run(Date.now());
-    if (Number(result.changes) !== 1) throw new Error("Local synchronization state is unavailable");
-    database.prepare("DELETE FROM sync_outbox").run();
-    // Writer claims and absent-row tombstones belong to the old remote sync
-    // domain and must not suppress a replacement provider's snapshot. Keep
-    // conflicts: their bodies are reader data and remain reviewable even
-    // after rebinding.
-    database.prepare("DELETE FROM sync_incoming_writers").run();
-    database.prepare("DELETE FROM sync_tombstones").run();
-    database.exec("COMMIT");
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-}
-
-function ensureLocalSyncState(database: DatabaseSync, deviceId: string): void {
-  const existing = database.prepare("SELECT device_id FROM sync_state WHERE singleton = 1").get() as
-    | { device_id: string }
-    | undefined;
-  if (existing?.device_id === deviceId) return;
-  const now = Date.now();
-  database.exec("BEGIN IMMEDIATE");
-  try {
-    database.prepare(
-      "INSERT OR IGNORE INTO sync_devices (id, created_at, updated_at) VALUES (?, ?, ?)",
-    ).run(deviceId, now, now);
-    if (existing) {
-      database.prepare(
-        `UPDATE sync_state
-         SET device_id = ?, remote_generation = NULL, remote_sequence = 0, remote_checkpoint = NULL,
-             snapshot_required = 1, updated_at = ?
-         WHERE singleton = 1`,
-      ).run(deviceId, now);
-      database.prepare("DELETE FROM sync_outbox").run();
-      database.prepare("DELETE FROM sync_incoming_writers").run();
-      database.prepare("DELETE FROM sync_tombstones").run();
-    } else {
-      database.prepare(
-        "INSERT INTO sync_state (singleton, device_id, updated_at) VALUES (1, ?, ?)",
-      ).run(deviceId, now);
-    }
-    database.exec("COMMIT");
-  } catch (error) {
-    database.exec("ROLLBACK");
-    throw error;
-  }
-}
-
-function deviceIdentityForLibrary(path: string): string {
-  if (path === ":memory:") return randomUUID();
-  const identityPath = `${path}.device-id`;
-  if (existsSync(identityPath)) {
-    const info = lstatSync(identityPath);
-    if (!info.isFile() || info.isSymbolicLink()) throw new Error("Leaflogue device identity must be a regular file");
-    if (typeof process.getuid === "function" && info.uid !== process.getuid()) {
-      throw new Error("Leaflogue device identity must be owned by the current user");
-    }
-    chmodSync(identityPath, 0o600);
-    const value = readFileSync(identityPath, "utf8").trim();
-    if (!isUuid(value)) throw new Error("Leaflogue device identity is invalid");
-    return value;
-  }
-  const deviceId = randomUUID();
-  try {
-    writeFileSync(identityPath, `${deviceId}\n`, { encoding: "utf8", mode: 0o600, flag: "wx", flush: true });
-  } catch (error) {
-    if (!existsSync(identityPath)) throw error;
-    return deviceIdentityForLibrary(path);
-  }
-  return deviceId;
-}
-
-function requiredText(value: string, label: string, maximum: number): string {
-  const normalized = value.trim();
-  if (!normalized) throw new Error(`${label} text is required`);
-  if (normalized.length > maximum) throw new Error(`${label} text is too long`);
-  return normalized;
-}
-
 /**
  * What an import stores for a source note. Whitespace-only notes carry nothing,
  * so they read as absent rather than failing the whole import, and comparing a
@@ -4425,37 +2980,7 @@ function importedNoteBody(value: string | undefined): string | undefined {
   return body ? body : undefined;
 }
 
-function requiredNote(value: string): string {
-  const markdown = requiredText(value, "Note", 100_000);
-  if (new TextEncoder().encode(markdown).byteLength > MAX_NOTE_BYTES) throw new Error("Note text is too long");
-  return markdown;
-}
-
-function optionalText(value: string | undefined, maximum: number): string | undefined {
-  if (value === undefined) return undefined;
-  const normalized = value.trim();
-  if (normalized.length > maximum) throw new Error("Location is too long");
-  return normalized || undefined;
-}
-
-function organizationName(value: string, label: string, maximum: number): string {
-  const name = value.trim().replace(/\s+/gu, " ");
-  if (!name) throw new Error(`${label} name is required`);
-  if (name.length > maximum || normalizeOrganizationName(name).length > maximum) {
-    throw new Error(`${label} name is too long`);
-  }
-  return name;
-}
-
-function organizationOptionalText(value: string | undefined, label: string, maximum: number): string | undefined {
-  if (value === undefined) return undefined;
-  const text = value.trim();
-  if (text.length > maximum) throw new Error(`${label} is too long`);
-  return text || undefined;
-}
-
-function requireRevision(revision: number, label: string): void {
-  if (!Number.isSafeInteger(revision) || revision < 1) throw new Error(`${label} revision is invalid`);
-}
-
 export { applyMigrations, latestSchemaVersion, migrations } from "./migrations";
+
+export { recoverLibraryAfterRollback, validateLibraryBackup, type LibraryRollbackRecovery } from "./recovery";
+export type { ApplyIncomingSyncChange, LocalSyncState, SyncCapabilities } from "./sync-state";

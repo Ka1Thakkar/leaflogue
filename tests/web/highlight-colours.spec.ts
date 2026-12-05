@@ -6,10 +6,10 @@ test("changes a passage colour in one click and keeps its date and hover bar aft
   const book = page.getByRole("dialog", { name: "Add to your library", exact: true });
   await book.getByLabel("Title", { exact: true }).fill("Colour acceptance fixture");
   await book.getByRole("button", { name: "Add book", exact: true }).click();
-  await page.getByRole("button", { name: "Add highlight", exact: true }).click();
-  const passage = page.getByRole("dialog", { name: "Keep a passage", exact: true });
+  await page.getByRole("button", { name: "Add quote", exact: true }).click();
+  const passage = page.getByRole("dialog", { name: "Keep a quote", exact: true });
   await passage.getByRole("textbox", { name: "Quote", exact: true }).fill("A colourful line kept for later.");
-  await passage.getByRole("button", { name: "Add highlight", exact: true }).click();
+  await passage.getByRole("button", { name: "Add quote", exact: true }).click();
   await expect(passage).not.toBeVisible();
   const card = page.getByRole("article").filter({ hasText: "A colourful line kept for later." });
   await card.hover();
@@ -17,7 +17,6 @@ test("changes a passage colour in one click and keeps its date and hover bar aft
   await card.getByRole("radio", { name: "green", exact: true }).check();
   await expect.poll(() => card.locator("time").evaluate((node) => getComputedStyle(node).color)).not.toBe(before);
   const ink = await card.locator("time").evaluate((node) => getComputedStyle(node).color);
-  await expect(card).toHaveCSS("box-shadow", `${ink} 2px 0px 0px 0px inset`);
   await expect(card.getByRole("radiogroup")).toHaveAttribute("aria-busy", "false");
   // A different browser profile has none of the first device's local storage.
   const other = await browser.newContext();

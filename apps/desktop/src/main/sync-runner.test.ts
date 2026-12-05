@@ -259,6 +259,17 @@ describe("main-process sync runner", () => {
     expect(describeSyncProblem("connect", { code: "LEAFLOGUE_CONVEX_VERSION_UNSUPPORTED", message: "secret" }))
       .toEqual({ phase: "connect", kind: "schema",
         message: "Your backend needs an update. Open Settings for the installed versions and upgrade instructions. Queued edits remain on this device." });
+    // The handshake names this desktop's Convex schema 19 / contract 26 against what the deployment reports.
+    expect(describeSyncProblem("connect", { code: "LEAFLOGUE_CONVEX_VERSION_UNSUPPORTED", backendUpdate: {
+      installedContract: 25, installedSchema: 18, requiredContract: 26, requiredSchema: 19, updateDesktop: false } }))
+      .toMatchObject({ kind: "schema", backendUpdate: { installedContract: 25, installedSchema: 18, requiredContract: 26, requiredSchema: 19, updateDesktop: false },
+        message: expect.stringContaining("Your backend needs an update") });
+    expect(describeSyncProblem("connect", { code: "LEAFLOGUE_CONVEX_VERSION_UNSUPPORTED", backendUpdate: {
+      installedContract: 27, installedSchema: 19, requiredContract: 26, requiredSchema: 19 } }))
+      .toMatchObject({ backendUpdate: { updateDesktop: true }, message: expect.stringContaining("Your desktop app needs an update") });
+    // A report built for another desktop's versions is not trusted.
+    expect(describeSyncProblem("connect", { code: "LEAFLOGUE_CONVEX_VERSION_UNSUPPORTED", backendUpdate: {
+      installedContract: 24, installedSchema: 17, requiredContract: 24, requiredSchema: 17 } })).not.toHaveProperty("backendUpdate");
     expect(describeSyncProblem("push", new Error("Synced note's book or highlight no longer exists")))
       .toEqual({ phase: "push", kind: "stopped", message: "Synchronization stopped before finishing. Unsent changes remain queued." });
   });

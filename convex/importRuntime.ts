@@ -1,3 +1,4 @@
+import { isBookMedium } from "./workMetadata";
 import { IMPORT_PROVIDERS } from "@leaflogue/contracts";
 import type { DataModelFromSchemaDefinition, DocumentByName, GenericDatabaseReader, GenericMutationCtx, MutationBuilder, QueryBuilder } from "convex/server";
 import { makeFunctionReference, mutationGeneric, queryGeneric } from "convex/server";
@@ -42,7 +43,7 @@ const importBookValidator = v.object({
   series: v.optional(v.string()),
   seriesNumber: v.optional(v.string()),
   language: v.optional(v.string()),
-  status: v.optional(v.union(v.literal("unread"), v.literal("reading"), v.literal("finished"))),
+  status: v.optional(v.union(v.literal("unread"), v.literal("reading"), v.literal("finished"), v.literal("paused"))),
 });
 const importAnnotationValidator = v.object({
   providerRecordId: v.string(),
@@ -134,7 +135,7 @@ export const importBooks = mutation({
         .eq("libraryId", args.libraryId).eq("sourceId", source.id).eq("providerRecordId", incoming.providerRecordId)).unique();
       if (linked) {
         const book = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", linked.bookId)).unique();
-        if (book && book.deletedAt === undefined) {
+        if (book && isBookMedium(book.medium) && book.deletedAt === undefined) {
           await ctx.db.patch(linked._id, { fingerprint: recordFingerprint, updatedAt: now });
           receipt.booksReused += 1;
           continue;

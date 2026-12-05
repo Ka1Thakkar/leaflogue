@@ -3,8 +3,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppearanceSettingsInput, Book, BookId, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata } from "@leaflogue/contracts";
+import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookContents, BookId, Highlight, WorkContents, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work, WorkId, WorkSource } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
+import { mediaStatistics } from "@leaflogue/domain";
 import { App } from "./App";
 
 let root: Root | undefined;
@@ -29,11 +30,62 @@ function bridge(): LeaflogueBridge {
   return window.leaflogue;
 }
 
+/** A library's statistics for every medium, counted by the app's own code. */
+function counted(books: readonly BookContents[], works: readonly WorkContents[] = []): ReturnType<typeof mediaStatistics> {
+  const now = new Date();
+  return mediaStatistics({
+    format: "leaflogue-library", formatVersion: 5, exportedAt: now.toISOString(), books, works,
+    workLinks: [], noteMemberships: [], dailyMedia: { media: ["book"] }, collections: [], tags: [], organizations: [], readingStatusEvents: [],
+    threads: [], threadHighlightMemberships: [], dailySelections: [],
+  }, now);
+}
+
+/** A quote kept on the first of this month, with or without a reflection. */
+function keptQuote(id: string, workId: BookId, reflected: boolean): Highlight {
+  const now = new Date();
+  const at = new Date(now.getFullYear(), now.getMonth(), 1, 12).getTime();
+  return {
+    id: id as HighlightId, bookId: workId, text: "The Beauty of the House is immeasurable.", createdAt: at, updatedAt: at, revision: 1,
+    notes: reflected ? [{ id: `${id.slice(0, -1)}9` as NoteId, bookId: workId, markdown: "Mine", origin: "reader" as const, createdAt: at, updatedAt: at, revision: 1 }] : [],
+  };
+}
+
+/** Piranesi with two quotes this month, one with a reflection. */
+function piranesiMedia(): ReturnType<typeof mediaStatistics> {
+  const book: Book = { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 0, updatedAt: 0, revision: 1, highlightCount: 2 };
+  return counted([{ book, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc11", firstBookId, true), keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc12", firstBookId, false)], standaloneNotes: [] }]);
+}
+
 function override(patch: { readonly [K in keyof LeaflogueBridge]?: Partial<LeaflogueBridge[K]> }): void {
   const current = bridge() as unknown as Record<string, Record<string, unknown>>;
   const next: Record<string, unknown> = { ...current };
   for (const [key, value] of Object.entries(patch)) next[key] = { ...current[key], ...value };
   Object.defineProperty(window, "leaflogue", { configurable: true, value: next });
+}
+
+/**
+ * A book's quotes as its page reads them with its contents: the ones the
+ * test's listHighlights returns, as the real library keeps both in step.
+ */
+async function listed(bookId: BookId): Promise<Highlight[]> {
+  // Read through the mock's implementation, so the list's own call counts stay the page's.
+  type List = (query: HighlightQuery) => Promise<{ readonly entries: readonly HighlightListEntry[] }>;
+  const list: unknown = Reflect.get(bridge().library, "listHighlights");
+  const read = (vi.isMockFunction(list) ? list.getMockImplementation() as List | undefined : undefined)
+    ?? ((query: HighlightQuery) => bridge().library.listHighlights(query));
+  const page = await read({ bookId } as HighlightQuery);
+  return [...page.entries];
+}
+
+/** A book's own page, where a quote's actions live; its list comes from the test's listHighlights. */
+async function renderBookPage(): Promise<void> {
+  {
+    override({ library: { getBookContents: vi.fn().mockImplementation(async () => ({
+      book: { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 },
+      highlights: await listed(firstBookId), standaloneNotes: [],
+    })) } });
+  }
+  await render(`#/library/${firstBookId}`);
 }
 
 async function render(hash = "#/library"): Promise<void> {
@@ -62,6 +114,41 @@ async function click(element: Element | null | undefined): Promise<void> {
     await tick();
     await tick();
   });
+}
+
+/** Type into a controlled input the way React notices. */
+async function type(input: HTMLInputElement | null | undefined, value: string): Promise<void> {
+  if (!input) throw new Error("Input is missing");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+  });
+}
+
+async function typeArea(label: string, value: string): Promise<void> {
+  const input = document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+  });
+}
+
+/** AI settings that remember what the sidebar saves, as the main process does. */
+function statefulAi(initial: AiConfigurationSummary) {
+  let config = initial;
+  return {
+    describe: vi.fn(async () => config),
+    save: vi.fn(async ({ enabled, selectedConnection }: { enabled: boolean; selectedConnection: string }) => (config = { ...config, enabled, selectedConnection })),
+    saveConnection: vi.fn(async ({ id, model }: { id?: string; model: string }) => {
+      config = { ...config, connections: config.connections.map((connection) => connection.id === id ? { ...connection, selectedModel: model } : connection) };
+      return { connectionId: id!, summary: config };
+    }),
+  };
+}
+
+async function selectSidebar(tool: "reader" | "assistant" | "dictionary"): Promise<void> {
+  await click(document.querySelector<HTMLElement>(`#context-${tool}-tab`));
 }
 
 async function choose(select: HTMLElement | null | undefined, value: string): Promise<void> {
@@ -153,7 +240,7 @@ beforeEach(() => {
   } satisfies Storage });
   describeRemote = vi.fn().mockResolvedValue({ configured: false });
   checkRemote = vi.fn().mockResolvedValue({ configured: false, reachable: false, initialized: false });
-  createExport = vi.fn().mockResolvedValue({ fileName: "Leaflogue-library.json", booksExported: 2, highlightsExported: 3, notesExported: 4 });
+  createExport = vi.fn().mockResolvedValue({ fileName: "Leaflogue-library.json", booksExported: 2, worksExported: 5, highlightsExported: 3, notesExported: 4 });
   describeAppearance = vi.fn().mockResolvedValue(appearanceConfiguration());
   saveAppearance = vi.fn().mockImplementation(async (input: AppearanceSettingsInput) => appearanceConfiguration(input));
   appearanceListeners = [];
@@ -199,6 +286,23 @@ beforeEach(() => {
       listHighlights: vi.fn().mockResolvedValue({ entries: [], hasMore: false }),
       listReadingStatusHistory: vi.fn().mockResolvedValue({ events: [], hasMore: false }),
     },
+    // Book-only tests keep mocking listBooks; the works view of the same shelf follows it.
+    works: {
+      list: vi.fn().mockImplementation(async (query?: { includeArchived?: boolean }) => {
+        const shelf = await window.leaflogue.library.listBooks(query?.includeArchived ? { includeArchived: true } : undefined);
+        return { items: shelf.map((book) => ({ ...book, medium: "book", details: {} })), hasMore: false };
+      }),
+      // Contained works follow the test's own links and works, as the library joins them.
+      listContained: vi.fn().mockImplementation(async (id: WorkId) => {
+        const { works } = window.leaflogue;
+        const { items } = await works.listLinks(id);
+        const entries = await Promise.all(items.filter((link) => link.kind === "contains" && link.fromWorkId === id).map(async (link) => {
+          const work = await works.get(link.toWorkId);
+          return work ? [{ link, work }] : [];
+        }));
+        return entries.flat();
+      }),
+    },
     covers: { resolve: vi.fn().mockResolvedValue(undefined), cancel: vi.fn().mockResolvedValue(undefined) },
     organization: {
       listCollections: vi.fn().mockResolvedValue([]),
@@ -233,8 +337,12 @@ beforeEach(() => {
       initialize: vi.fn().mockResolvedValue({ configured: false, reachable: false, initialized: false }),
     },
     ai: {
-      describe: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
+      describe: vi.fn().mockResolvedValue({ enabled: false, connections: [], providers: [] }),
+      saveConnection: vi.fn(),
+      removeConnection: vi.fn(),
+      localClaude: vi.fn().mockResolvedValue({ state: "missing" }),
       acceptTerms: vi.fn(),
+      chat: vi.fn(),
       describeExplainTask: vi.fn(),
       explainPassage: vi.fn(),
       cancel: vi.fn(),
@@ -258,6 +366,7 @@ beforeEach(() => {
         onThisDay: [],
         recent: [],
         inProgress: [{ bookId: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", highlights: 2 }],
+        media: piranesiMedia(),
       }),
     },
     dashboards: {
@@ -306,24 +415,30 @@ describe("application shell", () => {
   it("expands, resizes, and remembers the sidebar", async () => {
     await render();
     const navigation = () => document.querySelector<HTMLElement>("[aria-label='Main navigation']")!;
-    expect(navigation().hasAttribute("data-expanded")).toBe(false);
-    await click(button("Expand sidebar"));
+    // Shown by default; hiding it moves the toggle into the page header.
     expect(navigation().hasAttribute("data-expanded")).toBe(true);
-    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("208px");
+    await click(button("Hide sidebar"));
+    expect(navigation().hasAttribute("data-expanded")).toBe(false);
+    expect(document.querySelector(".ui-header [aria-label='Show sidebar']")).not.toBeNull();
+    await click(button("Show sidebar"));
+    expect(navigation().hasAttribute("data-expanded")).toBe(true);
+    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("240px");
     const edge = navigation().querySelector<HTMLElement>("[role='separator']")!;
     await act(async () => { edge.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); await tick(); });
-    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("224px");
-    expect(JSON.parse(localStorage.getItem("leaflogue.sidebar")!)).toEqual({ expanded: true, width: 224 });
-    // ⌘B folds it back from anywhere.
-    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", metaKey: true })); await tick(); });
+    expect(navigation().style.getPropertyValue("--ui-rail-expanded")).toBe("256px");
+    expect(JSON.parse(localStorage.getItem("leaflogue.sidebar")!)).toEqual({ expanded: true, width: 256 });
+    // Ctrl+B (⌘B on a Mac) folds it back from anywhere.
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", ctrlKey: true })); await tick(); });
     expect(navigation().hasAttribute("data-expanded")).toBe(false);
   });
 
   it("offers the reference destinations, marks the current one, and has no separate daily page", async () => {
     await render();
     const navigation = document.querySelector("[aria-label='Main navigation']");
-    const links = Array.from(navigation?.querySelectorAll("a") ?? []);
-    expect(links.map((link) => link.textContent)).toEqual(["Library", "Highlights", "Threads", "Statistics", "Import", "Settings"]);
+    const links = Array.from(navigation?.querySelectorAll("a.ui-rail-item") ?? []);
+    expect(links.map((link) => link.querySelector("span")?.textContent)).toEqual(["Library", "Writing", "Threads", "Statistics", "Import", "Settings"]);
+    // Each destination with a shortcut carries its keys, shown while the modifier is held.
+    expect(links.map((link) => link.querySelector(".ui-key-hint")?.textContent ?? null)).toEqual(["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", null, "Ctrl+,"]);
     expect(links[0]?.getAttribute("aria-current")).toBe("page");
     expect(links.at(-1)?.getAttribute("href")).toBe("#/settings");
     expect(document.body.textContent).not.toContain("Daily highlight");
@@ -331,8 +446,47 @@ describe("application shell", () => {
     await visit("#/highlights");
     expect(links[1]?.getAttribute("aria-current")).toBe("page");
     expect(links[0]?.hasAttribute("aria-current")).toBe(false);
-    expect(document.querySelector("h1")?.textContent).toBe("Your highlights");
-    expect(document.title).toBe("Highlights | Leaflogue");
+    expect(document.querySelector("h1")?.textContent).toBe("Writing");
+    expect(document.title).toBe("Writing | Leaflogue");
+  });
+
+  it("sets reflections on whole works among the quotes on Writing, by date", async () => {
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const reflection = { id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d" as NoteId, bookId: filmId, bookTitle: "Arrival", authors: [], medium: "film" as const,
+      markdown: "Second watch, knowing the ending.", origin: "reader" as const, createdAt: 2_000, updatedAt: 2_000, revision: 1 };
+    const listReflections = vi.fn().mockResolvedValue({ entries: [reflection], hasMore: false });
+    override({ library: {
+      listHighlights: vi.fn().mockResolvedValue({ entries: [entry({ createdAt: 3_000 }), entry({ id: "98da45c8-a8ea-42fc-aaae-8d75ec12dc17" as HighlightId, text: "An older line.", createdAt: 1_000 })], hasMore: false }),
+      listReflections,
+    } });
+    await render("#/highlights");
+    expect(listReflections).toHaveBeenCalledWith(expect.objectContaining({ medium: "any" }));
+    const cards = Array.from(document.querySelectorAll("[data-passages] > article")).map((card) => card.getAttribute("aria-label"));
+    expect(cards).toEqual(["Highlight from Piranesi", "Reflection on Arrival", "Highlight from Piranesi"]);
+    expect(document.body.textContent).toContain("Second watch, knowing the ending.");
+    // A search looks through quotes; reflections step aside.
+    await type(document.querySelector<HTMLInputElement>('input[placeholder="Find a word you kept…"]'), "house");
+    await act(async () => { await tick(); await tick(); });
+    expect(document.querySelector("article[aria-label='Reflection on Arrival']")).toBeNull();
+  });
+
+  it("gathers every quote on Writing, newest first, with a tab for each medium", async () => {
+    const film = { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId, medium: "film" as const, title: "Arrival", authors: ["Denis Villeneuve"], status: "watched", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 3 };
+    const listHighlights = vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false });
+    override({
+      library: { listHighlights },
+      works: { list: vi.fn().mockResolvedValue({ items: [{ ...film, id: firstBookId, medium: "book" as const, title: "Piranesi", status: "reading", highlightCount: 2 }, film], hasMore: false }) },
+    });
+    await render("#/highlights");
+    expect(document.querySelector("h1")?.textContent).toBe("Writing");
+    expect(document.body.textContent).toContain("Every quote and reflection, newest first");
+    // Statistics live on their own page; Writing is for reading what you kept.
+    expect(document.querySelector("aside[aria-label='Narrow passages']")).toBeNull();
+    expect(listHighlights).toHaveBeenLastCalledWith(expect.objectContaining({ medium: "any", sort: "newest" }));
+    const tabs = () => Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']"));
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 5", "Books 2", "Films 3"]);
+    await click(tabs()[2]);
+    expect(listHighlights).toHaveBeenLastCalledWith(expect.objectContaining({ medium: "film" }));
   });
 
   it("opens Import as its own page from the rail and from the library", async () => {
@@ -361,15 +515,17 @@ describe("application shell", () => {
     });
     await render();
     const state = () => document.querySelector(".ui-header [role='status']");
+    const button = () => document.querySelector<HTMLButtonElement>(".ui-header .ll-sync-button");
     expect(state()?.textContent).toBe("Ready to sync");
-    expect(state()?.getAttribute("href")).toBe("#/settings");
+    expect(button()?.getAttribute("aria-label")).toBe("Ready to sync");
 
-    await click(document.querySelector("button[aria-label='Sync now']"));
+    // The one sync icon syncs now when pressed.
+    await click(button());
     expect(run).toHaveBeenCalledTimes(1);
 
     await act(async () => { push({ state: "syncing" }); await tick(); });
     expect(state()?.textContent).toBe("Syncing…");
-    expect(document.querySelector("button[aria-label='Sync now']")?.getAttribute("aria-busy")).toBe("true");
+    expect(button()?.getAttribute("aria-busy")).toBe("true");
 
     const loads = listBooks.mock.calls.length;
     await act(async () => {
@@ -382,25 +538,98 @@ describe("application shell", () => {
 
     await act(async () => { push({ state: "idle", lastFinishedAt: 2, lastResult: { status: "failed", bootstrapped: 0, pushed: 0, superseded: 0, pulled: 0, problem: { phase: "connect", kind: "stopped", message: "The provider rejected the credentials." } } }); await tick(); });
     expect(state()?.textContent).toBe("Sync failed");
-    expect(state()?.getAttribute("title")).toBe("The provider rejected the credentials.");
+    expect(button()?.getAttribute("title")).toContain("The provider rejected the credentials.");
+    expect(button()?.dataset.tone).toBe("bad");
   });
 
   it("keeps the local-only line when no sync provider is set up", async () => {
     await render();
     expect(document.querySelector(".ui-header [role='status']")?.textContent).toBe("Saved locally");
-    expect(document.querySelector("button[aria-label='Sync now']")).toBeNull();
+    // Pressing it opens sync's settings instead of syncing.
+    await click(document.querySelector(".ui-header .ll-sync-button"));
+    expect(window.location.hash).toBe("#/settings");
+  });
+});
+
+describe("keyboard shortcuts", () => {
+  const key = (init: KeyboardEventInit, target: EventTarget = window) => act(async () => {
+    target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
+    await tick();
+    await tick();
+  });
+  const panel = () => document.querySelector<HTMLElement>("#reading-context")!;
+
+  it("opens the side panel and its tabs, fills the workspace, and closes what's on top with ⌘W", async () => {
+    const closeWindow = vi.fn().mockResolvedValue(undefined);
+    override({ system: { closeWindow } });
+    await render("#/library");
+    expect(panel().hidden).toBe(true);
+    await key({ key: "∫", code: "KeyB", ctrlKey: true, altKey: true });
+    expect(panel().hidden).toBe(false);
+    await key({ key: "2", code: "Digit2", ctrlKey: true, altKey: true });
+    expect(panel().querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-label")).toBe("Assistant");
+    await key({ key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true });
+    expect(panel().dataset.expanded).toBe("true");
+    await key({ key: "Enter", code: "Enter", ctrlKey: true, shiftKey: true });
+    expect(panel().dataset.expanded).toBe("false");
+    // ⌘W: the panel first, and the window only once nothing else is open.
+    await key({ key: "w", code: "KeyW", ctrlKey: true });
+    expect(panel().hidden).toBe(true);
+    expect(closeWindow).not.toHaveBeenCalled();
+    await key({ key: "w", code: "KeyW", ctrlKey: true });
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to pages, and leaves typing in a field alone", async () => {
+    await render("#/library");
+    const search = document.querySelector<HTMLInputElement>("#content [data-page-search]");
+    expect(search).not.toBeNull();
+    await key({ key: "3", code: "Digit3", ctrlKey: true }, search!);
+    expect(window.location.hash).toBe("#/library");
+    await key({ key: "3", code: "Digit3", ctrlKey: true });
+    expect(window.location.hash).toBe("#/threads");
+    await key({ key: ",", code: "Comma", ctrlKey: true });
+    expect(window.location.hash).toBe("#/settings");
+  });
+
+  it("lists every shortcut on ⌘/, even from a field, with the way to change them", async () => {
+    await render("#/library");
+    await key({ key: "/", code: "Slash", ctrlKey: true }, document.querySelector("#content [data-page-search]")!);
+    const sheet = Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open]")).find((dialog) => dialog.querySelector("h2")?.textContent === "Keyboard shortcuts");
+    expect(sheet).toBeDefined();
+    expect(sheet?.textContent).toContain("Open or close the side panel");
+    expect(sheet?.textContent).toContain("Ctrl+Alt+B");
+  });
+
+  it("offers Keyboard shortcuts in Settings and the palette", async () => {
+    await render("#/settings");
+    expect(document.querySelector("#settings-shortcuts h2")?.textContent).toBe("Keyboard shortcuts");
+    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((item) => item.textContent)).toContain("Keyboard shortcuts");
   });
 });
 
 describe("settings", () => {
-  it("keeps optional service setup behind calm disclosures", async () => {
-    await render("#/settings");
-    const optional = Array.from(document.querySelectorAll("details"))
-      .filter((details) => ["Optional AI", "Remote library"].some((label) => details.querySelector("summary")?.textContent?.includes(label)));
-    expect(optional).toHaveLength(2);
-    expect(optional.every((details) => !details.open)).toBe(true);
-    await click(optional[0]?.querySelector("summary"));
-    expect(optional[0]?.open).toBe(true);
+  it("opens over the page it was opened from, one section at a time, and closes back to it", async () => {
+    await render("#/threads");
+    await visit("#/settings");
+    const overlay = () => document.querySelector<HTMLDialogElement>("dialog[data-settings-overlay]");
+    expect(overlay()?.open).toBe(true);
+    // The page beneath stays the one it was opened from.
+    expect(document.querySelector("#content h1")?.textContent).toBe("Threads");
+    const sections = () => Array.from(overlay()!.querySelectorAll<HTMLElement>("[aria-label='Settings sections'] button"));
+    expect(sections()[0]?.getAttribute("aria-current")).toBe("page");
+    const ai = document.getElementById("settings-ai")!;
+    expect(ai.hidden).toBe(true);
+    await click(sections().find((section) => section.textContent === "Optional AI"));
+    expect(ai.hidden).toBe(false);
+    // Shown alone, a section's setup is open and stays open.
+    const disclosure = ai.querySelector("details")!;
+    expect(disclosure.open).toBe(true);
+    await click(disclosure.querySelector("summary"));
+    expect(disclosure.open).toBe(true);
+    await click(button("Close settings"));
+    await tick();
+    expect(overlay()).toBeNull();
   });
 
   it("asks before replacing the local library from a backup", async () => {
@@ -415,20 +644,20 @@ describe("settings", () => {
 
   it("says what a backup includes and leaves out, beside the buttons and after saving or restoring", async () => {
     const create = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-23.sqlite" });
-    const restore = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-01.sqlite", booksRestored: 2 });
+    const restore = vi.fn().mockResolvedValue({ fileName: "Leaflogue-backup-2026-11-01.sqlite", booksRestored: 2, worksRestored: { film: 1, recording: 3 } });
     override({ backups: { create, restore } });
     await render("#/settings");
     const scope = document.querySelector("dl[aria-label='What a backup holds']");
-    expect(scope?.textContent).toContain("Books, passages, notes, tags, collections, threads, and reading history");
+    expect(scope?.textContent).toContain("Books, films, shows, music and games with their details and links, quotes, reflections, tags, collections, threads, and history");
     for (const left of ["book files themselves", "Calibre", "reading positions", "bookmarks", "reader display settings"]) expect(scope?.textContent).toContain(left);
     await click(button("Create backup"));
     const status = () => document.querySelector("#settings-data [role='status']")?.textContent ?? "";
-    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, passages, notes");
+    expect(status()).toContain("Backup saved as Leaflogue-backup-2026-11-23.sqlite. It has your books, films, shows, music and games, quotes, reflections");
     expect(status()).toContain("but not book files, links to files and Calibre, reading positions, bookmarks, and reader settings");
     await click(button("Restore backup"));
     expect(confirmation()?.textContent).toContain("reading positions, bookmarks, and reader settings aren't in backups");
     await click(button("Choose backup", confirmation()));
-    expect(status()).toContain("Restored 2 books from Leaflogue-backup-2026-11-01.sqlite. Book files, links to files and Calibre, reading positions, bookmarks, and reader settings aren't in backups");
+    expect(status()).toContain("Restored 2 books, 1 film and 3 songs from Leaflogue-backup-2026-11-01.sqlite. Book files, links to files and Calibre, reading positions, bookmarks, and reader settings aren't in backups");
   });
 
   it("checks for updates only when asked and asks before installing one", async () => {
@@ -506,6 +735,16 @@ describe("settings", () => {
     expect(openThemesFolder).toHaveBeenCalledOnce();
   });
 
+  it("lets the reader choose how strongly artwork colours the page, Subtle by default", async () => {
+    await render("#/settings");
+    expect(document.documentElement.dataset.artwork).toBe("subtle");
+    const subtle = document.querySelector<HTMLInputElement>("input[name='Artwork'][value='subtle']");
+    expect(subtle?.checked).toBe(true);
+    await click(document.querySelector("input[name='Artwork'][value='immersive']"));
+    expect(saveAppearance).toHaveBeenLastCalledWith({ themeId: "leaflogue", mode: "system", artwork: "immersive" });
+    expect(document.documentElement.dataset.artwork).toBe("immersive");
+  });
+
   it("keeps the current theme when an import is refused", async () => {
     override({ appearance: { importTheme: vi.fn().mockRejectedValue(new Error("contrast")), exportTheme: vi.fn() } });
     await render("#/settings");
@@ -514,32 +753,113 @@ describe("settings", () => {
     expect(chosenTheme()).toBe("leaflogue");
   });
 
+  const geminiConnection = { id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat", "structured-output"], credential: "missing" as const, consented: false, removable: false };
+  const localClaudeConnection = { id: "claude-local", provider: "claude-local", label: "Claude subscription", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local" as const, consented: false, removable: false };
+  const aiOptions = [
+    { id: "gemini", models: geminiConnection.models, defaultModel: geminiConnection.defaultModel },
+    { id: "claude-local", models: localClaudeConnection.models, defaultModel: "default" },
+  ];
+
   it("offers the default Gemini catalog and shows its warning only when enabling it", async () => {
-    const save = vi.fn().mockResolvedValue({ enabled: true, selectedProvider: "gemini", providers: [
-      { id: "gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat", "structured-output"], credential: "missing" },
-    ] });
-    override({ ai: { describe: vi.fn().mockResolvedValue({ enabled: false, providers: [
-      { id: "gemini", models: ["gemini-3.8-flash", "gemini-3.5-flash-lite"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat", "structured-output"], credential: "missing" },
-    ] }), save } });
+    const summary = { enabled: false, connections: [geminiConnection], providers: aiOptions.slice(0, 1) };
+    const save = vi.fn().mockResolvedValue({ ...summary, enabled: true, selectedConnection: "gemini" });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), save } });
     await render("#/settings");
-    const provider = labelledSelect("AI provider");
-    expect((await selectOptions(provider)).map(({ text }) => text)).toEqual(["Google Gemini"]);
-    expect((await selectOptions(labelledSelect("AI model"))).map(({ value }) => value)).toEqual(["gemini-3.8-flash", "gemini-3.5-flash-lite"]);
-    expect(document.body.textContent).not.toContain("Google may use free-tier Gemini prompts");
+    expect(labelledSelect("AI connection")).toBeUndefined();
+    expect(labelledSelect("AI model")).toBeUndefined();
+    expect(document.body.textContent).toContain("Switch it from the Assistant tab in the side panel");
+    expect(document.body.textContent).not.toContain("Google Gemini may use free-tier prompts");
     await click(document.querySelector('input[aria-label="Enable AI features"]'));
     await click(button("Save AI settings"));
-    expect(confirmation()?.textContent).toContain("Google may use free-tier Gemini prompts");
+    expect(confirmation()?.textContent).toContain("Google Gemini may use free-tier prompts");
     expect(save).not.toHaveBeenCalled();
-    await click(button("Continue with Gemini", confirmation()));
-    expect(save).toHaveBeenCalledOnce();
+    await click(button("Continue with Google Gemini", confirmation()));
+    expect(save).toHaveBeenCalledWith({ enabled: true, selectedConnection: "gemini" });
+  });
+
+  it("adds a second Claude Code sign-in with its own folder and shows whether it is signed in", async () => {
+    const personal = { ...localClaudeConnection, id: "claude-local-1a2b3c4d", label: "Personal", selectedModel: "sonnet", removable: true, claudeConfigDirectory: "/Users/reader/.claude_personal" };
+    const summary = { enabled: true, selectedConnection: "claude-local", connections: [geminiConnection, localClaudeConnection], providers: aiOptions };
+    const saveConnection = vi.fn().mockResolvedValue({ connectionId: personal.id, summary: { ...summary, connections: [...summary.connections, personal] } });
+    const localClaude = vi.fn().mockResolvedValue({ state: "ready", command: "/Users/reader/.local/bin/claude", plan: "pro" });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), saveConnection, localClaude } });
+    await render("#/settings");
+    expect(localClaude).toHaveBeenCalledWith("claude-local");
+    expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("signed in (pro plan)");
+
+    await click(button("Add connection"));
+    const form = document.querySelector<HTMLFormElement>("form[aria-label='Add AI connection']")!;
+    expect(form.querySelector("input[aria-label='AI API key']")).toBeNull();
+    await type(form.querySelector("input[aria-label='Connection name']"), "Personal");
+    await type(form.querySelector("input[aria-label='Claude folder']"), "/Users/reader/.claude_personal");
+    await click(button("Save connection", form));
+    expect(saveConnection).toHaveBeenCalledWith({
+      provider: "claude-local", label: "Personal", model: "default", claudeCommand: null, claudeConfigDirectory: "/Users/reader/.claude_personal",
+    });
+    expect(document.querySelector("ul[aria-label='AI connections']")?.textContent).toContain("Personal · Claude subscription");
+    expect(button("Remove")).toBeDefined();
+  });
+
+  it.each(["openai", "custom-agent"])("configures %s from Settings and leaves per-chat model selection in the sidebar", async provider => {
+    const summary = { enabled: false, connections: [geminiConnection], providers: [{ id: provider, models: [], defaultModel: "" }] };
+    const saveConnection = vi.fn().mockResolvedValue({ connectionId: "saved", summary });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), saveConnection } });
+    await render("#/settings"); await click(button("Add connection"));
+    await type(document.querySelector('input[aria-label="Connection name"]'), "Personal");
+    await typeArea("Available models", "small-v1\nlarge-v1");
+    if (provider === "custom-agent") {
+      expect(document.querySelector('input[aria-label="AI API key"]')).toBeNull();
+      await type(document.querySelector('input[aria-label="Agent executable"]'), "~/.local/bin/my-wrapper");
+      await typeArea("Agent arguments", "--serve-once\nmy model");
+    } else await type(document.querySelector('input[aria-label="AI API key"]'), "private-key");
+    expect(document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Available models"]')?.value).toBe("small-v1\nlarge-v1");
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Connection name"]')?.value).toBe("Personal");
+    const form = document.querySelector('form[aria-label="Add AI connection"]')!;
+    expect(button("Save connection", form)?.disabled).toBe(false);
+    await click(button("Save connection", form));
+    expect(saveConnection).toHaveBeenCalledWith({ provider, label: "Personal", model: "small-v1", models: ["small-v1", "large-v1"], ...(provider === "custom-agent" ? { agentCommand: "~/.local/bin/my-wrapper", agentArgs: ["--serve-once", "my model"] } : { apiKey: "private-key" }) });
+    expect(labelledSelect("AI model")).toBeUndefined();
+  });
+
+  it("keeps dictionary meanings and recent lookups when switching tools", async () => {
+    const lookupWord = vi.fn(async (word: string) => ({ word, definitions: [{ partOfSpeech: "noun" as const, definition: `Meaning of ${word}`, synonyms: ["shelter"] }] }));
+    override({ system: { lookupWord } }); await render();
+    await click(document.querySelector('button[aria-label="Open context panel"]'));
+    expect(document.querySelector("#context-reader-tab")?.getAttribute("aria-selected")).toBe("true");
+    await selectSidebar("dictionary");
+    await type(document.querySelector('#dictionary-word'), "haven");
+    await click(button("Define", document.querySelector('#context-dictionary')!));
+    expect(lookupWord).toHaveBeenLastCalledWith("haven");
+    expect(document.querySelector('#context-dictionary')?.textContent).toContain("Meaning of haven");
+    await click(button("shelter", document.querySelector('#context-dictionary')!));
+    expect(lookupWord).toHaveBeenLastCalledWith("shelter");
+    await selectSidebar("assistant"); await selectSidebar("dictionary");
+    expect(document.querySelector('#context-dictionary')?.textContent).toContain("Meaning of shelter");
+    expect(document.querySelector('[aria-label="Recent lookups"]')?.textContent).toContain("haven");
+    await act(async () => { window.dispatchEvent(new CustomEvent("leaflogue:reader-define", { detail: "respite" })); await tick(); await tick(); });
+    expect(lookupWord).toHaveBeenLastCalledWith("respite");
+  });
+
+  it("adds a personal Codex subscription without an API key", async () => {
+    const codex = { ...localClaudeConnection, id: "codex-local", provider: "codex-local", label: "Codex subscription", models: ["default"] };
+    const summary = { enabled: false, connections: [codex], providers: [{ id: "codex-local", models: ["default"], defaultModel: "default" }] };
+    const saveConnection = vi.fn().mockResolvedValue({ connectionId: "codex-personal", summary });
+    override({ ai: { describe: vi.fn().mockResolvedValue(summary), saveConnection } });
+    await render("#/settings");
+    await click(button("Add connection"));
+    const form = document.querySelector<HTMLFormElement>("form[aria-label='Add AI connection']")!;
+    expect(form.querySelector("input[aria-label='AI API key']")).toBeNull();
+    await type(form.querySelector("input[aria-label='Connection name']"), "Personal");
+    await type(form.querySelector("input[aria-label='Codex folder']"), "/Users/reader/.codex_personal");
+    await click(button("Save connection", form));
+    expect(saveConnection).toHaveBeenCalledWith({ provider: "codex-local", label: "Personal", model: "default", codexCommand: null, codexConfigDirectory: "/Users/reader/.codex_personal" });
   });
 
   it("protects an unsaved provider secret from accidental in-app navigation", async () => {
-    override({ ai: { describe: vi.fn().mockResolvedValue({ enabled: false, providers: [
-      { id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "missing" },
-    ] }) } });
+    override({ ai: { describe: vi.fn().mockResolvedValue({ enabled: false, connections: [geminiConnection], providers: aiOptions.slice(0, 1) }) } });
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await render("#/settings");
+    await click(button("Edit"));
     const key = document.querySelector<HTMLInputElement>('input[aria-label="AI API key"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(key, "unsaved-secret");
@@ -549,7 +869,7 @@ describe("settings", () => {
     await click(document.querySelector('a[href="#/library"]'));
     expect(confirm).toHaveBeenLastCalledWith("Leave Settings? Your unsaved changes will be discarded.");
     expect(window.location.hash).toBe("#/settings");
-    expect(document.querySelector("h1")?.textContent).toBe("Settings");
+    expect(document.querySelector("dialog[data-settings-overlay]")).not.toBeNull();
   });
 
   it("shows a terminal error when appearance configuration cannot be read", async () => {
@@ -644,7 +964,7 @@ describe("settings", () => {
     override({ sync: { run } });
     await render("#/settings");
     await click(button("Sync now"));
-    expect(confirmation()?.textContent).toContain("standalone note");
+    expect(confirmation()?.textContent).toContain("reflection on the whole book");
     expect(run).toHaveBeenCalledOnce();
     await click(button("Keep and continue", confirmation()));
     expect(run).toHaveBeenNthCalledWith(1);
@@ -659,21 +979,21 @@ describe("settings", () => {
     await click(button("Export", document.querySelector("dialog[open]") as HTMLElement));
     expect(createExport).toHaveBeenCalledOnce();
     expect(Array.from(document.querySelectorAll("[role='status']"))
-      .some((element) => element.textContent?.includes("Exported 2 books, 3 highlights, and 4 notes to Leaflogue-library.json.")))
+      .some((element) => element.textContent?.includes("Exported 2 books, 5 films, shows, albums, songs or games, 3 quotes, and 4 reflections to Leaflogue-library.json.")))
       .toBe(true);
   });
 
   it("exports Markdown into a folder and names it", async () => {
-    const createMarkdown = vi.fn().mockResolvedValue({ folderName: "Leaflogue Markdown 2026-10-05", booksExported: 2, highlightsExported: 3, notesExported: 4 });
+    const createMarkdown = vi.fn().mockResolvedValue({ folderName: "Leaflogue Markdown 2026-10-05", booksExported: 2, worksExported: 1, highlightsExported: 3, notesExported: 4 });
     override({ exports: { createMarkdown } });
     await render("#/settings");
     await click(button("Export your library"));
-    const archived = Array.from(document.querySelectorAll("label")).find((label) => label.textContent?.includes("Include archived books"))?.querySelector("input");
+    const archived = Array.from(document.querySelectorAll("label")).find((label) => label.textContent?.includes("Include archived items"))?.querySelector("input");
     expect(archived?.checked).toBe(true);
     await click(archived);
     await click(button("Export", document.querySelector("dialog[open]") as HTMLElement));
     expect(createMarkdown).toHaveBeenCalledWith({ includeArchived: false });
-    expect(document.body.textContent).toContain("Saved 2 books as Markdown in “Leaflogue Markdown 2026-10-05”.");
+    expect(document.body.textContent).toContain("Saved 2 books and 1 film, show, album, song or game as Markdown in “Leaflogue Markdown 2026-10-05”.");
   });
 });
 
@@ -690,8 +1010,9 @@ describe("in the web app", () => {
     await render();
     const state = document.querySelector(".ui-header [role='status']");
     expect(state?.textContent).toBe("Saved online");
-    expect(state?.getAttribute("title")).toBe("Signed in as reader@example.test");
-    expect(document.querySelector("button[aria-label='Sync now']")).toBeNull();
+    const button = document.querySelector<HTMLButtonElement>(".ui-header .ll-sync-button");
+    expect(button?.getAttribute("title")).toBe("Saved online. Signed in as reader@example.test");
+    expect(button?.disabled).toBe(true);
   });
 
   it("keeps Settings to what a browser can do, with a way to sign out", async () => {
@@ -747,7 +1068,7 @@ describe("in the web app", () => {
     expect(document.body.textContent).not.toContain("Themes folder");
     expect(button("Open folder")).toBeUndefined();
     expect(button("Export theme")).toBeUndefined();
-    expect(document.querySelector("nav[aria-label='Settings sections']")?.textContent).toBe("AppearanceAccountOptional AI");
+    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Library", "Account", "Optional AI"]);
   });
 });
 
@@ -855,7 +1176,7 @@ describe("library", () => {
     override({
       library: {
         listBooks: vi.fn().mockImplementation(async () => currentBooks),
-        getBookContents: vi.fn().mockImplementation(async (id) => ({ book: currentBooks.find((book) => book.id === id), highlights: [], standaloneNotes: [] })),
+        getBookContents: vi.fn().mockImplementation(async (id: BookId) => ({ book: currentBooks.find((book) => book.id === id), highlights: await listed(id), standaloneNotes: [] })),
         listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === firstBookId ? [entry()] : [], hasMore: false })),
         listReadingStatusHistory,
         setBookReadingStatus,
@@ -888,12 +1209,147 @@ describe("library", () => {
     expect(titles()).toEqual(["Piranesi"]);
   });
 
-  it("pins today's highlight inside the library and asks for another only on request", async () => {
-    const { ensure } = installLibrary();
+  it("opens on its counts, today's quote and the shelf, leaving the dashboard to Statistics", async () => {
+    installLibrary();
     await render();
+    expect(Array.from(document.querySelectorAll("[aria-label='Library counts'] dt")).map((term) => term.textContent)).toEqual(["Works", "Quotes", "Threads"]);
+    expect(button("Customise")).toBeUndefined();
+    expect(document.querySelector("main")?.textContent).not.toContain("Today's highlight");
+  });
+
+  it("leaves out who made a film when nobody is named, rather than saying the author is unknown", async () => {
+    installLibrary();
+    const film = { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "film", title: "Arrival", authors: [], status: "watched", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), film], hasMore: false }) } });
+    await render();
+    const card = document.querySelector<HTMLElement>("a[aria-label='Open Arrival']");
+    expect(card?.textContent).toContain("Arrival");
+    expect(card?.textContent).not.toContain("unknown");
+  });
+
+  it("keeps episodes on their show's page, off the shelf", async () => {
+    installLibrary();
+    const show = { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
+    const episode = { ...show, id: "7b6c5d4e-3f2a-4b1c-8d9e-0f1a2b3c4d5e", medium: "episode", title: "The Green Seat" } as const;
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), show, episode], hasMore: false }) } });
+    await render();
+    expect(document.querySelector("a[aria-label='Open The Green Seat']")).toBeNull();
+    expect(Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']")).map((tab) => tab.textContent)).toEqual(["All 3", "Books 2", "Shows 1"]);
+  });
+
+  it("shelves every medium together, with medium tabs and each medium's own status words", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 2 } as const;
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), film], hasMore: false }) } });
+    await render();
+    const tabs = (label: string) => Array.from(document.querySelectorAll(`[role='tablist'][aria-label='${label}'] [role='tab']`));
+    expect(tabs("Medium").map((tab) => tab.textContent)).toEqual(["All 3", "Books 2", "Films 1"]);
+    await click(tabs("Medium").find((tab) => tab.textContent === "Films 1"));
+    expect(Array.from(document.querySelectorAll("a[aria-label^='Open '] h2")).map((heading) => heading.textContent)).toEqual(["Perfect Days"]);
+    // One row: the medium tabs, then the status in this medium's words beside the layout.
+    expect(tabs("Status")).toEqual([]);
+    await act(async () => { labelledSelect("Status")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); await tick(); await tick(); });
+    expect(Array.from(document.querySelectorAll("[role='option']")).map((option) => option.textContent?.replace("✓", ""))).toEqual(["All 1", "Watched 1"]);
+    await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); await tick(); });
+    const card = document.querySelector("a[aria-label='Open Perfect Days']");
+    expect(card?.getAttribute("href")).toBe(`#/works/${filmId}`);
+    expect(card?.textContent).toContain("Watched");
+  });
+
+  it("spotlights today's quote above the shelf, with a quote of the day for each medium behind its cover", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 3 } as const;
+    const filmQuote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], medium: "film", text: "Next time is next time. Now is now.", location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: 9 });
+    const listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) =>
+      query.medium === "film" ? { entries: [filmQuote], hasMore: true } : { entries: [], hasMore: false });
+    override({
+      library: { listHighlights },
+      works: {
+        list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {}, highlightCount: 2 })), film], hasMore: false }),
+        getDailyMedia: vi.fn().mockResolvedValue({ media: ["book", "film"], revision: 1 }),
+      },
+    });
+    await render();
+    const spotlight = document.querySelector("section[aria-label=\"Today's quote\"]");
+    // The day's quote leads, the same one Statistics shows.
+    expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
+    expect(spotlight?.querySelector("a[aria-label='Open this quote in Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
+    // Each other medium picks its own quote for the day: one quote, at a place fixed by the day.
+    const filmRead = listHighlights.mock.calls.map(([query]) => query as HighlightQuery).find((query) => query.medium === "film");
+    expect(filmRead).toMatchObject({ medium: "film", sort: "oldest", limit: 1 });
+    expect(filmRead!.offset).toBeGreaterThanOrEqual(0);
+    expect(filmRead!.offset).toBeLessThan(3);
+    const media = spotlight?.querySelector("[role='group'][aria-label='Quote of the day by medium']");
+    // Only the other media's covers: the day's own is already the big one.
+    const choices = () => Array.from(spotlight?.querySelectorAll("[role='group'] button") ?? []).map((choice) => choice.getAttribute("aria-label"));
+    expect(choices()).toEqual(["Film: Perfect Days"]);
+    await click(media?.querySelector("button[aria-label='Film: Perfect Days']"));
+    expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
+    expect(choices()).toEqual(["Book: Piranesi"]);
+    // The cover and Open go to the same place: the film's page at this quote.
+    expect(spotlight?.querySelector("a[aria-label='Open this quote in Perfect Days']")?.getAttribute("href")).toMatch(new RegExp(`^#/works/${filmId}\\?highlight=`));
+    expect(Array.from(spotlight?.querySelectorAll("a") ?? []).find((link) => link.textContent === "Open film")?.getAttribute("href")).toBe(spotlight?.querySelector("a[aria-label='Open this quote in Perfect Days']")?.getAttribute("href"));
+    // Where the line comes from, and what to do with it, as in the mockup.
+    expect(spotlight?.querySelector("figcaption")?.textContent).toBe("1:02:15 · Hirayama");
+    expect(Array.from(spotlight?.querySelectorAll("[data-spot-actions] > a, [data-spot-actions] > button") ?? []).map((action) => action.textContent)).toEqual(["Open film", "Add quote", "Add to thread"]);
+  });
+
+  it("keeps a single medium's quote of the day without covers to switch between", async () => {
+    installLibrary();
+    override({ works: { getDailyMedia: vi.fn().mockResolvedValue({ media: ["book", "film"], revision: 1 }) } });
+    await render();
+    const spotlight = document.querySelector("section[aria-label=\"Today's quote\"]");
+    expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
+    expect(spotlight?.querySelector("[role='group']")).toBeNull();
+  });
+
+  it("washes the spotlight in its cover's art and colour once the cover resolves", async () => {
+    installLibrary();
+    override({
+      library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue(books.map((book) => ({ ...book, coverUrl: "https://covers.example/piranesi.jpg" }))) },
+      covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://piranesi", accent: "#7a4b2c" }) },
+    });
+    await render();
+    const spotlight = document.querySelector<HTMLElement>("section[aria-label=\"Today's quote\"]");
+    expect(spotlight?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(spotlight?.style.getPropertyValue("--tint")).toBe("#7a4b2c");
+  });
+
+  it("shows the shelf as covers until the reader picks cards, and remembers the pick", async () => {
+    installLibrary();
+    await render();
+    const card = () => document.querySelector("a[aria-label='Open Piranesi']");
+    expect(card()?.textContent).not.toContain("Quotes");
+    await click(button("Cards", document.querySelector("[role='group'][aria-label='Layout']") ?? document));
+    expect(card()?.textContent).toContain("Quotes");
+    act(() => root?.unmount());
+    root = createRoot(container!);
+    await render();
+    expect(card()?.textContent).toContain("Quotes");
+    expect(button("Cards")?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens a film on its own work page under the library", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
+    const getContents = vi.fn().mockResolvedValue({ work: film, highlights: [], standaloneNotes: [] });
+    override({ works: { getContents } });
+    await render(`#/works/${filmId}`);
+    expect(getContents).toHaveBeenCalledWith(filmId);
+    expect(document.querySelector("h1")?.textContent).toBe("Perfect Days");
+    expect(document.querySelector("main")?.textContent).toContain("Directed by Wim Wenders");
+    expect(document.querySelector("nav a[aria-current='page']")?.textContent).toContain("Library");
+  });
+
+  it("keeps today's highlight on Statistics and asks for another only on request", async () => {
+    const { ensure } = installLibrary();
+    await render("#/statistics");
     const daily = document.querySelector("[aria-labelledby='daily-heading']");
     expect(daily?.textContent).toContain("Every room of the House keeps its weather.");
-    expect(daily?.querySelector("a[aria-label='Open book']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
+    expect(daily?.querySelector("a[aria-label^='Open ']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
     await click(button("Another passage", daily ?? document));
     expect(ensure).toHaveBeenLastCalledWith(expect.objectContaining({ another: true }));
   });
@@ -951,6 +1407,73 @@ describe("library", () => {
     const image = document.querySelector<HTMLImageElement>('img[alt="Cover of Piranesi"]');
     expect(image?.getAttribute("src")).toBe("leaflogue://cover/abc");
     expect(document.querySelector<HTMLElement>('[style*="--book-accent"]')?.style.getPropertyValue("--book-accent")).toBe("rgb(235 111 146)");
+  });
+
+  it("lays a book out as a film's page is: its pinned quote and counts in the hero, its reading stats folded into the side", async () => {
+    installLibrary();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    override({ works: { get: vi.fn().mockResolvedValue(piranesi) } });
+    await render(`#/library/${firstBookId}`);
+    const hero = document.querySelector("section[aria-label='About this book']");
+    expect(hero?.querySelector("h1")?.textContent).toBe("Piranesi");
+    expect(hero?.querySelector("figure[aria-label='Pinned quote']")).not.toBeNull();
+    // Rankings and charts are there when wanted, not in the way.
+    expect(hero?.textContent).not.toContain("Avg length");
+    const stats = document.querySelector<HTMLDetailsElement>("details[aria-label='Reading stats']");
+    expect(stats?.open).toBe(false);
+    expect(stats?.textContent).toContain("Avg length");
+    expect(stats?.closest("[data-side]")).not.toBeNull();
+  });
+
+  it("says each thing once at the top of a book's page", async () => {
+    installLibrary();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    const finished = { ...books[0]!, status: "finished" as const, completedOn: "2026-09-24" };
+    override({
+      works: { get: vi.fn().mockResolvedValue(piranesi) },
+      library: { getBookContents: vi.fn().mockImplementation(async () => ({ book: finished, highlights: await listed(firstBookId), standaloneNotes: [] })) },
+    });
+    await render(`#/library/${firstBookId}`);
+    const hero = document.querySelector("section[aria-label='About this book']");
+    // The finish date lives in Details, the quote count in the tabs, the author in the byline.
+    expect(hero?.querySelector("[data-eyebrow]")?.textContent).toBe("Finished");
+    expect(hero?.querySelector("[aria-label='Counts']")).toBeNull();
+    expect(hero?.querySelector("figure[aria-label='Pinned quote'] figcaption")).toBeNull();
+    // The tabs say what's below; no heading repeats it.
+    const writing = document.querySelector("section[aria-label='Book highlights']");
+    expect(writing?.querySelector("[role='tablist']")?.previousElementSibling).toBeNull();
+  });
+
+  it("washes the book's page in its cover's art, as a film's page is", async () => {
+    installLibrary();
+    override({
+      library: { getBookContents: vi.fn().mockResolvedValue({ book: { ...books[0], coverUrl: "https://covers.example/piranesi.jpg" }, highlights: [], standaloneNotes: [] }) },
+      covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://piranesi", accent: "#7a4b2c" }), cancel: vi.fn().mockResolvedValue(undefined) },
+    });
+    await render(`#/library/${firstBookId}`);
+    const page = document.querySelector<HTMLElement>("[data-book-page]");
+    expect(page?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(page?.closest("[data-artwork-workspace]")?.querySelector("[data-shared-art-stage]")).not.toBeNull();
+  });
+
+  it("pins one of a book's passages beside its title", async () => {
+    installLibrary();
+    const quote = entry();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    const pinQuote = vi.fn().mockImplementation(async ({ highlightId: pinned, expectedRevision }: { highlightId: HighlightId | null; expectedRevision: number }) =>
+      ({ ...piranesi, revision: expectedRevision + 1, ...(pinned ? { pinnedHighlightId: pinned } : {}) }));
+    override({
+      works: { get: vi.fn().mockResolvedValue(piranesi), pinQuote },
+      library: {
+        getBookContents: vi.fn().mockResolvedValue({ book: books[0], highlights: [quote], standaloneNotes: [] }),
+        listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }),
+      },
+    });
+    await render(`#/library/${firstBookId}`);
+    expect(document.querySelector("figure[aria-label='Pinned quote']")?.textContent).toContain("No pinned quote");
+    await click(button("Pin to the top of this page"));
+    expect(pinQuote).toHaveBeenCalledWith({ workId: firstBookId, highlightId: quote.id, expectedRevision: 1 });
+    expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
   });
 
   it("keeps a saved status when only its history refresh fails", async () => {
@@ -1038,7 +1561,7 @@ describe("library", () => {
     expect(panel.hidden).toBe(true);
     await click(toggle);
     expect(panel.hidden).toBe(false);
-    await choose(labelledSelect("Notes"), "with");
+    await choose(labelledSelect("Reflections"), "with");
     expect(toggle.textContent).toContain("1");
   });
 
@@ -1047,18 +1570,18 @@ describe("library", () => {
     await render(`#/library/${firstBookId}`);
     const passage = document.querySelector(`#highlight-${highlightId}`);
     expect(passage?.textContent).toContain("Every room of the House keeps its weather.");
-    for (const name of ["Add to thematic thread", "Manage tags", "Add another note", "Edit quote"]) {
+    for (const name of ["Add to thematic thread", "Manage tags", "Add a reflection", "Edit quote"]) {
       const control = button(name, passage ?? document);
       expect(control?.getAttribute("title")).toBe(name);
       expect(control?.textContent?.trim()).toBe("");
     }
-    expect(button("Add highlight")?.getAttribute("title")).toBe("Add highlight");
+    expect(button("Add quote")?.textContent).toContain("Add quote");
   });
 
   it("creates a passage and its first note through one atomic mutation", async () => {
     const { createHighlight } = installLibrary();
     await render(`#/library/${firstBookId}`);
-    await click(button("Add highlight"));
+    await click(button("Add quote"));
     const form = document.querySelector("textarea[name='text']")!.closest("form")!;
     form.querySelector<HTMLTextAreaElement>("textarea[name='text']")!.value = "A remembered passage";
     form.querySelector<HTMLTextAreaElement>("textarea[name='note']")!.value = "Why it matters";
@@ -1068,6 +1591,80 @@ describe("library", () => {
       text: "A remembered passage",
       noteMarkdown: "Why it matters",
     });
+  });
+
+  it("looks a film up online and fills the form with what it finds, for the reader to check", async () => {
+    installLibrary();
+    const create = vi.fn().mockImplementation(async (input: NewWork) => ({ ...input, id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 }));
+    const searchWorks = vi.fn().mockResolvedValue({ source: "wikidata", items: [{
+      provider: "wikidata", providerId: "Q20022969", medium: "film", title: "Arrival", authors: ["Denis Villeneuve"],
+      releaseYear: 2016, durationSeconds: 6960, cast: ["Amy Adams", "Jeremy Renner"], coverUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Arrival.jpg/500px-Arrival.jpg",
+    }] });
+    override({ works: { create }, catalog: { search: vi.fn(), searchWorks } });
+    await render("#/library");
+    await click(button("Add to library"));
+    await choose(labelledSelect("What are you adding?"), "film");
+    const region = document.querySelector<HTMLElement>("[role='region'][aria-label='Add film']");
+    await type(region?.querySelector<HTMLInputElement>("input[type='search']"), "arrival");
+    await act(async () => { region?.querySelector<HTMLFormElement>("form[aria-label='Look up a film']")?.requestSubmit(); await tick(); await tick(); });
+    expect(searchWorks).toHaveBeenCalledWith("film", "arrival");
+    await click(button("Use Arrival (2016)", region ?? document));
+    const form = region?.querySelector<HTMLFormElement>("form[aria-label='Film details']");
+    expect(form?.querySelector<HTMLInputElement>("[name='title']")?.value).toBe("Arrival");
+    expect(form?.querySelector<HTMLInputElement>("[name='durationSeconds']")?.value).toBe("116");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(create).toHaveBeenCalledWith({
+      medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], releaseYear: 2016,
+      coverUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Arrival.jpg/500px-Arrival.jpg",
+      details: { durationSeconds: 6960, credits: [{ role: "Cast", name: "Amy Adams" }, { role: "Cast", name: "Jeremy Renner" }] },
+    });
+  });
+
+  it("adds an anime as a show that says it is anime", async () => {
+    installLibrary();
+    const create = vi.fn().mockImplementation(async (input: NewWork) => ({ ...input, details: input.details ?? {}, authors: input.authors ?? [], id: firstBookId, status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 }));
+    override({ works: { create, getContents: vi.fn().mockResolvedValue(undefined) }, catalog: { search: vi.fn(), searchWorks: vi.fn() } });
+    await render("#/library");
+    await click(button("Add to library"));
+    await choose(labelledSelect("What are you adding?"), "anime");
+    const region = document.querySelector<HTMLElement>("[role='region'][aria-label='Add anime']");
+    expect(region?.querySelector("form[aria-label='Look up an anime']")).not.toBeNull();
+    const form = region?.querySelector<HTMLFormElement>("form[aria-label='Anime details']");
+    await type(form?.querySelector("input[name='title']"), "Frieren");
+    expect(button("Add anime", form ?? document)).toBeDefined();
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(create).toHaveBeenCalledWith({ medium: "show", title: "Frieren", authors: [], details: { format: "anime" } });
+  });
+
+  it("adds a film with its director, year, running time and cast, then opens the film's page", async () => {
+    installLibrary();
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const saved = vi.fn();
+    const create = vi.fn().mockImplementation(async (input: NewWork) => {
+      const work = { ...input, details: input.details ?? {}, authors: input.authors ?? [], id: filmId, status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 };
+      saved(work);
+      return work;
+    });
+    override({ works: { create, getContents: vi.fn().mockImplementation(async () => ({ work: saved.mock.calls[0]?.[0], highlights: [], standaloneNotes: [] })) } });
+    await render("#/library");
+    await click(button("Add to library"));
+    await choose(labelledSelect("What are you adding?"), "film");
+    const form = document.querySelector<HTMLFormElement>("[role='region'][aria-label='Add film'] form");
+    const field = (name: string) => form?.querySelector<HTMLInputElement>(`[name='${name}']`);
+    await type(field("title"), "Perfect Days");
+    form!.querySelector<HTMLTextAreaElement>("[name='authors']")!.value = "Wim Wenders";
+    await type(field("releaseYear"), "2023");
+    await type(field("durationSeconds"), "124");
+    await click(button("Add credit", form ?? document));
+    await choose(labelledSelect("Credit 1 role"), "Cast");
+    await type(form?.querySelector<HTMLInputElement>("[aria-label='Credit 1 name']"), "Koji Yakusho");
+    await type(form?.querySelector<HTMLInputElement>("[aria-label='Credit 1 character']"), "Hirayama");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(create).toHaveBeenCalledWith({
+      medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023,
+      details: { durationSeconds: 7440, credits: [{ role: "Cast", name: "Koji Yakusho", character: "Hirayama" }] },
+    });
+    expect(window.location.hash).toBe(`#/works/${filmId}`);
   });
 
   it("places the cursor in a dialog form's first field when it opens", async () => {
@@ -1099,16 +1696,764 @@ describe("library", () => {
     });
     override({ library: { listHighlights } });
     await render(`#/library/${firstBookId}`);
-    expect(document.body.textContent).toContain("No highlights yet");
+    // Nothing kept yet: the empty state alone, without a list's tabs and filters.
+    expect(document.body.textContent).toContain("No quotes yet");
+    expect(document.querySelector("section[aria-label='Book highlights'] [role='tablist']")).toBeNull();
+    expect(listHighlights).not.toHaveBeenCalled();
 
-    await click(button("Add highlight"));
+    await click(button("Add quote"));
     const form = document.querySelector("textarea[name='text']")!.closest("form")!;
     form.querySelector<HTMLTextAreaElement>("textarea[name='text']")!.value = "The first passage kept here.";
     await act(async () => { form.requestSubmit(); await tick(); await tick(); });
 
-    expect(listHighlights).toHaveBeenCalledTimes(2);
+    expect(listHighlights).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain("The first passage kept here.");
-    expect(document.body.textContent).not.toContain("No highlights yet");
+    expect(document.body.textContent).not.toContain("No quotes yet");
+  });
+});
+
+describe("work page", () => {
+  const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+  const film = (overrides: Partial<Work<"film">> = {}): Work<"film"> => ({
+    id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "unread", details: {},
+    archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0, ...overrides,
+  });
+  /** A work and its quotes: the given ones, else those the test's listHighlights returns, as the library keeps both in step. */
+  function installWork(work: Work = film(), highlights?: readonly HighlightListEntry[]) {
+    let current = work;
+    const getContents = vi.fn().mockImplementation(async () => ({ work: current, highlights: highlights ?? await listed(current.id), standaloneNotes: [] }));
+    const setStatus = vi.fn().mockImplementation(async ({ status, expectedRevision }: SetBookReadingStatus) => {
+      current = { ...current, status, revision: expectedRevision + 1 } as Work;
+      return { changed: true, work: current };
+    });
+    override({ works: { getContents, setStatus } });
+    return { getContents, setStatus };
+  }
+
+  it("shows a work with nothing kept as its empty state alone, with nothing to pin or filter", async () => {
+    installWork();
+    await render(`#/works/${filmId}`);
+    const writing = document.querySelector("section[aria-label='Quotes and reflections']");
+    expect(writing?.textContent).toContain("No quotes yet");
+    expect(writing?.querySelector("[role='tablist']")).toBeNull();
+    expect(writing?.querySelector("input[type='search']")).toBeNull();
+    expect(document.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
+  });
+
+  it("sends a book link that names a film, from a thread or the daily quote, to the film's page", async () => {
+    installWork();
+    override({ library: { getBookContents: vi.fn().mockResolvedValue(null) }, works: { get: vi.fn().mockResolvedValue(film()) } });
+    await render(`#/library/${filmId}`);
+    await act(async () => { await tick(); await tick(); });
+    // One route for every work: the film's own page opens at the link it came from.
+    expect(document.querySelector("[data-work-page]")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Book not found");
+  });
+
+  it("heads a film's page as the mockup does: who made it and what to add", async () => {
+    installWork(film({ highlightCount: 2, details: { credits: [
+      { role: "Writer", name: "Takuma Takasaki" },
+      { role: "Cast", name: "Koji Yakusho", character: "Hirayama" },
+      { role: "Cast", name: "Tokio Emoto" },
+      { role: "Cast", name: "Arisa Nakano" },
+    ] } }));
+    await render(`#/works/${filmId}`);
+    const hero = document.querySelector("[data-work-page] section");
+    expect(Array.from(hero?.querySelectorAll("[data-byline] > span") ?? []).map((part) => part.textContent)).toEqual(["Directed by Wim Wenders", "Written by Takuma Takasaki", "Starring Koji Yakusho, Tokio Emoto"]);
+    expect(button("Add quote", hero ?? document)).toBeDefined();
+  });
+
+  it("sorts a film's writing into all, its quotes, and its notes", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
+    const note = { id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d" as NoteId, bookId: filmId, markdown: "The toilets are a quiet joke about care.", origin: "reader" as const, createdAt: 2, updatedAt: 2, revision: 1 };
+    const getContents = vi.fn().mockResolvedValue({ work: film({ highlightCount: 1 }), highlights: [quote], standaloneNotes: [note] });
+    override({ works: { getContents }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
+    await render(`#/works/${filmId}`);
+    const writing = document.querySelector("section[aria-label='Quotes and reflections']");
+    const tabs = () => Array.from(writing?.querySelectorAll("[role='tablist'] [role='tab']") ?? []);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["All 2", "Quotes 1", "Reflections 1"]);
+    expect(writing?.textContent).toContain("quiet joke about care");
+    expect(writing?.textContent).toContain("Now is now.");
+    await click(tabs()[2]);
+    expect(writing?.textContent).toContain("quiet joke about care");
+    expect(writing?.textContent).not.toContain("Now is now.");
+    await click(tabs()[1]);
+    expect(writing?.textContent).not.toContain("quiet joke about care");
+    expect(writing?.textContent).toContain("Now is now.");
+  });
+
+  it("captures a reflection on the open film from anywhere with ⇧⌘N", async () => {
+    installWork();
+    const createNote = vi.fn().mockResolvedValue({ id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d", bookId: filmId, markdown: "", origin: "reader", createdAt: 1, updatedAt: 1, revision: 1 });
+    override({
+      library: { createNote },
+      works: { list: vi.fn().mockResolvedValue({ items: [film()], hasMore: false }) },
+    });
+    await render(`#/works/${filmId}`);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "N", shiftKey: true, ctrlKey: true, bubbles: true })); await tick(); await tick(); });
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Capture");
+    expect(labelledSelect("Saving to")?.textContent).toContain("Perfect Days");
+    await click(button("Reflection", dialog ?? document));
+    const text = dialog?.querySelector<HTMLTextAreaElement>("textarea[name='text']");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(text, "A film about the gift of routine.");
+      text?.dispatchEvent(new Event("input", { bubbles: true }));
+      await tick();
+    });
+    await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createNote).toHaveBeenCalledWith({ bookId: filmId, markdown: "A film about the gift of routine." });
+  });
+
+  it("writes a reflection on the open film with ⌥⌘N, and offers nothing where no work is open", async () => {
+    installWork();
+    override({ works: { list: vi.fn().mockResolvedValue({ items: [film()], hasMore: false }) } });
+    await render("#/library");
+    const reflect = () => new KeyboardEvent("keydown", { key: "n", code: "KeyN", altKey: true, ctrlKey: true, bubbles: true, cancelable: true });
+    const unused = reflect();
+    await act(async () => { window.dispatchEvent(unused); await tick(); });
+    expect(unused.defaultPrevented).toBe(false);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await visit(`#/works/${filmId}`);
+    await act(async () => { window.dispatchEvent(reflect()); await tick(); await tick(); });
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Capture");
+    expect(button("Reflection", dialog ?? document)?.getAttribute("aria-pressed")).toBe("true");
+    expect(labelledSelect("Saving to")?.textContent).toContain("Perfect Days");
+  });
+
+  it("manages album tracks using containment, without deleting songs", async () => {
+    const album = { ...film(), medium: "album", title: "Album", authors: ["Artist"], status: "unread" } as unknown as Work;
+    const song = { ...album, id: firstBookId, medium: "recording", title: "Song" } as Work;
+    const link = { id: "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d", kind: "contains", fromWorkId: album.id, toWorkId: song.id, disc: 1, position: 1, revision: 1, createdAt: 1, updatedAt: 1 };
+    let links = [link];
+    installWork(album);
+    const createContained = vi.fn().mockResolvedValue({ work: song, link });
+    const createLink = vi.fn().mockImplementation(async () => { links = [link]; return link; });
+    const updateLink = vi.fn().mockImplementation(async (input: typeof link) => { links = [{ ...input, revision: 2 }]; return links[0]; });
+    const deleteLink = vi.fn().mockImplementation(async () => { links = []; });
+    override({ works: {
+      get: vi.fn().mockResolvedValue(song), list: vi.fn().mockResolvedValue({ items: [song], hasMore: false }),
+      listLinks: vi.fn().mockImplementation(async () => ({ items: links, hasMore: false })), createContained, createLink, updateLink, deleteLink,
+    } });
+    await render(`#/works/${album.id}`);
+    const panel = () => document.querySelector("section[aria-labelledby='album-tracks-heading']")!;
+    // One disc: just the track number; actions are icons beside the row, not a row of buttons.
+    const row = () => panel().querySelector("li");
+    expect(row()?.querySelector("a")?.textContent).toBe("1Song");
+    expect(Array.from(row()?.querySelectorAll("button") ?? []).filter((control) => !control.closest("dialog")).map((control) => control.textContent?.trim())).toEqual(["", ""]);
+    await click(button("Edit track number for Song", panel()));
+    let dialog = document.querySelector<HTMLElement>("dialog[open]")!;
+    await type(dialog.querySelector("input[name='position']"), "3");
+    await act(async () => { dialog.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(updateLink).toHaveBeenCalledWith(expect.objectContaining({ id: link.id, expectedRevision: 1, disc: 1, position: 3 }));
+    expect(row()?.querySelector("a")?.textContent).toBe("3Song");
+    await click(button("Remove Song from album", panel()));
+    // Removing asks first, and says the song itself stays.
+    expect(confirmation()?.textContent).toContain("stays in your library");
+    expect(deleteLink).not.toHaveBeenCalled();
+    await click(button("Remove from album", confirmation()));
+    expect(deleteLink).toHaveBeenCalledWith({ id: link.id, expectedRevision: 2 });
+    expect(panel().querySelector("li")).toBeNull();
+    await click(button("Add song", panel()));
+    dialog = document.querySelector<HTMLElement>("dialog[open]")!;
+    await type(dialog.querySelector("input[name='title']"), "New song");
+    await act(async () => { dialog.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createContained).toHaveBeenCalledWith({ parentId: album.id, work: { medium: "recording", title: "New song", authors: ["Artist"], details: {} }, disc: 1, position: 1 });
+    await click(button("Add song", panel()));
+    dialog = document.querySelector<HTMLElement>("dialog[open]")!;
+    await choose(labelledSelect("Song source"), "existing");
+    await act(async () => { await tick(); await tick(); });
+    await choose(labelledSelect("Song"), song.id);
+    await act(async () => { dialog.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createLink).toHaveBeenCalledWith({ kind: "contains", fromWorkId: album.id, toWorkId: song.id, disc: 1, position: 1 });
+  });
+
+  it("links a song back to its containing album", async () => {
+    const album = { ...film(), medium: "album", title: "Album" } as unknown as Work;
+    const song = { ...album, id: firstBookId, medium: "recording", title: "Song" } as Work;
+    installWork(song);
+    override({ works: {
+      get: vi.fn().mockResolvedValue(album),
+      listLinks: vi.fn().mockResolvedValue({ items: [{ id: "link", kind: "contains", fromWorkId: album.id, toWorkId: song.id }], hasMore: false }),
+    } });
+    await render(`#/works/${song.id}`);
+    const related = document.querySelector("section[aria-labelledby='work-related-heading']");
+    expect(related?.textContent).toContain("Album");
+    expect(related?.querySelector("a")?.getAttribute("href")).toBe(`#/works/${album.id}`);
+  });
+
+  it("reads a show's episodes, related works and pinned quote on the web, without ways to change them", async () => {
+    const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
+    const quoteId = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" as HighlightId;
+    const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading", pinnedHighlightId: quoteId } as unknown as Work;
+    const quote = { id: quoteId, bookId: showId, text: "Pinned on the desktop.", notes: [], colour: undefined, revision: 1, createdAt: 1, updatedAt: 1 } as unknown as HighlightListEntry;
+    installWork(show, [quote]);
+    const episode = { ...film(), id: "7b6c5d4e-3f2a-4b1c-8d9e-0f1a2b3c4d5e" as BookId, medium: "episode", title: "The Green Seat" } as unknown as Work;
+    const sequel = film({ id: "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d" as BookId, title: "Mushishi: The Movie" });
+    const works: Record<string, Work> = { [episode.id]: episode, [sequel.id]: sequel };
+    const current = await bridge().system.getCapabilities();
+    const host = { kind: "web", backend: "convex", deployment: "https://quiet-otter-123.convex.cloud", account: "reader@example.test" } as const;
+    override({
+      host,
+      system: { getCapabilities: vi.fn().mockResolvedValue({ ...current, host }) },
+      works: {
+        get: vi.fn().mockImplementation(async (id: string) => works[id]),
+        listLinks: vi.fn().mockResolvedValue({ items: [
+          { id: "1c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d", kind: "contains", fromWorkId: showId, toWorkId: episode.id, season: 1, number: 1, createdAt: 1, updatedAt: 1, revision: 1 },
+          { id: "2c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d", kind: "sequel", fromWorkId: sequel.id, toWorkId: showId, createdAt: 1, updatedAt: 1, revision: 1 },
+        ], hasMore: false }),
+      },
+    });
+    await render(`#/works/${showId}`);
+    await act(async () => { await tick(); await tick(); });
+    const episodes = document.querySelector("section[aria-labelledby='work-episodes-heading']");
+    expect(episodes?.textContent).toContain("The Green Seat");
+    expect(button("Add episode")).toBeUndefined();
+    const related = document.querySelector("section[aria-labelledby='work-related-heading']");
+    expect(related?.textContent).toContain("Mushishi: The Movie");
+    expect(document.querySelector("[aria-label='Link a work']")).toBeNull();
+    expect(document.querySelector("figure[aria-label='Pinned quote']")?.textContent).toContain("Pinned on the desktop.");
+    expect(document.querySelector("[aria-label='Pin to the top of this page'], [aria-label='Unpin from the top of this page']")).toBeNull();
+  });
+
+  it("lists a show's episodes by season and number, and adds the next one", async () => {
+    const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
+    const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading" } as unknown as Work;
+    installWork(show);
+    const episode = (id: string, title: string): Work => ({ ...film(), id: id as BookId, medium: "episode", title } as unknown as Work);
+    const second = episode("6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d", "The Light of the Eyelid");
+    const first = episode("7b6c5d4e-3f2a-4b1c-8d9e-0f1a2b3c4d5e", "The Green Seat");
+    const contains = (to: Work, number: number) => ({ id: `${number}c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d`, kind: "contains", fromWorkId: showId, toWorkId: to.id, season: 1, number, createdAt: 1, updatedAt: 1, revision: 1 });
+    const links = [contains(second, 2), contains(first, 1)];
+    const works: Record<string, Work> = { [first.id]: first, [second.id]: second };
+    const createContained = vi.fn().mockImplementation(async ({ work, season, number }: { work: { title: string }; season: number; number: number }) => {
+      const added = episode("8c7d6e5f-4a3b-4c2d-9e0f-1a2b3c4d5e6f", work.title);
+      works[added.id] = added;
+      const link = { ...contains(added, number), season };
+      links.push(link);
+      return { work: added, link };
+    });
+    override({ works: {
+      listLinks: vi.fn().mockImplementation(async () => ({ items: [...links], hasMore: false })),
+      get: vi.fn().mockImplementation(async (id: string) => works[id]),
+      createContained,
+    } });
+    await render(`#/works/${showId}`);
+    const panel = () => document.querySelector("section[aria-labelledby='work-episodes-heading']");
+    expect(Array.from(panel()?.querySelectorAll("li a") ?? []).map((row) => row.textContent)).toEqual(["1The Green Seat", "2The Light of the Eyelid"]);
+    // Episodes are listed here, not again among the related works.
+    expect(document.querySelector("section[aria-labelledby='work-related-heading']")?.textContent).not.toContain("The Green Seat");
+    await click(button("Add episode"));
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    expect(dialog?.querySelector<HTMLInputElement>("[name='number']")?.value).toBe("3");
+    await type(dialog?.querySelector<HTMLInputElement>("[name='title']"), "Tender Horns");
+    await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createContained).toHaveBeenCalledWith({ parentId: showId, work: { medium: "episode", title: "Tender Horns", authors: [], details: {} }, season: 1, number: 3 });
+    expect(Array.from(panel()?.querySelectorAll("li a") ?? []).map((row) => row.textContent)).toEqual(["1The Green Seat", "2The Light of the Eyelid", "3Tender Horns"]);
+  });
+
+  it("changes a film into a show after saying what that clears, and opens it", async () => {
+    installWork(film({ details: { durationSeconds: 7440 } }));
+    const quoteId = "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId;
+    const previewMediumChange = vi.fn().mockResolvedValue({
+      work: film({ details: { durationSeconds: 7440 } }), medium: "show", clearedFields: ["durationSeconds"], clearedQuoteLocations: [quoteId],
+      removedLinkIds: [], resetsStatus: true, requiresReaderDetach: false, detachedImportSourceIds: [], confirmationToken: "token-1",
+    });
+    const show = { ...film(), medium: "show", status: "unread", revision: 2 } as unknown as Work;
+    const changeMedium = vi.fn().mockResolvedValue({ work: show, requiresReaderDetach: false });
+    override({ works: { previewMediumChange, changeMedium } });
+    await render(`#/works/${filmId}`);
+    await click(button("Change medium"));
+    const dialog = document.querySelector<HTMLElement>("dialog[open]");
+    await choose(labelledSelect("New medium"), "show");
+    expect(previewMediumChange).toHaveBeenCalledWith(filmId, "show");
+    expect(dialog?.textContent).toContain("Its running time is cleared");
+    expect(dialog?.textContent).toContain("1 quote loses its mark");
+    expect(dialog?.textContent).toContain("Its status goes back to");
+    await click(button("Change to show", dialog ?? document));
+    expect(changeMedium).toHaveBeenCalledWith({ id: filmId, medium: "show", expectedRevision: 1, confirmationToken: "token-1" });
+    expect(window.location.hash).toBe(`#/works/${filmId}`);
+    expect(document.querySelector("[data-work-page] p")?.textContent).toContain("Show");
+  });
+
+  it("changes a film's status in the film's own words", async () => {
+    const { setStatus } = installWork();
+    await render(`#/works/${filmId}`);
+    expect(document.querySelector("main")?.textContent).toContain("Want to watch");
+    await choose(labelledSelect("Status"), "finished");
+    expect(setStatus).toHaveBeenCalledWith({ id: filmId, status: "finished", expectedRevision: 1 });
+    expect(labelledSelect("Status")?.textContent).toContain("Watched");
+  });
+
+  it("edits a film's details from its page, saving past a new quote but never over an edit made elsewhere", async () => {
+    installWork(film({ details: { durationSeconds: 7440 } }));
+    let latest = film({ details: { durationSeconds: 7440 }, revision: 2, highlightCount: 1 });
+    const updateMetadata = vi.fn().mockImplementation(async (input: UpdateWorkMetadata) => {
+      if (input.expectedRevision !== latest.revision) throw new Error("Work changed elsewhere or no longer exists");
+      const { expectedRevision, ...metadata } = input;
+      latest = { ...latest, ...metadata, id: filmId, revision: expectedRevision + 1 } as Work<"film">;
+      return latest;
+    });
+    override({ works: { updateMetadata, get: vi.fn().mockImplementation(async () => latest) } });
+    await render(`#/works/${filmId}`);
+    await click(button("Edit details"));
+    const form = document.querySelector<HTMLFormElement>("dialog[open] form");
+    expect(form?.querySelector<HTMLInputElement>("[name='durationSeconds']")?.value).toBe("124");
+    await type(form?.querySelector<HTMLInputElement>("[name='title']"), "Perfect Days (Tokyo)");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(updateMetadata).toHaveBeenLastCalledWith({
+      id: filmId, expectedRevision: 2, medium: "film", title: "Perfect Days (Tokyo)", authors: ["Wim Wenders"], releaseYear: 2023, details: { durationSeconds: 7440 },
+    });
+    expect(document.querySelector("h1")?.textContent).toBe("Perfect Days (Tokyo)");
+
+    // Someone retitles it on another device: this editor keeps its edits and says so.
+    latest = { ...latest, title: "Perfect Days", revision: 9 };
+    await click(button("Edit details"));
+    const again = document.querySelector<HTMLFormElement>("dialog[open] form");
+    await act(async () => { again?.requestSubmit(); await tick(); await tick(); });
+    expect(updateMetadata).toHaveBeenCalledTimes(3);
+    expect(again?.querySelector("[role='alert']")?.textContent).toContain("changed while the editor was open");
+  });
+
+  it("washes the film's page in its poster's art and colour once the poster resolves", async () => {
+    installWork(film({ coverUrl: "https://covers.example/perfect-days.jpg" }));
+    override({ covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://perfect-days", accent: "#2f5d62" }) } });
+    await render(`#/works/${filmId}`);
+    const page = document.querySelector<HTMLElement>("[data-work-page]");
+    expect(page?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://perfect-days")');
+    expect(page?.style.getPropertyValue("--tint")).toBe("#2f5d62");
+  });
+
+  it("pins one of the film's quotes to the top of its page, shows it in the list, and unpins it there", async () => {
+    const quote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], text: "Next time is next time. Now is now." });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    const pinQuote = vi.fn().mockImplementation(async ({ highlightId: pinned, expectedRevision }: { highlightId: HighlightId | null; expectedRevision: number }) =>
+      film({ highlightCount: 1, revision: expectedRevision + 1, ...(pinned ? { pinnedHighlightId: pinned } : {}) }));
+    override({
+      works: { pinQuote },
+      library: { listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === filmId ? [quote] : [], hasMore: false })) },
+    });
+    await render(`#/works/${filmId}`);
+    const pull = () => document.querySelector("figure[aria-label='Pinned quote']");
+    expect(pull()?.textContent).toContain("No pinned quote");
+    await click(button("Pin to the top of this page"));
+    expect(pinQuote).toHaveBeenCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 1 });
+    expect(pull()?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
+    expect(button("Unpin from the top of this page")?.getAttribute("aria-pressed")).toBe("true");
+    // The pinned card takes you to the quote in the list, where its own pin unpins it: one way to unpin.
+    expect(button("Unpin", pull() ?? document)).toBeUndefined();
+    await click(pull()?.querySelector("blockquote"));
+    expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
+    await click(button("Unpin from the top of this page"));
+    expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: null, expectedRevision: 2 });
+    expect(pull()?.textContent).toContain("No pinned quote");
+  });
+
+  it("invites the first quote from a film without speaking of books or readers", async () => {
+    installWork();
+    await render(`#/works/${filmId}`);
+    const quotes = document.querySelector("section[aria-label='Quotes and reflections']");
+    expect(quotes?.textContent).toContain("No quotes yet");
+    expect(quotes?.textContent).not.toMatch(/book|reader/iu);
+  });
+
+  it("keeps a film quote at the moment it is said, and shows when and by whom", async () => {
+    installWork();
+    let saved: HighlightListEntry[] = [];
+    const createHighlight = vi.fn().mockImplementation(async (input: NewHighlight) => {
+      saved = [entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: input.text, ...(input.location ? { location: input.location } : {}) })];
+      return saved[0];
+    });
+    override({ library: { createHighlight, listHighlights: vi.fn().mockImplementation(async () => ({ entries: saved, hasMore: false })) } });
+    await render(`#/works/${filmId}`);
+    await click(button("Add quote"));
+    const form = document.querySelector<HTMLFormElement>("dialog[open] form");
+    // The quote box is uncontrolled: set it as the browser would.
+    form!.querySelector<HTMLTextAreaElement>("[name='text']")!.value = "Next time is next time. Now is now.";
+    await type(form?.querySelector<HTMLInputElement>("[name='at']"), "1:02:15");
+    await type(form?.querySelector<HTMLInputElement>("[name='speaker']"), "Hirayama");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(createHighlight).toHaveBeenCalledWith({
+      bookId: filmId, text: "Next time is next time. Now is now.",
+      location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" },
+    });
+    expect(document.querySelector("article[aria-label='Quote from Perfect Days']")?.textContent).toContain("1:02:15 · Hirayama");
+  });
+
+  it("edits a film quote's mark from the moment it showed, and clears it when emptied", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now.", location: { version: 1, kind: "time", at: 135, speaker: "Hirayama" } });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    const updateHighlight = vi.fn().mockResolvedValue(quote);
+    override({ library: { updateHighlight, listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
+    await render(`#/works/${filmId}`);
+    await click(button("Edit quote"));
+    const form = document.querySelector<HTMLFormElement>("article[aria-label='Quote from Perfect Days'] form");
+    expect(form?.querySelector<HTMLInputElement>("[name='at']")?.value).toBe("2:15");
+    await type(form?.querySelector<HTMLInputElement>("[name='at']"), "");
+    await type(form?.querySelector<HTMLInputElement>("[name='speaker']"), "");
+    await act(async () => { form?.requestSubmit(); await tick(); await tick(); });
+    expect(updateHighlight).toHaveBeenCalledWith({ id: quote.id, bookId: filmId, text: quote.text, location: null, expectedRevision: quote.revision });
+  });
+
+  it("offers no reader for a film's quotes, which have no book to open", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    override({
+      reader: { open: vi.fn().mockResolvedValue(undefined) },
+      library: {
+        getBookContents: vi.fn().mockResolvedValue({ book: { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 }, highlights: [entry()], standaloneNotes: [] }),
+        listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === filmId ? [quote] : [entry()], hasMore: false })),
+      },
+    });
+    await render(`#/works/${filmId}`);
+    expect(document.querySelector("article[aria-label='Quote from Perfect Days']")).not.toBeNull();
+    expect(button("Read in context")).toBeUndefined();
+    await render(`#/library/${firstBookId}`);
+    expect(button("Read in context")).toBeDefined();
+  });
+
+  it("keeps Read in context with a passage's other actions, not repeated under every quote", async () => {
+    const passage = entry();
+    const open = vi.fn().mockResolvedValue(undefined);
+    override({
+      reader: { open },
+      library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) },
+    });
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
+    const card = document.querySelector<HTMLElement>(`#highlight-${passage.id}`);
+    // No visible words under the quote: an icon among the actions shown on hover or focus.
+    expect(card?.querySelector("blockquote")?.parentElement?.textContent).not.toContain("Read in context");
+    const action = button("Read in context", card ?? document);
+    expect(action?.closest("[class*='actions']")).not.toBeNull();
+    await click(action);
+    expect(open).toHaveBeenCalledWith(passage.bookId);
+  });
+
+  it("shows a film's facts and description, files it in collections, and archives then deletes it", async () => {
+    const work = film({ description: "A toilet cleaner in Tokyo.", details: { durationSeconds: 124 * 60, version: "Director's cut" } } as never);
+    installWork(work);
+    const collection = { id: collectionId, name: "Quiet wonders", bookCount: 0, createdAt: 1, updatedAt: 1, revision: 1 };
+    const setBookCollection = vi.fn().mockResolvedValue({ bookId: filmId, collectionIds: [collectionId], tagIds: [], highlightTags: [] });
+    const setBookArchived = vi.fn().mockResolvedValue({ bookId: filmId, archived: true, revision: 2, updatedAt: 2 });
+    const deleteBook = vi.fn().mockResolvedValue(undefined);
+    override({
+      organization: { getBook: vi.fn().mockResolvedValue({ bookId: filmId, collectionIds: [], tagIds: [], highlightTags: [] }), listCollections: vi.fn().mockResolvedValue([collection]), listTags: vi.fn().mockResolvedValue([]), setBookCollection },
+      library: { setBookArchived, deleteBook },
+    });
+    await render(`#/works/${filmId}`);
+    const details = document.querySelector("section[aria-labelledby='work-details-heading']")!;
+    expect(details.textContent).toContain("Running time124 min");
+    expect(details.textContent).toContain("VersionDirector's cut");
+    expect(details.textContent).toContain("A toilet cleaner in Tokyo.");
+    const option = Array.from(details.querySelectorAll<HTMLInputElement>("input[type='checkbox']")).find((input) => input.closest("label")?.textContent?.includes("Quiet wonders"));
+    await click(option);
+    expect(setBookCollection).toHaveBeenCalledWith({ bookId: filmId, collectionId, included: true });
+
+    await click(button("More film actions"));
+    await click(button("Archive film"));
+    expect(confirmation()?.textContent).toContain("will be hidden from your active library");
+    await click(button("Archive film", confirmation()));
+    expect(setBookArchived).toHaveBeenCalledWith({ id: filmId, archived: true, expectedRevision: work.revision });
+    expect(window.location.hash).toBe("#/library");
+
+    // Archived: kept, not worked on, and deletable for good.
+    installWork({ ...work, archived: true, revision: 2 } as Work);
+    await render(`#/works/${filmId}`);
+    expect(button("Add quote")).toBeUndefined();
+    expect(document.body.textContent).toContain("Archived");
+    await click(button("More film actions"));
+    await click(button("Delete permanently"));
+    await click(button("Delete permanently", confirmation()));
+    expect(deleteBook).toHaveBeenCalledWith({ id: filmId, expectedRevision: 2 });
+  });
+
+  it("counts a library of only films as watching, with no medium tabs", async () => {
+    const base = await bridge().statistics.get();
+    const arrival = { id: filmId, medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 } as Work;
+    override({
+      statistics: { get: vi.fn().mockResolvedValue({ ...base, media: counted([], [{ work: arrival, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc21", filmId, false)], standaloneNotes: [] }]) }) },
+      works: { list: vi.fn().mockResolvedValue({ items: [arrival], hasMore: false }) },
+    });
+    await render("#/statistics");
+    expect(document.querySelector("h1")?.textContent).toBe("Your watching");
+    expect(document.querySelector("[role='tablist'][aria-label='Medium']")).toBeNull();
+    expect(document.body.textContent).toContain("Films with writing");
+    expect(document.body.textContent).toContain("Most quoted films");
+  });
+
+  describe("side panel source", () => {
+    const transcript = (overrides: Partial<WorkSource> = {}): WorkSource => ({
+      workId: filmId, kind: "transcript", format: "srt", name: "Perfect Days.srt", timed: true, createdAt: 1, updatedAt: 1, revision: 1,
+      cues: [{ start: 1, end: 3, text: "Next time is next time." }, { start: 6432.5, end: 6435, text: "Now is now.", speaker: "Hirayama" }, { start: 6500, text: "Later." }],
+      ...overrides,
+    });
+    /** A film page whose panel reads its work and the given transcript (none when undefined). */
+    function installSource(source: WorkSource | undefined, highlights: readonly HighlightListEntry[] = []) {
+      installWork(film({ highlightCount: highlights.length }), highlights);
+      const sources = {
+        get: vi.fn().mockResolvedValue(source),
+        importFile: vi.fn().mockResolvedValue(transcript()),
+        saveText: vi.fn().mockImplementation(async ({ text }: { text: string }) => transcript({ format: "txt", timed: false, cues: [{ text }] })),
+        remove: vi.fn().mockResolvedValue(undefined),
+        listReferences: vi.fn().mockResolvedValue([]),
+        addReference: vi.fn(),
+        removeReference: vi.fn(),
+      };
+      override({ works: { get: vi.fn().mockResolvedValue(film()) }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: highlights, hasMore: false }) } });
+      Object.defineProperty(window, "leaflogue", { configurable: true, value: { ...bridge(), sources } });
+      return sources;
+    }
+    const panel = () => document.querySelector<HTMLElement>("#context-source")!;
+
+    it("leads a film's panel with its Transcript, offering one way to import and one to paste", async () => {
+      const sources = installSource(undefined);
+      await render(`#/works/${filmId}`);
+      await click(button("Open context panel"));
+      const tabs = Array.from(document.querySelectorAll("[aria-label='Context views'] [role='tab']")).map((tab) => tab.getAttribute("aria-label"));
+      // No book is open, so the Reader gives way to the film's own source.
+      expect(tabs).toEqual(["Transcript", "Assistant"]);
+      expect(document.querySelector("#context-source-tab")?.getAttribute("aria-selected")).toBe("true");
+      expect(panel().textContent).toContain("No transcript yet");
+      const named = (label: string) => Array.from(panel().querySelectorAll("button")).filter((item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label);
+      expect(named("Import file")).toHaveLength(1);
+      expect(named("Paste transcript")).toHaveLength(1);
+      await click(named("Import file")[0]);
+      expect(sources.importFile).toHaveBeenCalledWith(filmId, null);
+      expect(Array.from(panel().querySelectorAll("[data-cue]")).map((line) => line.textContent)).toEqual(["0:01Next time is next time.", "1:47:12HirayamaNow is now.", "1:48:20Later."]);
+      // Once there is one, importing again replaces it at the revision read.
+      expect(named("Import file")).toHaveLength(0);
+      await click(named("Replace from file")[0]);
+      expect(sources.importFile).toHaveBeenLastCalledWith(filmId, 1);
+    });
+
+    it("opens a quote at its line in the transcript, lit for a moment", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] });
+      const scrolled = vi.fn();
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrolled });
+      try {
+        const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Now is now.", location: { version: 1, kind: "time", at: 6432, speaker: "Hirayama" } });
+        installSource(transcript(), [quote]);
+        await render(`#/works/${filmId}`);
+        await click(button("Show in transcript", document.querySelector(`#highlight-${quote.id}`)!));
+        expect(document.querySelector("#reading-context")?.hasAttribute("hidden")).toBe(false);
+        const line = panel().querySelector<HTMLElement>("[data-cue='1']")!;
+        expect(line.hasAttribute("data-focused")).toBe(true);
+        expect(scrolled.mock.contexts[0]).toBe(line);
+        await act(async () => { vi.advanceTimersByTime(2_500); });
+        expect(line.hasAttribute("data-focused")).toBe(false);
+      } finally {
+        vi.useRealTimers();
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+      }
+    });
+
+    it("keeps words chosen in a transcript line as a quote at that line's time", async () => {
+      installSource(transcript());
+      const createHighlight = vi.fn().mockResolvedValue(entry({ bookId: filmId, medium: "film" }));
+      override({ library: { createHighlight } });
+      await render(`#/works/${filmId}`);
+      await click(button("Open context panel"));
+      const keep = button("Keep as quote", panel())!;
+      expect(keep.disabled).toBe(true);
+      const words = panel().querySelector("[data-cue='1'] span")!.lastChild!;
+      const range = document.createRange();
+      range.setStart(words, 0);
+      range.setEnd(words, 6);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      await act(async () => { panel().querySelector("ol")!.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); await tick(); });
+      expect(panel().querySelector("[data-keep-quote]")?.textContent).toContain("“Now is” · 1:47:12 · Hirayama");
+      await click(keep);
+      const form = document.querySelector<HTMLFormElement>("dialog[open] form")!;
+      expect(form.querySelector<HTMLTextAreaElement>("[name='text']")!.value).toBe("Now is");
+      expect(form.querySelector<HTMLInputElement>("[name='at']")!.value).toBe("1:47:12");
+      await act(async () => { form.requestSubmit(); await tick(); await tick(); });
+      expect(createHighlight).toHaveBeenCalledWith({ bookId: filmId, text: "Now is", location: { version: 1, kind: "time", at: 6432, speaker: "Hirayama" } });
+    });
+  });
+
+  it("names each work's source tab through its medium: an album's tracks and a game's links", async () => {
+    const albumId = "7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" as BookId;
+    const songId = "8b2d3c4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e" as BookId;
+    const album = { ...film(), id: albumId, medium: "album", title: "Blonde", details: {} } as unknown as Work;
+    const song = { ...film(), id: songId, medium: "recording", title: "Pink + White", details: {} } as unknown as Work;
+    installWork(album);
+    const addReference = vi.fn().mockResolvedValue({ id: songId, workId: albumId, title: "Wiki", url: "https://example.org/", createdAt: 1 });
+    override({ works: {
+      get: vi.fn().mockImplementation(async (id: BookId) => id === songId ? song : album),
+      listLinks: vi.fn().mockResolvedValue({ items: [{ id: "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f", kind: "contains", fromWorkId: albumId, toWorkId: songId, disc: 1, position: 3, createdAt: 1, updatedAt: 1, revision: 1 }], hasMore: false }),
+    } });
+    Object.defineProperty(window, "leaflogue", { configurable: true, value: { ...bridge(), sources: { get: vi.fn().mockResolvedValue(undefined), listReferences: vi.fn().mockResolvedValue([]), addReference } } });
+    await render(`#/works/${albumId}`);
+    await click(button("Open context panel"));
+    expect(document.querySelector("#context-source-tab")?.getAttribute("aria-label")).toBe("Tracks");
+    expect(document.querySelector("#context-source li")?.textContent).toContain("3Pink + White");
+    // The album page keeps the one Add song control; the panel only lists.
+    expect(button("Add song", document.querySelector("#context-source")!)).toBeUndefined();
+
+    const game = { ...film(), medium: "game", title: "Hades", details: {} } as unknown as Work;
+    installWork(game);
+    override({ works: { get: vi.fn().mockResolvedValue(game) } });
+    await visit(`#/works/${filmId}`);
+    await act(async () => { await tick(); await tick(); });
+    expect(document.querySelector("#context-source-tab")?.getAttribute("aria-label")).toBe("References");
+    expect(document.querySelector("#context-source")?.textContent).toContain("No references yet");
+    await click(button("Add link", document.querySelector("#context-source")!));
+    const form = document.querySelector<HTMLFormElement>("dialog[open] form")!;
+    await type(form.querySelector<HTMLInputElement>("[name='url']"), "https://example.org/");
+    await act(async () => { form.requestSubmit(); await tick(); await tick(); });
+    expect(addReference).toHaveBeenCalledWith({ workId: filmId, title: "", url: "https://example.org/" });
+  });
+
+  it("opens a Writing card at its quote on the book's page, beside the linked book, and leaves a selection alone", async () => {
+    const passage = entry();
+    // Linked: the first open answers with a file; the panel's own read then finds none, which is enough here.
+    const open = vi.fn().mockResolvedValueOnce({ format: "epub" }).mockResolvedValue(undefined);
+    override({ reader: { open }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) } });
+    await render("#/highlights");
+    const card = document.querySelector<HTMLElement>(`#highlight-${passage.id}`)!;
+    // Writing cards carry no editing toolbar; that lives on the work's page.
+    expect(card.querySelector("[class*='actions']")).toBeNull();
+    expect(button("Edit quote", card)).toBeUndefined();
+    const quote = card.querySelector<HTMLElement>("blockquote")!;
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(quote);
+    selection.removeAllRanges(); selection.addRange(range);
+    await click(quote);
+    expect(open).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe("#/highlights");
+    selection.removeAllRanges();
+    await click(quote);
+    expect(window.location.hash).toBe(`#/library/${firstBookId}?highlight=${passage.id}`);
+    expect(open).toHaveBeenCalledWith(passage.bookId);
+    expect(document.querySelector("[aria-label='Reading context']")?.hasAttribute("hidden")).toBe(false);
+  });
+
+  it("opens an unlinked book's quote on its page without the side panel", async () => {
+    const passage = entry();
+    const open = vi.fn().mockResolvedValue(undefined);
+    override({ reader: { open }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [passage], hasMore: false }) } });
+    await render("#/highlights");
+    await click(document.querySelector<HTMLElement>(`#highlight-${passage.id} blockquote`));
+    expect(window.location.hash).toBe(`#/library/${firstBookId}?highlight=${passage.id}`);
+    expect(open).toHaveBeenCalledWith(passage.bookId);
+    expect(document.querySelector("[aria-label='Reading context']")?.hasAttribute("hidden") ?? true).toBe(true);
+  });
+
+  it("opens a film's quote on the film's page, lit for a moment, with no reader", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", medium: "film" });
+    const open = vi.fn();
+    installWork(film());
+    override({ reader: { open }, library: { listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
+    await render("#/highlights");
+    await click(document.querySelector<HTMLElement>(`#highlight-${quote.id} blockquote`));
+    expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
+    expect(open).not.toHaveBeenCalled();
+    await render(window.location.hash);
+    expect(document.querySelector(`#highlight-${quote.id}`)?.hasAttribute("data-focused")).toBe(true);
+  });
+
+  it("opens a reflection from Writing on its work's page, lit for a moment", async () => {
+    const reflection = { id: "3a2b1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d" as NoteId, bookId: filmId, bookTitle: "Perfect Days", authors: [], medium: "film" as const,
+      markdown: "Second watch, knowing the ending.", origin: "reader" as const, createdAt: 2_000, updatedAt: 2_000, revision: 1 };
+    override({ works: { getContents: vi.fn().mockResolvedValue({ work: film(), highlights: [], standaloneNotes: [reflection] }) },
+      library: { listHighlights: vi.fn().mockResolvedValue({ entries: [], hasMore: false }), listReflections: vi.fn().mockResolvedValue({ entries: [reflection], hasMore: false }) } });
+    await render("#/highlights");
+    const card = document.querySelector<HTMLElement>(`#reflection-${reflection.id}`)!;
+    // Edited on its work's page, not here.
+    expect(button("Edit reflection", card)).toBeUndefined();
+    await click(card.querySelector<HTMLElement>("p") ?? card);
+    expect(window.location.hash).toBe(`#/works/${filmId}?note=${reflection.id}`);
+    await render(window.location.hash);
+    expect(document.querySelector(`#note-${reflection.id}`)?.hasAttribute("data-focused")).toBe(true);
+  });
+
+  it("lists the film's credits by role, directors before cast, with who each actor plays", async () => {
+    installWork(film({ details: { credits: [
+      { role: "Cast", name: "Koji Yakusho", character: "Hirayama" },
+      { role: "Director", name: "Wim Wenders" },
+      { role: "Cast", name: "Tokio Emoto", character: "Takashi" },
+    ] } }));
+    await render(`#/works/${filmId}`);
+    const credits = document.querySelector("section[aria-labelledby='work-credits-heading']");
+    expect(Array.from(credits?.querySelectorAll("dt") ?? []).map((role) => role.textContent)).toEqual(["Director", "Cast"]);
+    expect(Array.from(credits?.querySelectorAll("dd") ?? []).map((person) => person.textContent)).toEqual(["WWWim Wenders", "KYKoji YakushoHirayama", "TETokio EmotoTakashi"]);
+  });
+
+  it("shows related works in the direction each link reads from this film", async () => {
+    installWork();
+    const sequelId = "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c2d" as BookId;
+    const link = (kind: string, fromWorkId: BookId, toWorkId: BookId, id: string) => ({ id, kind, fromWorkId, toWorkId, createdAt: 1, updatedAt: 1, revision: 1 });
+    const works: Record<string, Work> = {
+      [firstBookId]: { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 },
+      [sequelId]: film({ id: sequelId, title: "Perfect Nights", releaseYear: 2027 }),
+    };
+    override({ works: {
+      listLinks: vi.fn().mockResolvedValue({ items: [link("adaptation", filmId, firstBookId, "8b7a6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d"), link("sequel", sequelId, filmId, "9c8b7a6d-5e4f-4b3a-9d2c-1f0e9a8b7c6d")], hasMore: false }),
+      get: vi.fn().mockImplementation(async (id: string) => works[id]),
+    } });
+    await render(`#/works/${filmId}`);
+    const related = Array.from(document.querySelectorAll("section[aria-labelledby='work-related-heading'] li a"));
+    expect(related.map((row) => [row.querySelector(":scope > span > small")?.textContent, row.querySelector(":scope > span > b")?.textContent, row.getAttribute("href")])).toEqual([
+      ["Adaptation of", "Piranesi", `#/library/${firstBookId}`],
+      ["Followed by", "Perfect Nights", `#/works/${sequelId}`],
+    ]);
+  });
+
+  it("links the film to the book it adapts, read from the film's side", async () => {
+    installWork();
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 };
+    const links: unknown[] = [];
+    const createLink = vi.fn().mockImplementation(async (input: object) => {
+      const created = { ...input, id: "8b7a6c5d-4e3f-4a2b-8c1d-0e9f8a7b6c5d", createdAt: 1, updatedAt: 1, revision: 1 };
+      links.push(created);
+      return created;
+    });
+    override({ works: {
+      list: vi.fn().mockResolvedValue({ items: [piranesi, film()], hasMore: false }),
+      listLinks: vi.fn().mockImplementation(async () => ({ items: links, hasMore: false })),
+      get: vi.fn().mockImplementation(async (id: string) => id === firstBookId ? piranesi : undefined),
+      createLink,
+    } });
+    await render(`#/works/${filmId}`);
+    await click(button("Link a work"));
+    const dialog = document.querySelector("dialog[open]");
+    await choose(labelledSelect("Relation"), "adaptation:from");
+    await type(dialog?.querySelector<HTMLInputElement>("input[type='search']"), "pira");
+    expect(Array.from(dialog?.querySelectorAll("input[type='radio']") ?? []).map((choice) => choice.closest("label")?.textContent)).toEqual(["PiranesiBook · Susanna Clarke"]);
+    await click(dialog?.querySelector("input[type='radio']"));
+    await act(async () => { dialog?.querySelector("form")?.requestSubmit(); await tick(); await tick(); });
+    expect(createLink).toHaveBeenCalledWith({ kind: "adaptation", fromWorkId: filmId, toWorkId: firstBookId });
+    expect(document.querySelector("section[aria-labelledby='work-related-heading'] li")?.textContent).toContain("Adaptation of");
+  });
+
+  it("still pins after a new quote moved the film's revision, but not over someone else's pin", async () => {
+    const quote = entry({ bookId: filmId, bookTitle: "Perfect Days", text: "Next time is next time. Now is now." });
+    installWork(film({ highlightCount: 1 }), [quote]);
+    let latest = film({ highlightCount: 2, revision: 2 });
+    const pinQuote = vi.fn().mockImplementation(async ({ highlightId: pinned, expectedRevision }: { highlightId: HighlightId | null; expectedRevision: number }) => {
+      if (expectedRevision !== latest.revision) throw new Error("Work changed");
+      latest = film({ highlightCount: 2, revision: latest.revision + 1, ...(pinned ? { pinnedHighlightId: pinned } : {}) });
+      return latest;
+    });
+    override({
+      works: { pinQuote, get: vi.fn().mockImplementation(async () => latest) },
+      library: { listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === filmId ? [quote] : [], hasMore: false })) },
+    });
+    await render(`#/works/${filmId}`);
+    await click(button("Pin to the top of this page"));
+    expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 2 });
+    expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Next time is next time. Now is now.");
+
+    // Another device pins something else: this page shows that instead of overwriting it.
+    const elsewhere = "1e2d3c4b-5a69-4788-9a6b-5c4d3e2f1a0b" as HighlightId;
+    latest = film({ highlightCount: 2, revision: 9, pinnedHighlightId: elsewhere });
+    await click(button("Unpin from the top of this page"));
+    expect(pinQuote).toHaveBeenCalledTimes(3);
+    expect(document.querySelector("figure[aria-label='Pinned quote'] [role='alert']")?.textContent).toContain("The pin changed elsewhere");
   });
 });
 
@@ -1135,7 +2480,7 @@ describe("highlights", () => {
         await tick();
         await tick();
       });
-      expect(listHighlights).toHaveBeenLastCalledWith({ sort: "oldest", offset: 20, limit: 20 });
+      expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 20, limit: 20 });
       expect(document.querySelectorAll("article[id^='highlight-']")).toHaveLength(40);
       expect(button("Load more highlights")).toBeUndefined();
     } finally {
@@ -1151,20 +2496,21 @@ describe("highlights", () => {
       .mockResolvedValue({ entries: [], hasMore: false });
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]) } });
     await render("#/highlights");
-    expect(listHighlights).toHaveBeenCalledWith({ sort: "oldest", offset: 0, limit: 20 });
-    expect(document.querySelector("article a")?.getAttribute("href")).toBe(`#/library/${firstBookId}`);
+    expect(listHighlights).toHaveBeenCalledWith({ medium: "any", sort: "newest", offset: 0, limit: 20 });
+    // A card's title opens its work's page at that quote.
+    expect(document.querySelector("article a")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${firstPage[0]!.id}`);
     await click(button("Load more highlights"));
     // Only the next page is read; what is already shown is not fetched again.
-    expect(listHighlights).toHaveBeenLastCalledWith({ sort: "oldest", offset: 20, limit: 20 });
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 20, limit: 20 });
     expect(document.body.textContent).toContain("A growing good.");
     expect(document.querySelectorAll("article[id^='highlight-']")).toHaveLength(21);
     expect(button("Load more highlights")).toBeUndefined();
 
-    await choose(labelledSelect("Notes"), "with");
-    expect(listHighlights).toHaveBeenLastCalledWith({ notes: "with", sort: "oldest", offset: 0, limit: 20 });
+    await choose(labelledSelect("Reflections"), "with");
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", notes: "with", sort: "newest", offset: 0, limit: 20 });
     expect(document.body.textContent).toContain("No matching passages");
-    await click(button("Clear filters"));
-    expect(listHighlights).toHaveBeenLastCalledWith({ sort: "oldest", offset: 0, limit: 20 });
+    await click(button("Clear all"));
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", sort: "newest", offset: 0, limit: 20 });
   });
 
   it("uses automatic relevance ordering while searching", async () => {
@@ -1179,7 +2525,7 @@ describe("highlights", () => {
       await tick();
       await tick();
     });
-    expect(listHighlights).toHaveBeenLastCalledWith({ search: "house", sort: "relevance", offset: 0, limit: 20 });
+    expect(listHighlights).toHaveBeenLastCalledWith({ medium: "any", search: "house", sort: "relevance", offset: 0, limit: 20 });
     expect(document.body.textContent).toContain("Search results are sorted by relevance");
     expect((await selectOptions(labelledSelect("Sort by"))).map(({ value }) => value)).not.toContain("relevance");
   });
@@ -1192,7 +2538,8 @@ describe("highlights", () => {
     });
     const updateHighlight = vi.fn().mockResolvedValue(entry({ sourceLocation, imported: true, revision: 4 }));
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), updateHighlight } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
     expect(document.body.textContent).not.toContain(sourceLocation);
     await click(button("Edit quote"));
@@ -1212,19 +2559,20 @@ describe("highlights", () => {
 
   it("deletes a passage or note with its current revision only after confirmation", async () => {
     const note = { id: "10000000-0000-4000-8000-000000000001" as never, bookId: firstBookId, highlightId, markdown: "Keep this", origin: "reader" as const, createdAt: 1, updatedAt: 1, revision: 2 };
-    const listHighlights = vi.fn()
-      .mockResolvedValueOnce({ entries: [entry({ notes: [note] })], hasMore: false })
-      .mockResolvedValueOnce({ entries: [entry()], hasMore: false })
-      .mockResolvedValue({ entries: [], hasMore: false });
-    const deleteHighlight = vi.fn().mockResolvedValue({ bookId: firstBookId, bookRevision: 9, revision: 4, notesDeleted: 0 });
-    const deleteNote = vi.fn().mockResolvedValue({ bookId: firstBookId, bookRevision: 8, revision: 3, notesDeleted: 1 });
+    // The page may re-read after each change, so the list answers from what is left.
+    let notes = [note];
+    let kept = true;
+    const listHighlights = vi.fn().mockImplementation(async () => ({ entries: kept ? [entry({ notes })] : [], hasMore: false }));
+    const deleteHighlight = vi.fn().mockImplementation(async () => { kept = false; return { bookId: firstBookId, bookRevision: 9, revision: 4, notesDeleted: 0 }; });
+    const deleteNote = vi.fn().mockImplementation(async () => { notes = []; return { bookId: firstBookId, bookRevision: 8, revision: 3, notesDeleted: 1 }; });
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), deleteHighlight, deleteNote } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
-    await click(button("Delete note"));
+    await click(button("Delete reflection"));
     expect(confirmation()?.textContent).toContain("This cannot be undone.");
     expect(deleteNote).not.toHaveBeenCalled();
-    await click(button("Delete note", confirmation()));
+    await click(button("Delete reflection", confirmation()));
     expect(deleteNote).toHaveBeenCalledWith({ id: note.id, bookId: firstBookId, expectedRevision: 2 });
     expect(document.body.textContent).not.toContain("Keep this");
 
@@ -1238,7 +2586,7 @@ describe("highlights", () => {
     expect(confirmation()?.textContent).toContain("This deletes the highlight. This cannot be undone.");
     await click(button("Delete highlight", confirmation()));
     expect(deleteHighlight).toHaveBeenCalledWith({ id: highlightId, bookId: firstBookId, expectedRevision: 3 });
-    expect(document.body.textContent).toContain("No highlights yet");
+    expect(document.body.textContent).toContain("No quotes yet");
   });
 
   it("shows and revision-safely restores the latest imported passage", async () => {
@@ -1253,7 +2601,8 @@ describe("highlights", () => {
     });
     const resetHighlightToSource = vi.fn().mockResolvedValue(entry({ text: "The original passage", revision: 4 }));
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), getHighlightSource, resetHighlightToSource } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
     await click(button("View imported original"));
     expect(getHighlightSource).toHaveBeenCalledWith(firstBookId, highlightId);
@@ -1276,7 +2625,8 @@ describe("highlights", () => {
       .mockRejectedValueOnce(new Error("refresh unavailable"));
     const updateHighlight = vi.fn().mockResolvedValue(entry({ text: "A changed passage", revision: 4 }));
     override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]), updateHighlight } });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
 
     await click(button("Edit quote"));
     const form = document.querySelector<HTMLFormElement>("main form")!;
@@ -1299,7 +2649,8 @@ describe("highlights", () => {
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       threads: { list: vi.fn().mockResolvedValue([thread]), getHighlightMembership: vi.fn().mockResolvedValue([]), setHighlightMembership },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Add to thematic thread"));
     await click(button("Threads"));
     const option = () => Array.from(document.querySelectorAll<HTMLInputElement>("dialog input[type='checkbox']"))
@@ -1347,11 +2698,14 @@ describe("markdown", () => {
 describe("explaining a passage with AI", () => {
   const enabledAi = {
     enabled: true,
-    selectedProvider: "gemini",
-    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: false }],
+    selectedConnection: "gemini",
+    connections: [{ id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: false, removable: false }],
+    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash" }],
   };
   const disclosure = {
     disclosureId: "dddddddd-0000-4000-8000-000000000000",
+    connectionId: "gemini",
+    connectionLabel: "Google Gemini",
     providerId: "gemini",
     providerName: "Google Gemini",
     model: "gemini-3.8-flash",
@@ -1363,10 +2717,103 @@ describe("explaining a passage with AI", () => {
     notes: [],
   };
 
+  it("uses a provider icon while offering exact model names and preserving the wire ID", async () => {
+    const connection = { ...enabledAi.connections[0]!, id: "claude-personal", provider: "claude-local", label: "Personal", models: ["claude-opus-5-5", "claude-haiku-4-5-20251001"], selectedModel: "claude-opus-5-5", consented: true };
+    const ai = statefulAi({ ...enabledAi, selectedConnection: connection.id, connections: [connection] } as AiConfigurationSummary);
+    override({ ai });
+    await render("#/highlights"); await click(button("Open context panel")); await selectSidebar("assistant");
+    const picker = labelledSelect("AI connection")!;
+    expect(picker.querySelector("[data-provider-icon='claude-local']")).not.toBeNull();
+    expect(picker.textContent).not.toContain("Personal");
+    expect(picker.getAttribute("title")).toContain("Personal");
+    expect((await selectOptions(labelledSelect("AI model"))).map(({text}) => text)).toEqual(["Opus 5.5", "Haiku 4.5"]);
+    await choose(labelledSelect("AI model"), "claude-haiku-4-5-20251001");
+    await act(async () => { await tick(); await tick(); });
+    // The choice is the library's: saved once, so Explain and the palette answer with it too.
+    expect(ai.saveConnection).toHaveBeenCalledWith(expect.objectContaining({ id: connection.id, model: "claude-haiku-4-5-20251001" }));
+    expect(labelledSelect("AI model")?.textContent).toContain("Haiku 4.5");
+  });
+
+  it("starts an empty chat, switches models with one connection, and retries a failed reply", async () => {
+    const connection = { ...enabledAi.connections[0]!, models: ["model-a", "model-b"], selectedModel: "model-a", consented: true };
+    const chat = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ explanation: "An answer", providerId: "gemini", model: "model-b" });
+    const describeExplainTask = vi.fn();
+    override({ ai: { ...statefulAi({ ...enabledAi, connections: [connection] } as AiConfigurationSummary), chat, describeExplainTask } });
+    await render("#/highlights");
+    await click(button("Open context panel"));
+    await selectSidebar("assistant");
+    expect(document.querySelector("#assistant-draft")).not.toBeNull();
+    expect(describeExplainTask).not.toHaveBeenCalled();
+    await choose(labelledSelect("AI model"), "model-b");
+    await act(async () => { await tick(); await tick(); });
+    const textarea = document.querySelector<HTMLTextAreaElement>("#assistant-draft")!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "A question"); textarea.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
+    await click(button("Send question"));
+    expect(chat).toHaveBeenCalledWith({ requestId: expect.any(String), choice: { connectionId: "gemini", model: "model-b" }, question: "A question", history: [] });
+    // A failed reply keeps the question in the conversation and offers to try it again.
+    expect(document.querySelector("#context-assistant")?.textContent).toContain("Offline");
+    await click(button("Try again"));
+    expect(document.querySelector("#context-assistant")?.textContent).toContain("An answer");
+    await click(button("New chat"));
+    expect(document.querySelector("#context-assistant")?.textContent).not.toContain("An answer");
+    expect(labelledSelect("AI model")?.textContent).toContain("model-b");
+  });
+
+  it("requires consent separately when switching between named instances of a provider", async () => {
+    const personal = { ...enabledAi.connections[0]!, id: "personal", label: "Personal", consented: true };
+    const work = { ...personal, id: "work", label: "Work", consented: false };
+    const acceptTerms = vi.fn().mockResolvedValue(undefined);
+    override({ ai: { ...statefulAi({ ...enabledAi, selectedConnection: "personal", connections: [personal, work] } as AiConfigurationSummary), acceptTerms } });
+    await render("#/highlights");
+    await click(button("Open context panel")); await selectSidebar("assistant");
+    await choose(labelledSelect("AI connection"), "work");
+    await act(async () => { await tick(); await tick(); });
+    expect(button("Use Work · Google Gemini")).toBeDefined();
+    await click(button("Use Work · Google Gemini"));
+    expect(acceptTerms).toHaveBeenCalledWith("work");
+    expect(button("Use Work · Google Gemini")).toBeUndefined();
+  });
+
   it("offers no AI action at all while AI is switched off", async () => {
     override({ library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) } });
     await render("#/highlights");
     expect(button("Explain this passage")).toBeUndefined();
+  });
+
+  it("shares one artwork stage across the page and reading panel, and names the book once expanded", async () => {
+    const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], coverUrl: "https://covers.example/piranesi.jpg", status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
+    override({
+      library: { getBookContents: vi.fn().mockResolvedValue({ book: { ...piranesi, medium: undefined, details: undefined }, highlights: [], standaloneNotes: [] }) },
+      works: { get: vi.fn().mockImplementation(async (id: string) => id === firstBookId ? piranesi : undefined) },
+      covers: { resolve: vi.fn().mockResolvedValue({ url: "leaflogue-cover://piranesi", accent: "#7a4b2c" }) },
+    });
+    await render(`#/library/${firstBookId}`);
+    await click(button("Open context panel"));
+    // The work is read, then its cover resolved: let both settle.
+    await act(async () => { await tick(); await tick(); await tick(); });
+    const panel = document.querySelector<HTMLElement>("#reading-context");
+    const workspace = panel?.closest<HTMLElement>("[data-artwork-workspace]");
+    expect(workspace?.contains(document.querySelector("#content"))).toBe(true);
+    expect(workspace?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(document.querySelectorAll("[data-shared-art-stage]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-art-stage]")).toHaveLength(0);
+    expect(panel?.style.getPropertyValue("--art")).toBe("");
+    expect(panel?.style.getPropertyValue("--tint")).toBe("");
+    // Beside the book's own page a title would repeat it; expanded, the panel says what is open.
+    const title = () => panel?.querySelector<HTMLElement>("[data-context-title]");
+    expect(title()?.getAttribute("aria-hidden")).toBe("true");
+    await click(button("Expand context panel"));
+    expect(title()?.getAttribute("aria-hidden")).toBeNull();
+    expect(title()?.textContent).toContain("Piranesi");
+    // Beside its own page, the panel has no stage of its own.
+    expect(panel?.querySelector("[data-panel-art-stage]")).toBeNull();
+    await click(button("Restore split view"));
+
+    // On a page with no work of its own, the panel keeps its work's art, behind the panel alone.
+    await visit("#/highlights");
+    await act(async () => { await tick(); await tick(); });
+    expect(workspace?.style.getPropertyValue("--art")).toBe("");
+    expect(panel?.querySelector<HTMLElement>("[data-panel-art-stage]")?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
   });
 
   it("reflects saved AI settings in the Assistant tab without claiming a configured provider is disabled", async () => {
@@ -1374,22 +2821,25 @@ describe("explaining a passage with AI", () => {
     override({ ai: { describe } });
     await render("#/highlights");
     await click(button("Open context panel"));
-    await click(document.querySelector("#context-assistant-tab"));
-    expect(document.querySelector("#context-assistant")?.textContent).toContain("AI is disabled.");
+    await selectSidebar("assistant");
+    // Switching AI on happens in one place, Settings; the Assistant points there.
+    expect(document.querySelector("#context-assistant")?.textContent).toContain("AI is off. Turn it on in Settings");
     describe.mockResolvedValue(enabledAi);
     await act(async () => { window.dispatchEvent(new Event("leaflogue:ai-saved")); await tick(); });
-    expect(document.querySelector("#context-assistant")?.textContent).toContain("Your AI provider is ready.");
+    expect(document.querySelector("#context-assistant")?.textContent).not.toContain("AI is off");
+    expect(document.querySelector("textarea[placeholder='Message Assistant…']")).not.toBeNull();
     expect(document.querySelector("#context-assistant")?.textContent).not.toContain("AI is disabled.");
   });
 
   it("shows what would be sent, records consent once, and returns the explanation", async () => {
-    const acceptTerms = vi.fn().mockResolvedValue({ ...enabledAi, providers: [{ ...enabledAi.providers[0], consented: true }] });
+    const acceptTerms = vi.fn().mockResolvedValue({ ...enabledAi, connections: [{ ...enabledAi.connections[0], consented: true }] });
     const explainPassage = vi.fn().mockResolvedValue({ providerId: "gemini", model: "gemini-3.8-flash", explanation: "A house read as a presence.", saveable: true });
     override({
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), describeExplainTask: vi.fn().mockResolvedValue(disclosure), acceptTerms, explainPassage, cancel: vi.fn() },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
@@ -1404,7 +2854,7 @@ describe("explaining a passage with AI", () => {
       disclosureId: disclosure.disclosureId,
     }));
     expect(dialog.textContent).toContain("A house read as a presence.");
-    expect(dialog.textContent).toContain("check it against the book");
+    expect(dialog.textContent).toContain("Check answers against the book");
   });
 
   it("lists the book details it would send alongside the passage before a provider's first use", async () => {
@@ -1416,7 +2866,8 @@ describe("explaining a passage with AI", () => {
         acceptTerms: vi.fn(), explainPassage: vi.fn(), cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("Asking about this passage transmits");
@@ -1436,15 +2887,16 @@ describe("explaining a passage with AI", () => {
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), describeExplainTask, acceptTerms: vi.fn(), explainPassage, cancel: vi.fn() },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(explainPassage).toHaveBeenCalledTimes(1);
     expect(explainPassage.mock.calls[0]?.[0]).not.toHaveProperty("followUp");
     expect(dialog.textContent).toContain("A house read as a presence.");
 
-    const field = dialog.querySelector<HTMLTextAreaElement>("textarea[name='question']")!;
-    await act(async () => { field.value = "What do the tides mean?"; await tick(); });
+    const field = dialog.querySelector<HTMLTextAreaElement>(`#ai-question-${highlightId}`)!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "What do the tides mean?"); field.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
     await click(button("Send question", dialog));
     expect(explainPassage).toHaveBeenLastCalledWith(expect.objectContaining({
       disclosureId: followUpDisclosure.disclosureId,
@@ -1455,8 +2907,8 @@ describe("explaining a passage with AI", () => {
     }));
     expect(dialog.textContent).toContain("What do the tides mean?");
     expect(dialog.textContent).toContain("The tides stand for memory.");
-    await click(document.querySelector("#context-reader-tab"));
-    await click(document.querySelector("#context-assistant-tab"));
+    await selectSidebar("reader");
+    await selectSidebar("assistant");
     expect(dialog.textContent).toContain("The tides stand for memory.");
     expect(explainPassage).toHaveBeenCalledTimes(2);
   });
@@ -1476,14 +2928,15 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
-    await click(button("Save as note", dialog));
+    await click(button("Save as reflection", dialog));
     expect(createNote).toHaveBeenCalledWith({ bookId: firstBookId, highlightId, markdown: "A house read as a presence.", origin: "ai" });
     expect(button("Saved to this highlight", dialog)?.disabled).toBe(true);
-    expect(document.body.textContent).toContain("AI note");
+    expect(document.body.textContent).toContain("AI reflection");
   });
 
   it("offers no save for an answer the companion declined", async () => {
@@ -1497,7 +2950,8 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("I can only help discuss this saved passage.");
@@ -1519,12 +2973,13 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
-    await click(button("Save as note", dialog));
+    await click(button("Save as reflection", dialog));
     expect(button("Saved to this highlight", dialog)?.disabled).toBe(true);
-    expect(dialog.textContent).toContain("was saved as a note");
+    expect(dialog.textContent).toContain("was saved as a reflection");
     expect(dialog.textContent).not.toContain("could not be saved");
     expect(button("Try again", dialog)).toBeUndefined();
   });
@@ -1543,7 +2998,8 @@ describe("explaining a passage with AI", () => {
         cancel: vi.fn(),
       },
     });
-    await render("#/highlights");
+    // Quote actions live on the work's own page; Writing cards only open it.
+    await renderBookPage();
     await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.querySelector("[role='alert']")?.textContent)
@@ -1584,7 +3040,8 @@ describe("threads", () => {
     const get = vi.fn().mockImplementation(async (id: ThreadId) => id === threadId
       ? { thread: newer, passages: [passage(highlightId, "The House is kept because it keeps us.", 50), passage("00000000-0000-4000-8000-0000000000f2", "Another room.", 40)] }
       : { thread: older, passages: [passage(highlightId, "The House is kept because it keeps us.", 10)] });
-    override({ threads: { list: vi.fn().mockResolvedValue([older, newer]), get } });
+    const piranesi = { id: firstBookId, medium: "book" as const, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 2 };
+    override({ threads: { list: vi.fn().mockResolvedValue([older, newer]), get }, works: { list: vi.fn().mockResolvedValue({ items: [piranesi], hasMore: false }) } });
     await render("#/threads");
     const rows = [...document.querySelectorAll<HTMLAnchorElement>("nav[aria-label='Your threads'] a")];
     expect(rows.map((row) => row.querySelector("strong")?.textContent)).toEqual(["Unreliable rooms", "Older idea"]);
@@ -1592,7 +3049,7 @@ describe("threads", () => {
     expect(document.querySelector("#thread-title")?.textContent).toBe("Unreliable rooms");
     expect(document.body.textContent).toContain("Another room.");
     // Two distinct passages across both threads, out of the library's two.
-    expect(document.body.textContent).toContain("100% of your passages");
+    expect(document.body.textContent).toContain("100% of your quotes");
   });
 
   it("deletes a thread only after the in-app confirmation", async () => {
@@ -1637,7 +3094,7 @@ describe("threads", () => {
     await render("#/threads");
     expect(document.body.textContent).toContain("could not open your threads");
     expect(document.body.textContent).not.toContain("Opening your threads");
-    await visit("#/library");
+    await visit("#/statistics");
     expect(document.body.textContent).toContain("Today's highlight could not be chosen");
     expect(document.body.textContent).not.toContain("Preparing today's passage");
   });
@@ -1666,25 +3123,153 @@ describe("imports", () => {
     expect(dialog?.querySelector("h1")?.textContent).toBe("Import");
     await click(button("Choose file", dialog!));
     expect(dialog?.textContent).toContain("KoboReader.sqlite (Kobo database)");
-    await click(button("Import highlights and notes", dialog!));
+    await click(button("Import highlights and reflections", dialog!));
     expect(commit).toHaveBeenCalledWith({ token: "0f7b7f76-5ba7-4b59-8f0d-4c1a5f8c2c1b", sourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c", newSourceName: "Kobo — KoboReader" });
     expect(dialog?.textContent).toContain("Import complete: 3 added, 1 updated, 1 new book.");
     expect(dialog?.querySelector("a[href='#/import/conflicts']")?.textContent).toContain("1 conflicting version saved for review");
     expect(document.querySelector("section[aria-label='Import notifications']")?.textContent).toContain("KoboReader.sqlite");
   });
+
+  it("asks before merging into a book that matches on title and author alone, but chooses one that shares passages", async () => {
+    const pending = (confident: boolean) => ({
+      token: "0f7b7f76-5ba7-4b59-8f0d-4c1a5f8c2c1b", fileName: "KoboReader.sqlite", provider: "kobo", sourceProfiles: [],
+      newSourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c", suggestedSourceName: "Kobo — KoboReader",
+      preview: { document: { formatVersion: 1, books: [{ providerRecordId: "book", title: "Piranesi", authors: ["Susanna Clarke"] }], annotations: [] }, warnings: [] },
+      bookMatches: [{ providerRecordId: "book", candidates: [{ bookId: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], archived: false }], links: [], confident }],
+    });
+    const chooseFile = vi.fn().mockResolvedValueOnce(pending(false)).mockResolvedValueOnce(pending(true));
+    override({ imports: { chooseFile, commit: vi.fn() } });
+    await render("#/import");
+    const main = document.querySelector("main")!;
+    await click(button("Choose file", main));
+    // Another edition or a translation can share a title and an author.
+    expect(button("Import highlights and reflections", main)?.disabled).toBe(true);
+    await click(button("Choose a different file", main));
+    expect(button("Import highlights and reflections", main)?.disabled).toBe(false);
+  });
+
+  it("reviews a Letterboxd export: names what stays behind, waits for a choice on an unsure match, and includes logged films only when asked", async () => {
+    const keeper = "letterboxd:film:2019:the lantern keeper";
+    const harbour = "letterboxd:film:2021:paper harbour";
+    const commit = vi.fn().mockResolvedValue({ booksCreated: 2, booksReused: 0, highlightsCreated: 0, annotationsUpdated: 0, notesCreated: 2, conflictsCreated: 0 });
+    override({ imports: { commit, chooseFile: vi.fn().mockResolvedValue({
+      token: "0f7b7f76-5ba7-4b59-8f0d-4c1a5f8c2c1b", fileName: "letterboxd.zip", provider: "letterboxd", sourceProfiles: [],
+      newSourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c", suggestedSourceName: "Letterboxd — export",
+      preview: {
+        document: { formatVersion: 1, books: [
+          { providerRecordId: keeper, title: "The Lantern Keeper", authors: [], work: { medium: "film", releaseYear: 2019 }, status: "finished" },
+          { providerRecordId: harbour, title: "Paper Harbour", authors: [], work: { medium: "film", releaseYear: 2021 }, status: "finished", optIn: true },
+        ], annotations: [{ providerRecordId: "review", bookProviderRecordId: keeper, note: "★★★★½\n\nQuiet." }] },
+        warnings: [{ code: "skipped-records", message: "Not imported: likes (1 film; Leaflogue has no likes)." }],
+      },
+      bookMatches: [{ providerRecordId: keeper, candidates: [{ bookId: firstBookId, title: "The Lantern Keeper", authors: [], archived: false }], links: [], confident: false }],
+    }) } });
+    await render("#/import");
+    const main = document.querySelector("main")!;
+    await click(button("Choose file", main));
+    expect(main.textContent).toContain("Not imported: likes (1 film; Leaflogue has no likes).");
+    expect(main.textContent).toContain("with your rating as stars at the top");
+    expect(main.textContent).toContain("Film · 2019");
+    expect(main.textContent).not.toContain("Paper Harbour");
+    // A same-titled film without a matching year is offered, never chosen for the reader.
+    expect(button("Import films and reviews", main)?.disabled).toBe(true);
+    await click(main.querySelector<HTMLInputElement>("input[type='checkbox']")!);
+    expect(main.textContent).toContain("Paper Harbour");
+    expect(main.querySelector("[aria-label='Import The Lantern Keeper into']")).not.toBeNull();
+    expect(commit).not.toHaveBeenCalled();
+  });
 });
 
 describe("statistics", () => {
-  it("shows totals, charts with text alternatives, and the most highlighted books", async () => {
+  it("shows totals, charts with text alternatives, and the most quoted works", async () => {
     await render("#/statistics");
+    // A library of books alone reads as a reading page, without medium tabs.
     expect(document.querySelector("h1")?.textContent).toBe("Your reading");
-    expect(document.body.textContent).toContain("Books on your shelf");
+    expect(document.querySelector("[role='tablist'][aria-label='Medium']")).toBeNull();
+    expect(document.body.textContent).toContain("Books with writing");
+    expect(document.body.textContent).toContain("on 50% of quotes");
     const tables = Array.from(document.querySelectorAll("figure.ui-bars table"));
-    const months = tables.find((table) => table.querySelector("caption")?.textContent === "Highlights in the last twelve months");
-    expect(months?.querySelector("tbody tr td")?.textContent).toBe("2");
-    expect(document.body.textContent).toContain("No finished book has a finish date yet.");
+    const months = tables.find((table) => table.querySelector("caption")?.textContent === "Quotes and reflections by month");
+    expect(months?.querySelector("tbody tr:last-child td")?.textContent).toBe("3");
+    expect(document.body.textContent).toContain("Nothing finished has a finish date yet.");
     expect(document.body.textContent).toContain("What these numbers use");
     expect(document.querySelector(`a[href='#/library/${firstBookId}']`)?.textContent).toBe("Piranesi");
+  });
+});
+
+describe("statistics across media", () => {
+  const arrivalId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+  const arrival = { id: arrivalId, medium: "film", title: "Arrival", authors: ["Denis Villeneuve"], status: "finished", completedOn: `${new Date().getFullYear()}-01-01`, details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 } as Work;
+  const piranesi: Book = { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 0, updatedAt: 0, revision: 1, highlightCount: 2 };
+  const favourites = { id: "favourites", version: 1, title: "Favourite passages", count: "passages", show: "number" } as const;
+
+  async function renderMixed(layout?: readonly { widget: string }[]) {
+    const base = await bridge().statistics.get();
+    const evaluate = vi.fn().mockResolvedValue([{ kind: "number", value: 7 }]);
+    override({
+      statistics: { get: vi.fn().mockResolvedValue({ ...base, media: counted(
+        [{ book: piranesi, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc31", firstBookId, true), keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc32", firstBookId, false)], standaloneNotes: [] }],
+        [{ work: arrival, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc41", arrivalId, false)], standaloneNotes: [] }],
+      ) }) },
+      dashboards: { describe: vi.fn().mockResolvedValue(layout ? { widgets: [favourites], statistics: layout } : {}), save: vi.fn() },
+      widgets: { evaluate },
+    });
+    await render("#/statistics");
+    return { evaluate };
+  }
+
+  const tabs = () => Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']"));
+  const tab = (name: string) => tabs().find((element) => element.textContent?.startsWith(name)) as HTMLButtonElement;
+
+  it("names only the media with something finished, never a count of none", async () => {
+    await renderMixed();
+    // Piranesi is still being read: one film watched, and no "0 books finished" beside it.
+    expect(document.body.textContent).toContain("Finished1film watched this year");
+    expect(document.body.textContent).not.toContain("0 books finished");
+  });
+
+  it("offers one row of medium tabs with counts, and every widget follows the tab chosen", async () => {
+    await renderMixed();
+    expect(document.querySelector("h1")?.textContent).toBe("What stayed with you");
+    expect(tabs().map((element) => element.textContent)).toEqual(["All media4", "Books3", "Films1"]);
+    expect(document.body.textContent).toContain("Works with writing");
+    // Where it came from stacks each month by medium, with a table for screen readers.
+    const months = Array.from(document.querySelectorAll("figure.ui-bars table")).find((table) => table.querySelector("caption")?.textContent === "Quotes and reflections by month");
+    expect(Array.from(months?.querySelectorAll("thead th") ?? []).map((cell) => cell.textContent)).toEqual(["Books", "Films", "Total"]);
+    expect(Array.from(months?.querySelectorAll("tbody tr:last-child td") ?? []).map((cell) => cell.textContent)).toEqual(["3", "1", "4"]);
+
+    await click(tab("Films"));
+    expect(document.querySelector("h1")?.textContent).toBe("Your watching");
+    expect(tab("Films").getAttribute("aria-selected")).toBe("true");
+    expect(document.body.textContent).toContain("Films with writing");
+    expect(document.body.textContent).toContain("Most quoted films");
+    expect(document.querySelector(`a[href='#/works/${arrivalId}']`)?.textContent).toBe("Arrival");
+    expect(document.querySelector(`a[href='#/library/${firstBookId}']`)).toBeNull();
+    expect(document.body.textContent).toContain("Finished1film watched this year");
+
+    await click(tab("Books"));
+    expect(document.querySelector("h1")?.textContent).toBe("Your reading");
+  });
+
+  it("follows the period chosen", async () => {
+    await renderMixed();
+    await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Period']"), "all");
+    const years = Array.from(document.querySelectorAll("figure.ui-bars table")).find((table) => table.querySelector("caption")?.textContent === "Quotes and reflections by year");
+    expect(years?.querySelector("tbody tr th")?.textContent).toBe(String(new Date().getFullYear()));
+    expect(document.body.textContent).toContain("all time");
+  });
+
+  it("shows book-only widgets and custom widgets on the Books tab alone, saying so while customising", async () => {
+    const { evaluate } = await renderMixed([{ widget: "quotes" }, { widget: "weekdays" }, { widget: "custom:favourites" }]);
+    expect(document.body.textContent).not.toContain("By weekday");
+    expect(evaluate).not.toHaveBeenCalled();
+    await click(tab("Books"));
+    expect(document.body.textContent).toContain("By weekday");
+    expect(document.body.textContent).toContain("Favourite passages");
+    expect(evaluate).toHaveBeenCalledWith([favourites]);
+    await click(tab("Films"));
+    await click(button("Customise"));
+    expect(document.body.textContent).toContain("Shows on the Books tab");
   });
 });
 
@@ -1694,15 +3279,15 @@ describe("customising a dashboard", () => {
     override({ dashboards: { describe: vi.fn().mockResolvedValue({}), save } });
     await render("#/statistics");
     await click(button("Customise"));
-    await click(button("Remove By weekday"));
-    expect(document.body.textContent).not.toContain("Passages by weekday");
-    await click(button("Notes"));
-    await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Highlights by month width']"), "full");
+    await click(button("Remove Voices you quote"));
+    expect(document.body.textContent).not.toContain("Susanna ClarkeAuthor");
+    await click(button("Recently kept"));
+    await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Where it came from width']"), "full");
     await click(button("Done"));
     const [dashboard, layout] = save.mock.calls[0] as [string, { widget: string; width?: string }[]];
     expect(dashboard).toBe("statistics");
-    expect(layout.map(({ widget }) => widget)).not.toContain("weekdays");
-    expect(layout.findIndex(({ widget }) => widget === "notes")).toBe(6);
+    expect(layout.map(({ widget }) => widget)).not.toContain("voices");
+    expect(layout.at(-1)?.widget).toBe("recent");
     expect(layout.find(({ widget }) => widget === "months")).toEqual({ widget: "months", width: "full" });
     expect(button("Customise")).toBeDefined();
   });
@@ -1712,12 +3297,12 @@ describe("customising a dashboard", () => {
     override({ dashboards: { describe: vi.fn().mockResolvedValue({ statistics: [{ widget: "lengths" }] }), save } });
     await render("#/statistics");
     expect(document.body.textContent).toContain("Passage length");
-    expect(document.body.textContent).not.toContain("Books on your shelf");
+    expect(document.body.textContent).not.toContain("Books with writing");
     await click(button("Customise"));
     await click(button("Default layout"));
     await click(button("Done"));
     expect(save).toHaveBeenCalledWith("statistics", null);
-    expect(document.body.textContent).toContain("Books on your shelf");
+    expect(document.body.textContent).toContain("Books with writing");
   });
 
   it("offers the passage and reading widgets only to add, and shows them once added", async () => {
@@ -1740,20 +3325,6 @@ describe("customising a dashboard", () => {
     for (const title of ["Currently reading", "Time of day", "Recently kept", "Pick back up", "On this day"]) {
       expect(button(title)).toBeDefined();
     }
-  });
-
-  it("shows widgets placed after the books below them on the library page", async () => {
-    const save = vi.fn().mockImplementation(async (dashboard: string, layout: unknown) => ({ [dashboard]: layout }));
-    override({ dashboards: { describe: vi.fn().mockResolvedValue({ library: [{ widget: "passages" }, { widget: "shelf" }, { widget: "lengths" }] }), save } });
-    await render("#/library");
-    const shelf = [...document.querySelectorAll("h2")].find((heading) => heading.textContent === "A place for what stays with you.")!;
-    const lengths = [...document.querySelectorAll("h2")].find((heading) => heading.textContent === "Passage length")!;
-    expect(shelf.compareDocumentPosition(lengths) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await click(button("Customise"));
-    expect(document.body.textContent).not.toContain("A place for what stays with you.");
-    await click(button("Move your books later"));
-    await click(button("Done"));
-    expect(save).toHaveBeenCalledWith("library", [{ widget: "passages" }, { widget: "lengths" }, { widget: "shelf" }]);
   });
 
   it("puts the edit back with Cancel", async () => {
@@ -1956,13 +3527,13 @@ describe("synced change review", () => {
     await render("#/sync/conflicts");
     expect(document.title).toBe("Review synced changes | Leaflogue");
     expect(document.querySelector("h1")?.textContent).toBe("Review synced changes");
-    expect(document.body.textContent).toContain("Note written on this device");
+    expect(document.body.textContent).toContain("Reflection written on this device");
     await click(button("Compare versions"));
     const text = document.querySelector(".ll-conflicts")?.textContent ?? "";
     expect(text).toContain("On the passage");
     expect(text).toContain("Written on the laptop");
     expect(text).toContain("Written offline on the train");
-    expect(text).toContain("Restoring adds this version as a new note");
+    expect(text).toContain("Restoring adds this version as a new reflection");
     expect(text).toContain("already in your library stays untouched");
     await click(button("Restore this version"));
     expect(resolveConflict).toHaveBeenCalledWith({ id: conflictId, resolution: "restore", expectedRevision: 4 });
@@ -1977,7 +3548,7 @@ describe("synced change review", () => {
     await render("#/sync/conflicts");
     await click(button("Compare versions"));
     expect(button("Restore this version")).toBeUndefined();
-    expect(document.body.textContent).toContain("This note was deleted.");
+    expect(document.body.textContent).toContain("This reflection was deleted.");
     expect(document.body.textContent).toContain("Its book is archived.");
     await click(button("Discard this version"));
     expect(confirmation()?.textContent).toContain("cannot be recovered");
@@ -2014,8 +3585,9 @@ describe("command palette", () => {
   const collection = { id: collectionId, name: "Quiet wonders", bookCount: 1, createdAt: 1, updatedAt: 1, revision: 1 } as const;
   const enabledAi = {
     enabled: true,
-    selectedProvider: "gemini",
-    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: true }],
+    selectedConnection: "gemini",
+    connections: [{ id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: true, removable: false }],
+    providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash" }],
   };
 
   function installPaletteLibrary(listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) => ({
@@ -2023,12 +3595,12 @@ describe("command palette", () => {
       ? [entry(), entry({ id: "0d5f8b6e-1f7a-4c3e-9b2d-6a1e4f2c8b90" as HighlightId, text: "Statues stand in every hall.", notes: [{ id: "f1c2d3e4-5a6b-4c7d-8e9f-a0b1c2d3e4f5" as NoteId, bookId: firstBookId, highlightId: "0d5f8b6e-1f7a-4c3e-9b2d-6a1e4f2c8b90" as HighlightId, markdown: "The weather of the soul, again.", origin: "reader", createdAt: 1, updatedAt: 1, revision: 1 }] })]
       : query.bookId === firstBookId ? [entry()] : [],
     hasMore: false,
-  }))) {
+  })), extraWorks: readonly Work[] = []) {
     override({
       library: {
         listBooks: vi.fn().mockResolvedValue(books),
         listHighlights,
-        getBookContents: vi.fn().mockImplementation(async (id: BookId) => ({ book: books.find((book) => book.id === id), highlights: [], standaloneNotes: [] })),
+        getBookContents: vi.fn().mockImplementation(async (id: BookId) => ({ book: books.find((book) => book.id === id), highlights: await listed(id), standaloneNotes: [] })),
       },
       organization: {
         listTags: vi.fn().mockResolvedValue([tag]),
@@ -2036,6 +3608,7 @@ describe("command palette", () => {
         getBook: vi.fn().mockImplementation(async (id: BookId) => ({ bookId: id, collectionIds: [], tagIds: [], highlightTags: [] })),
       },
       threads: { list: vi.fn().mockResolvedValue([thread]) },
+      works: { list: vi.fn().mockResolvedValue({ items: [...books.map((book) => ({ ...book, medium: "book", details: {} })), ...extraWorks], hasMore: false }) },
     });
     return { listHighlights };
   }
@@ -2076,10 +3649,10 @@ describe("command palette", () => {
     });
   }
 
-  it("opens with ⌘K (Ctrl K) or the header bar, and gives focus back when closed", async () => {
+  it("opens with ⌘K (Ctrl K) or the header's search button, and gives focus back when closed", async () => {
     installPaletteLibrary();
     await render();
-    const bar = document.querySelector<HTMLInputElement>(".ui-header input[aria-label='Search and commands']")!;
+    const bar = document.querySelector<HTMLButtonElement>(".ui-header button[aria-label='Search and commands']")!;
     expect(bar).not.toBeNull();
     const start = document.querySelector<HTMLElement>("[aria-label='Main navigation'] a")!;
     start.focus();
@@ -2092,7 +3665,7 @@ describe("command palette", () => {
     expect(palette()?.open).toBe(false);
     expect(document.activeElement).toBe(start);
 
-    // Focusing the bar (by clicking or tabbing to it) opens the palette.
+    // Pressing the search button opens the palette.
     await act(async () => { bar.focus(); await tick(); });
     await click(bar);
     expect(palette()?.open).toBe(true);
@@ -2111,11 +3684,13 @@ describe("command palette", () => {
     expect(palette()!.textContent).toContain("Narrow with");
     for (const hint of [">actions", "#tags", "@authors", "/pages and settings"]) expect(palette()!.textContent).toContain(hint);
     // The library adds its own commands, such as managing collections.
-    expect(groupNames()).toEqual(["This page", "Pages", "Actions"]);
+    // A shelf of covers comes first: what is being read now.
+    expect(groupNames()).toEqual(["Continue", "This page", "Pages", "Actions"]);
+    expect(titles()[0]).toBe("Piranesi");
     expect(titles()).toContain("Manage collections");
     // An action's shortcut is shown beside it.
-    const sidebar = options().find((option) => option.textContent?.includes("Expand the sidebar"));
-    expect(sidebar?.querySelector("kbd")?.textContent).toBe("Ctrl B");
+    const sidebar = options().find((option) => option.textContent?.includes("Hide the sidebar"));
+    expect(sidebar?.querySelector("kbd")?.textContent).toBe("Ctrl+B");
 
     await type("pira");
     expect(titles()[0]).toBe("Piranesi");
@@ -2123,8 +3698,9 @@ describe("command palette", () => {
     expect(window.location.hash).toBe(`#/library/${firstBookId}`);
 
     await openPalette();
-    expect(groupNames()[0]).toBe("Recent");
-    expect(titles()[0]).toBe("Piranesi");
+    // Already on the shelf, it is not listed again under Recent.
+    expect(groupNames()[0]).toBe("Continue");
+    expect(titles().filter((title) => title === "Piranesi")).toHaveLength(1);
     expect((JSON.parse(localStorage.getItem("leaflogue.palette")!) as { recent: unknown[] }).recent[0]).toMatchObject({ key: `book:${firstBookId}`, title: "Piranesi" });
     // The book page's own commands are offered while it is open.
     expect(groupNames()).toContain("This page");
@@ -2148,7 +3724,7 @@ describe("command palette", () => {
     expect(selected()).toBe(options()[count - 1]);
     await press("ArrowDown");
     await press("ArrowDown");
-    expect(selected()?.textContent).toContain("Highlights");
+    expect(selected()?.textContent).toContain("Writing");
     await press("Enter");
     expect(palette()?.open).toBe(false);
     expect(window.location.hash).toBe("#/highlights");
@@ -2171,7 +3747,7 @@ describe("command palette", () => {
 
     await openPalette();
     await type("@le guin");
-    expect(groupNames()).toEqual(["Books"]);
+    expect(groupNames()).toEqual(["Library"]);
     expect(titles()).toEqual(["The Left Hand of Darkness"]);
 
     await type("/statistics");
@@ -2179,6 +3755,22 @@ describe("command palette", () => {
     await type("/backup");
     expect(groupNames()).toEqual(["Settings"]);
     expect(titles().slice(0, 2)).toEqual(["Create a backup", "Restore a backup"]);
+  });
+
+  it("finds films and their quotes too, opening each on the film's page", async () => {
+    const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+    const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 } as unknown as Work;
+    const quote = entry({ id: "0d5f8b6e-1f7a-4c3e-9b2d-6a1e4f2c8b91" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", medium: "film", text: "Next time is next time. Now is now." });
+    installPaletteLibrary(vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.search ? [quote] : [], hasMore: false })), [film]);
+    await render();
+    await openPalette();
+    await type("perfect");
+    expect(titles()).toContain("Perfect Days");
+    await type("next time");
+    await settle();
+    expect(titles()).toContain("Next time is next time. Now is now.");
+    await press("Enter");
+    expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
   });
 
   it("finds books, threads, collections, passages, and notes together, ending with a search of all highlights", async () => {
@@ -2189,12 +3781,12 @@ describe("command palette", () => {
     // Passages wait for a pause in typing.
     expect(listHighlights).not.toHaveBeenCalledWith(expect.objectContaining({ search: "weather" }));
     await settle();
-    expect(listHighlights).toHaveBeenCalledWith({ search: "weather", sort: "relevance", limit: 8 });
-    expect(groupNames()).toEqual(expect.arrayContaining(["Passages", "Notes"]));
+    expect(listHighlights).toHaveBeenCalledWith({ search: "weather", sort: "relevance", medium: "any", limit: 8 });
+    expect(groupNames()).toEqual(expect.arrayContaining(["Quotes", "Reflections"]));
     expect(titles()).toContain("Every room of the House keeps its weather.");
     expect(titles()).toContain("The weather of the soul, again.");
     expect(groupNames().at(-1)).toBe("Search");
-    expect(titles().at(-1)).toBe("Search all highlights for “weather”");
+    expect(titles().at(-1)).toBe("Search Writing for “weather”");
 
     await press("ArrowUp");
     await press("Enter");
@@ -2202,7 +3794,9 @@ describe("command palette", () => {
     expect(document.querySelector<HTMLInputElement>("main input[type='search']")?.value).toBe("weather");
 
     await openPalette();
-    expect(titles()[0]).toBe("“weather”");
+    // After the shelf of what is being read, the recent search.
+    expect(titles()[1]).toBe("“weather”");
+    await press("ArrowDown");
     await press("Enter");
     // A recent search fills the palette again rather than running.
     expect(field().value).toBe("weather");
@@ -2307,7 +3901,7 @@ describe("command palette", () => {
       installPaletteLibrary();
       await asWebApp();
       const web = settingsFor({ kind: "web", backend: "convex" }).map(({ id }) => id);
-      for (const desktopOnly of ["themes-folder", "theme-import", "sync-url", "ai-key", "backup-create", "backup-restore", "export", "updates-check", "storage-locations"]) expect(web).not.toContain(desktopOnly);
+      for (const desktopOnly of ["themes-folder", "theme-import", "sync-url", "backup-create", "backup-restore", "export", "updates-check", "storage-locations"]) expect(web).not.toContain(desktopOnly);
       await render("#/settings");
       await settle(50);
       expect(web.filter((id) => !document.querySelector(`[data-setting='${id}']`))).toEqual([]);
@@ -2325,7 +3919,7 @@ describe("command palette", () => {
       await type("/");
       expect(titles()).not.toContain("Review synced changes");
       await type("backup");
-      expect(titles().filter((title) => /backup/iu.test(title) && !title.startsWith("Search all"))).toEqual([]);
+      expect(titles().filter((title) => /backup/iu.test(title) && !title.startsWith("Search Writing"))).toEqual([]);
       await type("theme folder");
       expect(titles()).not.toContain("Themes folder");
       await type("piranesi");
@@ -2350,14 +3944,14 @@ describe("command palette", () => {
     });
   });
 
-  it("runs app actions: collapsing the sidebar and adding a book", async () => {
+  it("runs app actions: hiding the sidebar and adding a book", async () => {
     installPaletteLibrary();
     await render("#/highlights");
     await openPalette();
     await type(">sidebar");
-    expect(titles()[0]).toBe("Expand the sidebar");
+    expect(titles()[0]).toBe("Hide the sidebar");
     await press("Enter");
-    expect(document.querySelector("[aria-label='Main navigation']")?.hasAttribute("data-expanded")).toBe(true);
+    expect(document.querySelector("[aria-label='Main navigation']")?.hasAttribute("data-expanded")).toBe(false);
 
     await openPalette();
     await type(">add to library");

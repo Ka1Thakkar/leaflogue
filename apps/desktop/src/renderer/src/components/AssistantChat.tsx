@@ -1,0 +1,57 @@
+import { useState } from "react";
+import { aiTrainsOnFreeTier } from "@leaflogue/ai";
+import type { AiChoice, AiConfigurationSummary } from "@leaflogue/contracts";
+import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
+import { ChatError } from "./ChatError";
+import { ChatFrame } from "./ChatFrame";
+import { ChatComposer, ChatTranscript, useChatSession } from "./chat-session";
+import { href } from "../router";
+import { useDesktop } from "../host";
+import styles from "./knowledge.module.css";
+
+/**
+ * A conversation not tied to a quote. The desktop runs it; the web app can
+ * only explain a saved quote, so it says so and offers nothing to send.
+ */
+export function AssistantChat({ summary, choice, onChoice }: { readonly summary?: AiConfigurationSummary; readonly choice?: AiChoice; readonly onChoice: (value: AiChoice) => void }) {
+  const desktop = useDesktop();
+  const [accepted, setAccepted] = useState<ReadonlySet<string>>(new Set());
+  const connection = summary?.connections.find((item) => item.id === choice?.connectionId);
+  const consented = Boolean(connection && (connection.consented || accepted.has(connection.id)));
+  const ready = Boolean(summary?.enabled && consented);
+  const session = useChatSession(async (question, history, requestId) => {
+    if (!choice) throw new Error("Choose who answers first.");
+    const answer = await window.leaflogue.ai.chat({ requestId, choice, question, history: history.map(({ role, text }) => ({ role, text })) });
+    return { text: answer.explanation, saveable: false };
+  });
+
+  const empty = <div><h2>What stayed with you?</h2><p className="ll-muted">Ask a question, or choose Explain on a quote to talk it through here.</p></div>;
+  if (!desktop) return <ChatFrame revision="web" controls={null}>{empty}<p className="ll-muted">General chat is available in the desktop app. You can explain a saved quote here.</p></ChatFrame>;
+
+  // What stands between the reader and a first message, if anything: each points to the one place that changes it.
+  const blocker = !summary ? <p className="ll-muted">Checking AI connections…</p>
+    : !connection ? <p className="ll-muted">Add a connection in <a href={href.settings()}>Settings</a> to send messages.</p>
+      : !summary.enabled ? <p className="ll-muted">AI is off. Turn it on in <a href={href.settings()}>Settings</a> to send messages.</p>
+        : !consented && <div>
+          <p className="ll-muted">
+            {aiConnectionName(connection)} will receive your messages here, and any quote you choose to explain.
+            {aiTrainsOnFreeTier(connection.provider) ? " On its free tier, what you send may be used to improve the provider's products." : ""}
+          </p>
+          <button type="button" className="ll-button-secondary" onClick={async () => {
+            try { await window.leaflogue.ai.acceptTerms(connection.id); setAccepted((current) => new Set([...current, connection.id])); }
+            catch { session.setError("Your choice couldn't be recorded. Try again."); }
+          }}>Use {aiConnectionName(connection)}</button>
+        </div>;
+
+  return (
+    <ChatFrame revision={`${session.messages.length}:${session.pending}`} controls={<>
+      {blocker}
+      <ChatComposer session={session} id="assistant-draft" label="Message Assistant" placeholder="Message Assistant…" disabled={!ready} />
+      {summary && choice && <AiChoicePicker compact connections={summary.connections} value={choice} onChange={onChoice} disabled={session.pending} />}
+      <p className={styles.companionFooter}>Temporary chat · <a href={href.settings()}>Manage connections</a></p>
+    </>}>
+      {session.messages.length ? <ChatTranscript session={session} thinking="Thinking…" /> : empty}
+      {session.error && <ChatError message={session.error} actions={session.retry && <button type="button" className="ll-button-secondary" onClick={session.retry}>Try again</button>} />}
+    </ChatFrame>
+  );
+}

@@ -1,39 +1,12 @@
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { crc32 } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { epubText, parseEpub } from "./epub";
+import { zip } from "./zip.test-support";
 import { ReaderStore } from "./reader-store";
 import { utimes } from "node:fs/promises";
 
-/** Minimal ZIP fixtures with real central directory and CRCs, no external tools. */
-function zip(files: Record<string, string | Buffer>): Buffer {
-  const local: Buffer[] = [];
-  const directory: Buffer[] = [];
-  let offset = 0;
-  for (const [path, text] of Object.entries(files)) {
-    const name = Buffer.from(path);
-    const bytes = Buffer.isBuffer(text) ? text : Buffer.from(text);
-    const header = Buffer.alloc(30);
-    header.writeUInt32LE(0x04034b50); header.writeUInt16LE(20, 4);
-    header.writeUInt32LE(crc32(bytes), 14);
-    header.writeUInt32LE(bytes.length, 18); header.writeUInt32LE(bytes.length, 22);
-    header.writeUInt16LE(name.length, 26);
-    local.push(header, name, bytes);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
-    central.writeUInt32LE(crc32(bytes), 16);
-    central.writeUInt32LE(bytes.length, 20); central.writeUInt32LE(bytes.length, 24);
-    central.writeUInt16LE(name.length, 28); central.writeUInt32LE(offset, 42);
-    directory.push(central, name);
-    offset += header.length + name.length + bytes.length;
-  }
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(directory.length / 2, 8); end.writeUInt16LE(directory.length / 2, 10);
-  end.writeUInt32LE(Buffer.concat(directory).length, 12); end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...local, ...directory, end]);
-}
 const files = {
   mimetype: "application/epub+zip",
   "META-INF/container.xml": '<container><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
@@ -56,6 +29,12 @@ describe("local EPUB reader", () => {
     expect(result.chapters.map((chapter) => chapter.id)).toEqual(["OPS/first.xhtml", "OPS/second.xhtml"]);
     expect(result.chapters[0]!.text).toBe("First chapter\n\nOne & two.\n\nThree.");
     expect(JSON.stringify(result)).not.toMatch(/evil|tracker|onclick/u);
+  });
+  it("opens a book whose manifest names a file with a stray percent sign", async () => {
+    const opf = files["OPS/book.opf"] as string;
+    const odd = opf.replace("<manifest>", '<manifest><item id="art" href="images/100%.jpg" media-type="image/jpeg"/>');
+    const result = await parseEpub(zip({ ...files, "OPS/book.opf": odd }));
+    expect(result.chapters).toHaveLength(2);
   });
   it("rejects entities, malformed XML, encryption, traversal and oversized content", async () => {
     expect(() => epubText('<!DOCTYPE html [<!ENTITY x SYSTEM "file:///etc/passwd">]><html><body>&x;</body></html>')).toThrow();

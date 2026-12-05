@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { HIGHLIGHT_COLOURS, type HighlightColour, type Highlight, type ThemeTokens } from "@leaflogue/contracts";
 import { contrastRatio } from "@leaflogue/ui";
 import { readerColor } from "./reader-colors";
+import { announceAnnotationsChanged } from "./annotations-changed";
 export function highlightColour(highlight: Pick<Highlight, "colour">): HighlightColour { return highlight.colour ?? "yellow"; }
 export async function updateHighlightColour(highlight: Highlight, colour: HighlightColour) {
   const result = await window.leaflogue.library.updateHighlight({
@@ -9,7 +10,7 @@ export async function updateHighlightColour(highlight: Highlight, colour: Highli
     ...(highlight.sourceLocation !== undefined ? { sourceLocation: highlight.sourceLocation } : {}),
     expectedRevision: highlight.revision, colour,
   });
-  window.dispatchEvent(new Event("leaflogue:annotations-changed"));
+  announceAnnotationsChanged();
   return result;
 }
 type Palette = ReturnType<typeof currentHighlightPalette>;

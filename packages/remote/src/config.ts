@@ -1,28 +1,14 @@
-import { isAiProviderId, DEFAULT_AI_PROVIDERS as SHARED_DEFAULT_AI_PROVIDERS, type AiProviderDefaults } from "@leaflogue/ai";
-import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import type { AiConfigurationSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, CustomWidget, DashboardId, DashboardLayouts, DashboardPlacement, ThemeDefinition, WidgetImportReceipt } from "@leaflogue/contracts";
-import { DASHBOARD_IDS, isCustomWidgetSlot, WIDGET_LIMITS } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, AppearanceSettingsInput, CustomWidget, DashboardId, DashboardLayouts, DashboardPlacement, SubtitleSettings, SubtitleSettingsInput, ThemeDefinition, WidgetImportReceipt } from "@leaflogue/contracts";
+import { DASHBOARD_IDS, isCustomWidgetSlot, readShortcutOverrides, validateShortcutOverrides, WIDGET_LIMITS, type ShortcutOverrides } from "@leaflogue/contracts";
 import { CUSTOM_WIDGET_ID, customWidgetFile, customWidgetIdFor, parseCustomWidget, parseCustomWidgetFile, parseCustomWidgets, parseDashboardLayout, sameRecipe } from "@leaflogue/domain";
-import type { AiRuntimeProvider } from "@leaflogue/ai";
 import { appearanceConfiguration, applyThemeOverrides, BUILT_IN_THEMES, parseThemeManifest, parseThemeOverrides, validateAppearanceSettings, type ThemeManifest, type ThemeOverrides } from "@leaflogue/appearance";
+import { ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, writeFileAtomically, type ConfigFile } from "./config-file";
 
-const MAX_CONFIG_BYTES = 64 * 1024;
 const MAX_THEME_BYTES = 32 * 1024;
-const ENVIRONMENT_NAME = /^[A-Z_][A-Z0-9_]*$/;
-const PROVIDER_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const AI_CAPABILITIES = new Set(["chat", "structured-output", "vision", "tools"]);
 const BUILT_IN_THEME_IDS = new Set(BUILT_IN_THEMES.map(({ id }) => id));
-
-/**
- * Providers available without editing the config (shared with servers through
- * @leaflogue/ai). A configured entry may omit models, default model,
- * capabilities, or key variable to inherit these, so the list follows
- * application releases unless the reader pins their own.
- */
-const DEFAULT_AI_PROVIDERS: Readonly<Record<string, AiProviderDefaults>> =
-  SHARED_DEFAULT_AI_PROVIDERS as Readonly<Record<string, AiProviderDefaults>>;
 
 export type RemoteConfig =
   | { readonly provider: "postgres"; readonly connectionString: string; readonly source: "environment" | "config" }
@@ -50,28 +36,6 @@ export interface RemoteConfigSummary {
   readonly problem?: string;
   /** Redacted: whether a Convex sync key is available, never its value. */
   readonly syncKeySaved?: boolean;
-}
-
-interface ConfigFile extends Record<string, unknown> {
-  readonly version?: unknown;
-  readonly setup?: {
-    readonly completedVersion?: unknown;
-  };
-  readonly sync?: {
-    readonly provider?: unknown;
-    readonly databaseUrl?: unknown;
-    readonly databaseUrlEnv?: unknown;
-    readonly deploymentUrl?: unknown;
-    readonly syncKey?: unknown;
-    readonly syncKeyEnv?: unknown;
-  };
-  readonly ai?: unknown;
-  readonly appearance?: unknown;
-  readonly updates?: {
-    readonly automaticCheck?: unknown;
-  };
-  readonly dashboards?: unknown;
-  readonly widgets?: unknown;
 }
 
 export const CURRENT_SETUP_VERSION = 1;
@@ -118,6 +82,76 @@ export function writeUpdatePreferences(path: string, input: UpdatePreferences, p
   const document = readConfigDocument(path, platform) ?? {};
   writeConfigDocument(path, { ...document, version: 1, updates: { automaticCheck: input.automaticCheck } });
   return { automaticCheck: input.automaticCheck };
+}
+
+/** Where the reader's own OpenSubtitles key may also come from, for a key kept outside config.json. */
+export const OPENSUBTITLES_KEY_VARIABLE = "OPENSUBTITLES_API_KEY";
+const SUBTITLE_LANGUAGE = /^[a-z]{2}(-[a-z]{2})?$/u;
+
+function subtitleSection(path: string, platform: NodeJS.Platform) {
+  const section = readConfigDocument(path, platform)?.subtitles;
+  const apiKey = typeof section?.apiKey === "string" && section.apiKey.trim() ? section.apiKey.trim() : undefined;
+  const language = typeof section?.language === "string" && SUBTITLE_LANGUAGE.test(section.language) ? section.language : "en";
+  return { apiKey, language };
+}
+
+/** Whether subtitles can be looked up, and in which language. The key itself is never returned. */
+export function loadSubtitleSettings(options: { readonly defaultConfigPath: string; readonly environment?: NodeJS.ProcessEnv; readonly platform?: NodeJS.Platform }): SubtitleSettings {
+  const environment = options.environment ?? process.env;
+  const { apiKey, language } = subtitleSection(environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath, options.platform ?? process.platform);
+  return { key: apiKey ? "saved" : environment[OPENSUBTITLES_KEY_VARIABLE]?.trim() ? "environment" : "missing", language };
+}
+
+/** The key and language to search with; a key saved here wins over the environment's. */
+export function loadSubtitleRuntime(options: { readonly defaultConfigPath: string; readonly environment?: NodeJS.ProcessEnv; readonly platform?: NodeJS.Platform }): { readonly apiKey: string; readonly language: string } {
+  const environment = options.environment ?? process.env;
+  const { apiKey, language } = subtitleSection(environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath, options.platform ?? process.platform);
+  const key = apiKey ?? environment[OPENSUBTITLES_KEY_VARIABLE]?.trim();
+  if (!key) throw new Error("Add your OpenSubtitles API key in Settings to look up subtitles.");
+  return { apiKey: key, language };
+}
+
+/** Replace only the `subtitles` section. A key left out stays as it was; `clearApiKey` removes it. */
+export function writeSubtitleSettings(path: string, input: SubtitleSettingsInput, environment: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): SubtitleSettings {
+  if (typeof input !== "object" || input === null || Object.keys(input).some((key) => !["apiKey", "clearApiKey", "language"].includes(key))) throw new Error("Subtitle settings are invalid");
+  if (typeof input.language !== "string" || !SUBTITLE_LANGUAGE.test(input.language)) throw new Error("Choose a two-letter language code, such as en");
+  const apiKey = input.apiKey?.trim();
+  if (input.apiKey !== undefined && (typeof input.apiKey !== "string" || !apiKey || apiKey.length > 200 || /\s/u.test(apiKey))) throw new Error("That OpenSubtitles API key is invalid");
+  if (input.clearApiKey !== undefined && typeof input.clearApiKey !== "boolean") throw new Error("Subtitle settings are invalid");
+  if (apiKey && input.clearApiKey) throw new Error("Choose either a new key or removing the saved one");
+  const document = readConfigDocument(path, platform) ?? {};
+  const previous = subtitleSection(path, platform).apiKey;
+  const kept = input.clearApiKey ? undefined : apiKey ?? previous;
+  writeConfigDocument(path, { ...document, version: 1, subtitles: { language: input.language, ...(kept ? { apiKey: kept } : {}) } });
+  return { key: kept ? "saved" : environment[OPENSUBTITLES_KEY_VARIABLE]?.trim() ? "environment" : "missing", language: input.language };
+}
+
+/**
+ * Keyboard shortcuts changed from their defaults. Only changes are kept, so a
+ * new default reaches everyone who never changed that shortcut. Anything a
+ * hand edit got wrong is left out, never an error.
+ */
+export function loadShortcutOverrides(options: {
+  readonly defaultConfigPath: string;
+  readonly environment?: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
+}): ShortcutOverrides {
+  const environment = options.environment ?? process.env;
+  const path = environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath;
+  try {
+    return readShortcutOverrides(readConfigDocument(path, options.platform ?? process.platform)?.shortcuts);
+  } catch {
+    return {};
+  }
+}
+
+/** Replace only the `shortcuts` section, keeping every other setting; removed when nothing differs. */
+export function writeShortcutOverrides(path: string, input: unknown, platform: NodeJS.Platform = process.platform): ShortcutOverrides {
+  const overrides = validateShortcutOverrides(input);
+  const document: ConfigFile = { ...readConfigDocument(path, platform) ?? {} };
+  delete (document as { shortcuts?: unknown }).shortcuts;
+  writeConfigDocument(path, { ...document, version: 1, ...(Object.keys(overrides).length > 0 ? { shortcuts: overrides } : {}) });
+  return overrides;
 }
 
 /** Validate one dashboard's widget list; shared with the web app's backends. */
@@ -501,99 +535,6 @@ function rebaseRelativeThemeFile(document: ConfigFile, sourcePath: string | unde
   };
 }
 
-export function summarizeAiConfig(options: {
-  readonly defaultConfigPath: string;
-  readonly environment?: NodeJS.ProcessEnv;
-  readonly platform?: NodeJS.Platform;
-}): AiConfigurationSummary {
-  const environment = options.environment ?? process.env;
-  const configPath = environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath;
-  const document = readConfigDocument(configPath, options.platform ?? process.platform);
-  return summarizeAiDocument(parseAiDocument(document?.ai), environment);
-}
-
-/** Record the reader's acceptance for one provider, changing nothing else. */
-export function acceptAiProviderTerms(path: string, providerId: string, environment: NodeJS.ProcessEnv = process.env, now: number = Date.now()): AiConfigurationSummary {
-  const document = readConfigDocument(path, process.platform) ?? {};
-  const ai = parseAiDocument(document.ai);
-  if (!ai.providers[providerId]) throw new Error("Selected AI provider is unavailable");
-  const rawAi = typeof document.ai === "object" && document.ai !== null && !Array.isArray(document.ai)
-    ? document.ai as Record<string, unknown>
-    : {};
-  const rawProviders = typeof rawAi.providers === "object" && rawAi.providers !== null && !Array.isArray(rawAi.providers)
-    ? rawAi.providers as Record<string, Record<string, unknown>>
-    : {};
-  const storedAi = {
-    ...rawAi,
-    providers: { ...rawProviders, [providerId]: { ...(rawProviders[providerId] ?? {}), consentAcceptedAt: now } },
-  };
-  const updated = parseAiDocument(storedAi);
-  writeConfigDocument(path, { ...document, version: 1, ai: storedAi });
-  return summarizeAiDocument(updated, environment);
-}
-
-export function loadAiRuntimeProvider(options: {
-  readonly defaultConfigPath: string;
-  readonly environment?: NodeJS.ProcessEnv;
-  readonly platform?: NodeJS.Platform;
-}): AiRuntimeProvider {
-  const environment = options.environment ?? process.env;
-  const configPath = environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath;
-  const document = readConfigDocument(configPath, options.platform ?? process.platform);
-  if (!document?.ai) throw new Error("AI is not configured");
-  const ai = parseAiDocument(document.ai);
-  if (!ai.enabled) throw new Error("AI features are disabled");
-  if (!ai.selectedProvider) throw new Error("An AI provider has not been selected");
-  const provider = ai.providers[ai.selectedProvider];
-  if (!provider) throw new Error("The selected AI provider is unavailable");
-  if (!provider.capabilities.includes("chat")) throw new Error("The selected AI provider does not enable text generation");
-  // Defence in depth: no request can leave this process for a provider whose
-  // terms the reader has not explicitly accepted.
-  if (typeof provider.consentAcceptedAt !== "number") throw new Error("The selected AI provider has not been accepted yet");
-  const apiKey = provider.apiKey?.trim() || (provider.apiKeyEnv ? environment[provider.apiKeyEnv]?.trim() : undefined);
-  if (!apiKey) throw new Error("The selected AI provider credential is unavailable");
-  return {
-    id: ai.selectedProvider as AiRuntimeProvider["id"],
-    model: ai.selectedModels[ai.selectedProvider] ?? provider.defaultModel,
-    apiKey,
-    ...(provider.endpoint ? { endpoint: provider.endpoint } : {}),
-  };
-}
-
-export function writeAiConfig(path: string, input: AiSettingsInput, environment: NodeJS.ProcessEnv = process.env): AiConfigurationSummary {
-  const document = readConfigDocument(path, process.platform) ?? {};
-  const ai = parseAiDocument(document.ai);
-  const provider = ai.providers[input.selectedProvider];
-  if (!provider) throw new Error("Selected AI provider is unavailable");
-  if (!provider.models.includes(input.selectedModel)) throw new Error("Selected AI model is unavailable");
-  if (input.apiKey !== undefined && input.clearSavedApiKey) throw new Error("Choose either a replacement key or key removal");
-  const apiKey = input.apiKey?.trim();
-  if (input.apiKey !== undefined && (!apiKey || apiKey.length > 8_192)) throw new Error("AI API key is invalid");
-
-  // Persist only what the reader configured or changed. A default provider's
-  // inherited catalog is not copied into the file, so it keeps following
-  // application releases.
-  const rawAi = typeof document.ai === "object" && document.ai !== null && !Array.isArray(document.ai)
-    ? document.ai as Record<string, unknown>
-    : {};
-  const rawProviders = typeof rawAi.providers === "object" && rawAi.providers !== null && !Array.isArray(rawAi.providers)
-    ? rawAi.providers as Record<string, Record<string, unknown>>
-    : {};
-  const storedProvider: Record<string, unknown> = { ...(rawProviders[input.selectedProvider] ?? {}) };
-  if (apiKey) storedProvider.apiKey = apiKey;
-  if (input.clearSavedApiKey) delete storedProvider.apiKey;
-  const storedAi = {
-    ...rawAi,
-    enabled: input.enabled,
-    selectedProvider: input.selectedProvider,
-    selectedModels: { ...ai.selectedModels, [input.selectedProvider]: input.selectedModel },
-    providers: { ...rawProviders, [input.selectedProvider]: storedProvider },
-  };
-  const updatedAi = parseAiDocument(storedAi);
-  writeConfigDocument(path, { ...document, version: 1, ai: storedAi });
-  return summarizeAiDocument(updatedAi, environment);
-}
-
 export function loadAppearanceConfig(options: {
   readonly defaultConfigPath: string;
   readonly environment?: NodeJS.ProcessEnv;
@@ -660,13 +601,15 @@ export function resolveAppearanceFiles(options: {
 
 export function writeAppearanceConfig(path: string, input: AppearanceSettingsInput): AppearanceConfiguration {
   const document = readConfigDocument(path, process.platform) ?? {};
-  const appearance: { readonly themeFile?: string; readonly overrides?: unknown } = document.appearance === undefined
+  const appearance: { readonly settings?: AppearanceSettingsInput; readonly themeFile?: string; readonly overrides?: unknown } = document.appearance === undefined
     ? {}
     : parseAppearanceDocument(document.appearance);
   const custom = loadCustomThemes(path, appearance.themeFile, process.platform);
   // A reference that no longer reads is dropped so the saved choice stands on its own.
   const themeFile = custom.referenceProblem ? undefined : appearance.themeFile;
-  const settings = validateAppearanceSettings(input, availableThemeIds(custom.themes));
+  // A save that leaves out the artwork choice (the theme picker, the palette) keeps the saved one.
+  const artwork = input.artwork ?? appearance.settings?.artwork;
+  const settings = validateAppearanceSettings({ ...input, ...(artwork !== undefined ? { artwork } : {}) }, availableThemeIds(custom.themes));
   // Overrides are config-only: the settings screen never edits them, so a
   // save preserves them verbatim and reports whether they still apply.
   const { overrides, problem } = resolveThemeOverrides(appearance.overrides, [...BUILT_IN_THEMES, ...custom.themes]);
@@ -766,7 +709,7 @@ function parseAppearanceDocument(value: unknown): {
 } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Appearance settings are invalid");
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some((key) => key !== "themeId" && key !== "mode" && key !== "themeFile" && key !== "overrides")) {
+  if (Object.keys(input).some((key) => !["themeId", "mode", "artwork", "themeFile", "overrides"].includes(key))) {
     throw new Error("Appearance settings contain unknown fields");
   }
   let themeFile: string | undefined;
@@ -777,7 +720,11 @@ function parseAppearanceDocument(value: unknown): {
     themeFile = input.themeFile.trim();
   }
   return {
-    settings: { themeId: input.themeId as string, mode: input.mode as AppearanceSettingsInput["mode"] },
+    settings: {
+      themeId: input.themeId as string,
+      mode: input.mode as AppearanceSettingsInput["mode"],
+      ...(input.artwork !== undefined ? { artwork: input.artwork as AppearanceSettingsInput["artwork"] } : {}),
+    },
     ...(themeFile ? { themeFile } : {}),
     ...(input.overrides !== undefined ? { overrides: input.overrides } : {}),
   };
@@ -942,186 +889,12 @@ function readBoundedThemeDocument(descriptor: number): unknown {
   }
 }
 
-interface ParsedAiProvider extends Record<string, unknown> {
-  apiKey?: string;
-  apiKeyEnv?: string;
-  consentAcceptedAt?: number;
-  defaultModel: string;
-  models: string[];
-  endpoint?: string;
-  capabilities: string[];
-}
-
-interface ParsedAiDocument extends Record<string, unknown> {
-  enabled: boolean;
-  selectedProvider?: string;
-  selectedModels: Record<string, string>;
-  providers: Record<string, ParsedAiProvider>;
-}
-
-function parseAiDocument(value: unknown): ParsedAiDocument {
-  if (value === undefined) value = { providers: {} };
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("AI configuration must be an object");
-  const input = value as Record<string, unknown>;
-  if (input.enabled !== undefined && typeof input.enabled !== "boolean") throw new Error("AI enabled setting is invalid");
-  if (input.selectedProvider !== undefined && typeof input.selectedProvider !== "string") throw new Error("Selected AI provider is invalid");
-  if (typeof input.providers !== "object" || input.providers === null || Array.isArray(input.providers)) throw new Error("AI providers must be an object");
-  const selectedModels = stringRecord(input.selectedModels, "Selected AI models");
-  const providers: Record<string, ParsedAiProvider> = {};
-  for (const [id, rawProvider] of Object.entries(input.providers as Record<string, unknown>)) {
-    if (!PROVIDER_ID.test(id) || !isAiProviderId(id) || typeof rawProvider !== "object" || rawProvider === null || Array.isArray(rawProvider)) throw new Error("AI provider configuration is invalid");
-    const defaults = DEFAULT_AI_PROVIDERS[id];
-    const configured = rawProvider as Record<string, unknown>;
-    const raw: Record<string, unknown> = {
-      ...(defaults && configured.models === undefined && configured.defaultModel === undefined
-        ? { models: defaults.models, defaultModel: defaults.defaultModel }
-        : {}),
-      ...(defaults && configured.capabilities === undefined ? { capabilities: defaults.capabilities } : {}),
-      ...(defaults && configured.apiKeyEnv === undefined ? { apiKeyEnv: defaults.apiKeyEnv } : {}),
-      ...configured,
-    };
-    const models = stringList(raw.models, "AI provider models", 100, 200);
-    if (models.length === 0 || new Set(models).size !== models.length) throw new Error("AI provider models are invalid");
-    if (typeof raw.defaultModel !== "string" || !models.includes(raw.defaultModel)) throw new Error("AI provider default model is invalid");
-    if (raw.apiKey !== undefined && (typeof raw.apiKey !== "string" || !raw.apiKey.trim() || raw.apiKey.length > 8_192)) throw new Error("Saved AI API key is invalid");
-    if (raw.apiKeyEnv !== undefined && (typeof raw.apiKeyEnv !== "string" || !ENVIRONMENT_NAME.test(raw.apiKeyEnv))) throw new Error("AI key environment variable is invalid");
-    if (raw.consentAcceptedAt !== undefined && (typeof raw.consentAcceptedAt !== "number" || !Number.isSafeInteger(raw.consentAcceptedAt) || raw.consentAcceptedAt < 0)) throw new Error("AI consent record is invalid");
-    const capabilities = stringList(raw.capabilities ?? [], "AI provider capabilities", 10, 40);
-    if (capabilities.some((capability) => !AI_CAPABILITIES.has(capability)) || new Set(capabilities).size !== capabilities.length) throw new Error("AI provider capabilities are invalid");
-    const endpoint = raw.endpoint === undefined ? undefined : validateAiEndpoint(raw.endpoint);
-    if (id === "openai-compatible" && !endpoint) throw new Error("OpenAI-compatible endpoint is required");
-    if (id !== "openai-compatible" && endpoint) throw new Error("Built-in AI providers cannot override their endpoint");
-    providers[id] = { ...raw, models, defaultModel: raw.defaultModel, capabilities, ...(endpoint ? { endpoint } : {}), ...(typeof raw.apiKey === "string" ? { apiKey: raw.apiKey } : {}), ...(typeof raw.apiKeyEnv === "string" ? { apiKeyEnv: raw.apiKeyEnv } : {}), ...(typeof raw.consentAcceptedAt === "number" ? { consentAcceptedAt: raw.consentAcceptedAt } : {}) };
-  }
-  for (const [id, defaults] of Object.entries(DEFAULT_AI_PROVIDERS)) {
-    providers[id] ??= { models: [...defaults.models], defaultModel: defaults.defaultModel, capabilities: [...defaults.capabilities], apiKeyEnv: defaults.apiKeyEnv };
-  }
-  const selectedProvider = typeof input.selectedProvider === "string" ? input.selectedProvider : undefined;
-  if (selectedProvider && !providers[selectedProvider]) throw new Error("Selected AI provider is unavailable");
-  for (const [id, model] of Object.entries(selectedModels)) {
-    if (!providers[id]?.models.includes(model)) throw new Error("Selected AI model is unavailable");
-  }
-  return { ...input, enabled: input.enabled === true, ...(selectedProvider ? { selectedProvider } : {}), selectedModels, providers };
-}
-
-function summarizeAiDocument(ai: ParsedAiDocument, environment: NodeJS.ProcessEnv): AiConfigurationSummary {
-  const providers = Object.entries(ai.providers).map(([id, provider]) => ({
-    id,
-    models: provider.models,
-    defaultModel: provider.defaultModel,
-    selectedModel: ai.selectedModels[id] ?? provider.defaultModel,
-    ...(provider.endpoint ? { endpoint: provider.endpoint } : {}),
-    capabilities: provider.capabilities,
-    credential: provider.apiKey ? "saved" as const : provider.apiKeyEnv && environment[provider.apiKeyEnv]?.trim() ? "environment" as const : "missing" as const,
-    consented: typeof provider.consentAcceptedAt === "number",
-  }));
-  return { enabled: ai.enabled, ...(ai.selectedProvider ? { selectedProvider: ai.selectedProvider } : {}), providers };
-}
-
-function stringRecord(value: unknown, label: string): Record<string, string> {
-  if (value === undefined) return {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`${label} are invalid`);
-  const result: Record<string, string> = {};
-  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-    if (!PROVIDER_ID.test(key) || typeof item !== "string" || !item || item.length > 200) throw new Error(`${label} are invalid`);
-    result[key] = item;
-  }
-  return result;
-}
-
-function stringList(value: unknown, label: string, count: number, length: number): string[] {
-  if (!Array.isArray(value) || value.length > count || value.some((item) => typeof item !== "string" || !item || item.length > length)) throw new Error(`${label} are invalid`);
-  return value as string[];
-}
-
 function sameOrigin(left: string, right: string): boolean {
   try {
     return new URL(left).origin === new URL(right).origin;
   } catch {
     return false;
   }
-}
-
-function writeConfigDocument(path: string, document: ConfigFile): void {
-  const serialized = `${JSON.stringify(document, null, 2)}\n`;
-  if (new TextEncoder().encode(serialized).byteLength > MAX_CONFIG_BYTES) {
-    throw new Error("Leaflogue configuration must remain smaller than 64 KiB");
-  }
-  writeFileAtomically(path, serialized, 0o600);
-}
-
-function writeFileAtomically(path: string, contents: string | Uint8Array, mode: number): void {
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const temporaryPath = `${path}.${randomUUID()}.tmp`;
-  try {
-    writeFileSync(temporaryPath, contents, { flag: "wx", mode: 0o600, flush: true });
-    chmodSync(temporaryPath, mode);
-    renameSync(temporaryPath, path);
-  } finally {
-    rmSync(temporaryPath, { force: true });
-  }
-}
-
-function validateAiEndpoint(value: unknown): string {
-  if (typeof value !== "string" || value.length > 2_048) throw new Error("AI provider endpoint is invalid");
-  let url: URL;
-  try { url = new URL(value); } catch { throw new Error("AI provider endpoint is invalid"); }
-  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (!url.hostname || (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) || url.username || url.password || url.search || url.hash) {
-    throw new Error("AI provider endpoint must be credential-free HTTPS, except loopback development");
-  }
-  return url.toString().replace(/\/$/u, "");
-}
-
-function readConfigDocument(path: string, platform: NodeJS.Platform): ConfigFile | undefined {
-  // Every check runs on the opened file, not the path, so the file cannot be
-  // swapped between checking and reading. A link to the file is still allowed
-  // (dotfile managers use them); its target must pass the same checks.
-  let descriptor: number;
-  try {
-    descriptor = openSync(path, constants.O_RDONLY | (platform === "win32" ? 0 : constants.O_NONBLOCK));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error("Leaflogue could not inspect its configuration file", { cause: error });
-  }
-  let text: string;
-  try {
-    const info = fstatSync(descriptor);
-    if (!info.isFile() || info.size > MAX_CONFIG_BYTES) {
-      throw new Error("Leaflogue configuration must be a regular file smaller than 64 KiB");
-    }
-    if (platform !== "win32" && (info.mode & 0o077) !== 0) {
-      throw new Error("Leaflogue configuration permissions must be 0600");
-    }
-    if (platform !== "win32" && typeof process.getuid === "function" && info.uid !== process.getuid()) {
-      throw new Error("Leaflogue configuration must be owned by the current user");
-    }
-    const buffer = Buffer.alloc(MAX_CONFIG_BYTES + 1);
-    let length = 0;
-    for (let read = -1; read !== 0 && length <= MAX_CONFIG_BYTES;) {
-      read = readSync(descriptor, buffer, length, buffer.length - length, null);
-      length += read;
-    }
-    if (length > MAX_CONFIG_BYTES) throw new Error("Leaflogue configuration must be a regular file smaller than 64 KiB");
-    text = buffer.subarray(0, length).toString("utf8");
-  } finally {
-    closeSync(descriptor);
-  }
-
-  let document: unknown;
-  try {
-    document = JSON.parse(text);
-  } catch {
-    throw new Error("Leaflogue configuration is not valid JSON");
-  }
-  if (typeof document !== "object" || document === null || Array.isArray(document)) {
-    throw new Error("Leaflogue configuration root must be an object");
-  }
-  const config = document as ConfigFile;
-  if (config.version !== undefined && config.version !== 1) {
-    throw new Error("Leaflogue configuration version is not supported");
-  }
-  return config;
 }
 
 function safeDecode(value: string): string {

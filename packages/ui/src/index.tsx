@@ -34,30 +34,26 @@ export interface Crumb {
   readonly href?: string;
 }
 
-export function AppHeader({ brand, brandHref, brandIcon, crumbs = [], inset, children, link: Link = Anchor }: {
+export function AppHeader({ crumbs = [], titleBar = false, start, children, link: Link = Anchor }: {
   readonly link?: LinkComponent;
-  readonly brand: string;
-  readonly brandHref: string;
-  readonly brandIcon?: ReactNode;
+  /** Placed before the breadcrumb, such as the sidebar toggle while the sidebar is hidden. */
+  readonly start?: ReactNode;
   readonly crumbs?: readonly Crumb[];
-  /** Leaves room for window controls drawn over the header, such as macOS traffic lights. */
-  readonly inset?: "traffic-lights";
+  /** The bar stands in for the window's title bar: its empty space drags the window. */
+  readonly titleBar?: boolean;
   /** Search, status, and actions, placed at the end of the bar. */
   readonly children?: ReactNode;
 }) {
   return (
-    <header className="ui-header" data-inset={inset}>
-      <Link className="ui-brand" href={brandHref} aria-label={`${brand} home`}>
-        {brandIcon}
-        {brand}
-      </Link>
+    <header className="ui-header" data-title-bar={titleBar ? "" : undefined}>
+      {start && <div className="ui-header-start">{start}</div>}
       {crumbs.length > 0 && (
         <nav className="ui-crumbs" aria-label="Breadcrumb">
           {crumbs.map((crumb, index) => {
             const last = index === crumbs.length - 1;
             return (
               <span key={`${index}:${crumb.label}`} style={{ display: "contents" }}>
-                <span aria-hidden="true">/</span>
+                {index > 0 && <span aria-hidden="true">/</span>}
                 {last || !crumb.href
                   ? <span aria-current={last ? "page" : undefined}>{crumb.label}</span>
                   : <Link href={crumb.href}>{crumb.label}</Link>}
@@ -82,16 +78,64 @@ export interface RailItem {
   readonly placement?: "gap" | "end";
   /** Left out of the phone tab bar, where only the main destinations fit. */
   readonly hideOnPhone?: boolean;
+  /** The keys that open it, e.g. "⌘1": shown while the modifier is held. */
+  readonly shortcut?: string;
+}
+
+/**
+ * A shortcut's keys, shown beside its control only while the modifier key is
+ * held (the root carries `data-key-hints` then), so the keys are there when
+ * someone reaches for them and out of the way otherwise.
+ */
+export function KeyHint({ keys }: { readonly keys?: string | undefined }) {
+  return keys ? <kbd className="ui-key-hint" aria-hidden="true">{keys}</kbd> : null;
 }
 
 /** The icon rail on the left; on phones it becomes a labelled tab bar along the bottom. */
 /** How wide an expanded rail may be dragged, in pixels. */
-export const RAIL_WIDTH = { min: 160, max: 360, default: 208 } as const;
+export const RAIL_WIDTH = { min: 224, max: 360, default: 240 } as const;
 /** Dragging an expanded rail narrower than this folds it back to icons. */
 const RAIL_COLLAPSE_AT = 120;
 
-export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, expanded = false, width = RAIL_WIDTH.default, onExpandedChange, onWidthChange, toggleShortcut }: {
+/** Shows or hides the sidebar; it sits in the sidebar's head, or in the page header while the sidebar is hidden. */
+export function RailToggle({ expanded, onExpandedChange, shortcut, ariaShortcut }: {
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
+  /** The shortcut as shown in the tooltip, e.g. "⌘B". */
+  readonly shortcut?: string;
+  /** The same keys as `aria-keyshortcuts` spells them, e.g. "Meta+B". */
+  readonly ariaShortcut?: string;
+}) {
+  const label = expanded ? "Hide sidebar" : "Show sidebar";
+  return (
+    <button
+      type="button"
+      className="ui-rail-toggle"
+      aria-expanded={expanded}
+      aria-label={label}
+      aria-keyshortcuts={ariaShortcut}
+      title={`${label}${shortcut ? ` (${shortcut})` : ""}`}
+      onClick={() => onExpandedChange(!expanded)}
+    >
+      <Icon name="sidebar" size={16} />
+      <KeyHint keys={shortcut} />
+    </button>
+  );
+}
+
+export interface RailBrand {
+  readonly label: string;
+  readonly href: string;
+  /** The mark shown alone while the rail is collapsed. */
+  readonly icon: ReactNode;
+}
+
+export function NavRail({ items, label = "Main", brand, inset, onSelect, link: Link = Anchor, expanded = false, width = RAIL_WIDTH.default, onExpandedChange, onWidthChange, toggleShortcut, toggleAriaShortcut }: {
   readonly link?: LinkComponent;
+  /** The app's name and mark at the top of the rail; the mark alone while collapsed. */
+  readonly brand?: RailBrand;
+  /** Leaves room for window controls drawn over the rail's top, such as macOS traffic lights. */
+  readonly inset?: "traffic-lights";
   readonly items: readonly RailItem[];
   readonly label?: string;
   /** Called on click; return true to handle it in place of following the link (for example, to open a dialog). */
@@ -100,12 +144,14 @@ export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, 
   readonly expanded?: boolean;
   /** The expanded rail's width in pixels, kept between `RAIL_WIDTH.min` and `.max`. */
   readonly width?: number;
-  /** Given, the rail offers a button at its top to expand and collapse it. */
+  /** Given, the rail offers a button at its top to hide it. Hidden, it is gone on wide screens (offer a `RailToggle` elsewhere); phones keep the tab bar. */
   readonly onExpandedChange?: (expanded: boolean) => void;
   /** Given, the expanded rail's edge can be dragged, or moved with the arrow keys, to resize it. */
   readonly onWidthChange?: (width: number) => void;
   /** The toggle's shortcut as shown in its tooltip, e.g. "⌘B". */
   readonly toggleShortcut?: string;
+  /** The same keys as `aria-keyshortcuts` spells them, e.g. "Meta+B". */
+  readonly toggleAriaShortcut?: string;
 }) {
   const clamped = Math.round(Math.min(RAIL_WIDTH.max, Math.max(RAIL_WIDTH.min, width)));
   const [dragging, setDragging] = useState(false);
@@ -162,21 +208,18 @@ export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, 
       aria-label={label}
       data-expanded={expanded ? "" : undefined}
       data-resizing={dragging ? "" : undefined}
+      data-inset={inset}
       style={expanded ? { "--ui-rail-expanded": `${clamped}px` } as CSSProperties : undefined}
     >
-      {onExpandedChange && (
-        <button
-          type="button"
-          className="ui-rail-toggle"
-          aria-expanded={expanded}
-          aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-          aria-keyshortcuts={toggleShortcut ? "Meta+B Control+B" : undefined}
-          title={`${expanded ? "Collapse sidebar" : "Expand sidebar"}${toggleShortcut ? ` (${toggleShortcut})` : ""}`}
-          onClick={() => onExpandedChange(!expanded)}
-        >
-          <Icon name="sidebar" size={16} />
-        </button>
+      {(brand || onExpandedChange) && <div className="ui-rail-head">
+      {onExpandedChange && <RailToggle expanded={expanded} onExpandedChange={onExpandedChange} {...(toggleShortcut ? { shortcut: toggleShortcut } : {})} {...(toggleAriaShortcut ? { ariaShortcut: toggleAriaShortcut } : {})} />}
+      {brand && (
+        <Link className="ui-rail-brand" href={brand.href} aria-label={`${brand.label} home`} title={expanded ? undefined : brand.label}>
+          {brand.icon}
+          <span>{brand.label}</span>
+        </Link>
       )}
+      </div>}
       {items.map((item) => (
         <span key={item.href} style={{ display: "contents" }}>
           {item.placement === "gap" && <span className="ui-rail-gap" aria-hidden="true" />}
@@ -191,6 +234,7 @@ export function NavRail({ items, label = "Main", onSelect, link: Link = Anchor, 
             {item.icon}
             <span>{item.label}</span>
             {item.badge ? <span className="ui-badge" aria-label={`${item.badge} waiting`}>{item.badge > 99 ? "99+" : item.badge}</span> : null}
+            <KeyHint keys={item.shortcut} />
           </Link>
         </span>
       ))}
@@ -282,12 +326,43 @@ export function TitleRow({ title, meta, actions, level = 1 }: {
   );
 }
 
+/** One part of a stacked bar, such as the films in a month's quotes. */
+export interface BarSegment {
+  /** The series it belongs to, as the legend and the table name it: "Films". */
+  readonly label: string;
+  readonly value: number;
+  /** A mark colour, such as `var(--ui-medium-film)`; never used for text. */
+  readonly color: string;
+}
+
 export interface Bar {
   readonly label: string;
   readonly value: number;
   readonly highlight?: boolean;
   /** The full name for the hover card, e.g. "August 2026" for the label "Aug". */
   readonly detail?: string;
+  /** Stacks the bar from these parts, bottom first; they add up to `value`. */
+  readonly segments?: readonly BarSegment[];
+}
+
+/** A coloured square that keys a series to its colour. */
+export function Dot({ color }: { readonly color: string }) {
+  return <i className="ui-dot" style={{ background: color }} aria-hidden="true" />;
+}
+
+/** Names each colour in a chart; the colours mark, the names stay in ink. */
+export function Legend({ items }: { readonly items: readonly { readonly label: string; readonly color: string }[] }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="ui-legend">
+      {items.map(({ label, color }) => <li key={label}><Dot color={color} />{label}</li>)}
+    </ul>
+  );
+}
+
+/** The series a set of stacked bars uses, in the order they first appear. */
+function seriesOf(bars: readonly Bar[]): string[] {
+  return [...new Set(bars.flatMap(({ segments }) => segments?.map(({ label }) => label) ?? []))];
 }
 
 /** "1 passage", "848 passages". */
@@ -314,7 +389,9 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
 }) {
   const max = Math.max(1, ...bars.map(({ value }) => value));
   const total = bars.reduce((sum, { value }) => sum + value, 0);
+  const series = seriesOf(bars);
   const { handlers, tip } = useChartTip();
+  const parts = (bar: Bar) => bar.segments?.filter(({ value }) => value > 0).map(({ label, value }) => `${label} ${format(value)}`).join(", ");
   return (
     <figure className="ui-bars" style={{ "--ui-bars-height": `${height}px`, "--ui-bars-gap": `${gap}px` } as CSSProperties}>
       <div className="ui-bars-plot" aria-hidden="true" {...handlers}>
@@ -324,10 +401,14 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
             className="ui-bars-col"
             data-highlight={bar.highlight ? "" : undefined}
             data-tip-title={bar.detail ?? bar.label}
-            data-tip-value={`${counted(bar.value, unit, format)}${share && total > 0 ? ` · ${Math.round((bar.value / total) * 100)}%` : ""}`}
+            data-tip-value={`${counted(bar.value, unit, format)}${share && total > 0 ? ` · ${Math.round((bar.value / total) * 100)}%` : ""}${parts(bar) ? ` · ${parts(bar)}` : ""}`}
           >
             {showValues && bar.value > 0 && <b>{format(bar.value)}</b>}
-            <i style={{ height: `${(bar.value / max) * 100}%` }} />
+            {bar.segments ? (
+              <i data-stack="" style={{ height: `${(bar.value / max) * 100}%` }}>
+                {bar.segments.filter(({ value }) => value > 0).map((segment) => <span key={segment.label} style={{ flexGrow: segment.value, background: segment.color }} />)}
+              </i>
+            ) : <i style={{ height: `${(bar.value / max) * 100}%` }} />}
           </div>
         ))}
       </div>
@@ -337,9 +418,16 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
       {tip}
       <table className="ui-visually-hidden">
         <caption>{title}</caption>
+        {series.length > 0 && (
+          <thead><tr><td />{series.map((name) => <th key={name} scope="col">{name}</th>)}<th scope="col">Total</th></tr></thead>
+        )}
         <tbody>
           {bars.map((bar, index) => (
-            <tr key={`${index}:${bar.label}`}><th scope="row">{bar.detail ?? bar.label}</th><td>{format(bar.value)}</td></tr>
+            <tr key={`${index}:${bar.label}`}>
+              <th scope="row">{bar.detail ?? bar.label}</th>
+              {series.map((name) => <td key={name}>{format(bar.segments?.find(({ label }) => label === name)?.value ?? 0)}</td>)}
+              <td>{format(bar.value)}</td>
+            </tr>
           ))}
         </tbody>
       </table>
@@ -347,11 +435,18 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
   );
 }
 
-export function Meter({ value, max, label, tone }: { readonly value: number; readonly max: number; readonly label?: string; readonly tone?: "mark" | "good" }) {
+export function Meter({ value, max, label, tone, color }: {
+  readonly value: number;
+  readonly max: number;
+  readonly label?: string;
+  readonly tone?: "mark" | "good";
+  /** A mark colour of its own, such as a medium's. */
+  readonly color?: string;
+}) {
   const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   return (
     <div className="ui-meter" data-tone={tone} role={label ? "meter" : undefined} aria-label={label} aria-valuenow={label ? value : undefined} aria-valuemin={label ? 0 : undefined} aria-valuemax={label ? max : undefined} aria-hidden={label ? undefined : true}>
-      <span style={{ width: `${share * 100}%` }} />
+      <span style={{ width: `${share * 100}%`, ...(color ? { background: color } : {}) }} />
     </div>
   );
 }
@@ -361,6 +456,14 @@ export interface RankedEntry {
   readonly label: ReactNode;
   readonly value: number;
   readonly href?: string;
+  /** Shown before the name, such as a small cover. */
+  readonly lead?: ReactNode;
+  /** A quieter line under the name: who made it, in what role. */
+  readonly sub?: ReactNode;
+  /** The figure as shown, when it says more than the value: "12 · 3". */
+  readonly shown?: ReactNode;
+  /** The meter's colour, such as the entry's medium. */
+  readonly color?: string;
 }
 
 /** A short leaderboard: name, figure, and a meter scaled to the leader. */
@@ -374,11 +477,15 @@ export function Ranked({ entries, format = (value) => value.toLocaleString(), nu
   return (
     <ol className="ui-rank" data-numbered={numbered ? "" : undefined}>
       {entries.map((entry, index) => (
-        <li key={entry.key} className="ui-rank-row">
+        <li key={entry.key} className="ui-rank-row" data-lead={entry.lead !== undefined ? "" : undefined}>
           {numbered && <span className="ui-rank-place" data-top={index < 3 ? "" : undefined} aria-hidden="true">{index + 1}</span>}
-          <span>{entry.href ? <a href={entry.href} {...externalLinkProps(entry.href)}>{entry.label}</a> : entry.label}</span>
-          <span className="ui-number">{format(entry.value)}</span>
-          <Meter value={entry.value} max={max} />
+          {entry.lead !== undefined && <span className="ui-rank-lead">{entry.lead}</span>}
+          <span className="ui-rank-label">
+            {entry.href ? <a href={entry.href} {...externalLinkProps(entry.href)}>{entry.label}</a> : entry.label}
+            {entry.sub !== undefined && <small className="ui-sub">{entry.sub}</small>}
+          </span>
+          <span className="ui-number">{entry.shown ?? format(entry.value)}</span>
+          <Meter value={entry.value} max={max} {...(entry.color ? { color: entry.color } : {})} />
         </li>
       ))}
     </ol>
@@ -441,6 +548,8 @@ export interface HeatmapDay {
   /** A local calendar day, `YYYY-MM-DD`. */
   readonly day: string;
   readonly value: number;
+  /** More about the day for its hover card: "mostly films". */
+  readonly detail?: string;
 }
 
 function parseDay(day: string): Date {
@@ -491,10 +600,12 @@ export function FillHeatmap({ cell = 16, weeks: fixedWeeks, ...props }: Omit<Par
   return <div ref={box} className="ui-heatmap-fill"><Heatmap {...props} cell={fixedWeeks ? size : cell} maxWeeks={fixedWeeks ?? weeks} fullSpan /></div>;
 }
 
-export function Heatmap({ days, title, unit = "passage", maxWeeks = 53, through, fullSpan = false, cell }: {
+export function Heatmap({ days, title, unit = "passage", units, maxWeeks = 53, through, fullSpan = false, cell }: {
   readonly days: readonly HeatmapDay[];
   readonly title: string;
   readonly unit?: string;
+  /** The plural, where adding "s" to `unit` would be wrong: "quotes and reflections". */
+  readonly units?: string;
   readonly maxWeeks?: number;
   /** End the calendar on this day (`YYYY-MM-DD`) instead of the last day with activity, e.g. today. */
   readonly through?: string;
@@ -505,6 +616,7 @@ export function Heatmap({ days, title, unit = "passage", maxWeeks = 53, through,
 }) {
   if (days.length === 0) return <p className="ui-sub">Nothing to show yet.</p>;
   const values = new Map(days.map(({ day, value }) => [day, value]));
+  const details = new Map(days.flatMap(({ day, detail }) => (detail ? [[day, detail] as const] : [])));
   const sorted = [...values.keys()].sort();
   const last = parseDay(through && through > sorted.at(-1)! ? through : sorted.at(-1)!);
   const end = new Date(last);
@@ -527,16 +639,18 @@ export function Heatmap({ days, title, unit = "passage", maxWeeks = 53, through,
     weeks.push({ days: week });
   }
   const level = (value: number) => value === 0 ? 0 : Math.min(4, Math.ceil((value / max) * 4));
-  const plural = (count: number) => `${count.toLocaleString()} ${unit}${count === 1 ? "" : "s"}`;
-  return <HeatmapBody weeks={weeks} title={title} cell={cell} days={days} plural={plural} level={level} />;
+  const plural = (count: number) => `${count.toLocaleString()} ${count === 1 ? unit : units ?? `${unit}s`}`;
+  const describe = (day: string, value: number) => (details.has(day) && value > 0 ? `${plural(value)} · ${details.get(day)}` : plural(value));
+  return <HeatmapBody weeks={weeks} title={title} cell={cell} days={days} plural={plural} describe={describe} level={level} />;
 }
 
-function HeatmapBody({ weeks, title, cell, days, plural, level }: {
+function HeatmapBody({ weeks, title, cell, days, plural, describe, level }: {
   readonly weeks: readonly { readonly days: readonly { readonly key: string; readonly value: number; readonly inRange: boolean; readonly date: Date }[] }[];
   readonly title: string;
   readonly cell: number | undefined;
   readonly days: readonly HeatmapDay[];
   readonly plural: (count: number) => string;
+  readonly describe: (day: string, count: number) => string;
   readonly level: (value: number) => number;
 }) {
   const { handlers, tip } = useChartTip();
@@ -563,7 +677,7 @@ function HeatmapBody({ weeks, title, cell, days, plural, level }: {
                   key={day.key}
                   data-level={day.inRange ? level(day.value) : undefined}
                   data-tip-title={day.inRange ? day.date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : undefined}
-                  data-tip-value={day.inRange ? plural(day.value) : undefined}
+                  data-tip-value={day.inRange ? describe(day.key, day.value) : undefined}
                 />
               ))}
             </div>
@@ -578,7 +692,7 @@ function HeatmapBody({ weeks, title, cell, days, plural, level }: {
   );
 }
 
-export { contrastRatio, toneProperties, type ToneInputs } from "./tones";
+export { colourDistance, contrastRatio, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTones, toneProperties, type MediumTone, type ToneInputs } from "./tones";
 export { Icon, type IconName } from "./icons";
 
 export { Select, SelectItem, Menu, MenuItem, MenuSeparator } from "./controls";

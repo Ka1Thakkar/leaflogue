@@ -29,7 +29,7 @@ and no Leaflogue account.
   or failed. Hover over it for details, or select it to open the sync
   settings. When a sync brings in changes, the page you are on refreshes to
   show them.
-- **Everything syncs:** books and their reading history, passages, notes,
+- **Everything syncs:** books and their reading history, passages, reflections,
   tags, collections, threads, and the daily highlight.
 - **Nothing is lost when two computers disagree.** If the same thing changed
   on both, one version wins on every computer and the other is kept for you to

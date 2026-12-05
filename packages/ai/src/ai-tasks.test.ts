@@ -82,3 +82,15 @@ describe("explain passage task", () => {
     }
   });
 });
+
+describe("explaining a line from another medium", () => {
+  it("names the medium instead of a book, and keeps book prompts unchanged", () => {
+    const film = explainPassageRequest(explainPassageDisclosure({ kind: "Film", passage: "Next time is next time.", bookTitle: "Perfect Days", authors: ["Wim Wenders"] }));
+    expect(film.system).toContain("a line they saved from a film");
+    expect(film.system).not.toContain("book");
+    expect(film.prompt).toContain('Line from the film "Perfect Days" by Wim Wenders');
+    const book = explainPassageRequest(explainPassageDisclosure({ passage: "A room.", bookTitle: "Piranesi", authors: [] }));
+    expect(book.system).toContain("a passage they saved from a book");
+    expect(book.prompt).toContain('Passage from "Piranesi" by an unknown author');
+  });
+});

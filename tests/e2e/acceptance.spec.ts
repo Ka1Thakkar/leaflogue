@@ -21,7 +21,11 @@ async function focusedName(page: Page): Promise<string> {
   return page.evaluate(() => {
     const active = document.activeElement;
     if (!active || active === document.body) return "";
-    return (active.getAttribute("aria-label") ?? active.textContent ?? "").trim().replace(/\s+/gu, " ");
+    if (active.getAttribute("aria-label")) return active.getAttribute("aria-label")!.trim();
+    // Leave out what assistive technology skips, such as a shortcut hint.
+    const copy = active.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) hidden.remove();
+    return (copy.textContent ?? "").trim().replace(/\s+/gu, " ");
   });
 }
 
@@ -103,7 +107,7 @@ test("completes setup and core navigation with the keyboard alone", async () => 
 
   await test.step("empty states explain what to do next", async () => {
     await expect(page.getByRole("heading", { name: "A place for what stays with you." })).toBeVisible();
-    await openRail(page, "Highlights");
+    await openRail(page, "Writing");
     await expect(page.getByRole("heading", { name: "No highlights yet" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Go to your library" })).toBeVisible();
     const imports = await openImport(page);
@@ -114,7 +118,7 @@ test("completes setup and core navigation with the keyboard alone", async () => 
     await expect(page.getByText("No import conflicts need review.")).toBeVisible();
     await openRail(page, "Library");
     await chooseShelf(page, "archived");
-    await expect(page.getByRole("heading", { name: "No archived books" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nothing archived" })).toBeVisible();
     await chooseShelf(page, "active");
   });
 
@@ -126,15 +130,15 @@ test("completes setup and core navigation with the keyboard alone", async () => 
       order.push(await focusedName(page));
     }
     expect(order.indexOf("Library")).toBeGreaterThan(-1);
-    expect(order.indexOf("Highlights")).toBeGreaterThan(order.indexOf("Library"));
-    expect(order.indexOf("Threads")).toBeGreaterThan(order.indexOf("Highlights"));
+    expect(order.indexOf("Writing")).toBeGreaterThan(order.indexOf("Library"));
+    expect(order.indexOf("Threads")).toBeGreaterThan(order.indexOf("Writing"));
     await page.keyboard.press("Shift+Tab");
-    expect(await focusedName(page)).toBe("Highlights");
+    expect(await focusedName(page)).toBe("Writing");
     await expectVisibleFocus(page);
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Highlights" })).toHaveAttribute("aria-current", "page");
-    await expect(page).toHaveTitle("Highlights | Leaflogue");
+    await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Writing" })).toHaveAttribute("aria-current", "page");
+    await expect(page).toHaveTitle("Writing | Leaflogue");
 
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
     const palette = page.getByRole("dialog", { name: "Search and commands" });
@@ -168,12 +172,12 @@ test("completes setup and core navigation with the keyboard alone", async () => 
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1, name: "Keyboard Almanac" })).toBeVisible();
 
-    await tabTo(page, "Add highlight");
+    await tabTo(page, "Add quote");
     await page.keyboard.press("Enter");
-    const keep = page.getByRole("dialog", { name: "Keep a passage" });
+    const keep = page.getByRole("dialog", { name: "Keep a quote" });
     await expect(keep.getByRole("textbox", { name: "Quote" })).toBeFocused();
     await page.keyboard.type("Typed without a pointer.");
-    await tabTo(page, "Add highlight");
+    await tabTo(page, "Add quote");
     await page.keyboard.press("Enter");
     await expect(keep).toBeHidden();
     await expect(passage(page, "Typed without a pointer.")).toBeVisible();
@@ -186,7 +190,7 @@ test("completes setup and core navigation with the keyboard alone", async () => 
     for (const [where, open] of [
       ["library", () => openRail(page, "Library")],
       ["book", () => openBook(page, "Keyboard Almanac")],
-      ["highlights", () => openRail(page, "Highlights")],
+      ["highlights", () => openRail(page, "Writing")],
       ["settings", () => openRail(page, "Settings")],
     ] as const) {
       await open();
@@ -227,18 +231,18 @@ test("imports and edits in a compact window and switches light and dark", async 
     const tabs = page.getByRole("navigation", { name: "Main navigation" });
     const tabBox = await tabs.boundingBox();
     expect(tabBox && tabBox.y + tabBox.height >= 844 - 1 && tabBox.width >= 389, "tab bar spans the bottom edge").toBe(true);
-    await tabs.getByRole("link", { name: "Highlights" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
+    await tabs.getByRole("link", { name: "Writing" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
 
     await openCompactRail(page, "Library");
     const dialog = await openImportCompact(page);
     await session.chooseFile(writePortableExport(profile.files));
     await dialog.getByRole("button", { name: "Choose file" }).click();
-    await expect(dialog.getByText(/reading-export\.json \(Portable JSON\)/u)).toBeVisible();
+    await expect(dialog.getByText(/reading-export\.json \(Leaflogue export\)/u)).toBeVisible();
     const box = await dialog.boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390, "import dialog is wider than the window").toBe(true);
     await dialog.getByLabel("Name this source").fill("Compact export");
-    await dialog.getByRole("button", { name: "Import highlights and notes" }).click();
+    await dialog.getByRole("button", { name: "Import library" }).click();
     await expect(dialog.getByRole("status")).toContainText("2 new books");
     await openRail(page, "Library");
     await expectNoHorizontalOverflow(page, "library with books");
@@ -254,7 +258,8 @@ test("imports and edits in a compact window and switches light and dark", async 
     await expect(passage(page, "Edited in a narrow window.")).toBeVisible();
 
     await openCompactRail(page, "Settings");
-    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "settings");
     await session.resize(1180, 780);
   });
@@ -329,7 +334,7 @@ test("reports a rejected book without disturbing the imported shelf", async () =
   const { page } = session;
   await page.getByRole("dialog").getByRole("button", { name: "Set up later" }).click();
   await importFile(session, writePortableExport(profile.files), {
-    fileLabel: /reading-export\.json \(Portable JSON\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["Notes on Tidewater"],
+    fileLabel: /reading-export\.json \(Leaflogue export\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["Notes on Tidewater"],
   });
   await page.getByRole("button", { name: "Add to library" }).click();
   const form = page.getByRole("dialog", { name: "Add to your library" });
@@ -338,6 +343,6 @@ test("reports a rejected book without disturbing the imported shelf", async () =
   await form.getByRole("button", { name: "Add book" }).click();
   await expect(form.getByRole("alert")).toHaveText("The book could not be saved completely. Check its title and ISBN-13, then try again.");
   await form.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByText("2 books", { exact: true })).toBeVisible();
+  await expect(page.getByRole("definition").first()).toHaveText("2");
   await session.close();
 });

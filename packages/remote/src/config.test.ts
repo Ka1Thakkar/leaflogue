@@ -1,9 +1,36 @@
-import { fileURLToPath } from "node:url";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { acceptAiProviderTerms, CURRENT_SETUP_VERSION, loadAiRuntimeProvider, loadRemoteConfig, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAiConfig, writeRemoteConfig, writeSetupCompletion, loadUpdatePreferences, writeUpdatePreferences } from "./config";
+import { CURRENT_SETUP_VERSION, loadRemoteConfig, setupCompletedVersion, summarizeRemoteConfig, writeRemoteConfig, writeSetupCompletion, loadUpdatePreferences, writeUpdatePreferences, loadSubtitleRuntime, loadSubtitleSettings, writeSubtitleSettings } from "./config";
+import { summarizeAiConfig } from "./ai-config";
+
+describe("OpenSubtitles settings", () => {
+  it("keeps the reader's key write-only beside other settings, prefers it to the environment, and removes it on request", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-subtitles-"));
+    const path = join(directory, "config.json");
+    const options = { defaultConfigPath: path, platform: "linux" as const };
+    try {
+      writeUpdatePreferences(path, { automaticCheck: true }, "linux");
+      expect(loadSubtitleSettings({ ...options, environment: {} })).toEqual({ key: "missing", language: "en" });
+      expect(() => loadSubtitleRuntime({ ...options, environment: {} })).toThrow("Add your OpenSubtitles API key");
+      expect(loadSubtitleRuntime({ ...options, environment: { OPENSUBTITLES_API_KEY: "from-env" } })).toEqual({ apiKey: "from-env", language: "en" });
+      expect(writeSubtitleSettings(path, { apiKey: " saved-key ", language: "fr" }, {}, "linux")).toEqual({ key: "saved", language: "fr" });
+      expect(JSON.stringify(loadSubtitleSettings({ ...options, environment: {} }))).not.toContain("saved-key");
+      expect(loadSubtitleRuntime({ ...options, environment: { OPENSUBTITLES_API_KEY: "from-env" } })).toEqual({ apiKey: "saved-key", language: "fr" });
+      // Leaving the key out keeps it; other settings survive.
+      writeSubtitleSettings(path, { language: "de" }, {}, "linux");
+      expect(loadSubtitleRuntime({ ...options, environment: {} })).toEqual({ apiKey: "saved-key", language: "de" });
+      expect(loadUpdatePreferences({ ...options, environment: {} })).toEqual({ automaticCheck: true });
+      expect(writeSubtitleSettings(path, { clearApiKey: true, language: "de" }, {}, "linux")).toEqual({ key: "missing", language: "de" });
+      expect(() => writeSubtitleSettings(path, { language: "english" }, {}, "linux")).toThrow("two-letter");
+      expect(() => writeSubtitleSettings(path, { apiKey: "has space", language: "en" }, {}, "linux")).toThrow("invalid");
+      expect(statMode(path)).toBe(0o600);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("desktop remote configuration", () => {
   it("saves a Convex sync key write-only, keeps it only for the same deployment, and prefers the environment", () => {
@@ -240,7 +267,7 @@ describe("desktop remote configuration", () => {
       expect(saved.sync).toEqual({ provider: "convex", deploymentUrl: "https://quiet-otter-123.convex.cloud" });
       expect(JSON.stringify(saved)).not.toContain("destination-only-key");
       expect(summarizeAiConfig({ defaultConfigPath: destinationPath, environment: {}, platform: "linux" }))
-        .toMatchObject({ enabled: false, selectedProvider: "anthropic", providers: [{ credential: "saved" }, { id: "gemini" }] });
+        .toMatchObject({ enabled: false, selectedConnection: "anthropic", connections: [{ id: "anthropic", credential: "saved" }, { id: "gemini" }, { id: "claude-local" }, { id: "codex-local" }] });
       expect(readFileSync(sourcePath, "utf8")).toContain("preserve-me");
       expect(statMode(destinationPath)).toBe(0o600);
       expect(readdirSync(directory).sort()).toEqual(["active.json", "selected.json"]);
@@ -392,267 +419,6 @@ describe("desktop remote configuration", () => {
         environment: { LEAFLOGUE_DATABASE_URL: databaseUrl },
         platform: "linux",
       })).toThrow(/override host or TLS|at most one sslmode/);
-    }
-  });
-});
-
-const DEFAULT_GEMINI = {
-  id: "gemini",
-  models: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"],
-  defaultModel: "gemini-2.5-flash",
-  selectedModel: "gemini-2.5-flash",
-  capabilities: ["chat", "structured-output"],
-  credential: "missing",
-  consented: false,
-} as const;
-
-describe("desktop AI configuration", () => {
-  it("offers Gemini by default and saves a key without copying its catalog", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-gemini-"));
-    const path = join(directory, "config.json");
-    const sync = { provider: "convex", deploymentUrl: "https://quiet-otter-123.convex.cloud" };
-    try {
-      writeFileSync(path, JSON.stringify({ version: 1, sync }), { mode: 0o600 });
-      expect(summarizeAiConfig({ defaultConfigPath: path, environment: {}, platform: "linux" }))
-        .toEqual({ enabled: false, providers: [DEFAULT_GEMINI] });
-      expect(summarizeAiConfig({ defaultConfigPath: path, environment: { GEMINI_API_KEY: "free-tier-key" }, platform: "linux" }).providers)
-        .toEqual([{ ...DEFAULT_GEMINI, credential: "environment" }]);
-
-      const summary = writeAiConfig(path, { enabled: true, selectedProvider: "gemini", selectedModel: "gemini-3.5-flash-lite", apiKey: " studio-key " }, {});
-      expect(summary).toEqual({ enabled: true, selectedProvider: "gemini", providers: [{ ...DEFAULT_GEMINI, selectedModel: "gemini-3.5-flash-lite", credential: "saved" }] });
-      const stored = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-      expect(stored).toEqual({
-        version: 1,
-        sync,
-        ai: { enabled: true, selectedProvider: "gemini", selectedModels: { gemini: "gemini-3.5-flash-lite" }, providers: { gemini: { apiKey: "studio-key" } } },
-      });
-      expect(statMode(path)).toBe(0o600);
-
-      // No request may leave this process before the reader accepts the terms.
-      expect(() => loadAiRuntimeProvider({ defaultConfigPath: path, environment: {}, platform: "linux" }))
-        .toThrow(/has not been accepted yet/);
-      expect(acceptAiProviderTerms(path, "gemini", {}, 1_700_000_000_000).providers)
-        .toEqual([{ ...DEFAULT_GEMINI, selectedModel: "gemini-3.5-flash-lite", credential: "saved", consented: true }]);
-      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
-        sync,
-        ai: { enabled: true, providers: { gemini: { apiKey: "studio-key", consentAcceptedAt: 1_700_000_000_000 } } },
-      });
-      expect(() => acceptAiProviderTerms(path, "mistral", {})).toThrow(/unavailable/);
-      expect(loadAiRuntimeProvider({ defaultConfigPath: path, environment: {}, platform: "linux" }))
-        .toEqual({ id: "gemini", model: "gemini-3.5-flash-lite", apiKey: "studio-key" });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("keeps the documented AI example valid, with Gemini inheriting the defaults", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-example-"));
-    const path = join(directory, "config.json");
-    try {
-      writeFileSync(path, readFileSync(fileURLToPath(new URL("../../../config.ai.example.json", import.meta.url))), { mode: 0o600 });
-      const summary = summarizeAiConfig({ defaultConfigPath: path, environment: {}, platform: "linux" });
-      expect(summary.providers.find(({ id }) => id === "gemini")).toEqual(DEFAULT_GEMINI);
-      expect(summary.providers.map(({ id }) => id)).toEqual(["openai", "anthropic", "gemini", "mistral", "xai", "deepseek", "openai-compatible"]);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("lets a configured Gemini entry pin its own models instead of inheriting", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-gemini-pinned-"));
-    const path = join(directory, "config.json");
-    try {
-      writeFileSync(path, JSON.stringify({ version: 1, ai: { enabled: false, providers: {
-        gemini: { apiKeyEnv: "MY_GEMINI_KEY", defaultModel: "gemini-2.5-flash", models: ["gemini-2.5-flash"] },
-      } } }), { mode: 0o600 });
-      expect(summarizeAiConfig({ defaultConfigPath: path, environment: { MY_GEMINI_KEY: "k" }, platform: "linux" }).providers)
-        .toEqual([{ id: "gemini", models: ["gemini-2.5-flash"], defaultModel: "gemini-2.5-flash", selectedModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"], credential: "environment", consented: false }]);
-      expect(() => writeAiConfig(path, { enabled: true, selectedProvider: "gemini", selectedModel: "gemini-3.8-flash" }, {}))
-        .toThrow(/model is unavailable/);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("resolves the enabled provider only inside the trusted runtime boundary", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-runtime-"));
-    const path = join(directory, "config.json");
-    try {
-      writeFileSync(path, JSON.stringify({ version: 1, ai: {
-        enabled: true,
-        selectedProvider: "openai",
-        selectedModels: { openai: "model-b" },
-        providers: { openai: { apiKeyEnv: "TEST_AI_KEY", defaultModel: "model-a", models: ["model-a", "model-b"], capabilities: ["chat"], consentAcceptedAt: 1_700_000_000_000 } },
-      } }), { mode: 0o600 });
-      expect(loadAiRuntimeProvider({ defaultConfigPath: path, environment: { TEST_AI_KEY: "environment-secret" }, platform: "linux" }))
-        .toEqual({ id: "openai", model: "model-b", apiKey: "environment-secret" });
-      expect(summarizeAiConfig({ defaultConfigPath: path, environment: { TEST_AI_KEY: "environment-secret" }, platform: "linux" }))
-        .toMatchObject({ enabled: true, providers: [{ credential: "environment" }, { id: "gemini" }] });
-      expect(() => loadAiRuntimeProvider({ defaultConfigPath: path, environment: {}, platform: "linux" })).toThrow(/credential is unavailable/);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("is disabled by default and never returns saved keys", () => {
-    expect(summarizeAiConfig({ defaultConfigPath: "/does/not/exist", environment: {}, platform: "linux" }))
-      .toEqual({ enabled: false, providers: [DEFAULT_GEMINI] });
-
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-config-"));
-    const path = join(directory, "config.json");
-    try {
-      writeFileSync(path, JSON.stringify({ version: 1, ai: {
-        enabled: false,
-        selectedProvider: "anthropic",
-        providers: {
-          anthropic: { apiKey: "stored-secret", defaultModel: "model-a", models: ["model-a", "model-b"] },
-          openai: { apiKeyEnv: "MY_OPENAI_KEY", defaultModel: "model-c", models: ["model-c"] },
-        },
-      } }), { mode: 0o600 });
-      const summary = summarizeAiConfig({ defaultConfigPath: path, environment: { MY_OPENAI_KEY: "environment-secret" }, platform: "linux" });
-      expect(summary).toEqual({
-        enabled: false,
-        selectedProvider: "anthropic",
-        providers: [
-          { id: "anthropic", models: ["model-a", "model-b"], defaultModel: "model-a", selectedModel: "model-a", capabilities: [], credential: "saved", consented: false },
-          { id: "openai", models: ["model-c"], defaultModel: "model-c", selectedModel: "model-c", capabilities: [], credential: "environment", consented: false },
-          DEFAULT_GEMINI,
-        ],
-      });
-      expect(JSON.stringify(summary)).not.toContain("secret");
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("atomically updates only AI state and preserves sync configuration", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-write-"));
-    const path = join(directory, "config.json");
-    const sync = { provider: "convex", deploymentUrl: "https://quiet-otter-123.convex.cloud" };
-    try {
-      writeFileSync(path, JSON.stringify({ version: 1, sync, ai: {
-        enabled: false,
-        selectedProvider: "openai",
-        selectedModels: { openai: "model-a" },
-        providers: { openai: { defaultModel: "model-a", models: ["model-a", "model-b"] } },
-      } }), { mode: 0o600 });
-      const summary = writeAiConfig(path, {
-        enabled: true,
-        selectedProvider: "openai",
-        selectedModel: "model-b",
-        apiKey: " replacement-secret ",
-      }, {});
-      expect(summary).toEqual({
-        enabled: true,
-        selectedProvider: "openai",
-        providers: [{ id: "openai", models: ["model-a", "model-b"], defaultModel: "model-a", selectedModel: "model-b", capabilities: [], credential: "saved", consented: false }, DEFAULT_GEMINI],
-      });
-      const stored = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
-      expect(stored.sync).toEqual(sync);
-      expect(stored).toMatchObject({ ai: { enabled: true, selectedModels: { openai: "model-b" }, providers: { openai: { apiKey: "replacement-secret" } } } });
-      expect(statMode(path)).toBe(0o600);
-      expect(readdirSync(directory)).toEqual(["config.json"]);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("rejects unknown models and malformed catalogs without changing the file", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-invalid-"));
-    const path = join(directory, "config.json");
-    try {
-      const original = JSON.stringify({ version: 1, ai: { enabled: false, providers: { openai: { defaultModel: "model-a", models: ["model-a"] } } } });
-      writeFileSync(path, original, { mode: 0o600 });
-      expect(() => writeAiConfig(path, { enabled: true, selectedProvider: "openai", selectedModel: "invented" }, {}))
-        .toThrow(/model is unavailable/);
-      expect(readFileSync(path, "utf8")).toBe(original);
-
-      writeFileSync(path, JSON.stringify({ version: 1, ai: { enabled: true, providers: { openai: { defaultModel: "missing", models: ["model-a"] } } } }), { mode: 0o600 });
-      expect(() => summarizeAiConfig({ defaultConfigPath: path, environment: {}, platform: "linux" }))
-        .toThrow(/default model is invalid/);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("validates compatible endpoints and capabilities before credentials can use them", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-endpoint-"));
-    const path = join(directory, "config.json");
-    try {
-      writeFileSync(path, JSON.stringify({ version: 1, ai: { enabled: false, providers: {
-        "openai-compatible": {
-          endpoint: "http://remote.example.test/v1?send=secret",
-          defaultModel: "local-model",
-          models: ["local-model"],
-          capabilities: ["chat"],
-        },
-      } } }), { mode: 0o600 });
-      expect(() => summarizeAiConfig({ defaultConfigPath: path, environment: {}, platform: "linux" }))
-        .toThrow(/credential-free HTTPS/);
-
-      writeFileSync(path, JSON.stringify({ version: 1, ai: { enabled: false, providers: {
-        openai: { endpoint: "https://proxy.example.test/v1", defaultModel: "model", models: ["model"], capabilities: ["telepathy"] },
-      } } }), { mode: 0o600 });
-      expect(() => summarizeAiConfig({ defaultConfigPath: path, environment: {}, platform: "linux" }))
-        .toThrow(/capabilities are invalid|cannot override/);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("projects safe compatible endpoint and capability metadata without credentials", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-summary-"));
-    const path = join(directory, "config.json");
-    try {
-      writeFileSync(path, JSON.stringify({ version: 1, ai: {
-        enabled: true,
-        selectedProvider: "openai-compatible",
-        selectedModels: { "openai-compatible": "local-large" },
-        providers: { "openai-compatible": {
-          endpoint: "https://models.example.test/v1/",
-          apiKeyEnv: "LOCAL_AI_KEY",
-          defaultModel: "local-small",
-          models: ["local-small", "local-large"],
-          capabilities: ["chat", "structured-output"],
-        } },
-      } }), { mode: 0o600 });
-      const summary = summarizeAiConfig({ defaultConfigPath: path, environment: { LOCAL_AI_KEY: "private-key" }, platform: "linux" });
-      expect(summary.providers).toEqual([{
-        id: "openai-compatible",
-        models: ["local-small", "local-large"],
-        defaultModel: "local-small",
-        selectedModel: "local-large",
-        endpoint: "https://models.example.test/v1",
-        capabilities: ["chat", "structured-output"],
-        credential: "environment",
-        consented: false,
-      }, DEFAULT_GEMINI]);
-      expect(JSON.stringify(summary)).not.toContain("LOCAL_AI_KEY");
-      expect(JSON.stringify(summary)).not.toContain("private-key");
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  });
-
-  it("refuses a write that would make the shared config unreadable", () => {
-    const directory = mkdtempSync(join(tmpdir(), "leaflogue-ai-size-"));
-    const path = join(directory, "config.json");
-    try {
-      const original = JSON.stringify({ version: 1, padding: "x".repeat(60 * 1024), ai: {
-        enabled: false,
-        providers: { openai: { defaultModel: "model", models: ["model"] } },
-      } });
-      writeFileSync(path, original, { mode: 0o600 });
-      expect(() => writeAiConfig(path, {
-        enabled: true,
-        selectedProvider: "openai",
-        selectedModel: "model",
-        apiKey: "k".repeat(8_000),
-      }, {})).toThrow(/smaller than 64 KiB/);
-      expect(readFileSync(path, "utf8")).toBe(original);
-      expect(readdirSync(directory)).toEqual(["config.json"]);
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
     }
   });
 });

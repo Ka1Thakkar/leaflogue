@@ -13,7 +13,7 @@ or environment workflow described in [ADR 0002](0002-protected-secret-config.md)
 POSIX permission checks do not establish Windows ACL protection, and current
 storage must not be described as encrypted by Keychain, DPAPI or Secret Service.
 The experimental unsigned Windows beta is documented in
-[beta validation](../beta-desktop-validation.md); its availability is an exception
+[beta validation](../releasing.md#cross-platform-beta-validation); its availability is an exception
 to the intended release gates below, not evidence those gates were completed.
 A credential-store migration and native Windows protection acceptance remain
 separate work requiring design and platform validation.

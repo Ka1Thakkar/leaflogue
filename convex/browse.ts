@@ -1,5 +1,5 @@
-import { MAX_NOTES_PER_HIGHLIGHT } from "@leaflogue/contracts";
-import { importedHighlightDiffers } from "@leaflogue/domain";
+import { LIBRARY_SETTING_IDS, MAX_NOTES_PER_HIGHLIGHT, WORK_MEDIA, type WorkMedium } from "@leaflogue/contracts";
+import { importedHighlightDiffers, normalizeLibrarySetting } from "@leaflogue/domain";
 import type {
   DataModelFromSchemaDefinition,
   DocumentByName,
@@ -10,6 +10,8 @@ import type {
 import { paginationOptsValidator, queryGeneric } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { requireLibraryAccess } from "./accessControl";
+import { workMediumValidator } from "./libraryContracts";
+import { mediumOf } from "./workMetadata";
 import schema from "./schema";
 
 /**
@@ -44,6 +46,10 @@ function tooLarge(what: string): never {
   throw new ConvexError({ code: "LEAFLOGUE_LIBRARY_TOO_LARGE", message: `This library has too many ${what} to show at once` });
 }
 
+/** Which works' passages a read returns: one medium, or every medium. */
+type MediumScope = WorkMedium | "any";
+const inScope = (book: Book, scope: MediumScope) => scope === "any" || mediumOf(book) === scope;
+
 function mapBook(book: Book, collectionIds: string[], tagIds: string[]) {
   return {
     id: book.id,
@@ -56,6 +62,11 @@ function mapBook(book: Book, collectionIds: string[], tagIds: string[]) {
     ...(book.language !== undefined ? { language: book.language } : {}),
     ...(book.isbn13 !== undefined ? { isbn13: book.isbn13 } : {}),
     ...(book.coverUrl !== undefined ? { coverUrl: book.coverUrl } : {}),
+    // A book says nothing more; another medium names itself, with its year and details.
+    ...(mediumOf(book) !== "book" ? { medium: mediumOf(book) } : {}),
+    ...(book.releaseYear !== undefined ? { releaseYear: book.releaseYear } : {}),
+    ...(book.details !== undefined && Object.keys(book.details).length > 0 ? { details: book.details } : {}),
+    ...(book.pinnedHighlightId !== undefined ? { pinnedHighlightId: book.pinnedHighlightId } : {}),
     status: book.status,
     ...(book.completedOn !== undefined ? { completedOn: book.completedOn } : {}),
     archived: book.archived,
@@ -84,19 +95,67 @@ export const books = query({
   args: { libraryId: v.string() },
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "read");
-    // Only live books are read, so deleted ones never crowd live ones out of the bound.
-    const shelf = await ctx.db.query("books")
-      .withIndex("by_library_archived_deleted_and_id", (q) => q.eq("libraryId", args.libraryId).eq("archived", false).eq("deletedAt", undefined))
-      .take(MAX_BOOKS + 1);
+    // Separate index ranges keep non-book works out of the bounded shelf reads.
+    const activeBooks = (medium: "book" | undefined) =>
+      ctx.db.query("books").withIndex("by_library_archived_deleted_medium_and_id", (q) =>
+        q.eq("libraryId", args.libraryId).eq("archived", false).eq("deletedAt", undefined).eq("medium", medium))
+        .take(MAX_BOOKS + 1);
+    const [olderBooks, explicitBooks] = await Promise.all([activeBooks(undefined), activeBooks("book")]);
+    const shelf = [...olderBooks, ...explicitBooks].sort((first, second) => first.id.localeCompare(second.id));
     if (shelf.length > MAX_BOOKS) tooLarge("books");
-    const collectionLinks = await ctx.db.query("collectionBooks")
-      .withIndex("by_library_and_collection", (q) => q.eq("libraryId", args.libraryId)).take(MAX_MEMBERSHIPS + 1);
-    const tagLinks = await ctx.db.query("bookTags")
-      .withIndex("by_library_and_tag", (q) => q.eq("libraryId", args.libraryId)).take(MAX_MEMBERSHIPS + 1);
-    if (collectionLinks.length > MAX_MEMBERSHIPS || tagLinks.length > MAX_MEMBERSHIPS) tooLarge("collection and tag links");
-    const collections = group(collectionLinks, (row: { collectionId: string }) => row.collectionId);
-    const tags = group(tagLinks, (row: { tagId: string }) => row.tagId);
-    return shelf.map((book) => mapBook(book, collections.get(book.id) ?? [], tags.get(book.id) ?? []));
+    return withMemberships(ctx, args.libraryId, shelf);
+  },
+});
+
+/** Each work with the collections and tags it is in, read in one bounded pass over the links. */
+async function withMemberships(ctx: Reader, libraryId: string, shelf: readonly Book[]) {
+  const collectionLinks = await ctx.db.query("collectionBooks")
+    .withIndex("by_library_and_collection", (q) => q.eq("libraryId", libraryId)).take(MAX_MEMBERSHIPS + 1);
+  const tagLinks = await ctx.db.query("bookTags")
+    .withIndex("by_library_and_tag", (q) => q.eq("libraryId", libraryId)).take(MAX_MEMBERSHIPS + 1);
+  if (collectionLinks.length > MAX_MEMBERSHIPS || tagLinks.length > MAX_MEMBERSHIPS) tooLarge("collection and tag links");
+  const collections = group(collectionLinks, (row: { collectionId: string }) => row.collectionId);
+  const tags = group(tagLinks, (row: { tagId: string }) => row.tagId);
+  return shelf.map((book) => mapBook(book, collections.get(book.id) ?? [], tags.get(book.id) ?? []));
+}
+
+/** One work's collections and tags. */
+async function oneWithMemberships(ctx: Reader, libraryId: string, found: Book) {
+  const collectionIds = (await ctx.db.query("collectionBooks")
+    .withIndex("by_library_and_book", (q) => q.eq("libraryId", libraryId).eq("bookId", found.id)).take(200)).map((row) => row.collectionId);
+  const tagIds = (await ctx.db.query("bookTags")
+    .withIndex("by_library_and_book", (q) => q.eq("libraryId", libraryId).eq("bookId", found.id)).take(200)).map((row) => row.tagId);
+  return mapBook(found, collectionIds, tagIds);
+}
+
+/**
+ * Every work of every medium (books, films, shows and episodes, albums and
+ * songs, games), with its medium, year, details, collections and tags.
+ * Archived works only when asked. Read-only: the web reads works it cannot yet change.
+ */
+export const works = query({
+  args: { libraryId: v.string(), includeArchived: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const live = (archived: boolean) =>
+      ctx.db.query("books").withIndex("by_library_archived_deleted_and_id", (q) =>
+        q.eq("libraryId", args.libraryId).eq("archived", archived).eq("deletedAt", undefined))
+        .take(MAX_BOOKS + 1);
+    const ranges = await Promise.all(args.includeArchived ? [live(false), live(true)] : [live(false)]);
+    const shelf = ranges.flat().sort((first, second) => first.id.localeCompare(second.id));
+    if (shelf.length > MAX_BOOKS) tooLarge("works");
+    return withMemberships(ctx, args.libraryId, shelf);
+  },
+});
+
+/** One work of any medium, archived or not, or null once it is deleted. */
+export const work = query({
+  args: { libraryId: v.string(), workId: v.string() },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const found = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", args.workId)).unique();
+    if (!found || found.deletedAt !== undefined) return null;
+    return oneWithMemberships(ctx, args.libraryId, found);
   },
 });
 
@@ -106,12 +165,8 @@ export const book = query({
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "read");
     const found = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", args.bookId)).unique();
-    if (!found || found.deletedAt !== undefined) return null;
-    const collectionIds = (await ctx.db.query("collectionBooks")
-      .withIndex("by_library_and_book", (q) => q.eq("libraryId", args.libraryId).eq("bookId", found.id)).take(200)).map((row) => row.collectionId);
-    const tagIds = (await ctx.db.query("bookTags")
-      .withIndex("by_library_and_book", (q) => q.eq("libraryId", args.libraryId).eq("bookId", found.id)).take(200)).map((row) => row.tagId);
-    return mapBook(found, collectionIds, tagIds);
+    if (!found || mediumOf(found) !== "book" || found.deletedAt !== undefined) return null;
+    return oneWithMemberships(ctx, args.libraryId, found);
   },
 });
 
@@ -127,12 +182,10 @@ async function activeNotes(ctx: Reader, libraryId: string, highlightId: string) 
 async function highlightTagsOf(ctx: Reader, libraryId: string, highlightId: string) {
   const links = await ctx.db.query("highlightTags")
     .withIndex("by_library_and_highlight", (q) => q.eq("libraryId", libraryId).eq("highlightId", highlightId)).take(100);
-  const tags = [];
-  for (const link of links) {
-    const tag = await ctx.db.query("tags").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", link.tagId)).unique();
-    if (tag && tag.deletedAt === undefined) tags.push({ id: tag.id, name: tag.name, ...(tag.color !== undefined ? { color: tag.color } : {}) });
-  }
-  return tags.sort((a, b) => a.name.localeCompare(b.name));
+  // The tags are read together, not one after another.
+  const found = await Promise.all(links.map((link) => ctx.db.query("tags").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", link.tagId)).unique()));
+  return found.flatMap((tag) => tag && tag.deletedAt === undefined ? [{ id: tag.id, name: tag.name, ...(tag.color !== undefined ? { color: tag.color } : {}) }] : [])
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**
@@ -140,14 +193,14 @@ async function highlightTagsOf(ctx: Reader, libraryId: string, highlightId: stri
  * whether it came from an import (and, for a web import, whether the reader
  * has edited it since). Null when the passage, or its book, is gone.
  */
-async function passageView(ctx: Reader, libraryId: string, highlight: Highlight, books: Map<string, Book | null>) {
+async function passageView(ctx: Reader, libraryId: string, highlight: Highlight, books: Map<string, Book | null>, scope: MediumScope = "book") {
   if (highlight.deletedAt !== undefined || highlight.archived) return null;
   let owner = books.get(highlight.bookId);
   if (owner === undefined) {
     owner = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", highlight.bookId)).unique();
     books.set(highlight.bookId, owner);
   }
-  if (!owner || owner.deletedAt !== undefined || owner.archived) return null;
+  if (!owner || !inScope(owner, scope) || owner.deletedAt !== undefined || owner.archived) return null;
   const notes = await activeNotes(ctx, libraryId, highlight.id);
   const link = await ctx.db.query("importSourceAnnotations")
     .withIndex("by_library_and_highlight", (q) => q.eq("libraryId", libraryId).eq("highlightId", highlight.id)).first();
@@ -162,9 +215,12 @@ async function passageView(ctx: Reader, libraryId: string, highlight: Highlight,
     bookId: highlight.bookId,
     bookTitle: owner.title,
     bookAuthors: owner.authors,
+    // Book passages stay as they were; another medium's quotes say which it is.
+    ...(mediumOf(owner) !== "book" ? { medium: mediumOf(owner) } : {}),
     text: highlight.text,
     ...(highlight.sourceLocation !== undefined ? { sourceLocation: highlight.sourceLocation } : {}),
-        ...(highlight.colour ? { colour: highlight.colour } : {}),
+    ...(highlight.location !== undefined ? { location: highlight.location } : {}),
+    ...(highlight.colour ? { colour: highlight.colour } : {}),
     ...(highlight.sourceCreatedAt !== undefined ? { sourceCreatedAt: highlight.sourceCreatedAt } : {}),
     imported: highlight.sourceCreatedAt !== undefined || link !== null || notes.some((note) => note.origin === "import"),
     importedVersion: link ? { edited: editedSinceImport, lastImportedAt: link.updatedAt } : null,
@@ -191,23 +247,24 @@ async function noteSearchPage(ctx: Reader, libraryId: string, bookId: string | u
       return bookId ? scoped.eq("bookId", bookId) : scoped;
     })
     .paginate(pagination);
-  const found: (Highlight | null)[] = [];
-  for (const note of notes.page) {
+  // Each note is checked on its own, so the page's notes are checked together; the page keeps its order.
+  const found = await Promise.all(notes.page.map(async (note): Promise<(Highlight | null)[]> => {
     const highlightId = note.highlightId;
-    if (highlightId === undefined) continue;
-    const first = await ctx.db.query("notes")
-      .withSearchIndex("search_markdown", (q) => q.search("markdown", search)
-        .eq("libraryId", libraryId).eq("highlightId", highlightId).eq("deletedAt", undefined))
-      .first();
-    if (first?._id !== note._id) continue;
-    const textMatch = await ctx.db.query("highlights")
-      .withSearchIndex("search_text", (q) => q.search("text", search)
-        .eq("libraryId", libraryId).eq("deletedAt", undefined).eq("id", highlightId))
-      .first();
-    if (textMatch) continue;
-    found.push(await ctx.db.query("highlights").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", highlightId)).unique());
-  }
-  return { page: found, isDone: notes.isDone, continueCursor: NOTE_SEARCH_CURSOR + notes.continueCursor };
+    if (highlightId === undefined) return [];
+    const [first, textMatch] = await Promise.all([
+      ctx.db.query("notes")
+        .withSearchIndex("search_markdown", (q) => q.search("markdown", search)
+          .eq("libraryId", libraryId).eq("highlightId", highlightId).eq("deletedAt", undefined))
+        .first(),
+      ctx.db.query("highlights")
+        .withSearchIndex("search_text", (q) => q.search("text", search)
+          .eq("libraryId", libraryId).eq("deletedAt", undefined).eq("id", highlightId))
+        .first(),
+    ]);
+    if (first?._id !== note._id || textMatch) return [];
+    return [await ctx.db.query("highlights").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", highlightId)).unique()];
+  }));
+  return { page: found.flat(), isDone: notes.isDone, continueCursor: NOTE_SEARCH_CURSOR + notes.continueCursor };
 }
 
 /**
@@ -237,11 +294,15 @@ function bounded(options: PaginationOptions): PaginationOptions {
  * or the text of one of its notes. Filters: a tag, with or without notes,
  * typed in or imported, and a span of time the passage was added or last imported in. A page may hold fewer
  * items than asked while more remain; keep loading until `isDone`.
+ *
+ * Across the library it keeps to books unless `medium` names another medium
+ * or `any`; one work's passages are its own, whatever its medium.
  */
 export const highlights = query({
   args: {
     libraryId: v.string(),
     bookId: v.optional(v.string()),
+    medium: v.optional(v.union(workMediumValidator, v.literal("any"))),
     search: v.optional(v.string()),
     tagId: v.optional(v.string()),
     notes: v.optional(v.union(v.literal("with"), v.literal("without"))),
@@ -255,6 +316,7 @@ export const highlights = query({
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "read");
     const { libraryId, bookId, tagId } = args;
+    const scope: MediumScope = bookId ? "any" : args.medium ?? "book";
     const pagination = bounded(args.paginationOpts);
     const search = args.search?.normalize("NFKC").trim();
     if (search && new TextEncoder().encode(search).byteLength > 200) throw invalid("Search must be at most 200 bytes");
@@ -329,7 +391,7 @@ export const highlights = query({
           .withIndex("by_library_tag_and_highlight", (q) => q.eq("libraryId", libraryId).eq("tagId", tagId).eq("highlightId", highlight.id)).first();
         if (!tagged) continue;
       }
-      const view = await passageView(ctx, libraryId, highlight, bookCache);
+      const view = await passageView(ctx, libraryId, highlight, bookCache, scope);
       if (!view) continue;
       if (range && dateKind === "imported" && driver !== "imported-day" &&
           (!view.importedVersion || view.importedVersion.lastImportedAt < range.start || view.importedVersion.lastImportedAt >= range.end)) continue;
@@ -343,13 +405,17 @@ export const highlights = query({
   },
 });
 
-/** One passage, or null once it (or its book) is gone. */
+/**
+ * One passage, or null once it (or its book) is gone. A book's passage unless
+ * `medium` names another medium or `any`, as the daily quote does now that it
+ * draws from every medium the daily-media setting names.
+ */
 export const highlight = query({
-  args: { libraryId: v.string(), highlightId: v.string() },
+  args: { libraryId: v.string(), highlightId: v.string(), medium: v.optional(v.union(workMediumValidator, v.literal("any"))) },
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "read");
     const found = await ctx.db.query("highlights").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", args.highlightId)).unique();
-    return found ? passageView(ctx, args.libraryId, found, new Map()) : null;
+    return found ? passageView(ctx, args.libraryId, found, new Map(), args.medium ?? "book") : null;
   },
 });
 
@@ -446,9 +512,97 @@ export const readingHistory = query({
   },
 });
 
+/** A work's links in both directions, between live works, in the desktop's order. Each link once. */
+export const workLinks = query({
+  args: { libraryId: v.string(), workId: v.string() },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const [outgoing, incoming] = await Promise.all([
+      ctx.db.query("workLinks").withIndex("by_library_from_and_deleted", (q) =>
+        q.eq("libraryId", args.libraryId).eq("fromWorkId", args.workId).eq("deletedAt", undefined)).take(MAX_LIST + 1),
+      ctx.db.query("workLinks").withIndex("by_library_to_and_deleted", (q) =>
+        q.eq("libraryId", args.libraryId).eq("toWorkId", args.workId).eq("deletedAt", undefined)).take(MAX_LIST + 1),
+    ]);
+    if (outgoing.length + incoming.length > MAX_LIST) tooLarge("links");
+    const live = new Map<string, boolean>();
+    const isLive = async (id: string) => {
+      if (!live.has(id)) {
+        const found = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", id)).unique();
+        live.set(id, found !== null && found.deletedAt === undefined);
+      }
+      return live.get(id)!;
+    };
+    const links = [];
+    for (const link of [...outgoing, ...incoming]) {
+      if (!(await isLive(link.fromWorkId)) || !(await isLive(link.toWorkId))) continue;
+      links.push({
+        id: link.id, kind: link.kind, fromWorkId: link.fromWorkId, toWorkId: link.toWorkId,
+        ...(link.season !== undefined ? { season: link.season } : {}), ...(link.number !== undefined ? { number: link.number } : {}),
+        ...(link.disc !== undefined ? { disc: link.disc } : {}), ...(link.position !== undefined ? { position: link.position } : {}),
+        createdAt: link.createdAt, updatedAt: link.updatedAt, revision: link.revision,
+      });
+    }
+    const order = (value: number | undefined) => value ?? -1;
+    return links.sort((a, b) => a.kind.localeCompare(b.kind) || order(a.season) - order(b.season) || order(a.number) - order(b.number) ||
+      order(a.disc) - order(b.disc) || order(a.position) - order(b.position) || a.id.localeCompare(b.id));
+  },
+});
+
+/**
+ * Reflections on whole works across the library, newest first, from works
+ * still on the shelf. A page may hold fewer than asked once reflections on
+ * archived or other-medium works are left out; keep reading until `isDone`.
+ */
+export const reflections = query({
+  args: {
+    libraryId: v.string(),
+    medium: v.optional(v.union(workMediumValidator, v.literal("any"))),
+    bookId: v.optional(v.string()),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const result = await ctx.db.query("notes")
+      .withIndex("by_library_highlight_deleted_and_created", (q) =>
+        q.eq("libraryId", args.libraryId).eq("highlightId", undefined).eq("deletedAt", undefined))
+      .order("desc")
+      .paginate(bounded(args.paginationOpts));
+    const books = new Map<string, Book | null>();
+    const page = [];
+    for (const note of result.page) {
+      if (args.bookId !== undefined && note.bookId !== args.bookId) continue;
+      if (!books.has(note.bookId)) {
+        books.set(note.bookId, await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", note.bookId)).unique());
+      }
+      const book = books.get(note.bookId);
+      if (!book || book.deletedAt !== undefined || book.archived || !inScope(book, args.medium ?? "any")) continue;
+      page.push({
+        id: note.id, bookId: note.bookId, markdown: note.markdown, origin: note.origin,
+        createdAt: note.createdAt, updatedAt: note.updatedAt, revision: note.revision,
+        bookTitle: book.title, authors: book.authors, ...(mediumOf(book) !== "book" ? { medium: mediumOf(book) } : {}),
+      });
+    }
+    return { page, isDone: result.isDone, continueCursor: result.continueCursor };
+  },
+});
+
+/** Which media the daily quote reads from: the synced choice, or every medium until one is made. */
+export const dailyMedia = query({
+  args: { libraryId: v.string() },
+  handler: async (ctx, args) => {
+    await requireLibraryAccess(ctx, args.libraryId, "read");
+    const setting = await ctx.db.query("librarySettings")
+      .withIndex("by_library_and_key", (q) => q.eq("libraryId", args.libraryId).eq("key", "daily.media")).unique();
+    return setting
+      ? { media: normalizeLibrarySetting("daily.media", LIBRARY_SETTING_IDS["daily.media"], setting.value), revision: setting.revision }
+      : { media: [...WORK_MEDIA], revision: 0 };
+  },
+});
+
 const EXPORT_TABLES = [
   "books", "highlights", "notes", "collections", "tags", "threads", "collectionBooks", "bookTags",
   "highlightTags", "threadHighlights", "readingStatusEvents", "dailySelections",
+  "workLinks", "noteTags", "threadNotes", "librarySettings",
 ] as const;
 type ExportTable = typeof EXPORT_TABLES[number];
 /** Bookkeeping that only this backend uses; an export leaves it out. */
@@ -469,6 +623,10 @@ function exportQuery(ctx: Reader, table: ExportTable, libraryId: string) {
     case "threads": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
     case "readingStatusEvents": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
     case "dailySelections": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
+    case "workLinks": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
+    case "noteTags": return db.query(table).withIndex("by_library_and_tag", (q) => q.eq("libraryId", libraryId));
+    case "threadNotes": return db.query(table).withIndex("by_library_and_thread", (q) => q.eq("libraryId", libraryId));
+    case "librarySettings": return db.query(table).withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId));
   }
 }
 

@@ -9,7 +9,7 @@ settings, and disposable caches each live in their own folder:
 | What | Where | Contains |
 | --- | --- | --- |
 | Settings | `~/.config/leaflogue/config.json` | Appearance, AI, and sync settings, including saved keys |
-| Library | `~/.local/share/leaflogue/` | `library.sqlite`, the file that holds your books, passages, and notes |
+| Library | `~/.local/share/leaflogue/` | `library.sqlite`, the file that holds your books, passages, and reflections |
 | Cache | `~/.cache/leaflogue/` | Disposable browser-engine data; safe to delete |
 | Logs | `~/.local/state/leaflogue/` | Logs and crash diagnostics |
 
@@ -32,6 +32,13 @@ and cannot move it.
 ## Themes
 
 **Settings → Appearance** chooses a theme and light, dark, or system mode.
+
+**Artwork** sets how much a book cover or film poster colours the page around
+it. **Subtle**, the default, adds a soft wash behind the top of the page.
+**Immersive** lets the artwork fill the top of the window. The reading panel
+follows the same setting. Your theme still
+sets every other colour, and highlight colours never change. If your system
+asks for reduced transparency, the artwork shows as a plain tinted band.
 
 To add your own theme, put its JSON file in the `themes` folder next to your
 settings file (`~/.config/leaflogue/themes/`). **Settings → Appearance → Open
@@ -70,10 +77,13 @@ names a widget and, for panels, an optional `width` (`third`, `half`,
 }
 ```
 
-Widgets are `passages`, `notes`, `books`, `finished`, `active-days`,
-`longest-run`, `busiest-day`, `activity`, `top-books`, `top-authors`,
-`months`, `weekdays`, `coverage`, `lengths`, `finished-years`, `series`,
-`daily`, `on-this-day`, `reading-now`, `hours`, `recent`, and `pick-up`. On
+Widgets are `quotes`, `reflections`, `works`, `finished`, `active-days`,
+`longest-run`, `busiest-day`, `activity`, `top-works`, `voices`, `months`,
+`weekdays`, `coverage`, `lengths`, `finished-years`, `progress`, `threads`,
+`daily`, `on-this-day`, `reading-now`, `hours`, `recent`, and `pick-up`.
+Layouts from before Statistics counted every kind of work still load: their
+`passages`, `notes`, `books`, `top-books`, `top-authors` and `series` are read
+as `quotes`, `reflections`, `works`, `top-works`, `voices` and `progress`. On
 the library page, `{ "widget": "shelf" }` stands for your list of books:
 widgets after it show below your books. Leave a page out to use its default
 layout. If a list can't be read,

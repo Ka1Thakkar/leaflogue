@@ -1,5 +1,5 @@
 import { aiProviderName, COMPANION_PROMPTS, MAX_COMPANION_PROMPT_CHARACTERS } from "@leaflogue/ai";
-import type { AiConfigurationSummary, AiProviderConfigurationSummary, AiTaskDisclosure, HighlightId, LeaflogueBridge } from "@leaflogue/contracts";
+import { chosenAiConnection, type AiConfigurationSummary, type AiConnectionSummary, type AiTaskDisclosure, type HighlightId, type LeaflogueBridge } from "@leaflogue/contracts";
 import { BackendError } from "../transport/transport";
 import { storage, type LibraryClient } from "./client";
 import type { WirePassage, WireShelfBook } from "./wire";
@@ -66,7 +66,7 @@ function explainPrompt(notes: readonly string[]): string {
   return notes.length ? `${COMPANION_PROMPTS.explain}${NOTES_HEADING}${notes.map((note) => `\n- ${note}`).join("")}` : COMPANION_PROMPTS.explain;
 }
 
-export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
+export function createAi(client: LibraryClient, everyMedium = false): LeaflogueBridge["ai"] {
   const disclosures = new Map<string, Disclosed>();
   const cancelled = new Set<string>();
 
@@ -74,7 +74,8 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
     const settings = await client.query<WireAiSettings>("aiRuntime:settings");
     const accepted = consented();
     const selected = settings.selected;
-    const providers = settings.providers.flatMap((provider): AiProviderConfigurationSummary[] => {
+    // The server holds one key per provider, so each provider is one connection, named after it.
+    const connections = settings.providers.flatMap((provider): AiConnectionSummary[] => {
       const chosen = selected?.provider === provider.id ? selected.model : undefined;
       // A provider with no listed models (a self-hosted endpoint) offers only the model already chosen for it.
       const models = provider.models.length ? provider.models : chosen ? [chosen] : [];
@@ -82,34 +83,56 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
       if (!defaultModel) return [];
       return [{
         id: provider.id,
+        provider: provider.id,
+        label: aiProviderName(provider.id),
         models,
         defaultModel,
         selectedModel: chosen ?? defaultModel,
         capabilities: ["chat"],
         credential: provider.configured ? "environment" : "missing",
         consented: accepted.has(provider.id),
+        removable: false,
       }];
     });
-    const active = providers.find(({ id }) => id === selected?.provider);
+    const active = connections.find(({ id }) => id === selected?.provider);
     return {
       enabled: active !== undefined && active.credential !== "missing" && storage.get(DISABLED_KEY) === null,
-      ...(selected ? { selectedProvider: selected.provider } : {}),
-      providers,
+      ...(selected ? { selectedConnection: selected.provider } : {}),
+      connections,
+      providers: connections.map(({ provider, models, defaultModel }) => ({ id: provider, models, defaultModel })),
     };
   }
 
+  /** The server remembers one provider and model for the library. */
+  async function choose(provider: string, model: string): Promise<void> {
+    await client.mutation<null>("aiRuntime:setSettings", { provider, model });
+  }
+
   return {
+    chat: async () => { throw new Error("General chat is currently available in the desktop app."); },
+
     describe,
 
     async save(input) {
-      // Keys are set on the server, so `apiKey` and `clearSavedApiKey` do not apply here.
       if (input.enabled) {
-        await client.mutation<null>("aiRuntime:setSettings", { provider: input.selectedProvider, model: input.selectedModel });
+        const connection = (await describe()).connections.find(({ id }) => id === input.selectedConnection);
+        if (!connection) throw new BackendError("That AI provider is not set up on this server.", "LEAFLOGUE_AI_UNCONFIGURED");
+        await choose(connection.provider, connection.selectedModel);
         storage.remove(DISABLED_KEY);
       } else {
         storage.set(DISABLED_KEY, "1");
       }
       return describe();
+    },
+
+    // Keys are set on the server, so only the model can change here; names and keys do not apply.
+    async saveConnection(input) {
+      await choose(input.provider, input.model);
+      return { connectionId: input.provider, summary: await describe() };
+    },
+
+    async removeConnection() {
+      throw new BackendError("Whoever runs this server sets up its AI providers.", "LEAFLOGUE_AI_UNCONFIGURED");
     },
 
     async acceptTerms(providerId) {
@@ -121,15 +144,19 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
       return { ...summary, providers: summary.providers.map((provider) => provider.id === providerId ? { ...provider, consented: true } : provider) };
     },
 
-    async describeExplainTask(bookId, highlightId, includeNotes): Promise<AiTaskDisclosure> {
+    async describeExplainTask(bookId, highlightId, includeNotes, choice): Promise<AiTaskDisclosure> {
       const [summary, passage, book] = await Promise.all([
         describe(),
-        client.query<WirePassage | null>("browse:highlight", { highlightId }),
+        client.query<WirePassage | null>("browse:highlight", { highlightId, ...(everyMedium ? { medium: "any" } : {}) }),
         client.query<WireShelfBook | null>("browse:book", { bookId }),
       ]);
       if (!summary.enabled) throw new BackendError("AI features are turned off. Turn them on in Settings.", "LEAFLOGUE_AI_UNCONFIGURED");
-      const provider = summary.providers.find(({ id }) => id === summary.selectedProvider);
-      if (!provider) throw new BackendError("Choose an AI provider in Settings first.", "LEAFLOGUE_AI_UNCONFIGURED");
+      const provider = chosenAiConnection(summary);
+      if (!provider || summary.selectedConnection === undefined) throw new BackendError("Choose an AI provider in Settings first.", "LEAFLOGUE_AI_UNCONFIGURED");
+      // The server answers with the library's chosen provider and model; it cannot switch for one request.
+      if (choice && (choice.connectionId !== provider.id || choice.model !== provider.selectedModel)) {
+        throw new BackendError("Switching models for one question is available in the desktop app.", "LEAFLOGUE_AI_UNCONFIGURED");
+      }
       if (!passage || !book || passage.bookId !== bookId) throw new BackendError("That passage is no longer in your library.", "LEAFLOGUE_NOT_FOUND");
       // The companion is given the passage and its book by ID; the notes travel in the question.
       const notes = includeNotes ? notesThatFit(passage.notes.map(({ markdown }) => markdown)) : [];
@@ -141,8 +168,10 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
       }
       return {
         disclosureId,
-        providerId: provider.id,
-        providerName: aiProviderName(provider.id),
+        connectionId: provider.id,
+        connectionLabel: provider.label,
+        providerId: provider.provider,
+        providerName: aiProviderName(provider.provider),
         model: provider.selectedModel,
         trainsOnFreeTier: FREE_TIER_TRAINING.has(provider.id),
         consented: provider.consented,
@@ -176,6 +205,11 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
     // The request cannot be stopped once sent; its answer is set aside when it arrives.
     async cancel(requestId) {
       cancelled.add(requestId);
+    },
+
+    // A browser cannot run programs on the reader's computer; only the desktop app offers this.
+    async localClaude() {
+      return { state: "missing" } as const;
     },
   };
 }

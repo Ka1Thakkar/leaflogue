@@ -1,38 +1,26 @@
-.page { display: flex; flex-direction: column; gap: 12px; }
-.hero {
-  display: grid;
-  grid-template-columns: 140px minmax(0, 1fr) minmax(0, 1.6fr);
-  gap: 20px;
-  align-items: center;
-  padding: 16px;
-}
-/* The cover stands as tall as the tiles beside it, centred with the title. */
-.heroCover { align-self: center; }
-.heroCover > * { max-width: none; }
-.heroText { display: grid; gap: 6px; min-width: 0; }
-.title {
-  margin: 0;
-  font: 500 clamp(26px, 3vw, 38px)/1.08 var(--font-reader);
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.authors { margin: 0 0 6px; color: var(--ui-dim); font-size: var(--text-base); }
-.heroTiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-self: center; }
-.heroTiles > * { background: var(--ui-bg); }
-
-.charts { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
-.charts[data-columns="3"] { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.3fr) minmax(0, 1fr); }
-.revisit { margin: 0 0 10px; font: 17px/1.45 var(--font-reader); text-wrap: pretty; }
-
-.body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: start; }
-.passages { min-width: 0; display: grid; gap: 10px; }
+/* What only a book's page has; its layout is the shared work page (work.module.css). */
+.passages { min-width: 0; }
 .details { position: sticky; top: 12px; max-height: calc(100dvh - var(--ui-header-height) - 24px); overflow-y: auto; }
-.detailsBody { padding: 12px 14px 14px; font-size: var(--text-sm); }
+/* Headed like every other side panel (Related works, a film's details): no rule under the title. */
+.details :global(.ui-panel-head) { display: flex; align-items: center; gap: 4px; min-height: 0; padding: 10px 12px 0 16px; border-bottom: 0; }
+.details :global(.ui-panel-head) > h2 { flex: 1; }
+.detailsBody { padding: 8px 16px 16px; font-size: var(--text-sm); }
 .detailsBody dl { margin: 0; }
 .detailsBody dt { margin-top: 12px; font: 600 var(--text-xs)/1.2 var(--font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
 .detailsBody dl > dt:first-of-type { margin-top: 0; }
 .detailsBody dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+
+/* Rankings, charts and Revisit: folded away until wanted. */
+.stats > summary { display: flex; align-items: center; gap: 8px; padding: 12px 16px; cursor: pointer; list-style: none; }
+.stats > summary::-webkit-details-marker { display: none; }
+.stats > summary::after { content: ""; width: 7px; height: 7px; margin-left: auto; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform 0.15s; }
+.stats[open] > summary::after { transform: rotate(-135deg); }
+.statsBody { display: grid; gap: 16px; padding: 0 14px 14px; }
+.statsBody h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 8px; }
+.statTiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.statTiles > * { background: var(--ui-bg); }
+.revisit { margin: 0 0 8px; font: 16px/1.45 var(--font-reader); text-wrap: pretty; }
+
 /* A problem that leaves the page usable: what happened, and another try. */
 .notice {
   display: flex;
@@ -48,35 +36,7 @@
   font-size: var(--text-sm);
 }
 .detailsBody .notice { margin-top: 12px; }
-/* An invitation, not an error: a book with no book notes yet. */
-.bookNotesEmpty {
-  display: grid;
-  justify-items: start;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px dashed var(--ui-line);
-  border-radius: var(--ui-radius);
-  color: var(--ui-dim);
-  font-size: var(--text-sm);
-}
-.bookNotesEmpty p { margin: 0; max-width: 62ch; }
 
 @container workspace (max-width: 1100px) {
-  .hero { grid-template-columns: 120px minmax(0, 1fr); }
-  .heroTiles { grid-column: 1 / -1; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .charts, .charts[data-columns="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .body { grid-template-columns: minmax(0, 1fr); }
-  .details { position: static; max-height: none; grid-row: 1; }
-}
-@container workspace (max-width: 640px) {
-  .hero { grid-template-columns: 88px minmax(0, 1fr); gap: 14px; padding: 12px; }
-  .heroTiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .charts, .charts[data-columns="3"] { grid-template-columns: minmax(0, 1fr); }
-}
-
-@container workspace (max-width: 760px) {
-  .heroTiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .charts, .charts[data-columns="3"] { grid-template-columns: minmax(0, 1fr); }
-  .details { grid-row: auto; }
-  .title { font-size: 30px; text-wrap: initial; }
+  .details { position: static; max-height: none; }
 }

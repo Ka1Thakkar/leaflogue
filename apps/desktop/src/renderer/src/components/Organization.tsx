@@ -6,7 +6,7 @@ import { countOf, InlineError, Loading } from "./shared";
 import styles from "./knowledge.module.css";
 import { useAction } from "./useAction";
 
-function OrganizationManager({ kind, onClose, onChanged }: { readonly kind: "collection" | "tag"; readonly onClose: () => void; readonly onChanged: () => void }) {
+function OrganizationManager({ kind, onChanged }: { readonly kind: "collection" | "tag"; readonly onChanged: () => void }) {
   const [items, setItems] = useState<readonly (Collection | Tag)[]>();
   const { pending, error, setError, run } = useAction();
   const load = useCallback(async () => {
@@ -44,7 +44,6 @@ function OrganizationManager({ kind, onClose, onChanged }: { readonly kind: "col
         </ul>
       )}
       <InlineError>{error}</InlineError>
-      <button className="ll-button-secondary" onClick={onClose}>Done</button>
     </div>
   );
 }
@@ -115,10 +114,10 @@ function OrganizationRow({ kind, item, onChanged }: { readonly kind: "collection
   );
 }
 
-export function CollectionManager(props: { readonly onClose: () => void; readonly onChanged: () => void }) {
+export function CollectionManager(props: { readonly onChanged: () => void }) {
   return <OrganizationManager kind="collection" {...props} />;
 }
 
-export function TagManager(props: { readonly onClose: () => void; readonly onChanged: () => void }) {
+export function TagManager(props: { readonly onChanged: () => void }) {
   return <OrganizationManager kind="tag" {...props} />;
 }

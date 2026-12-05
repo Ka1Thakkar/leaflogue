@@ -1,4 +1,5 @@
-import { CATALOG_SEARCH_CHANNEL } from "@leaflogue/contracts";
+import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL } from "@leaflogue/contracts";
+import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL } from "@leaflogue/contracts";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BACKUP_CREATE_CHANNEL,
@@ -18,6 +19,7 @@ import {
   LIBRARY_CREATE_NOTE_CHANNEL,
   LIBRARY_GET_CONTENTS_CHANNEL,
   LIBRARY_LIST_HIGHLIGHTS_CHANNEL,
+  LIBRARY_LIST_REFLECTIONS_CHANNEL,
   LIBRARY_EXPORT_CHANNEL,
   LIBRARY_LIST_CHANNEL,
   LIBRARY_LIST_READING_STATUS_CHANNEL,
@@ -56,6 +58,10 @@ import {
   REMOTE_CHECK_CHANNEL,
   REMOTE_DESCRIBE_CHANNEL,
   REMOTE_INITIALIZE_CHANNEL,
+  WORKS_LIST_CHANNEL,
+  WORKS_CONTENTS_CHANNEL,
+  WORKS_PREVIEW_MEDIUM_CHANNEL,
+  WORKS_SET_DAILY_MEDIA_CHANNEL,
   REMOTE_SAVE_CHANNEL,
   SYSTEM_CAPABILITIES_CHANNEL,
   SYSTEM_COMPLETE_SETUP_CHANNEL,
@@ -66,6 +72,9 @@ import {
   AI_DESCRIBE_TASK_CHANNEL,
   AI_EXPLAIN_CHANNEL,
   AI_CANCEL_CHANNEL,
+  AI_LOCAL_CLAUDE_CHANNEL,
+  AI_SAVE_CONNECTION_CHANNEL,
+  AI_REMOVE_CONNECTION_CHANNEL,
   APPEARANCE_DESCRIBE_CHANNEL,
   APPEARANCE_SAVE_CHANNEL,
   APPEARANCE_EXPORT_THEME_CHANNEL,
@@ -128,17 +137,47 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.dashboards).sort()).toEqual(["describe", "save"]);
     expect(Object.isFrozen(bridge.widgets)).toBe(true);
     expect(Object.keys(bridge.widgets).sort()).toEqual(["delete", "evaluate", "export", "import", "save"]);
-    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "describe", "describeExplainTask", "explainPassage", "save"]);
+    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "chat", "describe", "describeExplainTask", "explainPassage", "localClaude", "removeConnection", "save", "saveConnection"]);
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate"]);
-    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "statistics", "sync", "system", "threads", "updates", "widgets"]);
+    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "subtitles", "sync", "system", "threads", "updates", "widgets", "works"]);
+    expect(Object.keys(bridge.works).sort()).toEqual(["changeMedium", "create", "createContained", "createLink", "deleteLink", "get", "getContents", "getDailyMedia", "getMany", "list", "listAll", "listContained", "listContainsLinks", "listLinks", "pinQuote", "previewMediumChange", "setContainedStatus", "setDailyMedia", "setStatus", "updateLink", "updateMetadata"]);
+  });
+
+  it("routes lyrics, transcripts and reference links through fixed channels", async () => {
+    expect(Object.isFrozen(bridge.sources)).toBe(true);
+    const sources = bridge.sources!;
+    await sources.get(bookId);
+    await sources.importFile(bookId, null);
+    await sources.saveText({ workId: bookId, text: "[00:12.00]Line", expectedRevision: 2 });
+    await sources.remove({ workId: bookId, expectedRevision: 3 });
+    await sources.listReferences(bookId);
+    await sources.addReference({ workId: bookId, title: "Wiki", url: "https://example.org/" });
+    await sources.removeReference({ id: highlightId, workId: bookId });
+    expect(electron.invoke.mock.calls).toEqual([
+      [SOURCES_GET_CHANNEL, bookId],
+      [SOURCES_IMPORT_FILE_CHANNEL, bookId, null],
+      [SOURCES_SAVE_TEXT_CHANNEL, { workId: bookId, text: "[00:12.00]Line", expectedRevision: 2 }],
+      [SOURCES_REMOVE_CHANNEL, { workId: bookId, expectedRevision: 3 }],
+      [SOURCES_LIST_REFERENCES_CHANNEL, bookId],
+      [SOURCES_ADD_REFERENCE_CHANNEL, { workId: bookId, title: "Wiki", url: "https://example.org/" }],
+      [SOURCES_REMOVE_REFERENCE_CHANNEL, { id: highlightId, workId: bookId }],
+    ]);
   });
 
   it("routes catalogue searches through a fixed channel without exposing raw IPC", async () => {
     expect(Object.isFrozen(bridge.catalog)).toBe(true);
     await bridge.catalog!.search("A quiet beginning");
     expect(electron.invoke).toHaveBeenCalledWith(CATALOG_SEARCH_CHANNEL, "A quiet beginning");
+    await bridge.catalog!.searchWorks!("film", "Arrival");
+    expect(electron.invoke).toHaveBeenCalledWith(CATALOG_SEARCH_WORKS_CHANNEL, "film", "Arrival");
+    await bridge.catalog!.findShows!("Mushishi", 2005);
+    expect(electron.invoke).toHaveBeenCalledWith(CATALOG_FIND_SHOWS_CHANNEL, "Mushishi", 2005);
+    const showId = "00000000-0000-4000-8000-000000000001" as import("@leaflogue/contracts").WorkId;
+    await bridge.catalog!.addEpisodes!({ showId, tvmazeId: 3521 });
+    expect(electron.invoke).toHaveBeenCalledWith(CATALOG_ADD_EPISODES_CHANNEL, { showId, tvmazeId: 3521 });
+    expect(Object.keys(bridge.catalog!).sort()).toEqual(["addEpisodes", "addTracks", "findAlbums", "findLyrics", "findShows", "findSubtitles", "saveSubtitles", "search", "searchWorks"]);
   });
 
   it("subscribes to appearance changes without exposing raw IPC", () => {
@@ -165,6 +204,7 @@ describe("preload IPC bridge", () => {
     await bridge.library.getMetadataSource(bookId);
     await bridge.library.getBookContents(bookId);
     await bridge.library.listHighlights({ bookId, limit: 20 });
+    await bridge.library.listReflections?.({ medium: "any", limit: 20 });
     await bridge.library.createHighlight({ bookId, text: "Passage" });
     await bridge.library.updateHighlight({ id: highlightId, bookId, text: "Passage", expectedRevision: 1 });
     await bridge.library.createNote({ bookId, markdown: "Note" });
@@ -216,10 +256,17 @@ describe("preload IPC bridge", () => {
     await bridge.remote.save({ provider: "postgres", databaseUrl: "postgresql://example", location: "default" });
     await bridge.remote.check();
     await bridge.remote.initialize();
+    await bridge.works.list({ medium: "film" });
+    await bridge.works.getContents(bookId);
+    await bridge.works.previewMediumChange(bookId, "film");
+    await bridge.works.setDailyMedia(["book", "film"], 2);
     await bridge.ai.describe();
-    await bridge.ai.save({ enabled: false, selectedProvider: "openai", selectedModel: "gpt-5-mini" });
+    await bridge.ai.save({ enabled: false, selectedConnection: "openai" });
+    await bridge.ai.saveConnection({ provider: "claude-local", label: "Personal", model: "default" });
+    await bridge.ai.removeConnection("claude-local-1a2b3c4d");
     await bridge.ai.acceptTerms("gemini");
-    await bridge.ai.describeExplainTask(bookId, highlightId, true);
+    await bridge.ai.describeExplainTask(bookId, highlightId, true, { connectionId: "claude-local", model: "opus" });
+    await bridge.ai.localClaude("claude-local");
     await bridge.ai.explainPassage({ requestId, disclosureId: highlightId });
     await bridge.ai.cancel(requestId);
     await bridge.appearance.describe();
@@ -240,6 +287,7 @@ describe("preload IPC bridge", () => {
       [LIBRARY_METADATA_SOURCE_CHANNEL, bookId],
       [LIBRARY_GET_CONTENTS_CHANNEL, bookId],
       [LIBRARY_LIST_HIGHLIGHTS_CHANNEL, { bookId, limit: 20 }],
+      [LIBRARY_LIST_REFLECTIONS_CHANNEL, { medium: "any", limit: 20 }],
       [LIBRARY_CREATE_HIGHLIGHT_CHANNEL, { bookId, text: "Passage" }],
       [LIBRARY_UPDATE_HIGHLIGHT_CHANNEL, { id: highlightId, bookId, text: "Passage", expectedRevision: 1 }],
       [LIBRARY_CREATE_NOTE_CHANNEL, { bookId, markdown: "Note" }],
@@ -282,7 +330,8 @@ describe("preload IPC bridge", () => {
       [IMPORT_CONFLICT_RESOLVE_CHANNEL, { id: "bf394081-addf-4f88-b235-31a23cf1ffc4", resolution: "keep-local" }],
       [SYNC_CONFLICTS_LIST_CHANNEL],
       [SYNC_CONFLICT_RESOLVE_CHANNEL, { id: "bf394081-addf-4f88-b235-31a23cf1ffc4", resolution: "restore", expectedRevision: 2 }],
-      [SYNC_RUN_CHANNEL, {}],
+      // No options means none; the main process treats a missing value as {}.
+      [SYNC_RUN_CHANNEL],
       [BACKUP_CREATE_CHANNEL],
       [BACKUP_RESTORE_CHANNEL],
       [LIBRARY_EXPORT_CHANNEL],
@@ -290,10 +339,17 @@ describe("preload IPC bridge", () => {
       [REMOTE_SAVE_CHANNEL, { provider: "postgres", databaseUrl: "postgresql://example", location: "default" }],
       [REMOTE_CHECK_CHANNEL],
       [REMOTE_INITIALIZE_CHANNEL],
+      [WORKS_LIST_CHANNEL, { medium: "film" }],
+      [WORKS_CONTENTS_CHANNEL, bookId],
+      [WORKS_PREVIEW_MEDIUM_CHANNEL, bookId, "film"],
+      [WORKS_SET_DAILY_MEDIA_CHANNEL, ["book", "film"], 2],
       [AI_DESCRIBE_CHANNEL],
-      [AI_SAVE_CHANNEL, { enabled: false, selectedProvider: "openai", selectedModel: "gpt-5-mini" }],
+      [AI_SAVE_CHANNEL, { enabled: false, selectedConnection: "openai" }],
+      [AI_SAVE_CONNECTION_CHANNEL, { provider: "claude-local", label: "Personal", model: "default" }],
+      [AI_REMOVE_CONNECTION_CHANNEL, "claude-local-1a2b3c4d"],
       [AI_ACCEPT_TERMS_CHANNEL, "gemini"],
-      [AI_DESCRIBE_TASK_CHANNEL, bookId, highlightId, true],
+      [AI_DESCRIBE_TASK_CHANNEL, bookId, highlightId, true, { connectionId: "claude-local", model: "opus" }],
+      [AI_LOCAL_CLAUDE_CHANNEL, "claude-local"],
       [AI_EXPLAIN_CHANNEL, { requestId, disclosureId: highlightId }],
       [AI_CANCEL_CHANNEL, requestId],
       [APPEARANCE_DESCRIBE_CHANNEL],

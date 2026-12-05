@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Network, Pencil, Plus, Trash2, X } from "../components/icons";
-import type { Book, BookId, Thread, ThreadDetails, ThreadId, ThreadPassage } from "@leaflogue/contracts";
+import type { BookId, Thread, ThreadDetails, ThreadId, ThreadPassage, Work } from "@leaflogue/contracts";
+import { listAllWorks } from "./works-list";
 import { Icon, StatTile, TitleRow } from "@leaflogue/ui";
 import { href, navigate } from "../router";
 import { MarkdownText, PlainText } from "./MarkdownText";
@@ -28,7 +29,7 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const [confirm, confirmDialog] = useConfirm();
   const [threads, setThreads] = useState<readonly Thread[]>();
   const [details, setDetails] = useState<ReadonlyMap<ThreadId, ThreadDetails>>(new Map());
-  const [books, setBooks] = useState<ReadonlyMap<BookId, Book>>(new Map());
+  const [books, setBooks] = useState<ReadonlyMap<BookId, Work>>(new Map());
   const [totalPassages, setTotalPassages] = useState<number>();
   const [creating, setCreating] = useState(false);
   const { pending, error, setError, run } = useAction();
@@ -44,14 +45,14 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
       return;
     }
     // Everything below only adds detail; the list works without it.
-    const [found, shelf, statistics] = await Promise.all([
+    // Threads hold quotes from every medium, so every work counts.
+    const [found, shelf] = await Promise.all([
       Promise.all(list.map((thread) => window.leaflogue.threads.get(thread.id).catch(() => undefined))),
-      window.leaflogue.library.listBooks().catch(() => [] as readonly Book[]),
-      window.leaflogue.statistics.get().catch(() => undefined),
+      listAllWorks().catch(() => undefined),
     ]);
     setDetails(new Map(found.filter((entry): entry is ThreadDetails => !!entry).map((entry) => [entry.thread.id, entry])));
-    setBooks(new Map(shelf.map((book) => [book.id, book])));
-    setTotalPassages(statistics?.totals.highlights);
+    setBooks(new Map((shelf ?? []).map((work) => [work.id, work])));
+    setTotalPassages(shelf?.reduce((sum, work) => sum + work.highlightCount, 0));
   }, [setError]);
   useEffect(() => { void load(); }, [load]);
 
@@ -80,7 +81,7 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
   return (
     <div className={styles.page}>
-      <TitleRow title="Threads" meta="Ideas you follow across books" actions={threads && threads.length > 0 ? newButton : undefined} />
+      <TitleRow title="Threads" meta="Ideas you follow across your library" actions={threads && threads.length > 0 ? newButton : undefined} />
       {creating && <ThreadForm pending={pending} onSubmit={(event) => void create(event)} onCancel={() => setCreating(false)} />}
       <InlineError>{error}</InlineError>
       {threads === undefined ? (
@@ -95,8 +96,8 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
             </div>
             <ol className={styles.guide}>
               <li><span>01</span><div><strong>Name the idea</strong></div></li>
-              <li><span>02</span><div><strong>Collect passages</strong></div></li>
-              <li><span>03</span><div><strong>Read across books</strong></div></li>
+              <li><span>02</span><div><strong>Collect quotes</strong></div></li>
+              <li><span>03</span><div><strong>Follow it across your library</strong></div></li>
             </ol>
           </section>
         )
@@ -105,8 +106,8 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
           {threads.length > 0 && (
             <div className={styles.tiles}>
               <StatTile label="Threads" value={threads.length.toLocaleString()} />
-              <StatTile label="Passages in threads" value={threaded.toLocaleString()} sub={share !== undefined ? `${share < 1 && share > 0 ? share.toFixed(1) : Math.round(share)}% of your passages` : undefined} />
-              <StatTile label="Books connected" value={connected.toLocaleString()} sub={books.size > 0 ? `of ${books.size.toLocaleString()}` : undefined} />
+              <StatTile label="Quotes in threads" value={threaded.toLocaleString()} sub={share !== undefined ? `${share < 1 && share > 0 ? share.toFixed(1) : Math.round(share)}% of your quotes` : undefined} />
+              <StatTile label="Works connected" value={connected.toLocaleString()} sub={books.size > 0 ? `of ${books.size.toLocaleString()}` : undefined} />
               <StatTile label="Largest" tone="mark" value={(largest?.passageCount ?? 0).toLocaleString()} sub={largest?.name} />
             </div>
           )}
@@ -175,13 +176,18 @@ function ThreadForm({ pending, initial, onSubmit, onCancel }: {
   );
 }
 
-function Thumb({ book, title }: { readonly book?: Book; readonly title: string }) {
+/** A quote opens its work's page at the quote. */
+function quoteHref(work: Work | undefined, bookId: BookId, highlightId?: ThreadPassage["highlightId"]): string {
+  return work ? href.page(work, highlightId ? { highlightId } : undefined) : href.book(bookId, highlightId);
+}
+
+function Thumb({ book, title }: { readonly book?: Work; readonly title: string }) {
   return <span className={styles.thumb}><Cover book={book ?? { title, authors: [] }} /></span>;
 }
 
 function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   readonly threadId: ThreadId;
-  readonly books: ReadonlyMap<BookId, Book>;
+  readonly books: ReadonlyMap<BookId, Work>;
   readonly onChanged: () => Promise<void>;
   readonly onDeleted: () => Promise<void>;
   readonly confirm: ReturnType<typeof useConfirm>[0];
@@ -277,7 +283,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
         ) : (
           <>
             <div className={styles.headText}>
-              <p className={styles.eyebrow}>Thread · {countOf(passages.length, "passage")} · {countOf(perBook.size, "book")}</p>
+              <p className={styles.eyebrow}>Thread · {countOf(passages.length, "quote")} · {countOf(perBook.size, "work")}</p>
               <h2 id="thread-title">{name}</h2>
               {description && <MarkdownText className="ui-sub" text={description} />}
             </div>
@@ -288,12 +294,12 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
           </>
         )}
         {perBook.size > 0 && (
-          <ul className={styles.books} aria-label="Books in this thread">
+          <ul className={styles.books} aria-label="Works in this thread">
             {[...perBook].map(([bookId, { title, count }]) => (
               <li key={bookId}>
-                <a href={href.book(bookId)}>
+                <a href={quoteHref(books.get(bookId), bookId)}>
                   <Thumb book={books.get(bookId)} title={title} />
-                  <span><span>{title}</span><span className="ui-sub">{countOf(count, "passage")}</span></span>
+                  <span><span>{title}</span><span className="ui-sub">{countOf(count, "quote")}</span></span>
                 </a>
               </li>
             ))}
@@ -302,7 +308,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
       </header>
       <InlineError>{error}</InlineError>
       {passages.length === 0 ? (
-        <p className={`ui-sub ${styles.none}`}>No passages yet. Use the thread action beside any highlight to connect it here.</p>
+        <p className={`ui-sub ${styles.none}`}>No quotes yet. Use the thread action beside any quote to connect it here.</p>
       ) : (
         <ol className={styles.passages}>
           {passages.map((passage) => (
@@ -310,17 +316,17 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
               <Thumb book={books.get(passage.bookId)} title={passage.bookTitle} />
               <div className={styles.passageBody}>
                 <p className={styles.passageMeta}>
-                  <a href={href.book(passage.bookId, passage.highlightId)}>{passage.bookTitle}</a>
+                  <a href={quoteHref(books.get(passage.bookId), passage.bookId, passage.highlightId)}>{passage.bookTitle}</a>
                   <span>added {shortDate(passage.addedAt)}</span>
                   <span>{passage.text.length.toLocaleString()} chars</span>
                 </p>
                 <blockquote><PlainText text={passage.text} /></blockquote>
                 {passage.notes.map((note) => (
-                  <div key={note.id} className={styles.note}><span>Note</span><MarkdownText text={note.markdown} /></div>
+                  <div key={note.id} className={styles.note}><span>Reflection</span><MarkdownText text={note.markdown} /></div>
                 ))}
               </div>
               <div className={styles.passageActions}>
-                <a className="ui-icon-btn" href={href.book(passage.bookId, passage.highlightId)} aria-label={`Open in ${passage.bookTitle}`} title="Open in its book"><Icon name="arrow-right" size={14} /></a>
+                <a className="ui-icon-btn" href={quoteHref(books.get(passage.bookId), passage.bookId, passage.highlightId)} aria-label={`Open in ${passage.bookTitle}`} title={`Open in ${passage.bookTitle}`}><Icon name="arrow-right" size={14} /></a>
                 <button type="button" className="ui-icon-btn" aria-label="Remove from thread" title="Remove from thread" disabled={removing === passage.highlightId} onClick={() => void removePassage(passage)}><X size={15} aria-hidden="true" /></button>
               </div>
             </li>

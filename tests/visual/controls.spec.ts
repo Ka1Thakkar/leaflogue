@@ -28,7 +28,7 @@ test("custom selects support keyboard dismissal, typeahead, and empty filter val
   await page.getByRole("button", { name: /^Filters/ }).click();
   const shelf = page.getByRole("combobox", { name: "Shelf" });
   await selectOption(shelf, "archived");
-  await expect(page.getByRole("heading", { name: "Archived books", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Archived", exact: true })).toBeVisible();
   await selectOption(shelf, "active");
   const collections = page.getByRole("combobox", { name: "Collection", exact: true });
   await selectOption(collections, "");
@@ -37,7 +37,7 @@ test("custom selects support keyboard dismissal, typeahead, and empty filter val
 });
 
 test("select options stay in the native dialog's top layer", async ({ page }) => {
-  await page.goto("/#/library");
+  await page.goto("/#/statistics");
   await page.getByRole("button", { name: "Customise", exact: true }).click();
   await page.getByRole("button", { name: "New widget", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New widget" });
@@ -73,8 +73,9 @@ test("the custom calendar validates typed dates and restores focus", async ({ pa
 });
 
 test("the shared multi-select searches within a dialog and dismisses one layer at a time", async ({ page }) => {
-  await page.goto("/#/highlights");
-  await page.getByRole("article").first().hover();
+  // A work's own page, where each passage carries its actions.
+  await page.goto("/#/library/bd809783-25e1-4d95-80a0-d03442a57d5c");
+  await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
   await page.getByRole("button", { name: "Add to thematic thread" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Thematic threads", exact: true });
   const picker = dialog.getByRole("button", { name: "Threads", exact: true });

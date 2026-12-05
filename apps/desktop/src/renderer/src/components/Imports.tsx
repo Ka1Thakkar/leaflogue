@@ -1,14 +1,16 @@
 import { IMPORT_PROVIDER_NAMES } from "@leaflogue/contracts";
+import { getWorkAdapter, importedDocument } from "@leaflogue/domain";
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Check, CheckCheck, CircleAlert, Download, FolderOpen, History, Usb, X } from "../components/icons";
 import { Panel, StatTile, TitleRow } from "@leaflogue/ui";
-import type { BookId, ConnectedReader, ImportAnnotation, ImportConflict, ImportReceipt, PendingImport } from "@leaflogue/contracts";
+import type { BookId, ConnectedReader, ImportAnnotation, ImportBook, ImportConflict, ImportReceipt, PendingImport } from "@leaflogue/contracts";
 import { useDesktop } from "../host";
 import { href } from "../router";
 import { importRequests } from "../palette/actions";
 import { countOf, Empty, ImportTrigger, InlineError, Loading, PageHeader } from "./shared";
+import { useDetailsDismiss } from "./dismiss";
 import sheet from "./import.module.css";
 
 /** Every reader Leaflogue reads, what to choose for it, and where that lives. */
@@ -21,6 +23,7 @@ const SOURCES: readonly { readonly name: string; readonly file: string; readonly
   { name: "Tolino", file: "notes.txt", where: "At the top of the reader's drive" },
   { name: "Boox", file: "Exported highlights", where: "Export from NeoReader, then choose the .txt or its folder", folder: true, web: { file: "Exported highlights", where: "Export from NeoReader, then choose every .txt at once" } },
   { name: "Goodreads", file: "Library export CSV", where: "My Books → Import and export → Export Library" },
+  { name: "Letterboxd", file: "Data export ZIP", where: "Settings → Data → Export your data, on letterboxd.com" },
   { name: "Leaflogue", file: "Library JSON", where: "An export from another Leaflogue library" },
 ];
 
@@ -32,9 +35,12 @@ export interface ImportRecord {
   readonly finishedAt: number;
   readonly receipt?: ImportReceipt;
   readonly failed?: boolean;
+  /** What the import's titles are called, such as films. */
+  readonly noun?: { readonly one: string; readonly many: string };
 }
 
-const PROVIDERS: Record<PendingImport["provider"], { readonly file: string; readonly placeholder: string; readonly actionLabel?: string }> = {
+/** Per-source wording; `about` explains, in the review, how the source's records become Leaflogue's. */
+const PROVIDERS: Record<PendingImport["provider"], { readonly file: string; readonly placeholder: string; readonly actionLabel?: string; readonly about?: string }> = {
   kobo: { file: "Kobo database", placeholder: "My Kobo Clara" },
   kindle: { file: "Kindle My Clippings.txt", placeholder: "My Kindle" },
   koreader: { file: "KOReader highlights", placeholder: "KOReader on my Kobo" },
@@ -42,16 +48,35 @@ const PROVIDERS: Record<PendingImport["provider"], { readonly file: string; read
   tolino: { file: "Tolino notes.txt", placeholder: "My Tolino" },
   boox: { file: "Boox highlights export", placeholder: "My Boox" },
   goodreads: { file: "Goodreads CSV", placeholder: "My Goodreads library", actionLabel: "Import books and reviews" },
-  portable: { file: "Portable JSON", placeholder: "Reading export" },
+  portable: { file: "Leaflogue export", placeholder: "My other library", actionLabel: "Import library" },
+  letterboxd: {
+    file: "Letterboxd export", placeholder: "My Letterboxd", actionLabel: "Import films and reviews",
+    about: "Each review becomes a reflection on its film, with your rating as stars at the top. A rewatch adds a reflection to the same film, never a second copy. Your watchlist comes in as Want to watch.",
+  },
 };
 
 function providerLabel(provider: PendingImport["provider"]): string {
   return PROVIDERS[provider].file;
 }
 
-export function receiptSummary(receipt: ImportReceipt): string {
+/** What to call the titles in an import: "book" or "film" when they are all one medium, "title" otherwise. */
+export function titleNoun(books: readonly Pick<ImportBook, "work">[]): { readonly one: string; readonly many: string } {
+  const media = new Set(books.map(({ work }) => work?.medium ?? "book"));
+  if (media.size !== 1) return { one: "title", many: "titles" };
+  const adapter = getWorkAdapter([...media][0]!);
+  return { one: adapter.label.toLocaleLowerCase(), many: adapter.plural.toLocaleLowerCase() };
+}
+
+export function receiptSummary(receipt: ImportReceipt, noun: { readonly one: string; readonly many: string } = { one: "book", many: "books" }): string {
   const added = receipt.highlightsCreated + receipt.notesCreated;
-  return `${added.toLocaleString()} added, ${receipt.annotationsUpdated.toLocaleString()} updated${receipt.booksReused ? `, ${receipt.booksReused.toLocaleString()} existing ${receipt.booksReused === 1 ? "book kept" : "books kept"}` : ""}${receipt.booksCreated ? `, ${receipt.booksCreated.toLocaleString()} new ${receipt.booksCreated === 1 ? "book" : "books"}` : ""}`;
+  const name = (count: number) => count === 1 ? noun.one : noun.many;
+  return `${added.toLocaleString()} added, ${receipt.annotationsUpdated.toLocaleString()} updated${receipt.booksReused ? `, ${receipt.booksReused.toLocaleString()} existing ${name(receipt.booksReused)} kept` : ""}${receipt.booksCreated ? `, ${receipt.booksCreated.toLocaleString()} new ${name(receipt.booksCreated)}` : ""}`;
+}
+
+/** "Film · 2019 · Wim Wenders": what tells two titles apart in the review. */
+function titleDetails(book: ImportBook): string {
+  if (!book.work) return book.authors.join(", ") || "Author unknown";
+  return [getWorkAdapter(book.work.medium).label, book.work.releaseYear, ...book.authors].filter(Boolean).join(" · ");
 }
 
 export function ImportTool({ history, onImported }: {
@@ -62,10 +87,12 @@ export function ImportTool({ history, onImported }: {
   const [sourceId, setSourceId] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [bookSelections, setBookSelections] = useState<Record<string, string>>({});
+  const [includeOptIn, setIncludeOptIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState("");
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<ImportReceipt>();
+  const [receiptNoun, setReceiptNoun] = useState<{ readonly one: string; readonly many: string }>();
   const [readers, setReaders] = useState<readonly ConnectedReader[]>([]);
   const desktop = useDesktop();
 
@@ -94,7 +121,8 @@ export function ImportTool({ history, onImported }: {
           : await window.leaflogue.imports.chooseReader(from.id);
       if (next) {
         setPending(next);
-        setBookSelections(Object.fromEntries((next.bookMatches ?? []).map((match) => [match.providerRecordId, match.candidates.length === 1 ? match.candidates[0]!.bookId : "review"])));
+        setIncludeOptIn(false);
+        setBookSelections(Object.fromEntries((next.bookMatches ?? []).map((match) => [match.providerRecordId, match.candidates.length === 1 && match.confident ? match.candidates[0]!.bookId : "review"])));
         setSourceId(next.suggestedSourceId ?? (next.sourceProfiles.length === 1 ? next.sourceProfiles[0]!.id : next.sourceProfiles.length > 1 ? "review" : ""));
         setSourceName(next.suggestedSourceName);
         setStage("");
@@ -122,13 +150,15 @@ export function ImportTool({ history, onImported }: {
     try {
       const result = await window.leaflogue.imports.commit({
         token: pending.token,
-        ...(pending.bookMatches ? { bookSelections: pending.bookMatches.filter((match) => !match.links.some((link) => link.sourceId === sourceId)).map((match) => ({ providerRecordId: match.providerRecordId, bookId: bookSelections[match.providerRecordId] === "new" ? null : bookSelections[match.providerRecordId] as BookId })) } : {}),
+        ...(includeOptIn ? { includeOptIn: true } : {}),
+        ...(pending.bookMatches ? { bookSelections: pending.bookMatches.filter((match) => included.has(match.providerRecordId) && !match.links.some((link) => link.sourceId === sourceId)).map((match) => ({ providerRecordId: match.providerRecordId, bookId: bookSelections[match.providerRecordId] === "new" ? null : bookSelections[match.providerRecordId] as BookId })) } : {}),
         sourceId: creating ? pending.newSourceId : sourceId,
         ...(creating ? { newSourceName: sourceName.trim() } : {}),
       });
       setReceipt(result);
+      setReceiptNoun(noun);
       setStage("");
-      onImported({ id: crypto.randomUUID(), fileName: pending.fileName, sourceName: creating ? sourceName.trim() : chosenProfile?.name ?? "", finishedAt: Date.now(), receipt: result });
+      onImported({ id: crypto.randomUUID(), fileName: pending.fileName, sourceName: creating ? sourceName.trim() : chosenProfile?.name ?? "", finishedAt: Date.now(), receipt: result, noun });
       setPending(undefined);
     } catch {
       setStage("");
@@ -141,10 +171,16 @@ export function ImportTool({ history, onImported }: {
     }
   }
 
-  const reviewNeeded = pending?.bookMatches?.some((match) => !match.links.some((link) => link.sourceId === sourceId) && (!bookSelections[match.providerRecordId] || bookSelections[match.providerRecordId] === "review"));
+  // What will be written: opt-in titles stay out unless the reader includes them.
+  const document = pending ? importedDocument(pending.preview.document, includeOptIn) : undefined;
+  const included = new Set(document?.books.map(({ providerRecordId }) => providerRecordId));
+  const optIn = pending?.preview.document.books.filter((book) => book.optIn) ?? [];
+  const reviewNeeded = pending?.bookMatches?.some((match) => included.has(match.providerRecordId) && !match.links.some((link) => link.sourceId === sourceId) && (!bookSelections[match.providerRecordId] || bookSelections[match.providerRecordId] === "review"));
   const bookMatches = new Map(pending?.bookMatches?.map((match) => [match.providerRecordId, match]));
-  const books = pending?.preview.document.books ?? [];
-  const annotations = pending?.preview.document.annotations ?? [];
+  const books = document?.books ?? [];
+  const annotations = document?.annotations ?? [];
+  const noun = titleNoun(pending?.preview.document.books ?? []);
+  const capitalNoun = `${noun.many[0]!.toLocaleUpperCase()}${noun.many.slice(1)}`;
   const passages = annotations.filter(({ text }) => text !== undefined).length;
   const notes = annotations.filter(({ note }) => note !== undefined).length;
   const dated = annotations.filter(({ createdAt }) => createdAt !== undefined).length;
@@ -158,11 +194,11 @@ export function ImportTool({ history, onImported }: {
   const rows = [...books].sort((a, b) => (perBook.get(b.providerRecordId)?.passages ?? 0) - (perBook.get(a.providerRecordId)?.passages ?? 0));
   return (
     <div className={sheet.page}>
-      <TitleRow title="Import" meta={desktop ? "Bring books, highlights and notes in from your e-reader or Goodreads. Files are read on this computer and never changed." : "Bring books, highlights and notes in from your e-reader or Goodreads. Files are read in this browser and never changed."} />
+      <TitleRow title="Import" meta={desktop ? "Bring books, films, highlights and reviews in from your e-reader, Goodreads, Letterboxd or another Leaflogue library. Files are read on this computer and never changed." : "Bring books, highlights and reflections in from your e-reader or Goodreads. Files are read in this browser and never changed."} />
       <form className={sheet.form} onSubmit={(event) => { event.preventDefault(); void commit(); }}>
         <fieldset disabled={busy} className={sheet.fieldset}>
           <legend className="sr-only">Import</legend>
-          <Panel title="1 · Choose your reader">
+          <Panel title="1 · Choose where it comes from">
             {readers.length > 0 && (
               <ul className={sheet.connected} aria-label="Connected readers">
                 {readers.map((reader) => (
@@ -201,43 +237,51 @@ export function ImportTool({ history, onImported }: {
           {pending && (
             <>
               <div className={sheet.tiles}>
-                <StatTile label="Books in this file" value={books.length.toLocaleString()} />
+                <StatTile label={`${capitalNoun} to import`} value={books.length.toLocaleString()} />
                 <StatTile label="Passages" tone="chart" value={passages.toLocaleString()} />
-                <StatTile label="Notes" tone="mark" value={notes.toLocaleString()} />
+                <StatTile label="Reflections" tone="mark" value={notes.toLocaleString()} />
                 <StatTile label="With a highlight date" tone="good" value={`${dated.toLocaleString()}`} sub={`of ${countOf(annotations.length, "annotation")}`} />
               </div>
               <Panel title={<h2 className="ui-label">2 · Check what is in it <span className={sheet.caption}>{pending.fileName} ({providerLabel(pending.provider)}) · nothing is saved until you import</span></h2>}>
                 <table className={sheet.table}>
-                  <caption className="sr-only">Books in this file</caption>
+                  <caption className="sr-only">{capitalNoun} to import</caption>
                   <thead>
-                    <tr><th scope="col" className="ui-label">Book</th><th scope="col" className="ui-label">Passages</th><th scope="col" className="ui-label">Notes</th>{bookMatches.size > 0 && <th scope="col" className="ui-label">Import into</th>}</tr>
+                    <tr><th scope="col" className="ui-label">{noun.one[0]!.toLocaleUpperCase()}{noun.one.slice(1)}</th><th scope="col" className="ui-label">Passages</th><th scope="col" className="ui-label">Reflections</th>{bookMatches.size > 0 && <th scope="col" className="ui-label">Import into</th>}</tr>
                   </thead>
                   <tbody>
                     {rows.map((book) => (
                       <tr key={book.providerRecordId}>
-                        <th scope="row"><span>{book.title}</span><small className="ui-sub">{book.authors.join(", ") || "Author unknown"}</small></th>
+                        <th scope="row"><span>{book.title}</span><small className="ui-sub">{titleDetails(book)}</small></th>
                         <td className="ui-number">{(perBook.get(book.providerRecordId)?.passages ?? 0).toLocaleString()}</td>
                         <td className="ui-number">{(perBook.get(book.providerRecordId)?.notes ?? 0).toLocaleString()}</td>
                         {bookMatches.size > 0 && <td>{(() => {
                           const match = bookMatches.get(book.providerRecordId);
-                          if (!match) return <span className="ui-sub">New book</span>;
-                          if (match.links.some((link) => link.sourceId === sourceId)) return <span className="ui-sub">Keep existing book</span>;
+                          const kind = book.work ? getWorkAdapter(book.work.medium).label.toLocaleLowerCase() : "book";
+                          if (!match) return <span className="ui-sub">New {kind}</span>;
+                          if (match.links.some((link) => link.sourceId === sourceId)) return <span className="ui-sub">Keep existing {kind}</span>;
                           return <Select aria-label={`Import ${book.title} into`} value={bookSelections[book.providerRecordId] ?? "review"} onValueChange={(value) => setBookSelections((previous) => ({ ...previous, [book.providerRecordId]: value }))}>
-                            <SelectItem value="review">Choose an existing book or a new copy</SelectItem>
-                            {match.candidates.map((candidate) => <SelectItem key={candidate.bookId} value={candidate.bookId}>Keep existing: {candidate.title} · {candidate.authors.join(", ") || "Unknown author"}{candidate.archived ? " · archived" : ""}</SelectItem>)}
-                            <SelectItem value="new">Create a separate book</SelectItem>
+                            <SelectItem value="review">Choose an existing {kind} or a new copy</SelectItem>
+                            {match.candidates.map((candidate) => <SelectItem key={candidate.bookId} value={candidate.bookId}>Keep existing: {[candidate.title, candidate.releaseYear, candidate.authors.join(", ")].filter(Boolean).join(" · ")}{candidate.archived ? " · archived" : ""}</SelectItem>)}
+                            <SelectItem value="new">Create a separate {kind}</SelectItem>
                           </Select>;
                         })()}</td>}
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {PROVIDERS[pending.provider].about && <p className="ui-sub">{PROVIDERS[pending.provider].about}</p>}
+                {optIn.length > 0 && (
+                  <label className={sheet.optIn}>
+                    <input type="checkbox" checked={includeOptIn} onChange={(event) => setIncludeOptIn(event.target.checked)} />
+                    <span>Also import {countOf(optIn.length, titleNoun(optIn).one)} you logged or watched without a review<small className="ui-sub">A rating you gave one comes in as its reflection.</small></span>
+                  </label>
+                )}
                 {pending.preview.warnings.length > 0 && (
                   <ul className={sheet.warnings}>
                     {pending.preview.warnings.map((warning, index) => <li key={`${warning.code}-${index}`}>{warning.message}</li>)}
                   </ul>
                 )}
-                {bookMatches.size > 0 && <p className="ui-sub">Matching books are already in this library. Review where to import them. Keeping an existing book preserves its details and reuses exact matching highlights and notes.</p>}
+                {[...bookMatches.keys()].some((id) => included.has(id)) && <p className="ui-sub">Matching {noun.many} are already in this library. Review where to import them. Keeping an existing {noun.one} preserves its details and reuses exact matching highlights and reflections.</p>}
                 <div className={sheet.source}>
                   <div>
                     <label className="ll-label" htmlFor="import-source">Import source</label>
@@ -268,7 +312,7 @@ export function ImportTool({ history, onImported }: {
                 <div className={sheet.footer}>
                   <span className="ui-sub">Edits you made here are always kept. Anything that changed in both places waits for you to review.</span>
                   <button type="button" className="ll-button-secondary" disabled={busy} onClick={() => { setPending(undefined); setError(""); }}>Cancel import</button>
-                  <button type="submit" className="ll-button" disabled={busy || sourceId === "review" || Boolean(reviewNeeded) || (!sourceId && !sourceName.trim())}>{PROVIDERS[pending.provider].actionLabel ?? "Import highlights and notes"}</button>
+                  <button type="submit" className="ll-button" disabled={busy || sourceId === "review" || Boolean(reviewNeeded) || (!sourceId && !sourceName.trim())}>{PROVIDERS[pending.provider].actionLabel ?? "Import highlights and reflections"}</button>
                 </div>
               </Panel>
             </>
@@ -280,11 +324,11 @@ export function ImportTool({ history, onImported }: {
           {busy && stage && <progress aria-label="Import progress" />}
           {receipt && (
             <>
-              <p>Import complete: {receiptSummary(receipt)}.</p>
+              <p>Import complete: {receiptSummary(receipt, receiptNoun)}.</p>
               <div className={sheet.tiles}>
-                <StatTile label="New passages and notes" tone="chart" value={(receipt.highlightsCreated + receipt.notesCreated).toLocaleString()} />
+                <StatTile label="New passages and reflections" tone="chart" value={(receipt.highlightsCreated + receipt.notesCreated).toLocaleString()} />
                 <StatTile label="Updated" value={receipt.annotationsUpdated.toLocaleString()} />
-                <StatTile label="New books" tone="good" value={receipt.booksCreated.toLocaleString()} sub={`${receipt.booksReused.toLocaleString()} already here`} />
+                <StatTile label={`New ${receiptNoun?.many ?? "books"}`} tone="good" value={receipt.booksCreated.toLocaleString()} sub={`${receipt.booksReused.toLocaleString()} already here`} />
                 <StatTile label="Need review" tone="mark" value={receipt.conflictsCreated.toLocaleString()} sub={receipt.conflictsCreated > 0 ? "edited here and on the reader" : "nothing to review"} />
               </div>
               {receipt.conflictsCreated > 0 && <p><a className="ll-text-link" href={href.conflicts()}>{receipt.conflictsCreated} conflicting {receipt.conflictsCreated === 1 ? "version" : "versions"} saved for review</a></p>}
@@ -301,7 +345,7 @@ export function ImportTool({ history, onImported }: {
               <li key={record.id}>
                 <div><strong>{record.fileName}</strong><span className="ui-chip" data-tone={record.failed ? "danger" : "accent"}>{record.failed ? "Failed" : "Completed"}</span></div>
                 <p className="ui-sub">{new Date(record.finishedAt).toLocaleString()}{record.sourceName ? ` · ${record.sourceName}` : ""}</p>
-                {record.receipt && <p>{receiptSummary(record.receipt)}</p>}
+                {record.receipt && <p>{receiptSummary(record.receipt, record.noun)}</p>}
                 {!!record.receipt?.conflictsCreated && (
                   <p><a className="ll-text-link" href={href.conflicts()}>{record.receipt.conflictsCreated} conflicting {record.receipt.conflictsCreated === 1 ? "version" : "versions"} saved for review</a></p>
                 )}
@@ -324,16 +368,18 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
   readonly onDismiss: (id?: string) => void;
   readonly onOpenImport: () => void;
 }) {
+  const popover = useRef<HTMLDetailsElement>(null);
+  useDetailsDismiss(popover);
   return (
-    <details className="ll-notifications">
+    <details ref={popover} className="ll-notifications">
       <summary
         className="ll-icon-button"
         aria-label={syncConflicts || updateVersion
           ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : ""].filter(Boolean).join(", ")}`
           : "Import notifications"}
-        title="Import notifications"
+        title="Notifications"
       >
-        <Bell size={18} strokeWidth={1.6} aria-hidden="true" />
+        <Bell size={17} aria-hidden="true" />
         {(syncConflicts > 0 || updateVersion) && <span className="ll-notification-count" aria-hidden="true">{syncConflicts + (updateVersion ? 1 : 0)}</span>}
       </summary>
       <section className="ll-popover" aria-label="Import notifications">
@@ -367,7 +413,7 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
                   <p>{record.fileName}</p>
                   <button type="button" className="ll-icon-button" aria-label={`Dismiss ${record.fileName}`} title="Dismiss notification" onClick={() => onDismiss(record.id)}><X size={16} aria-hidden="true" /></button>
                 </div>
-                <p className="ll-muted">{record.receipt ? receiptSummary(record.receipt) : "Import needs attention"}</p>
+                <p className="ll-muted">{record.receipt ? receiptSummary(record.receipt, record.noun) : "Import needs attention"}</p>
               </li>
             ))}
           </ul>
@@ -401,7 +447,7 @@ function Version({ title, data }: { readonly title: string; readonly data: Impor
       {data.location && <p className="ll-muted ll-conflict-note">{data.location}</p>}
       {data.note && (
         <div>
-          <p className="ll-muted">Note</p>
+          <p className="ll-muted">Reflection</p>
           <p>{data.note}</p>
         </div>
       )}
@@ -430,7 +476,7 @@ function Review({ conflict, onResolved }: { readonly conflict: ImportConflict; r
       <div className="ll-conflict-heading">
         <div>
           <h2>{conflict.bookTitle}</h2>
-          <p className="ll-muted">{conflict.kind === "note" ? "Note" : "Highlight"} from {conflict.sourceName}</p>
+          <p className="ll-muted">{conflict.kind === "note" ? "Reflection" : "Highlight"} from {conflict.sourceName}</p>
         </div>
         <button className="ll-button-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Close review" : "Compare versions"}</button>
       </div>

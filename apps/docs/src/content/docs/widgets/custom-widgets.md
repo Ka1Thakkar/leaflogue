@@ -5,7 +5,7 @@ description: Build your own widgets for the library and Statistics pages, then e
 
 Leaflogue's overview widgets answer the questions most readers ask. When you
 have your own question, such as "how many passages have I tagged favourite?"
-or "which months do I write the most notes in?", build a widget for it.
+or "which months do I write the most reflections in?", build a widget for it.
 
 :::note
 Custom widgets are part of the desktop app. The [web app](/web/overview/)
@@ -31,8 +31,8 @@ The builder asks for:
 | Choice | What it does |
 | --- | --- |
 | **Title** | The name shown at the top of the widget. |
-| **Count** | Passages, books on your shelf, or notes. |
-| **Show as** | A number, columns, a ranked list, a calendar of days, or a list of the passages, books, or notes themselves. |
+| **Count** | Passages, books on your shelf, or reflections. |
+| **Show as** | A number, columns, a ranked list, a calendar of days, or a list of the passages, books, or reflections themselves. |
 | **Group by** | For columns and ranked lists: what each column or row stands for, such as weekday, tag, or author. |
 | **Order** | Largest first, or in their own order (hours from midnight, weekdays from Monday, years from oldest, names from A). |
 | **How many** | How many columns, rows, or items to show. |
@@ -41,7 +41,7 @@ The builder asks for:
 
 ## What you can count and group by
 
-Passages can be grouped and filtered by any of these. Notes can use the
+Passages can be grouped and filtered by any of these. Reflections can use the
 length, time, and book choices. Books can use the book choices.
 
 | Choice | Means |
@@ -49,7 +49,7 @@ length, time, and book choices. Books can use the book choices.
 | **Length** | Up to 100 characters, 101–300, 301–600, or over 600. |
 | **Hour of the day** | When you highlighted it. Only e-readers that record the time count here; the widget says how many passages had one. |
 | **Weekday**, **Month**, **Year** | When you highlighted it, or when it was added if your reader didn't say. Year filters can say *this year* or *last year*, so a widget stays current. |
-| **Has a note** | Whether you wrote a note on the passage. |
+| **Has a reflection** | Whether you wrote a reflection on the passage. |
 | **Tag**, **Thread** | The passage's tags and threads. A passage with two tags counts once under each. |
 | **Book**, **Author**, **Series**, **Publisher**, **Language** | Details of the book the passage is from, as your reader recorded them or as you edited them. |
 | **Reading status** | Unread, reading, finished, or paused. |
@@ -75,7 +75,7 @@ widgets to add, ready to put back.
 
 Choose **Export** on a custom widget and pick where to save it. You get a small
 file ending in `.leaflogue-widget.json` that you can send to a friend, keep
-with your notes, or [offer on the widget gallery](/widgets/plugins/).
+with your reflections, or [offer on the widget gallery](/widgets/plugins/).
 
 To use a widget file, choose **Customise**, then **Import widgets**, and pick
 one or more files. Each widget joins the list of widgets to add, and you choose

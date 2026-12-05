@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { SystemHost } from "@leaflogue/contracts";
+import type { SystemHost, WorkMedium } from "@leaflogue/contracts";
 
 export const DESKTOP_HOST: SystemHost = { kind: "desktop" };
 
@@ -21,6 +21,29 @@ export function useHost(): SystemHost {
  */
 export function useDesktop(): boolean {
   return useHost().kind === "desktop";
+}
+
+/**
+ * Whether films, shows, music and games can be added, edited, linked and
+ * captured into here, and quotes pinned. The desktop app can; the web app
+ * reads them, with their links and pinned quotes (and keeps changing books),
+ * so its work pages are read-only.
+ */
+export function canEditEveryMedium(host: SystemHost): boolean {
+  return host.kind === "desktop";
+}
+
+export function useEditsEveryMedium(): boolean {
+  return canEditEveryMedium(useHost());
+}
+
+/** Whether a work can be changed here: books always, other media where `canEditEveryMedium`. */
+export function canEditWork(everyMedium: boolean, work: { readonly medium: WorkMedium }): boolean {
+  return everyMedium || work.medium === "book";
+}
+
+export function useWorkEditable(work: { readonly medium: WorkMedium }): boolean {
+  return canEditWork(useEditsEveryMedium(), work);
 }
 
 /**

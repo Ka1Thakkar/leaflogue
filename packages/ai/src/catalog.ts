@@ -1,28 +1,92 @@
-import type { AiProviderId } from "./ai";
+import type { AiProviderId, AiRuntimeProvider } from "./ai";
+
+/** How a connection reaches its model: a provider's API with a key, a subscription CLI the reader signed in to, or the reader's own program. */
+export type AiProviderKind = "api" | "subscription" | "agent";
+/** What a connection of this provider asks for, beyond its name and model. */
+export type AiConnectionField = "apiKey" | "endpoint" | "models" | "command" | "configDirectory" | "agentCommand" | "agentArgs";
+/** A brand mark the app can draw (Simple Icons slugs). */
+export type AiProviderBrand = "claude" | "openai" | "googlegemini" | "mistralai" | "x" | "deepseek";
+
+export interface AiModelOption { readonly id: string; readonly label?: string }
+
+/** Everything Leaflogue knows about one provider, in one place. */
+export interface AiProviderDescriptor {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: AiProviderKind;
+  readonly fields: readonly AiConnectionField[];
+  readonly brand?: AiProviderBrand;
+  /** Its free tier may use what is sent to improve its products; readers are told first. */
+  readonly trainsOnFreeTier?: boolean;
+  /** The environment variable that holds an API provider's key. */
+  readonly keyVariable?: string;
+  /** Models Leaflogue offers: fixed for a subscription, a ready-made start for some APIs. */
+  readonly models?: readonly AiModelOption[];
+  readonly defaultModel?: string;
+  readonly capabilities?: readonly string[];
+  /** A subscription CLI: its program's name, account folder, and the connection input keys that hold them. */
+  readonly cli?: { readonly program: string; readonly account: string; readonly folder: string; readonly commandKey: "claudeCommand" | "codexCommand"; readonly directoryKey: "claudeConfigDirectory" | "codexConfigDirectory" };
+}
+
+const API_FIELDS: readonly AiConnectionField[] = Object.freeze(["apiKey", "models"]);
+const CLI_FIELDS: readonly AiConnectionField[] = Object.freeze(["command", "configDirectory"]);
+const DEFAULT_MODEL: AiModelOption = { id: "default", label: "Account default" };
+
+export const LOCAL_CLAUDE_PROVIDER_ID = "claude-local";
+export const LOCAL_CODEX_PROVIDER_ID = "codex-local";
+/** User-selected executable: one JSON request on stdin, one plain-text answer on stdout. */
+export const CUSTOM_AGENT_PROVIDER_ID = "custom-agent";
 
 /**
- * Providers Leaflogue can call, with the environment variable that holds each
- * one's API key. The desktop reads keys from its protected config or these
- * variables; a server reads them only from its own environment (or the secret
- * manager it maps into the environment), which is the self-hoster's to set.
+ * Every provider. API keys come from the desktop's protected config or the
+ * key variables; a server reads them only from its own environment. Review
+ * Gemini's free-tier models when releasing.
  */
-export const AI_PROVIDER_KEY_VARIABLES: Readonly<Record<AiProviderId, string>> = Object.freeze({
-  gemini: "GEMINI_API_KEY",
-  openai: "OPENAI_API_KEY",
-  anthropic: "ANTHROPIC_API_KEY",
-  mistral: "MISTRAL_API_KEY",
-  xai: "XAI_API_KEY",
-  deepseek: "DEEPSEEK_API_KEY",
-  "openai-compatible": "LEAFLOGUE_AI_OPENAI_COMPATIBLE_KEY",
-});
+const AI_PROVIDERS: readonly AiProviderDescriptor[] = Object.freeze([
+  { id: "gemini", name: "Google Gemini", kind: "api", fields: API_FIELDS, brand: "googlegemini", trainsOnFreeTier: true, keyVariable: "GEMINI_API_KEY",
+    // Models the free tier serves reliably; newer previews are often busy or slow.
+    models: [{ id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" }, { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite" }, { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" }, { id: "gemini-flash-lite-latest", label: "Gemini Flash-Lite (latest)" }],
+    defaultModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"] },
+  { id: "openai", name: "OpenAI", kind: "api", fields: API_FIELDS, brand: "openai", keyVariable: "OPENAI_API_KEY" },
+  { id: "anthropic", name: "Anthropic", kind: "api", fields: API_FIELDS, brand: "claude", keyVariable: "ANTHROPIC_API_KEY" },
+  { id: "mistral", name: "Mistral", kind: "api", fields: API_FIELDS, brand: "mistralai", keyVariable: "MISTRAL_API_KEY" },
+  { id: "xai", name: "xAI", kind: "api", fields: API_FIELDS, brand: "x", keyVariable: "XAI_API_KEY" },
+  { id: "deepseek", name: "DeepSeek", kind: "api", fields: API_FIELDS, brand: "deepseek", keyVariable: "DEEPSEEK_API_KEY" },
+  { id: "openai-compatible", name: "OpenAI-compatible", kind: "api", fields: ["apiKey", "models", "endpoint"], keyVariable: "LEAFLOGUE_AI_OPENAI_COMPATIBLE_KEY" },
+  // The reader's own signed-in Claude Code on this computer, desktop only: no key, no endpoint, and servers never offer it.
+  // Its models are Claude Code's aliases; "default" leaves the choice to Claude Code.
+  { id: LOCAL_CLAUDE_PROVIDER_ID, name: "Claude subscription", kind: "subscription", fields: CLI_FIELDS, brand: "claude",
+    cli: { program: "Claude Code", account: "Claude", folder: "~/.claude", commandKey: "claudeCommand", directoryKey: "claudeConfigDirectory" },
+    models: [DEFAULT_MODEL, { id: "claude-opus-5-5", label: "Opus 5.5" }, { id: "claude-sonnet-5-5", label: "Sonnet 5.5" }, { id: "claude-haiku-5-5", label: "Haiku 5.5" },
+      { id: "claude-opus-5", label: "Opus 5" }, { id: "claude-sonnet-5", label: "Sonnet 5" }, { id: "claude-sonnet-4-6", label: "Sonnet 4.6" },
+      { id: "claude-haiku-4-5-20251001", label: "Haiku 4.5" }, { id: "sonnet", label: "Sonnet (CLI alias)" }, { id: "opus", label: "Opus (CLI alias)" }, { id: "haiku", label: "Haiku (CLI alias)" }],
+    defaultModel: "default", capabilities: ["chat"] },
+  { id: LOCAL_CODEX_PROVIDER_ID, name: "Codex subscription", kind: "subscription", fields: CLI_FIELDS, brand: "openai",
+    cli: { program: "Codex", account: "Codex", folder: "~/.codex", commandKey: "codexCommand", directoryKey: "codexConfigDirectory" },
+    models: [DEFAULT_MODEL, { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" }, { id: "gpt-6.2-astra", label: "GPT-6.2 Astra" }, { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
+      { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" }, { id: "gpt-6-sol", label: "GPT-6 Sol" }, { id: "gpt-6-astra", label: "GPT-6 Astra" }, { id: "gpt-6-luna", label: "GPT-6 Luna" }],
+    defaultModel: "default", capabilities: ["chat"] },
+  { id: CUSTOM_AGENT_PROVIDER_ID, name: "Custom local agent", kind: "agent", fields: ["models", "agentCommand", "agentArgs"], models: [{ id: "default" }], defaultModel: "default", capabilities: ["chat"] },
+] satisfies readonly AiProviderDescriptor[]);
+
+const BY_ID: ReadonlyMap<string, AiProviderDescriptor> = new Map(AI_PROVIDERS.map((provider) => [provider.id, provider]));
+
+/** A provider's description, or undefined for an id Leaflogue doesn't know. */
+export function aiProvider(id: string): AiProviderDescriptor | undefined { return BY_ID.get(id); }
+
+const modelIds = (id: string): readonly string[] => Object.freeze((BY_ID.get(id)?.models ?? []).map((model) => model.id));
+const apiProviders = AI_PROVIDERS.filter((provider) => provider.kind === "api");
+
+// Derived views, kept for the callers that read them.
+export const AI_PROVIDER_KEY_VARIABLES: Readonly<Record<AiProviderId, string>> = Object.freeze(Object.fromEntries(apiProviders.map((provider) => [provider.id, provider.keyVariable!])) as Record<AiProviderId, string>);
 
 /** The endpoint for an OpenAI-compatible provider (for example a self-hosted model server). */
 export const AI_OPENAI_COMPATIBLE_ENDPOINT_VARIABLE = "LEAFLOGUE_AI_OPENAI_COMPATIBLE_ENDPOINT";
 
-export const AI_PROVIDER_IDS: readonly AiProviderId[] = Object.freeze(Object.keys(AI_PROVIDER_KEY_VARIABLES) as AiProviderId[]);
+export const AI_PROVIDER_IDS: readonly AiProviderId[] = Object.freeze(apiProviders.map((provider) => provider.id as AiProviderId));
 
 export function isAiProviderId(value: unknown): value is AiProviderId {
-  return typeof value === "string" && (AI_PROVIDER_IDS as readonly string[]).includes(value);
+  return typeof value === "string" && BY_ID.get(value)?.kind === "api";
 }
 
 /** A model ID as providers spell them: letters, digits, dots, dashes, underscores, slashes, colons. */
@@ -30,11 +94,7 @@ export function isAiModelId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u.test(value);
 }
 
-/**
- * Providers with a ready-made model list, so a free Google AI Studio key works
- * with no model typed in. Review these IDs against Google's current free-tier
- * models when releasing.
- */
+/** An API provider's ready-made catalog, so a free Google AI Studio key works with no model typed in. */
 export interface AiProviderDefaults {
   readonly models: readonly string[];
   readonly defaultModel: string;
@@ -42,20 +102,47 @@ export interface AiProviderDefaults {
   readonly apiKeyEnv: string;
 }
 
-export const DEFAULT_AI_PROVIDERS: Readonly<Partial<Record<AiProviderId, AiProviderDefaults>>> = Object.freeze({
-  gemini: Object.freeze({
-    // Models the free tier serves reliably; newer previews are often busy or slow.
-    models: Object.freeze(["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]),
-    defaultModel: "gemini-2.5-flash",
-    capabilities: Object.freeze(["chat", "structured-output"]),
-    apiKeyEnv: AI_PROVIDER_KEY_VARIABLES.gemini,
-  }),
-});
+export const DEFAULT_AI_PROVIDERS: Readonly<Partial<Record<AiProviderId, AiProviderDefaults>>> = Object.freeze(Object.fromEntries(apiProviders
+  .filter((provider) => provider.models?.length)
+  .map((provider) => [provider.id, Object.freeze({ models: modelIds(provider.id), defaultModel: provider.defaultModel!, capabilities: Object.freeze([...(provider.capabilities ?? [])]), apiKeyEnv: provider.keyVariable! })])));
 
-export const AI_PROVIDER_NAMES: Readonly<Record<AiProviderId, string>> = {
-  openai: "OpenAI", anthropic: "Anthropic", gemini: "Google Gemini", mistral: "Mistral",
-  xai: "xAI", deepseek: "DeepSeek", "openai-compatible": "OpenAI-compatible",
-};
-export function aiProviderName(id: string): string {
-  return isAiProviderId(id) ? AI_PROVIDER_NAMES[id] : id;
+export function aiTrainsOnFreeTier(provider: string): boolean { return BY_ID.get(provider)?.trainsOnFreeTier === true; }
+
+export const LOCAL_CLAUDE_MODELS: readonly string[] = modelIds(LOCAL_CLAUDE_PROVIDER_ID);
+export const LOCAL_CODEX_MODELS: readonly string[] = modelIds(LOCAL_CODEX_PROVIDER_ID);
+
+/** What the desktop needs to ask the reader's Claude Code. */
+export interface LocalClaudeRuntime {
+  readonly id: typeof LOCAL_CLAUDE_PROVIDER_ID;
+  readonly model: string;
+  readonly command?: string;
+  readonly configDirectory?: string;
 }
+
+export interface LocalCodexRuntime {
+  readonly id: typeof LOCAL_CODEX_PROVIDER_ID;
+  readonly model: string;
+  readonly command?: string;
+  readonly configDirectory?: string;
+}
+export interface CustomAgentRuntime {
+  readonly id: typeof CUSTOM_AGENT_PROVIDER_ID;
+  readonly model: string;
+  readonly command: string;
+  readonly args: readonly string[];
+}
+export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime | LocalCodexRuntime | CustomAgentRuntime;
+/** A connection that runs a program on this computer (a subscription CLI or the reader's own agent) instead of an API key. */
+export function isLocalAiProvider(provider: string): boolean {
+  const kind = BY_ID.get(provider)?.kind;
+  return kind === "subscription" || kind === "agent";
+}
+
+export function aiProviderName(id: string): string { return BY_ID.get(id)?.name ?? id; }
+
+/** Explicit version labels never claim that a floating CLI alias is pinned; from the providers' own lists, plus a pinned alias. */
+const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
+  ...AI_PROVIDERS.flatMap((provider) => (provider.models ?? []).flatMap((model) => model.label ? [[model.id, model.label] as const] : [])),
+  ["claude-haiku-4-5", "Haiku 4.5"],
+]);
+export function aiModelName(id: string): string { return MODEL_NAMES.get(id) ?? id; }

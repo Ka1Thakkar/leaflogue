@@ -129,7 +129,7 @@ export async function importBooks(context: RequestContext, libraryId: string, ar
       const linked = (await client.query<{ book_id: string; live: boolean }>(`
         SELECT links.book_id::text AS book_id, books.id IS NOT NULL AS live
         FROM leaflogue_web.import_source_books AS links
-        LEFT JOIN leaflogue.books AS books ON books.library_id = links.library_id AND books.id = links.book_id AND books.deleted_at IS NULL
+        LEFT JOIN leaflogue.books AS books ON books.library_id = links.library_id AND books.id = links.book_id AND books.medium = 'book' AND books.deleted_at IS NULL
         WHERE links.library_id = $1 AND links.source_id = $2 AND links.provider_record_id = $3
       `, [libraryId, args.sourceId, incoming.providerRecordId])).rows[0];
       if (linked?.live) {

@@ -24,7 +24,9 @@ export function createAppearance(): LeaflogueBridge["appearance"] {
   return {
     describe: async () => current(),
     async save(input) {
-      const settings = validateAppearanceSettings(input, THEME_IDS);
+      // A save that leaves out the artwork choice keeps the one saved in this browser.
+      const artwork = input.artwork ?? saved()?.artwork;
+      const settings = validateAppearanceSettings({ ...input, ...(artwork !== undefined ? { artwork } : {}) }, THEME_IDS);
       storage.set(APPEARANCE_KEY, JSON.stringify(settings));
       return appearanceConfiguration(settings);
     },

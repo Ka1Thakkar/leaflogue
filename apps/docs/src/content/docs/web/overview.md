@@ -1,10 +1,10 @@
 ---
 title: Use Leaflogue in a browser
-description: Open your library from any browser, with the same books, passages, and notes as your computers.
+description: Open your library from any browser, with the same books, passages, and reflections as your computers.
 ---
 
 The web app is Leaflogue in a browser. It shows the same library your
-computers sync: read and edit passages and notes, organise books and
+computers sync: read and edit passages and reflections, organise books and
 threads, see the day's highlight and your statistics, ask the AI about a
 passage, and import from your e-reader. A change made in the browser reaches
 your computers the next time they sync.
@@ -24,14 +24,23 @@ Use the same one your computers sync with, so all of them share one library.
 ## What looks the same
 
 The web app is the desktop app's own interface, so everything you know from
-your computer is where you expect it: the icons down the left (and the
-sidebar you can expand with <kbd>⌘</kbd> <kbd>B</kbd>, or <kbd>Ctrl</kbd>
-<kbd>B</kbd>), the library overview, book pages, Highlights, Threads, and
+your computer is where you expect it: the sidebar on the left (hide or show
+it with <kbd>⌘</kbd> <kbd>B</kbd>, or <kbd>Ctrl</kbd> <kbd>B</kbd>), the
+library overview, book pages, Writing, Threads, and
 Statistics.
+
+- **Films, shows, music and games.** With Convex, the library shows
+  everything your computers sync, not just books. Open a film, show, album,
+  song or game to read its quotes and reflections, its credits and pinned
+  quote, a show's episodes, an album's tracks and related works. Find its
+  quotes and reflections in Writing and search, and see one as today's quote,
+  from the media you chose on your computer. Statistics counts them too. In
+  the browser these pages are for reading: add, edit and link them on your
+  computer. With PostgreSQL, the browser shows your books.
 
 - **Search and commands.** Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd>
   <kbd>K</kbd>) or click the search bar at the top to find books, passages,
-  notes, tags, threads, pages, and settings, and to run actions such as adding
+  reflections, tags, threads, pages, and settings, and to run actions such as adding
   a book, importing a file, switching theme, or signing out. Only what works
   in a browser is offered. See [getting around](/start/navigation/).
 - **Customise.** Arrange the library and Statistics pages, including
@@ -58,7 +67,7 @@ the desktop app:
 | In the desktop app only | In the browser instead |
 | --- | --- |
 | Choosing a folder, or a plugged-in e-reader, to import from | Choose the file itself, such as `KoboReader.sqlite` or `My Clippings.txt`. For KOReader or Boox, choose all their files at once. |
-| [Local EPUB reader](/library/epub/), [PDF reader](/library/pdf/), and [Calibre library links](/library/calibre/) | Read linked files in the desktop app; saved library highlights and notes remain available in the browser. |
+| [Local EPUB reader](/library/epub/), [PDF reader](/library/pdf/), and [Calibre library links](/library/calibre/) | Read linked files in the desktop app; saved library highlights and reflections remain available in the browser. |
 | Backups and restores | Your library lives on your server or deployment; back that up. |
 | Exporting to Markdown or JSON | Export from the desktop app. |
 | Checking for and installing updates | Whoever hosts it updates the web app. |
@@ -66,6 +75,7 @@ the desktop app:
 | [Custom widgets](/widgets/custom-widgets/) and [widget recipes](/widgets/plugins/) | Arrange Leaflogue's own widgets. |
 | [Offline English dictionary](/library/dictionary/) | Use Leaflogue desktop for bundled word definitions and synonyms. |
 | Your AI key in Settings | Whoever hosts it sets the key where the web app runs. |
+| Adding and editing films, shows, music and games, their episodes and tracks, related works, and pinning a quote | Read them in the browser (with Convex); make changes on your computer. |
 
 ## Who can sign in
 

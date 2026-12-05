@@ -1,6 +1,6 @@
 ---
 title: Read an EPUB
-description: Link a local EPUB, turn pages, and keep highlights and notes beside your book.
+description: Link a local EPUB, turn pages, and keep highlights and reflections beside your book.
 ---
 
 The EPUB reader is included in the experimental **0.1.1-beta.6** desktop
@@ -35,6 +35,11 @@ The Reader and Assistant share the right context panel. Drag its left edge to
 resize it, or choose **Expand context panel** for more reading space.
 **Restore split view** brings the book page back beside it. The header's
 rightmost button opens or closes the panel. Closing it keeps your place.
+
+The panel's top takes a soft wash of the book's cover, as strong as your
+**Artwork** setting, and the reading progress bar picks up the cover's
+colour. The pages themselves keep your reader colours. When the panel is
+expanded, its header shows the book's cover and title.
 
 ## Turn pages and change the display
 
@@ -90,11 +95,11 @@ PDFs keep their fixed layout and use zoom rather than these typography controls.
 Automatic hyphenation depends on the language information and available browser
 dictionaries; some embedded fonts offer only limited weight variation.
 
-## Save highlights and notes
+## Save highlights and reflections
 
 Select text, then choose **Highlight** to save it. Selecting alone never saves
-a highlight. Choose **Add note**, write your note, then choose **Save highlight
-and note** to keep both. A single-word selection also offers **Define** using
+a highlight. Choose **Add reflection**, write your thoughts, then choose
+**Save highlight and reflection** to keep both. A single-word selection also offers **Define** using
 the [offline dictionary](/library/dictionary/). Deselecting or turning a page
 clears the selection controls.
 
@@ -104,17 +109,20 @@ matches one location in this edition. The reader options report how many
 could not be matched. A different edition, altered quotation, or repeated
 phrase may prevent a match; Leaflogue does not guess.
 
-Click a displayed highlight once to see its actions: **Add note**, **Remove
-highlight**, or **Open in book** to find it on the book page. Highlights with
-notes have a margin note icon; click it to read the notes. Removing a
-highlight asks for confirmation, including its attached notes.
+Click a displayed highlight once to see its actions: **Add reflection**,
+**Remove highlight**, or **Open in book** to find it on the book page.
+Highlights with reflections have a margin icon; click it to read them.
+Removing a highlight asks for confirmation, including its attached
+reflections.
 
 To use the keyboard instead, open reader options and expand **Highlights in
 this book**. Choose a highlight to go to its page and open the same actions,
-including its colour, **Add note** and **Remove highlight**. Press **Escape**
+including its colour, **Add reflection** and **Remove highlight**. Press **Escape**
 or choose **Cancel** to return to the page.
 
-From a library passage's actions, choose **Read in context** to open its
+Click a quote to open it in a linked book file. Selecting text still lets you copy it.
+You can also point at a library passage, or move to it with the keyboard, and choose
+**Read in context** (the open-book icon) among its actions to open its
 matching EPUB page. If you have not linked a file, link it when prompted.
 Missing or ambiguous matches produce a message instead of a guessed jump.
 
@@ -128,7 +136,7 @@ each computer and keep your original EPUBs backed up. See
 **Unlink book file** in reader options removes the local link after
 confirmation, along with your reading position, bookmarks and reviewed
 highlight locations for that file, and its Calibre link if it has one. It keeps
-the original file, library book, highlights, and notes. Unlink before attaching another edition. Existing
+the original file, library book, highlights, and reflections. Unlink before attaching another edition. Existing
 edition-specific highlight anchors may not match a replacement file.
 
 The reader preserves supported publisher formatting, images, and fonts while
@@ -161,7 +169,7 @@ opening the Assistant tab. Cancel keeps the selection without saving it.
 The Assistant uses the existing provider disclosure and first-use consent.
 Selecting text alone does not save or send it. Previously accepted providers
 can answer immediately after you explicitly choose Explain. Saved highlights
-and notes use normal library sync; the book file stays local.
+and reflections use normal library sync; the book file stays local.
 
 ## Review highlight locations
 
@@ -172,7 +180,7 @@ Use **Preview location** to read its context, then reopen options and choose
 automatically. If no text matches, the passage remains in your library.
 
 Reviews are local and bound to the exact EPUB edition. They do not change the
-imported passage, original source location, notes, or library revision, and do
+imported passage, original source location, reflections, or library revision, and do
 not sync or appear in SQLite backups/exports. **Reset reviewed location** removes
 the local choice. Unlinking the file removes its local reviews. A replacement
 edition needs a new review.
@@ -197,15 +205,15 @@ included in SQLite backups and JSON exports and survive file unlinking or
 changing formats. Each device uses its own theme to render the saved colour.
 
 The shared library record is the source of truth for colours. Old browser-only
-preferences are no longer imported. Convex sync requires schema 17 and mutation
-contract 24; queued edits stay local until the backend matches. Previously
+preferences are no longer imported. Convex sync requires schema 18 and mutation
+contract 25; queued edits stay local until the backend matches. Previously
 deferred database colour choices are requeued by SQLite migration 21.
 
 ## Web articles
 
 On desktop, choose **Add to library → Web article** and paste a public HTTPS URL.
 Choose **Preview article**, review the title, source and text, then **Save article**.
-The captured text opens in the same reader, with the same highlighting, notes,
+The captured text opens in the same reader, with the same highlighting, reflections,
 bookmarks and display settings. Only your explicit preview action retrieves a page.
 
 Captures are text-only: scripts, remote images and login sessions are not loaded.
@@ -213,9 +221,40 @@ Pages that need JavaScript or sign-in may not be readable this way. Capturing th
 same final URL again opens its original saved version, preserving your annotations.
 It does not refresh an article underneath existing highlights.
 
-The source URL and your selected quotations/notes use ordinary library storage.
+The source URL and your selected quotations and reflections use ordinary library storage.
 Full article text stays on the capturing computer and is excluded from ordinary
 sync and database backups. Keep the `.articles` directory beside your library,
 along with reader state, if you make a separate file-level recovery copy.
 The hosted web app can show synced writing but cannot capture or open full local
 articles. Old desktop builds do not understand the new local article format.
+
+## Chat in the Assistant
+
+Open the Assistant tab to start a conversation, even before selecting a quote.
+The message composer stays visible while the conversation scrolls. If you scroll
+up to read an earlier answer, use **Jump to latest** to return to the bottom.
+
+Choose the named connection and its model below the composer. You can switch
+models even with one connection, or use several named connections for the same
+provider. Desktop Settings manages account folders, executable locations and API keys;
+it does not choose the model for your conversation. Each connection requires
+consent before its first request. Model and connection choices apply to your
+next message; switching preserves the current conversation.
+
+A new desktop chat sends only your messages and previous replies, without
+attaching your library. **Explain this passage** starts a conversation with the
+selected quote and its disclosed details instead. **New chat** clears that
+conversation and its source context. Conversations are not saved.
+
+The attached quote appears as a two-line context preview above the conversation.
+Expand it to read the full passage without moving the message composer. The
+connection and model controls sit inside the composer. If a connection's login
+expires, the chat explains how to recover; raw transport details stay under
+**Technical details**. Signing in again must use the same account folder saved
+for that connection. Changing models does not renew an expired login.
+
+The provider control uses its icon; hover it or open its menu to see the full
+connection name. The model control shows versioned names such as **Opus 5.5**.
+Choose a specific version to pin it. **Account default** and **CLI alias**
+choices follow your CLI's configuration instead. Older and efficient models
+are available where supported by your account.

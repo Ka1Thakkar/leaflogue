@@ -93,6 +93,14 @@ describe("appearance domain", () => {
     expect(exportableThemeManifest(custom)).toMatchObject({ id: "quiet-library", name: "Quiet Library" });
   });
 
+  it("takes an artwork strength, Subtle unless the reader chose Immersive", () => {
+    expect(appearanceConfiguration({ themeId: "leaflogue", mode: "light" }).artwork).toBe("subtle");
+    expect(appearanceConfiguration({ themeId: "leaflogue", mode: "light", artwork: "immersive" }).artwork).toBe("immersive");
+    expect(validateAppearanceSettings({ themeId: "leaflogue", mode: "light", artwork: "immersive" })).toEqual({ themeId: "leaflogue", mode: "light", artwork: "immersive" });
+    expect(validateAppearanceSettings({ themeId: "leaflogue", mode: "light" })).toEqual({ themeId: "leaflogue", mode: "light" });
+    expect(() => validateAppearanceSettings({ themeId: "leaflogue", mode: "light", artwork: "loud" })).toThrow(/Artwork setting is invalid/);
+  });
+
   it("rejects unknown settings fields", () => {
     expect(() => validateAppearanceSettings({ themeId: "leaflogue", mode: "light", css: "body{}" }))
       .toThrow(/unknown fields/);

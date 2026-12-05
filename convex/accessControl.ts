@@ -1,5 +1,7 @@
-import type { DataModelFromSchemaDefinition, GenericMutationCtx, GenericQueryCtx } from "convex/server";
+import type { DataModelFromSchemaDefinition, FunctionReference, GenericMutationCtx, GenericQueryCtx } from "convex/server";
+import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
+import { isUuid } from "@leaflogue/contracts";
 import { identityKey } from "./hostIdentity";
 import schema from "./schema";
 
@@ -47,8 +49,24 @@ export function requireTokenIdentifier(value: string): string {
 }
 
 export function requireLibraryId(value: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value)) {
-    throw new Error("Library ID is invalid");
-  }
+  if (!isUuid(value)) throw new Error("Library ID is invalid");
   return value;
+}
+
+export function requireGeneration(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error("Library sync generation is invalid");
+  return value;
+}
+
+/** A public mutation handler that checks write access to `args.libraryId`, then runs the internal mutation `target`. */
+export function writeGuarded<Args extends { readonly libraryId: string }, Result>(target: FunctionReference<"mutation", "internal", Args, Result>) {
+  return async (ctx: GenericMutationCtx<DataModel>, args: Args): Promise<Result> => {
+    await requireLibraryAccess(ctx, args.libraryId, "write");
+    return ctx.runMutation(target as never, args as never) as Promise<Result>;
+  };
+}
+
+/** A typed reference to an internal mutation by its `module:function` name. */
+export function internalMutationRef<Args extends Record<string, unknown>, Result>(name: string): FunctionReference<"mutation", "internal", Args, Result> {
+  return makeFunctionReference<"mutation", Args, Result>(name) as unknown as FunctionReference<"mutation", "internal", Args, Result>;
 }

@@ -1,7 +1,7 @@
 import { formatEpubChapter, type EpubFormatBudget } from "./epub-format";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { fromBuffer, type Entry, type ZipFile } from "yauzl";
+import { readZipEntries } from "./zip-archive";
 import { SaxesParser } from "saxes";
 import type { ReaderDocument } from "@leaflogue/contracts";
 
@@ -9,48 +9,7 @@ const MAX_FILE = 50 * 1024 * 1024;
 const MAX_EXPANDED = 100 * 1024 * 1024;
 const MAX_ENTRY = 8 * 1024 * 1024;
 
-/** No archive entry is extracted to disk. Limits apply to actual inflated bytes. */
-async function entries(bytes: Buffer): Promise<Map<string, Buffer>> {
-  if (bytes.length > MAX_FILE) throw new Error("EPUB exceeds the 50 MB limit.");
-  const zip = await new Promise<ZipFile>((resolve, reject) => {
-    fromBuffer(bytes, { lazyEntries: true, validateEntrySizes: true }, (error, value) => {
-      if (error || !value) reject(error ?? new Error("Invalid EPUB archive."));
-      else resolve(value);
-    });
-  });
-  return new Promise((resolve, reject) => {
-    const files = new Map<string, Buffer>();
-    let total = 0;
-    let count = 0;
-    const fail = (error: Error) => { zip.close(); reject(error); };
-    zip.on("error", fail);
-    zip.on("end", () => resolve(files));
-    zip.on("entry", (entry: Entry) => {
-      if (++count > 4000 || entry.uncompressedSize > MAX_ENTRY || total + entry.uncompressedSize > MAX_EXPANDED) {
-        fail(new Error("EPUB contains too much expanded content.")); return;
-      }
-      if (entry.generalPurposeBitFlag & 1) { fail(new Error("Encrypted EPUBs are not supported.")); return; }
-      if (entry.fileName.endsWith("/")) { zip.readEntry(); return; }
-      if (files.has(entry.fileName)) { fail(new Error("EPUB contains duplicate paths.")); return; }
-      zip.openReadStream(entry, (error, stream) => {
-        if (error || !stream) { fail(error ?? new Error("Cannot read EPUB.")); return; }
-        const chunks: Buffer[] = [];
-        let size = 0;
-        stream.on("error", fail);
-        stream.on("data", (chunk: Buffer) => {
-          size += chunk.length;
-          total += chunk.length;
-          if (size > MAX_ENTRY || total > MAX_EXPANDED) {
-            stream.destroy(new Error("EPUB contains too much expanded content.")); return;
-          }
-          chunks.push(chunk);
-        });
-        stream.on("end", () => { files.set(entry.fileName, Buffer.concat(chunks)); zip.readEntry(); });
-      });
-    });
-    zip.readEntry();
-  });
-}
+const EPUB_LIMITS = { maxFile: MAX_FILE, maxExpanded: MAX_EXPANDED, maxEntry: MAX_ENTRY, maxEntries: 4000 } as const;
 
 /** XML is parsed as data, never inserted into a browser or allowed to resolve entities. */
 function xml(text: string, handlers: {
@@ -134,7 +93,7 @@ function unmaskFonts(files: Map<string, Buffer>, encryption: string, bookIdentif
 }
 
 export async function parseEpub(bytes: Buffer): Promise<ReaderDocument> {
-  const files = await entries(bytes);
+  const files = await readZipEntries(bytes, "EPUB", EPUB_LIMITS);
   if (files.get("mimetype")?.toString().trim() !== "application/epub+zip") throw new Error("Choose a valid EPUB file.");
   const get = (name: string) => {
     const result = files.get(name);
@@ -162,14 +121,19 @@ export async function parseEpub(bytes: Buffer): Promise<ReaderDocument> {
   });
   if (files.has("META-INF/encryption.xml")) unmaskFonts(files, get("META-INF/encryption.xml"), identifiers.get(uniqueIdentifier) ?? [...identifiers.values()][0] ?? "");
   if (!spine.length || spine.length > 1000) throw new Error("EPUB has no supported reading order.");
-  const media = new Map([...manifest.values()].map((item) => [posix.normalize(posix.join(posix.dirname(packagePath), decodeURIComponent(item.href.split("#")[0]!))), item.media]));
-  const budget: EpubFormatBudget = { bytes: 0, embedded: new Map(), sheets: new Set() };
+  // A manifest href that isn't valid percent-encoding names no file we can read;
+  // it is skipped rather than failing the whole book over one unused image.
+  const pathOf = (href: string): string | undefined => {
+    try { return posix.normalize(posix.join(posix.dirname(packagePath), decodeURIComponent(href.split("#")[0]!))); } catch { return undefined; }
+  };
+  const media = new Map([...manifest.values()].flatMap((item) => { const path = pathOf(item.href); return path ? [[path, item.media] as const] : []; }));
+  const budget: EpubFormatBudget = { bytes: 0, embedded: new Map(), sheets: new Set(), linked: new Set() };
   const chapters = spine.map((id, index) => {
     const item = manifest.get(id);
     if (!item || item.media !== "application/xhtml+xml") throw new Error("Only text EPUB chapters are supported yet.");
-    const path = posix.normalize(posix.join(posix.dirname(packagePath), decodeURIComponent(item.href.split("#")[0]!)));
-    if (path.startsWith("../") || path.startsWith("/") || item.href.includes(":")) throw new Error("EPUB chapter path is invalid.");
-    const formatted = formatEpubChapter(get(path), path, files, media, budget);
+    const path = pathOf(item.href);
+    if (!path || path.startsWith("../") || path.startsWith("/") || item.href.includes(":")) throw new Error("EPUB chapter path is invalid.");
+    const formatted = formatEpubChapter(get(path), path, files, media, budget, `article[data-chapter="${index}"]`);
     return { id: path, title: formatted.text.split("\n")[0]?.slice(0, 120) || `Chapter ${index + 1}`, ...formatted };
   });
   return { format: "epub", sha256: createHash("sha256").update(bytes).digest("hex"), chapters, position: { chapter: 0, paragraph: 0 } };

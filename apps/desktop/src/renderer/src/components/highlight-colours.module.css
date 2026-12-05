@@ -1,6 +1,7 @@
 .palette { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; vertical-align: middle; }
 .palette label { display: grid; place-items: center; width: 24px; height: 24px; cursor: pointer; }
-.palette input { appearance: none; width: 14px; height: 14px; margin: 0; border: 1px solid currentColor; border-radius: 50%; cursor: pointer; }
-.palette input:checked { outline: 2px solid currentColor; outline-offset: 2px; }
-.palette input:focus-visible { outline: 2px dashed var(--ui-text); outline-offset: 3px; }
+.palette input { appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0; border: 1px solid currentColor; border-radius: 50%; cursor: pointer; }
+/* The chosen colour carries a check in its own ink, not a ring around it. */
+.palette input:checked::before { content: "✓"; color: currentColor; font: 700 11px/1 var(--ui-font); }
+.palette input:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 .palette p { margin: 0; width: 100%; font-size: 12px; }

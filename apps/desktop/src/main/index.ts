@@ -1,12 +1,26 @@
-import { aiProviderName, isAiProviderId } from "@leaflogue/ai";
-import { suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
+import { runCustomAgent } from "./custom-agent";
+import { runLocalCodex } from "./local-codex";
+import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
+import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
+import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
+import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
+import { validateAddCatalogEpisodes, validateAddCatalogTracks, validateAlbumSearch, validateFindCatalogLyrics, validateSaveCatalogSubtitles, validateSetContainedStatus, validateListAllWorks, validateWorkIds, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
+import {
+  WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_CONTAINED_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
+  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_CONTAINED_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_CONTAINED_STATUS_CHANNEL, WORKS_LIST_ALL_CHANNEL, WORKS_GET_MANY_CHANNEL, WORKS_LIST_CONTAINS_LINKS_CHANNEL, WORKS_SET_STATUS_CHANNEL,
+  WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
+} from "@leaflogue/contracts";
+import { isUuid, suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
 import { ARTICLE_PREVIEW_CHANNEL, ARTICLE_SAVE_CHANNEL, ARTICLE_CANCEL_CHANNEL } from "@leaflogue/contracts";
 import { ArticleCapture } from "./article-capture";
-import { normalizeHighlightColour } from "@leaflogue/contracts";
+import { chosenAiConnection, normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
-import { searchCatalog } from "@leaflogue/catalog";
-import { CATALOG_SEARCH_CHANNEL } from "@leaflogue/contracts";
+import { downloadOpenSubtitles, fetchLrclibLyrics, fetchMusicBrainzTracks, fetchTvmazeEpisodes, findMusicBrainzReleases, findTvmazeShows, searchCatalog, searchOpenSubtitles, searchWorkCatalog } from "@leaflogue/catalog";
+import { UNKEPT_SOURCE_REVISION, type SaveWorkSource, type SubtitleSettingsInput, type WorkSource } from "@leaflogue/contracts";
+import { isTimedSource, textSourceKind } from "@leaflogue/domain";
+import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_LYRICS_CHANNEL, CATALOG_FIND_SUBTITLES_CHANNEL, CATALOG_SAVE_SUBTITLES_CHANNEL, SUBTITLES_DESCRIBE_CHANNEL, SUBTITLES_SAVE_SETTINGS_CHANNEL } from "@leaflogue/contracts";
+import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { ReaderStore } from "./reader-store";
 import { mcpAccessEnabled, mcpAccessFile, saveMcpAccess } from "./mcp-access";
@@ -38,6 +52,7 @@ import {
   LIBRARY_CREATE_NOTE_CHANNEL,
   LIBRARY_GET_CONTENTS_CHANNEL,
   LIBRARY_LIST_HIGHLIGHTS_CHANNEL,
+  LIBRARY_LIST_REFLECTIONS_CHANNEL,
   LIBRARY_EXPORT_CHANNEL,
   LIBRARY_LIST_CHANNEL,
   LIBRARY_LIST_READING_STATUS_CHANNEL,
@@ -97,6 +112,7 @@ import {
   DASHBOARDS_DESCRIBE_CHANNEL,
   DASHBOARDS_SAVE_CHANNEL,
   UPDATES_AVAILABLE_CHANNEL,
+  WINDOW_FULL_SCREEN_CHANNEL,
   BACKUP_RESTORE_CHANNEL,
   REMOTE_CHECK_CHANNEL,
   REMOTE_DESCRIBE_CHANNEL,
@@ -106,8 +122,11 @@ import {
   AI_SAVE_CHANNEL,
   AI_ACCEPT_TERMS_CHANNEL,
   AI_DESCRIBE_TASK_CHANNEL,
-  AI_EXPLAIN_CHANNEL,
+  AI_EXPLAIN_CHANNEL, AI_CHAT_CHANNEL,
   AI_CANCEL_CHANNEL,
+  AI_LOCAL_CLAUDE_CHANNEL,
+  AI_SAVE_CONNECTION_CHANNEL,
+  AI_REMOVE_CONNECTION_CHANNEL,
   APPEARANCE_DESCRIBE_CHANNEL,
   APPEARANCE_SAVE_CHANNEL,
   APPEARANCE_CHANGED_CHANNEL,
@@ -121,6 +140,9 @@ import {
   SYSTEM_OPEN_EXTERNAL_CHANNEL,
   DICTIONARY_LOOKUP_CHANNEL,
   MCP_DESCRIBE_CHANNEL,
+  SHORTCUTS_DESCRIBE_CHANNEL,
+  SHORTCUTS_SAVE_CHANNEL,
+  WINDOW_CLOSE_CHANNEL,
   MCP_CONFIGURE_CHANNEL,
   MAX_NOTE_BYTES,
   type NewBook,
@@ -139,10 +161,12 @@ import {
   type ResetHighlightToSource,
   type BackupReceipt,
   type RestoreReceipt,
+  type WorkMedium,
   type MarkdownExportReceipt,
   type LibraryExportReceipt,
   type RemoteConfigurationSummary,
   type RemoteDatabaseStatus,
+  type AiChoice,
   type AiConfigurationSummary,
   type AiTaskDisclosure,
   type ExplainPassageRequest,
@@ -176,7 +200,7 @@ import {
   WIDGETS_IMPORT_CHANNEL,
   WIDGETS_SAVE_CHANNEL,
 } from "@leaflogue/contracts";
-import { evaluateWidget, findLibraryDuplicates, libraryStatistics, parseCustomWidget, widgetDataset } from "@leaflogue/domain";
+import { evaluateWidget, findLibraryDuplicates, getWorkAdapter, importedDocument, libraryStatistics, parseCustomWidget, widgetDataset, workLabel } from "@leaflogue/domain";
 import { assertSafeExportDestination, createLibraryExport, writeLibraryExport } from "./library-export";
 import { exportableThemeManifest } from "@leaflogue/appearance";
 import { applyNativeAppearance, nativeAppearanceBackground } from "./native-appearance";
@@ -194,21 +218,23 @@ import {
   parseBooxExports,
   parseKindleClippings,
   parseKOReaderSidecars,
-  parsePortableJson,
+  letterboxdFileName,
+  looksLikeLetterboxdCsv,
+  MAX_LIBRARY_EXPORT_BYTES,
+  parseLetterboxdExport,
+  parseLeaflogueJson,
   parseTolinoNotes,
   parseGoodreadsCsv,
   type ReadonlyDatabase,
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
-import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiProviderTerms, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAiRuntimeProvider, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAiConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
-import { explainPassageDisclosure, explainPassageRequest, generateAiText, type CompanionInput, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, parseCompanionAnswer, validateCompanionInput, parseExplanation } from "@leaflogue/ai";
-import { readingStatusHistoryPage, registerTrustedHandler, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
+import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
 import { AiDisclosureLedger } from "./ai-disclosures";
-import type { ExplainPassageDisclosure } from "@leaflogue/ai";
 import { createDesktopSyncService } from "./desktop-sync-service";
 import { createSyncStatusTracker } from "./sync-status";
 import { rendererContentPolicyForRequest, validateDevelopmentRendererUrl } from "./content-policy";
@@ -217,8 +243,17 @@ import { DesktopUpdater } from "./update-service";
 import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate, markNativeUpdateHealthy, nativeUpdateNoticeText, nativeUpdateUnavailable, readNativeUpdateNotice } from "./update-native";
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
+import { parseLetterboxdArchive } from "./letterboxd-archive";
 import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
 import { createUpdateTransport } from "./update-transport";
+
+/** Answers a bridge channel for this app's own pages; the reply type comes from BRIDGE_CHANNELS. */
+function handle<C extends BridgeChannel>(
+  channel: C,
+  handler: (...args: never[]) => BridgeChannelResult<C> | Promise<BridgeChannelResult<C>>,
+): void {
+  registerTrustedHandler(ipcMain, channel, () => app.isPackaged, handler);
+}
 
 // The renderer loads local resources only. Optional network integrations use
 // privileged Node transports; Chromium must not discover proxies or phone home.
@@ -360,10 +395,10 @@ function createWindow(): void {
     autoHideMenuBar: true,
     show: false,
     title: "Leaflogue",
-    // On macOS the app's own header is the title bar, so the window takes the
-    // theme's colours instead of the system's grey strip. The traffic lights
-    // are centred in the 44px header (each button is 14px tall, so 22 - 7);
-    // the renderer leaves room for them.
+    // On macOS the sidebar's head and the page header are the title bar, so
+    // the window takes the theme's colours instead of the system's grey
+    // strip. The traffic lights are centred in that 44px row (each button is
+    // 14px tall, so 22 - 7); the sidebar leaves room for them.
     ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const, trafficLightPosition: { x: 18, y: 15 } } : {}),
     webPreferences: {
       preload: join(applicationDirectory, "../preload/index.cjs"),
@@ -384,6 +419,12 @@ function createWindow(): void {
     if (app.isPackaged) void showNativeUpdateNotice().catch(() => undefined);
   });
   mainWindow.once("closed", () => { mainWindow = undefined; });
+  // Full screen hides the traffic lights, so the sidebar stops leaving room for them.
+  const created = mainWindow;
+  const reportFullScreen = () => { if (!created.isDestroyed()) created.webContents.send(WINDOW_FULL_SCREEN_CHANNEL, created.isFullScreen()); };
+  created.on("enter-full-screen", reportFullScreen);
+  created.on("leave-full-screen", reportFullScreen);
+  created.webContents.on("did-finish-load", reportFullScreen);
   // A Mac update keeps the previous app until this point: the window loaded
   // and the library opened. Only then is the previous copy let go.
   mainWindow.webContents.once("did-finish-load", () => {
@@ -530,9 +571,26 @@ void app.whenReady().then(async () => {
       } } : {}),
     } } }, null, 2),
   });
-  registerTrustedHandler(ipcMain, CATALOG_SEARCH_CHANNEL, () => app.isPackaged, (query: unknown) => {
+  handle(CATALOG_SEARCH_CHANNEL, (query: unknown) => {
     if (typeof query !== "string") throw new Error("Enter a title, author, or ISBN.");
     return searchCatalog(query);
+  });
+  handle(CATALOG_SEARCH_WORKS_CHANNEL, (medium: unknown, query: unknown) => {
+    if (!CATALOG_WORK_MEDIA.includes(medium as CatalogWorkMedium) || typeof query !== "string") throw new Error("Enter a title to look up.");
+    return searchWorkCatalog(medium as CatalogWorkMedium, query);
+  });
+  // TVmaze is asked only when the reader adds a show's episodes, and only for that show.
+  handle(CATALOG_FIND_SHOWS_CHANNEL, (query: unknown, year: unknown) => {
+    const search = validateShowSearch(query, year);
+    return findTvmazeShows(search.query, search.year);
+  });
+  handle(CATALOG_ADD_EPISODES_CHANNEL, async (input: unknown) => {
+    const request = validateAddCatalogEpisodes(input);
+    if (!library) throw new Error("Local library unavailable");
+    const show = library.getWork(request.showId);
+    if (!show || show.medium !== "show" || show.archived) throw new Error("Show changed elsewhere or no longer exists");
+    const episodes = await fetchTvmazeEpisodes(request.tvmazeId);
+    return library.addEpisodes({ showId: request.showId, episodes });
   });
   // One store per library keeps its parsed-edition cache across position saves.
   let readerStoreInstance: { root: string; store: ReaderStore } | undefined;
@@ -547,15 +605,15 @@ void app.whenReady().then(async () => {
     if (!library) throw new Error("Local library unavailable.");
     return library;
   }, readerStore);
-  registerTrustedHandler(ipcMain, ARTICLE_PREVIEW_CHANNEL, () => app.isPackaged, (url: unknown, token: unknown) => {
+  handle(ARTICLE_PREVIEW_CHANNEL, (url: unknown, token: unknown) => {
     if (typeof url !== "string" || typeof token !== "string") throw new Error("Invalid article request.");
     return articles().preview(url, token);
   });
-  registerTrustedHandler(ipcMain, ARTICLE_SAVE_CHANNEL, () => app.isPackaged, (token: unknown) => {
+  handle(ARTICLE_SAVE_CHANNEL, (token: unknown) => {
     if (typeof token !== "string") throw new Error("Invalid article request.");
     return articles().save(token);
   });
-  registerTrustedHandler(ipcMain, ARTICLE_CANCEL_CHANNEL, () => app.isPackaged, (token: unknown) => {
+  handle(ARTICLE_CANCEL_CHANNEL, (token: unknown) => {
     if (typeof token !== "string") throw new Error("Invalid article request.");
     articles().cancel(token);
   });
@@ -569,27 +627,27 @@ void app.whenReady().then(async () => {
     if (!libraryPath) throw new Error("Local library unavailable");
     return new CalibreLibrary(`${libraryPath}.calibre.json`);
   };
-  registerTrustedHandler(ipcMain, CALIBRE_DESCRIBE_CHANNEL, () => app.isPackaged, () => calibre().describe());
-  registerTrustedHandler(ipcMain, CALIBRE_CHOOSE_CHANNEL, () => app.isPackaged, async () => {
+  handle(CALIBRE_DESCRIBE_CHANNEL, () => calibre().describe());
+  handle(CALIBRE_CHOOSE_CHANNEL, async () => {
     const service = calibre();
     const selected = await dialog.showOpenDialog({ title: "Choose your Calibre library folder", properties: ["openDirectory"] });
     return selected.canceled || !selected.filePaths[0] ? undefined : service.connect(selected.filePaths[0]);
   });
-  registerTrustedHandler(ipcMain, CALIBRE_SEARCH_CHANNEL, () => app.isPackaged, (id: unknown, query: unknown) => {
+  handle(CALIBRE_SEARCH_CHANNEL, (id: unknown, query: unknown) => {
     const bookId = readerBook(id);
     if (typeof query !== "string") throw new Error("Invalid Calibre search.");
     return calibre().search(query, library!.getBookContents(bookId)!.book);
   });
-  registerTrustedHandler(ipcMain, CALIBRE_LINK_CHANNEL, () => app.isPackaged, async (id: unknown, uuid: unknown, format: unknown = "EPUB") => {
+  handle(CALIBRE_LINK_CHANNEL, async (id: unknown, uuid: unknown, format: unknown = "EPUB") => {
     const bookId = readerBook(id); const store = readerStore(); const service = calibre();
     if (typeof uuid !== "string") throw new Error("Choose a Calibre book.");
     if (format !== "EPUB" && format !== "KEPUB" && format !== "PDF") throw new Error("Choose EPUB, KEPUB or PDF from Calibre.");
     const linked = await service.reference(uuid, format);
     return store.attach(bookId, linked.path, linked.reference);
   });
-  registerTrustedHandler(ipcMain, READER_UNLINK_CHANNEL, () => app.isPackaged, (id: unknown) => readerStore().unlink(readerBook(id)));
-  registerTrustedHandler(ipcMain, READER_OPEN_CHANNEL, () => app.isPackaged, (id: unknown) => readerStore().open(readerBook(id)));
-  registerTrustedHandler(ipcMain, READER_ATTACH_CHANNEL, () => app.isPackaged, async (id: unknown) => {
+  handle(READER_UNLINK_CHANNEL, (id: unknown) => readerStore().unlink(readerBook(id)));
+  handle(READER_OPEN_CHANNEL, (id: unknown) => readerStore().open(readerBook(id)));
+  handle(READER_ATTACH_CHANNEL, async (id: unknown) => {
     const bookId = readerBook(id);
     const store = readerStore();
     const chosen = await dialog.showOpenDialog({ title: "Attach a local EPUB, KEPUB or PDF", properties: ["openFile"], filters: [{ name: "Books and captured articles", extensions: ["epub", "kepub", "pdf", "json"] }] });
@@ -598,7 +656,7 @@ void app.whenReady().then(async () => {
     if (statSync(path).size > 50 * 1024 * 1024) throw new Error("EPUB exceeds the 50 MB limit.");
     return store.attach(bookId, path);
   });
-  registerTrustedHandler(ipcMain, READER_RELOCATE_CHANNEL, () => app.isPackaged, async (id: unknown, accept: unknown) => {
+  handle(READER_RELOCATE_CHANNEL, async (id: unknown, accept: unknown) => {
     const bookId = readerBook(id);
     const store = readerStore();
     if (accept === true) {
@@ -617,28 +675,32 @@ void app.whenReady().then(async () => {
     if (result.status === "different-edition") pendingRelocations.set(bookId, path);
     return result;
   });
-  registerTrustedHandler(ipcMain, PDF_BYTES_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown) => readerStore().readPdf(readerBook(id), hash));
-  registerTrustedHandler(ipcMain, READER_ANCHOR_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown, highlightId: unknown, location: unknown) => readerStore().saveAnchor(readerBook(id), hash, highlightId, location));
-  registerTrustedHandler(ipcMain, READER_BOOKMARKS_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
-  registerTrustedHandler(ipcMain, READER_POSITION_CHANNEL, () => app.isPackaged, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown) => readerStore().savePosition(readerBook(id), hash, chapter, paragraph, offset));
-  registerTrustedHandler(ipcMain, MCP_DESCRIBE_CHANNEL, () => app.isPackaged, describeMcp);
-  registerTrustedHandler(ipcMain, MCP_CONFIGURE_CHANNEL, () => app.isPackaged, (enabled: unknown) => {
+  handle(PDF_BYTES_CHANNEL, (id: unknown, hash: unknown) => readerStore().readPdf(readerBook(id), hash));
+  handle(READER_ANCHOR_CHANNEL, (id: unknown, hash: unknown, highlightId: unknown, location: unknown) => readerStore().saveAnchor(readerBook(id), hash, highlightId, location));
+  handle(READER_BOOKMARKS_CHANNEL, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
+  handle(READER_POSITION_CHANNEL, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown) => readerStore().savePosition(readerBook(id), hash, chapter, paragraph, offset));
+  handle(MCP_DESCRIBE_CHANNEL, describeMcp);
+  handle(MCP_CONFIGURE_CHANNEL, (enabled: unknown) => {
     if (typeof enabled !== "boolean") throw new Error("MCP access must be enabled or disabled");
     saveMcpAccess(mcpAccessFile(desktopPaths.configDirectory), enabled);
     return describeMcp();
   });
-  registerTrustedHandler(ipcMain, DICTIONARY_LOOKUP_CHANNEL, () => app.isPackaged, (word: unknown) => lookupWord(word));
-  registerTrustedHandler(ipcMain, SYSTEM_CAPABILITIES_CHANNEL, () => app.isPackaged, () => {
+  handle(SHORTCUTS_DESCRIBE_CHANNEL, () => loadShortcutOverrides({ defaultConfigPath: remoteConfigPath() }));
+  handle(SHORTCUTS_SAVE_CHANNEL, (overrides: unknown) => writeShortcutOverrides(activeConfigPath(), overrides));
+  // The renderer answers ⌘W first (a dialog, then the side panel) and asks for this only when nothing else is open.
+  handle(WINDOW_CLOSE_CHANNEL, () => { mainWindow?.close(); });
+  handle(DICTIONARY_LOOKUP_CHANNEL, (word: unknown) => lookupWord(word));
+  handle(SYSTEM_CAPABILITIES_CHANNEL, () => {
     return capabilities();
   });
-  registerTrustedHandler(ipcMain, SYSTEM_COMPLETE_SETUP_CHANNEL, () => app.isPackaged, () => {
+  handle(SYSTEM_COMPLETE_SETUP_CHANNEL, () => {
     writeSetupCompletion(activeConfigPath());
     return capabilities();
   });
-  registerTrustedHandler(ipcMain, SYSTEM_OPEN_EXTERNAL_CHANNEL, () => app.isPackaged, (url: unknown) => {
+  handle(SYSTEM_OPEN_EXTERNAL_CHANNEL, (url: unknown) => {
     return openExternalLink(url);
   });
-  registerTrustedHandler(ipcMain, COVER_RESOLVE_CHANNEL, () => app.isPackaged, async (sourceUrl: unknown, requestId: unknown) => {
+  handle(COVER_RESOLVE_CHANNEL, async (sourceUrl: unknown, requestId: unknown) => {
     if (typeof sourceUrl !== "string" || typeof requestId !== "string") throw new Error("Cover request is invalid");
     try {
       const cover = await coverCache.resolve(sourceUrl, requestId);
@@ -650,11 +712,11 @@ void app.whenReady().then(async () => {
       return undefined;
     }
   });
-  registerTrustedHandler(ipcMain, COVER_CANCEL_CHANNEL, () => app.isPackaged, (requestId: unknown) => {
+  handle(COVER_CANCEL_CHANNEL, (requestId: unknown) => {
     if (typeof requestId !== "string") throw new Error("Cover request is invalid");
     coverCache.cancel(requestId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_LIST_CHANNEL, () => app.isPackaged, (options: unknown) => {
+  handle(LIBRARY_LIST_CHANNEL, (options: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options) ||
       !("includeArchived" in options) || typeof (options as { includeArchived: unknown }).includeArchived !== "boolean")) {
@@ -662,176 +724,335 @@ void app.whenReady().then(async () => {
     }
     return library.listBooks(options as { includeArchived?: boolean } | undefined);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_CREATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  // Works of every medium. Each request is checked by the shared domain rules before the library sees it.
+  const works = () => {
+    if (!library) throw new Error("Local library unavailable");
+    return library;
+  };
+  /**
+   * The whole library read once for statistics, duplicates and widgets, and
+   * kept until the library changes: the library page asks for several at
+   * once, and reading everything for each held up the shelf. An export still
+   * reads afresh, for its own timestamp.
+   */
+  let snapshot: { readonly library: LocalLibrary; readonly version: string; readonly document: ReturnType<typeof createLibraryExport>; readonly views: Map<string, unknown> } | undefined;
+  const currentSnapshot = () => {
+    const current = works();
+    const version = current.changeVersion();
+    if (snapshot?.library !== current || snapshot.version !== version) snapshot = { library: current, version, document: createLibraryExport(current), views: new Map() };
+    return snapshot;
+  };
+  const librarySnapshot = () => currentSnapshot().document;
+  /** A view of the snapshot (statistics, duplicates) worked out once per library version. */
+  const snapshotView = <T,>(name: string, view: (document: ReturnType<typeof createLibraryExport>) => T): T => {
+    const { document, views } = currentSnapshot();
+    if (!views.has(name)) views.set(name, view(document));
+    return views.get(name) as T;
+  };
+  const workId = (id: unknown): WorkId => {
+    if (typeof id !== "string" || !isUuid(id)) throw new Error("Work request is invalid");
+    return id as WorkId;
+  };
+  handle(WORKS_LIST_CHANNEL, (query: unknown) => works().listWorks(validateWorkQuery(query)));
+  handle(WORKS_GET_CHANNEL, (id: unknown) => works().getWork(workId(id)));
+  handle(WORKS_CONTENTS_CHANNEL, (id: unknown) => works().getWorkContents(workId(id)));
+  handle(WORKS_CREATE_CHANNEL, (input: unknown) => works().createWork(validateNewWork(input)));
+  handle(WORKS_UPDATE_METADATA_CHANNEL, (input: unknown) => works().updateWorkMetadata(validateUpdateWorkMetadata(input)));
+  handle(WORKS_SET_STATUS_CHANNEL, (input: unknown) => works().setWorkReadingStatus(validateSetBookReadingStatus(input)));
+  handle(WORKS_LIST_ALL_CHANNEL, (query: unknown) => works().listAllWorks(validateListAllWorks(query)));
+  handle(WORKS_GET_MANY_CHANNEL, (ids: unknown) => works().getWorks(validateWorkIds(ids)));
+  handle(WORKS_LIST_CONTAINS_LINKS_CHANNEL, () => works().listContainsLinks());
+  handle(WORKS_SET_CONTAINED_STATUS_CHANNEL, (input: unknown) => works().setContainedStatus(validateSetContainedStatus(input)));
+  handle(WORKS_PIN_QUOTE_CHANNEL, (input: unknown) => works().pinQuote(validatePinQuote(input)));
+  handle(WORKS_PREVIEW_MEDIUM_CHANNEL, (id: unknown, medium: unknown) => {
+    const request = validateWorkMediumPreview(id, medium);
+    return works().previewWorkMediumChange(request.id, request.medium);
+  });
+  handle(WORKS_CHANGE_MEDIUM_CHANNEL, async (input: unknown) => {
+    const change = works().changeWorkMedium(validateChangeWorkMedium(input));
+    // A book that stops being a book loses its reader file link; the file itself stays where it is.
+    if (change.requiresReaderDetach) await readerStore().unlink(change.work.id);
+    return change;
+  });
+  handle(WORKS_LIST_LINKS_CHANNEL, (id: unknown, query: unknown) => {
+    if (query !== undefined && (typeof query !== "object" || query === null || Array.isArray(query))) throw new Error("Work link query is invalid");
+    return works().listWorkLinks(workId(id), query as WorkLinkQuery | undefined);
+  });
+  handle(WORKS_LIST_CONTAINED_CHANNEL, (id: unknown) => works().listContainedWorks(workId(id)));
+  handle(WORKS_CREATE_LINK_CHANNEL, (input: unknown) => works().createWorkLink(validateNewWorkLink(input)));
+  handle(WORKS_CREATE_CONTAINED_CHANNEL, (input: unknown) => works().createContainedWork(validateNewContainedWork(input)));
+  handle(WORKS_UPDATE_LINK_CHANNEL, (input: unknown) => works().updateWorkLink(validateUpdateWorkLink(input)));
+  handle(WORKS_DELETE_LINK_CHANNEL, (input: unknown) => works().deleteWorkLink(validateDeleteWorkLink(input)));
+  handle(WORKS_DAILY_MEDIA_CHANNEL, () => works().getDailyMedia());
+  handle(WORKS_SET_DAILY_MEDIA_CHANNEL, (media: unknown, expectedRevision: unknown) => {
+    const request = validateDailyMedia(media, expectedRevision);
+    return works().setDailyMedia(request.media, request.expectedRevision);
+  });
+  // Lyrics, transcripts and reference links: parsed here from the reader's own files or paste, kept locally.
+  const sourceFormats = (id: WorkId) => {
+    const work = works().getWork(id);
+    if (!work) throw new Error("Work no longer exists");
+    return getWorkAdapter(work.medium).source.formats;
+  };
+  handle(SOURCES_GET_CHANNEL, (id: unknown) => works().getWorkSource(validateSourceWorkId(id)));
+  handle(SOURCES_IMPORT_FILE_CHANNEL, async (id: unknown, expectedRevision: unknown) => {
+    const workId = validateSourceWorkId(id);
+    const revision = validateSourceRevision(expectedRevision);
+    const formats = sourceFormats(workId);
+    const options = { title: formats.includes("lrc") ? "Choose lyrics" : "Choose a transcript or subtitles", properties: ["openFile" as const],
+      filters: [{ name: formats.includes("lrc") ? "Lyrics" : "Transcripts and subtitles", extensions: [...formats] }] };
+    const chosen = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const path = chosen.filePaths[0];
+    if (chosen.canceled || !path) return undefined;
+    if (statSync(path).size > SOURCE_LIMITS.inputBytes) throw new Error("That file is too large to keep");
+    const text = readFileSync(path, "utf8");
+    return works().saveWorkSource(sourceFromText({ workId, text, expectedRevision: revision, fileName: basename(path) }, formats));
+  });
+  handle(SOURCES_SAVE_TEXT_CHANNEL, (input: unknown) => {
+    const request = validateSaveWorkSourceText(input);
+    return works().saveWorkSource(sourceFromText(request, sourceFormats(request.workId)));
+  });
+  // Online sources are asked only when the reader asks, and only about that one work.
+  /** The album or show holding `id`, with the link that places it there. */
+  const holder = (id: WorkId) => {
+    const link = works().listWorkLinks(id, { limit: 200 }).items.find((item) => item.kind === "contains" && item.toWorkId === id);
+    const parent = link ? works().getWork(link.fromWorkId) : undefined;
+    return link && parent ? { link, parent } : undefined;
+  };
+  /** Kept in the library, or only shown: built the same way, never written. */
+  const fetchedSource = (source: SaveWorkSource, keep: boolean): WorkSource => {
+    if (keep) return works().saveWorkSource(source);
+    const now = Date.now();
+    return {
+      workId: source.workId, kind: textSourceKind(works().getWork(source.workId)!.medium)!, format: source.format, ...(source.name ? { name: source.name } : {}),
+      timed: isTimedSource(source.cues), cues: source.cues, createdAt: now, updatedAt: now, revision: UNKEPT_SOURCE_REVISION,
+    };
+  };
+  const liveWork = (id: WorkId, media: readonly WorkMedium[]) => {
+    const work = works().getWork(id);
+    if (!work || work.archived || !media.includes(work.medium)) throw new Error("That work changed elsewhere or can't be looked up");
+    return work;
+  };
+  handle(CATALOG_FIND_ALBUMS_CHANNEL, (title: unknown, artist: unknown) => {
+    const search = validateAlbumSearch(title, artist);
+    return findMusicBrainzReleases(search.title, search.artist);
+  });
+  handle(CATALOG_ADD_TRACKS_CHANNEL, async (input: unknown) => {
+    const request = validateAddCatalogTracks(input);
+    liveWork(request.albumId, ["album"]);
+    const tracks = await fetchMusicBrainzTracks(request.releaseId);
+    return works().addTracks({ albumId: request.albumId, tracks });
+  });
+  handle(CATALOG_FIND_LYRICS_CHANNEL, async (input: unknown) => {
+    const request = validateFindCatalogLyrics(input);
+    const song = liveWork(request.workId, ["recording"]);
+    const album = holder(song.id)?.parent;
+    const duration = "durationSeconds" in song.details ? song.details.durationSeconds : undefined;
+    const found = await fetchLrclibLyrics({
+      title: song.title, ...(song.authors[0] ? { artist: song.authors[0] } : {}),
+      ...(album?.medium === "album" ? { album: album.title } : {}), ...(duration ? { durationSeconds: duration } : {}),
+    });
+    if (!found) return undefined;
+    return fetchedSource(sourceFromText({ workId: song.id, text: found.text, expectedRevision: request.expectedRevision, fileName: `${found.name}.${found.timed ? "lrc" : "txt"}` }, sourceFormats(song.id)), request.keep);
+  });
+  const subtitleRuntime = () => loadSubtitleRuntime({ defaultConfigPath: remoteConfigPath() });
+  handle(CATALOG_FIND_SUBTITLES_CHANNEL, (id: unknown) => {
+    const work = liveWork(validateSourceWorkId(id), ["film", "episode"]);
+    const { apiKey, language } = subtitleRuntime();
+    if (work.medium === "film") return searchOpenSubtitles(apiKey, { title: work.title, ...(work.releaseYear ? { year: work.releaseYear } : {}), language });
+    // An episode is found by its show's title and its place in the show.
+    const place = holder(work.id);
+    if (!place || place.parent.medium !== "show" || place.link.season === undefined || place.link.number === undefined) {
+      throw new Error("Subtitles are found by the show's title, season and episode number. Give this episode a number on its show's page first.");
+    }
+    return searchOpenSubtitles(apiKey, { title: place.parent.title, season: place.link.season, episode: place.link.number, language });
+  });
+  handle(CATALOG_SAVE_SUBTITLES_CHANNEL, async (input: unknown) => {
+    const request = validateSaveCatalogSubtitles(input);
+    liveWork(request.workId, ["film", "episode"]);
+    const { text, fileName } = await downloadOpenSubtitles(subtitleRuntime().apiKey, request.fileId);
+    return fetchedSource(sourceFromText({ workId: request.workId, text, expectedRevision: request.expectedRevision, fileName }, sourceFormats(request.workId)), request.keep);
+  });
+  handle(SUBTITLES_DESCRIBE_CHANNEL, () => loadSubtitleSettings({ defaultConfigPath: remoteConfigPath() }));
+  handle(SUBTITLES_SAVE_SETTINGS_CHANNEL, (input: unknown) => writeSubtitleSettings(activeConfigPath(), input as SubtitleSettingsInput));
+  handle(SOURCES_REMOVE_CHANNEL, (input: unknown) => works().removeWorkSource(validateRemoveWorkSource(input)));
+  handle(SOURCES_LIST_REFERENCES_CHANNEL, (id: unknown) => works().listWorkReferences(validateSourceWorkId(id)));
+  handle(SOURCES_ADD_REFERENCE_CHANNEL, (input: unknown) => works().addWorkReference(validateNewWorkReference(input)));
+  handle(SOURCES_REMOVE_REFERENCE_CHANNEL, (input: unknown) => works().removeWorkReference(validateRemoveWorkReference(input)));
+  handle(LIBRARY_CREATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createBook(validateNewBook(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_UPDATE_METADATA_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_UPDATE_METADATA_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateBookMetadata(validateUpdateBookMetadata(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_METADATA_SOURCE_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(LIBRARY_METADATA_SOURCE_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Book request is invalid");
     return library.getMetadataSource(id as BookId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_GET_CONTENTS_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(LIBRARY_GET_CONTENTS_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) {
       throw new Error("Book request is invalid");
     }
     return library.getBookContents(id as BookId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_LIST_HIGHLIGHTS_CHANNEL, () => app.isPackaged, (query: unknown) => {
+  handle(LIBRARY_LIST_HIGHLIGHTS_CHANNEL, (query: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.listHighlights(validateHighlightQuery(query));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_CREATE_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_LIST_REFLECTIONS_CHANNEL, (query: unknown) => {
+    if (!library) throw new Error("Local library unavailable");
+    return library.listReflections(validateReflectionQuery(query));
+  });
+  handle(LIBRARY_CREATE_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createHighlight(validateNewHighlight(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_UPDATE_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_UPDATE_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateHighlight(validateUpdateHighlight(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_CREATE_NOTE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_CREATE_NOTE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createNote(validateNewNote(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_UPDATE_NOTE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_UPDATE_NOTE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateNote(validateUpdateNote(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_DELETE_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_DELETE_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteHighlight(validateDeleteAnnotation(input) as DeleteHighlight);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_DELETE_NOTE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_DELETE_NOTE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteNote(validateDeleteAnnotation(input) as DeleteNote);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_HIGHLIGHT_SOURCE_CHANNEL, () => app.isPackaged, (bookId: unknown, highlightId: unknown) => {
+  handle(LIBRARY_HIGHLIGHT_SOURCE_CHANNEL, (bookId: unknown, highlightId: unknown) => {
     if (!library || typeof bookId !== "string" || !isUuid(bookId) || typeof highlightId !== "string" || !isUuid(highlightId)) {
       throw new Error("Highlight request is invalid");
     }
     return library.getHighlightSource(bookId as BookId, highlightId as HighlightId);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_RESET_HIGHLIGHT_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_RESET_HIGHLIGHT_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.resetHighlightToSource(validateResetHighlight(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_DELETE_BOOK_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(LIBRARY_DELETE_BOOK_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     const input = annotationRecord(value);
     return library.deleteBook({ id: uuidField(input, "id") as BookId, expectedRevision: revisionField(input) });
   });
-  registerTrustedHandler(ipcMain, LIBRARY_SET_BOOK_ARCHIVED_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_SET_BOOK_ARCHIVED_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookArchived(validateSetBookArchived(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_LIST_READING_STATUS_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(LIBRARY_LIST_READING_STATUS_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Book request is invalid");
     return readingStatusHistoryPage(library.listReadingStatusHistory(id as BookId, { limit: 101 }));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_SET_READING_STATUS_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_SET_READING_STATUS_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookReadingStatus(validateSetBookReadingStatus(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_SET_COMPLETION_DATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_SET_COMPLETION_DATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookCompletionDate(validateSetBookCompletionDate(input));
   });
-  registerTrustedHandler(ipcMain, LIBRARY_MERGE_BOOKS_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(LIBRARY_MERGE_BOOKS_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.mergeBooks(validateMergeBooks(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_LIST_COLLECTIONS_CHANNEL, () => app.isPackaged, () => {
+  handle(ORGANIZATION_LIST_COLLECTIONS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listCollections();
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_LIST_TAGS_CHANNEL, () => app.isPackaged, () => {
+  handle(ORGANIZATION_LIST_TAGS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listTags();
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_GET_BOOK_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(ORGANIZATION_GET_BOOK_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Book request is invalid");
     return library.getBookOrganization(id as BookId);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_CREATE_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_CREATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createCollection(validateCollection(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_UPDATE_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_UPDATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateCollection(validateCollectionUpdate(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_DELETE_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_DELETE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteCollection(validateOrganizationDelete(input, "collection") as DeleteCollection);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_CREATE_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_CREATE_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createTag(validateTag(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_UPDATE_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_UPDATE_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateTag(validateTagUpdate(input));
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_DELETE_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_DELETE_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteTag(validateOrganizationDelete(input, "tag") as DeleteTag);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_SET_BOOK_COLLECTION_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_SET_BOOK_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookCollectionMembership(validateMembership(input, "collection") as SetBookCollectionMembership);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_SET_BOOK_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_SET_BOOK_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setBookTagMembership(validateMembership(input, "tag") as SetBookTagMembership);
   });
-  registerTrustedHandler(ipcMain, ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setHighlightTagMembership(validateHighlightMembership(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_LIST_CHANNEL, () => app.isPackaged, () => {
+  handle(THREAD_LIST_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listThreads();
   });
-  registerTrustedHandler(ipcMain, THREAD_GET_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(THREAD_GET_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Thread request is invalid");
     return library.getThread(id as ThreadId);
   });
-  registerTrustedHandler(ipcMain, THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     const input = annotationRecord(value);
     return library.getHighlightThreadIds(uuidField(input, "bookId") as BookId, uuidField(input, "highlightId") as HighlightId);
   });
-  registerTrustedHandler(ipcMain, THREAD_CREATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_CREATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createThread(validateThreadCreate(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_UPDATE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_UPDATE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.updateThread(validateThreadUpdate(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_DELETE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_DELETE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.deleteThread(validateThreadDelete(input));
   });
-  registerTrustedHandler(ipcMain, THREAD_SET_HIGHLIGHT_MEMBERSHIP_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(THREAD_SET_HIGHLIGHT_MEMBERSHIP_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.setHighlightThreadMembership(validateThreadMembership(input));
   });
-  registerTrustedHandler(ipcMain, DAILY_GET_CHANNEL, () => app.isPackaged, (timezone: unknown) => {
+  handle(DAILY_GET_CHANNEL, (timezone: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.getDailyHighlight(validateDailyRequest({ timezone }).timezone);
   });
-  registerTrustedHandler(ipcMain, DAILY_ENSURE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(DAILY_ENSURE_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.ensureDailyHighlight(validateDailyRequest(input));
   });
-  registerTrustedHandler(ipcMain, IMPORT_CHOOSE_CHANNEL, () => app.isPackaged, async () => {
+  handle(IMPORT_CHOOSE_CHANNEL, async () => {
     return chooseImportFile();
   });
-  registerTrustedHandler(ipcMain, IMPORT_CHOOSE_FOLDER_CHANNEL, () => app.isPackaged, async () => {
+  handle(IMPORT_CHOOSE_FOLDER_CHANNEL, async () => {
     return chooseImportFolder();
   });
   // Plugged-in Kobo and Kindle readers: only the mount folders are listed,
@@ -841,23 +1062,25 @@ void app.whenReady().then(async () => {
     onChange: (readers) => { mainWindow?.webContents.send(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader)); },
   });
   stopReaderWatch = () => readerWatch.stop();
-  registerTrustedHandler(ipcMain, IMPORT_READERS_LIST_CHANNEL, () => app.isPackaged, () => readerWatch.current().map(publicReader));
-  registerTrustedHandler(ipcMain, IMPORT_READER_CHOOSE_CHANNEL, () => app.isPackaged, async (id: unknown) => {
+  handle(IMPORT_READERS_LIST_CHANNEL, () => readerWatch.current().map(publicReader));
+  handle(IMPORT_READER_CHOOSE_CHANNEL, async (id: unknown) => {
     if (typeof id !== "string" || !/^[0-9a-f]{32}$/u.test(id)) throw new Error("Reader is invalid");
     const reader = readerWatch.current().find((candidate) => candidate.id === id);
     if (!reader) throw new Error("That reader is no longer connected");
     return reader.kind === "koreader" || reader.kind === "boox" ? prepareFolderImport(reader.path) : prepareImport(reader.path);
   });
-  registerTrustedHandler(ipcMain, IMPORT_COMMIT_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(IMPORT_COMMIT_CHANNEL, (value: unknown) => {
     const input = validateCommitImport(value);
     const pending = pendingImports.get(input.token);
     if (!pending || !library) throw new Error("Import review has expired");
     const existingSource = pending.sourceProfiles.find(({ id }) => id === input.sourceId);
     if (!existingSource && input.sourceId !== pending.newSourceId) throw new Error("Import source was not reviewed");
     if (!existingSource && !input.newSourceName) throw new Error("Import source name is required");
+    const document = importedDocument(pending.preview.document, input.includeOptIn ?? false);
+    const included = new Set(document.books.map(({ providerRecordId }) => providerRecordId));
     const selections = new Map(input.bookSelections?.map((selection) => [selection.providerRecordId, selection.bookId]));
     for (const match of pending.bookMatches ?? []) {
-      if (match.links.some((link) => link.sourceId === input.sourceId)) continue;
+      if (!included.has(match.providerRecordId) || match.links.some((link) => link.sourceId === input.sourceId)) continue;
       if (!selections.has(match.providerRecordId)) throw new Error("Review the existing book matches before importing.");
       const selected = selections.get(match.providerRecordId);
       if (selected !== null && !match.candidates.some((candidate) => candidate.bookId === selected)) throw new Error("That book was not part of the import review.");
@@ -867,8 +1090,8 @@ void app.whenReady().then(async () => {
     committingImports.add(input.token);
     try {
       const receipt = library.importDocument({
-        document: pending.preview.document,
-        ...(input.bookSelections ? { bookSelections: input.bookSelections } : {}),
+        document,
+        ...(input.bookSelections ? { bookSelections: input.bookSelections.filter(({ providerRecordId }) => included.has(providerRecordId)) } : {}),
         fileName: pending.fileName,
         provider: pending.provider,
         source: {
@@ -884,49 +1107,44 @@ void app.whenReady().then(async () => {
       committingImports.delete(input.token);
     }
   });
-  registerTrustedHandler(ipcMain, IMPORT_CONFLICTS_LIST_CHANNEL, () => app.isPackaged, () => {
+  handle(IMPORT_CONFLICTS_LIST_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listImportConflicts();
   });
-  registerTrustedHandler(ipcMain, IMPORT_CONFLICT_RESOLVE_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(IMPORT_CONFLICT_RESOLVE_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (!library.resolveImportConflict(validateConflictResolution(value))) {
       throw new Error("Import conflict changed; review the refreshed values");
     }
   });
-  registerTrustedHandler(ipcMain, SYNC_CONFLICTS_LIST_CHANNEL, () => app.isPackaged, () => {
+  handle(SYNC_CONFLICTS_LIST_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listSyncConflicts();
   });
-  registerTrustedHandler(ipcMain, SYNC_CONFLICT_RESOLVE_CHANNEL, () => app.isPackaged, (value: unknown) => {
+  handle(SYNC_CONFLICT_RESOLVE_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (!library.resolveSyncConflict(validateSyncConflictResolution(value))) {
       throw new Error("This item changed; review the refreshed version");
     }
   });
-  registerTrustedHandler(ipcMain, SYNC_RUN_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(SYNC_RUN_CHANNEL, (input: unknown) => {
     if (fileOperationInProgress) throw new Error("Wait for the library file operation to finish before synchronizing");
     return syncTracker.run(validateSyncRunOptions(input));
   });
-  registerTrustedHandler(ipcMain, SYNC_STATUS_CHANNEL, () => app.isPackaged, () => syncTracker.current());
-  registerTrustedHandler(ipcMain, BACKUP_CREATE_CHANNEL, () => app.isPackaged, async () => {
+  handle(SYNC_STATUS_CHANNEL, () => syncTracker.current());
+  handle(BACKUP_CREATE_CHANNEL, async () => {
     return runExclusiveFileOperation(createBackup);
   });
-  registerTrustedHandler(ipcMain, BACKUP_RESTORE_CHANNEL, () => app.isPackaged, async () => {
+  handle(BACKUP_RESTORE_CHANNEL, async () => {
     return runExclusiveFileOperation(restoreBackup);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_EXPORT_CHANNEL, () => app.isPackaged, async () => {
+  handle(LIBRARY_EXPORT_CHANNEL, async () => {
     return runExclusiveFileOperation(exportLibrary);
   });
-  registerTrustedHandler(ipcMain, LIBRARY_STATISTICS_CHANNEL, () => app.isPackaged, () => {
-    if (!library) throw new Error("Local library unavailable");
-    return libraryStatistics(createLibraryExport(library));
-  });
-  registerTrustedHandler(ipcMain, LIBRARY_DUPLICATES_CHANNEL, () => app.isPackaged, () => {
-    if (!library) throw new Error("Local library unavailable");
-    return findLibraryDuplicates(createLibraryExport(library));
-  });
-  registerTrustedHandler(ipcMain, LIBRARY_EXPORT_MARKDOWN_CHANNEL, () => app.isPackaged, async (options: unknown) => {
+  // Statistics count by the calendar, so a new day counts afresh even when nothing changed.
+  handle(LIBRARY_STATISTICS_CHANNEL, () => snapshotView(`statistics:${new Date().toDateString()}`, (document) => libraryStatistics(document)));
+  handle(LIBRARY_DUPLICATES_CHANNEL, () => snapshotView("duplicates", findLibraryDuplicates));
+  handle(LIBRARY_EXPORT_MARKDOWN_CHANNEL, async (options: unknown) => {
     if (typeof options !== "object" || options === null || Array.isArray(options) ||
         Object.keys(options).join() !== "includeArchived" || typeof (options as { includeArchived: unknown }).includeArchived !== "boolean") {
       throw new Error("Markdown export options are invalid");
@@ -974,91 +1192,116 @@ void app.whenReady().then(async () => {
     check: checkForUpdates,
     onAvailable: (version) => { mainWindow?.webContents.send(UPDATES_AVAILABLE_CHANNEL, version); },
   });
-  registerTrustedHandler(ipcMain, UPDATES_CHECK_CHANNEL, () => app.isPackaged, () => checkForUpdates());
-  registerTrustedHandler(ipcMain, UPDATES_DESCRIBE_CHANNEL, () => app.isPackaged, () => describeUpdates());
-  registerTrustedHandler(ipcMain, UPDATES_SET_AUTOMATIC_CHANNEL, () => app.isPackaged, (enabled: unknown) => {
+  handle(UPDATES_CHECK_CHANNEL, () => checkForUpdates());
+  handle(UPDATES_DESCRIBE_CHANNEL, () => describeUpdates());
+  handle(UPDATES_SET_AUTOMATIC_CHANNEL, (enabled: unknown) => {
     if (typeof enabled !== "boolean") throw new Error("Update preference is invalid");
     writeUpdatePreferences(activeConfigPath(), { automaticCheck: enabled });
     return describeUpdates();
   });
-  registerTrustedHandler(ipcMain, DASHBOARDS_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(DASHBOARDS_DESCRIBE_CHANNEL, () => {
     return loadDashboardLayouts({ defaultConfigPath: remoteConfigPath() });
   });
-  registerTrustedHandler(ipcMain, DASHBOARDS_SAVE_CHANNEL, () => app.isPackaged, (dashboard: unknown, layout: unknown) => {
+  handle(DASHBOARDS_SAVE_CHANNEL, (dashboard: unknown, layout: unknown) => {
     if (dashboard !== "library" && dashboard !== "statistics") throw new Error("Dashboard is unknown");
     return writeDashboardLayout(activeConfigPath(), dashboard, layout);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_SAVE_CHANNEL, () => app.isPackaged, (widget: unknown) => {
+  handle(WIDGETS_SAVE_CHANNEL, (widget: unknown) => {
     return writeCustomWidget(activeConfigPath(), widget);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_DELETE_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(WIDGETS_DELETE_CHANNEL, (id: unknown) => {
     return deleteCustomWidget(activeConfigPath(), id);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_EVALUATE_CHANNEL, () => app.isPackaged, (widgets: unknown) => {
+  handle(WIDGETS_EVALUATE_CHANNEL, (widgets: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     if (!Array.isArray(widgets) || widgets.length === 0 || widgets.length > WIDGET_LIMITS.evaluate) throw new Error("Widgets to count are invalid");
     const recipes = widgets.map((widget: unknown) => parseCustomWidget(widget));
     // One snapshot for the whole batch, counted in this computer's time zone.
-    const dataset = widgetDataset(createLibraryExport(library));
+    const dataset = widgetDataset(librarySnapshot());
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     return recipes.map((recipe) => evaluateWidget(dataset, recipe, { timeZone }));
   });
-  registerTrustedHandler(ipcMain, WIDGETS_EXPORT_CHANNEL, () => app.isPackaged, (id: unknown) => {
+  handle(WIDGETS_EXPORT_CHANNEL, (id: unknown) => {
     return exportWidget(id);
   });
-  registerTrustedHandler(ipcMain, WIDGETS_IMPORT_CHANNEL, () => app.isPackaged, () => {
+  handle(WIDGETS_IMPORT_CHANNEL, () => {
     return importWidgets();
   });
   // Not while a backup, restore, or sync is writing: the update restarts the app.
-  registerTrustedHandler(ipcMain, UPDATES_INSTALL_CHANNEL, () => app.isPackaged, async () => {
+  handle(UPDATES_INSTALL_CHANNEL, async () => {
     return runExclusiveFileOperation(() => updater.install());
   });
-  registerTrustedHandler(ipcMain, REMOTE_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(REMOTE_DESCRIBE_CHANNEL, () => {
     return describeRemote();
   });
-  registerTrustedHandler(ipcMain, REMOTE_SAVE_CHANNEL, () => app.isPackaged, async (input: unknown) => {
+  handle(REMOTE_SAVE_CHANNEL, async (input: unknown) => {
     const summary = await saveRemote(input);
     syncTracker.configurationChanged();
     return summary;
   });
-  registerTrustedHandler(ipcMain, REMOTE_CHECK_CHANNEL, () => app.isPackaged, async () => {
+  handle(REMOTE_CHECK_CHANNEL, async () => {
     return checkRemote();
   });
-  registerTrustedHandler(ipcMain, REMOTE_INITIALIZE_CHANNEL, () => app.isPackaged, async () => {
+  handle(REMOTE_INITIALIZE_CHANNEL, async () => {
     return initializeRemote();
   });
-  registerTrustedHandler(ipcMain, AI_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(AI_DESCRIBE_CHANNEL, () => {
     return describeAi();
   });
-  registerTrustedHandler(ipcMain, AI_SAVE_CHANNEL, () => app.isPackaged, (input: unknown) => {
-    return saveAi(input);
+  handle(AI_SAVE_CHANNEL, (input: unknown) => {
+    return writeAiSettings(activeConfigPath(), validateAiSettings(input));
   });
-  registerTrustedHandler(ipcMain, AI_ACCEPT_TERMS_CHANNEL, () => app.isPackaged, (providerId: unknown) => {
-    return acceptAiProviderTerms(activeConfigPath(), validateProviderId(providerId));
+  handle(AI_SAVE_CONNECTION_CHANNEL, (input: unknown) => {
+    return saveAiConnection(activeConfigPath(), validateAiConnection(input));
   });
-  registerTrustedHandler(ipcMain, AI_DESCRIBE_TASK_CHANNEL, () => app.isPackaged, (bookId: unknown, highlightId: unknown, includeNotes: unknown) => {
-    return describeExplainTask(validateExplainTarget(bookId, highlightId, includeNotes));
+  handle(AI_REMOVE_CONNECTION_CHANNEL, (connectionId: unknown) => {
+    return removeAiConnection(activeConfigPath(), validateAiConnectionId(connectionId));
   });
-  registerTrustedHandler(ipcMain, AI_EXPLAIN_CHANNEL, () => app.isPackaged, async (input: unknown) => {
+  handle(AI_ACCEPT_TERMS_CHANNEL, (connectionId: unknown) => {
+    return acceptAiConnectionTerms(activeConfigPath(), validateAiConnectionId(connectionId));
+  });
+  handle(AI_DESCRIBE_TASK_CHANNEL, (bookId: unknown, highlightId: unknown, includeNotes: unknown, choice: unknown) => {
+    return describeExplainTask(validateExplainTarget(bookId, highlightId, includeNotes), validateAiChoice(choice));
+  });
+  handle(AI_CHAT_CHANNEL, async (input: unknown) => {
+    const request = validateAiChatRequest(input);
+    const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, request.choice);
+    return withAiRequest(request.requestId, async signal => {
+      return answerInScope(provider, signal, {
+        scope: chatScopeRequest(request.question, request.history), outOfScope: CHAT_OUT_OF_SCOPE,
+        answer: chatRequest(request.question, request.history), saveable: false,
+      });
+    });
+  });
+  handle(AI_EXPLAIN_CHANNEL, async (input: unknown) => {
     return explainPassage(validateExplainRequest(input));
   });
-  registerTrustedHandler(ipcMain, AI_CANCEL_CHANNEL, () => app.isPackaged, (requestId: unknown) => {
+  handle(AI_CANCEL_CHANNEL, (requestId: unknown) => {
     if (typeof requestId !== "string" || !isUuid(requestId)) throw new Error("AI request is invalid");
     aiRequests.get(requestId)?.abort();
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_DESCRIBE_CHANNEL, () => app.isPackaged, () => {
+  handle(AI_LOCAL_CLAUDE_CHANNEL, (connectionId: unknown) => {
+    const id = validateAiConnectionId(connectionId);
+    const local = describeAi().connections.find((connection) => connection.id === id && connection.provider === LOCAL_CLAUDE_PROVIDER_ID);
+    if (!local) throw new Error("That AI connection is unavailable");
+    return findLocalClaude({
+      ...(local.claudeCommand ? { command: local.claudeCommand } : {}),
+      ...(local.claudeConfigDirectory ? { configDirectory: local.claudeConfigDirectory } : {}),
+    });
+  });
+  handle(APPEARANCE_DESCRIBE_CHANNEL, () => {
     return describeAppearance();
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_SAVE_CHANNEL, () => app.isPackaged, (input: unknown) => {
+  handle(APPEARANCE_SAVE_CHANNEL, (input: unknown) => {
     return saveAppearance(input);
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_EXPORT_THEME_CHANNEL, () => app.isPackaged, (themeId: unknown) => {
+  handle(APPEARANCE_EXPORT_THEME_CHANNEL, (themeId: unknown) => {
     return exportTheme(themeId);
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_IMPORT_THEME_CHANNEL, () => app.isPackaged, () => {
+  handle(APPEARANCE_IMPORT_THEME_CHANNEL, () => {
     return importTheme();
   });
-  registerTrustedHandler(ipcMain, APPEARANCE_OPEN_THEMES_FOLDER_CHANNEL, () => app.isPackaged, async () => {
+  handle(APPEARANCE_OPEN_THEMES_FOLDER_CHANNEL, async () => {
     // The folder sits beside the protected config, so it inherits that trust
     // root; it is created owner-only, like the config directory.
     const folder = join(dirname(canonicalConfigPath(activeConfigPath())), "themes");
@@ -1154,10 +1397,12 @@ function validateNewHighlight(value: unknown): NewHighlight {
   const input = annotationRecord(value);
   const sourceLocation = optionalTextField(input, "sourceLocation", 2_000);
   const noteMarkdown = optionalNoteField(input, "noteMarkdown");
+  const location = validateQuoteLocationInput(input.location, false);
   return {
     bookId: uuidField(input, "bookId") as BookId,
     text: textField(input, "text", 100_000),
     ...(sourceLocation ? { sourceLocation } : {}),
+    ...(location ? { location } : {}),
     ...(input.colour !== undefined ? { colour: normalizeHighlightColour(input.colour) } : {}),
     ...(noteMarkdown ? { noteMarkdown } : {}),
   };
@@ -1166,11 +1411,13 @@ function validateNewHighlight(value: unknown): NewHighlight {
 function validateUpdateHighlight(value: unknown): UpdateHighlight {
   const input = annotationRecord(value);
   const sourceLocation = optionalTextField(input, "sourceLocation", 2_000);
+  const location = validateQuoteLocationInput(input.location, true);
   return {
     id: uuidField(input, "id") as HighlightId,
     bookId: uuidField(input, "bookId") as BookId,
     text: textField(input, "text", 100_000),
     ...(sourceLocation ? { sourceLocation } : {}),
+    ...(location !== undefined ? { location } : {}),
     ...(input.colour !== undefined ? { colour: normalizeHighlightColour(input.colour) } : {}),
     expectedRevision: revisionField(input),
   };
@@ -1186,7 +1433,6 @@ function validateNewNote(value: unknown): NewNote {
     ...(input.origin === undefined ? {} : { origin: validateNoteOrigin(input.origin) }),
   };
 }
-
 
 function validateUpdateNote(value: unknown): UpdateNote {
   const input = annotationRecord(value);
@@ -1428,10 +1674,6 @@ function revisionField(input: Record<string, unknown>): number {
   return value;
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
 function publicReader({ id, kind, label }: DetectedReader) {
   return { id, kind, label };
 }
@@ -1443,7 +1685,7 @@ async function chooseImportFile(): Promise<PendingImport | undefined> {
     buttonLabel: "Review import",
     properties: Array.of(`open${"File"}`),
     filters: [
-      { name: "Reading annotations", extensions: ["sqlite", "db", "txt", "json", "lua", "csv"] },
+      { name: "Reading annotations", extensions: ["sqlite", "db", "txt", "json", "lua", "csv", "zip"] },
       { name: "All files", extensions: ["*"] },
     ],
   });
@@ -1543,13 +1785,17 @@ function holdImport(provider: ImportProvider, preview: ImportPreview, selectedPa
   };
 }
 
-
 async function inspectImportCopy(path: string, size: number, originalPath: string): Promise<{ provider: ImportProvider; preview: ImportPreview }> {
   const extension = extname(path).toLocaleLowerCase("en");
   if (extension === ".csv") {
-    if (size > 16 * 1024 * 1024) throw new Error("Goodreads CSV exceeds 16 MiB");
-    return { provider: "goodreads", preview: parseGoodreadsCsv(readFileSync(path, "utf8")) };
+    if (size > 16 * 1024 * 1024) throw new Error("CSV exceeds 16 MiB");
+    const source = readFileSync(path, "utf8");
+    if (looksLikeLetterboxdCsv(source)) {
+      return { provider: "letterboxd", preview: parseLetterboxdExport([{ name: letterboxdFileName(basename(originalPath), source), text: source }]) };
+    }
+    return { provider: "goodreads", preview: parseGoodreadsCsv(source) };
   }
+  if (extension === ".zip") return { provider: "letterboxd", preview: await parseLetterboxdArchive(readFileSync(path)) };
   if (extension === ".txt") {
     if (size > 16 * 1024 * 1024) throw new Error("Text file exceeds 16 MiB");
     const source = readFileSync(path, "utf8");
@@ -1560,8 +1806,8 @@ async function inspectImportCopy(path: string, size: number, originalPath: strin
     return { provider: "kindle", preview: await parseKindleClippings(source) };
   }
   if (extension === ".json") {
-    if (size > 16 * 1024 * 1024) throw new Error("Portable file exceeds 16 MiB");
-    return { provider: "portable", preview: parsePortableJson(readFileSync(path, "utf8")) };
+    if (size > MAX_LIBRARY_EXPORT_BYTES) throw new Error("Leaflogue export exceeds 64 MiB");
+    return { provider: "portable", preview: parseLeaflogueJson(readFileSync(path, "utf8")) };
   }
   if (extension === ".lua") {
     if (size > 8 * 1024 * 1024) throw new Error("KOReader sidecar exceeds 8 MiB");
@@ -1659,7 +1905,11 @@ async function exportMarkdown(includeArchived: boolean): Promise<MarkdownExportR
   if (!statSync(parent).isDirectory()) throw new Error("Choose a folder");
   if (normalize(parent) === normalize(dirname(libraryPath))) throw new Error("Choose a folder outside Leaflogue's data folder");
   const document = createLibraryExport(library);
-  return writeMarkdownExport(parent, includeArchived ? document : { ...document, books: document.books.filter(({ book }) => !book.archived) });
+  return writeMarkdownExport(parent, includeArchived ? document : {
+    ...document,
+    books: document.books.filter(({ book }) => !book.archived),
+    works: document.works.filter(({ work }) => !work.archived),
+  });
 }
 
 async function restoreBackup(): Promise<RestoreReceipt | undefined> {
@@ -1711,6 +1961,7 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
     const receipt = {
       fileName: basename(selectedPath),
       booksRestored: library.listBooks({ includeArchived: true }).length,
+      worksRestored: countWorksByMedium(library),
       databaseSchemaVersion: library.schemaVersion,
     } satisfies RestoreReceipt;
     pendingImports.clear();
@@ -1725,6 +1976,13 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
   } finally {
     rmSync(stagedPath, { force: true });
   }
+}
+
+/** Films, shows, episodes, albums, songs and games in a restored library, so the message names every medium it holds. */
+function countWorksByMedium(restored: LocalLibrary): RestoreReceipt["worksRestored"] {
+  const counts: Partial<Record<WorkMedium, number>> = {};
+  for (const { medium } of restored.listAllWorks({ includeArchived: true })) if (medium !== "book") counts[medium] = (counts[medium] ?? 0) + 1;
+  return counts;
 }
 
 function recoverInterruptedRestore(liveLibraryPath: string): void {
@@ -1891,13 +2149,6 @@ function describeAi(): AiConfigurationSummary {
   return summarizeAiConfig({ defaultConfigPath: remoteConfigPath() });
 }
 
-function saveAi(value: unknown): AiConfigurationSummary {
-  const configPath = process.env.LEAFLOGUE_CONFIG_FILE?.trim() || remoteConfigPath();
-  return writeAiConfig(configPath, validateAiSettings(value));
-}
-
-/** Providers whose free tier may use what is sent to improve their products. */
-const AI_FREE_TIER_TRAINING = new Set(["gemini"]);
 const MAX_ACTIVE_AI_REQUESTS = 4;
 const aiRequests = new Map<string, AbortController>();
 const aiDisclosures = new AiDisclosureLedger<ExplainPassageDisclosure>();
@@ -1908,10 +2159,49 @@ interface ExplainTarget {
   readonly includeNotes: boolean;
 }
 
-function validateProviderId(value: unknown): string {
-  if (!isAiProviderId(value)) throw new Error("AI provider is invalid");
-  return value;
+/**
+ * One way to ask for text whichever provider the reader chose: an API
+ * provider over HTTPS, or a signed-in Claude Code or Codex subscription CLI.
+ */
+/**
+ * One policy for every AI conversation: when a request may stray, a short
+ * classifier answers first, and an out-of-scope request gets a fixed reply
+ * instead of an answer on the reader's account.
+ */
+async function answerInScope(provider: AiRuntime, signal: AbortSignal, task: {
+  readonly scope?: AiTextRequest; readonly outOfScope: string; readonly answer: AiTextRequest; readonly saveable: boolean;
+}): Promise<PassageExplanation> {
+  if (task.scope) {
+    const verdict = await generateText(provider, { ...task.scope, signal });
+    if (!companionInScope(verdict.text)) return { providerId: verdict.provider, model: verdict.model, explanation: task.outOfScope, saveable: false };
+  }
+  const response = await generateText(provider, { ...task.answer, signal });
+  return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: task.saveable };
 }
+
+type LocalRuntime = Exclude<AiRuntime, AiRuntimeProvider>;
+type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal };
+/** The program that answers for each provider that runs on this computer. */
+const LOCAL_RUNNERS: { readonly [R in LocalRuntime as R["id"]]: (runtime: R, request: LocalRequest) => Promise<string> } = {
+  [CUSTOM_AGENT_PROVIDER_ID]: runCustomAgent,
+  [LOCAL_CODEX_PROVIDER_ID]: runLocalCodex,
+  [LOCAL_CLAUDE_PROVIDER_ID]: (runtime, request) => {
+    const command = locateLocalClaude(runtime.command);
+    if (!command) throw new AiFailure("not-found", "Claude Code was not found on this computer. Install it or choose where it is in Settings.");
+    return runLocalClaude({ command, model: runtime.model, ...(runtime.configDirectory ? { configDirectory: runtime.configDirectory } : {}) }, request);
+  },
+};
+
+async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
+  if (!isLocalRuntime(provider)) return generateAiText(provider, request);
+  // Every program on this computer gets the same request: instructions, prompt, and a way to stop.
+  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) };
+  const run = LOCAL_RUNNERS[provider.id] as (runtime: LocalRuntime, request: LocalRequest) => Promise<string>;
+  return { provider: provider.id, model: provider.model, text: await run(provider, local) };
+}
+
+/** One rule for what runs on this computer: the provider table's. */
+function isLocalRuntime(runtime: AiRuntime): runtime is LocalRuntime { return isLocalAiProvider(runtime.id); }
 
 function validateExplainTarget(bookId: unknown, highlightId: unknown, includeNotes: unknown): ExplainTarget {
   if (typeof bookId !== "string" || !isUuid(bookId) || typeof highlightId !== "string" || !isUuid(highlightId) ||
@@ -1934,14 +2224,7 @@ function validateExplainRequest(value: unknown): ExplainPassageRequest {
       typeof followUp.question !== "string" || !Array.isArray(followUp.history)) {
     throw new Error("AI request is invalid");
   }
-  const history = followUp.history.map((entry: unknown) => {
-    const message = annotationRecord(entry);
-    if (Object.keys(message).some((key) => !["role", "text"].includes(key)) ||
-        (message.role !== "reader" && message.role !== "companion") || typeof message.text !== "string") {
-      throw new Error("AI request is invalid");
-    }
-    return { role: message.role, text: message.text } as const;
-  });
+  const history = validateChatHistory(followUp.history);
   validateCompanionInput({ prompt: followUp.question, history });
   return { requestId: input.requestId, disclosureId: input.disclosureId, followUp: { question: followUp.question, history } };
 }
@@ -1954,8 +2237,22 @@ function validateExplainRequest(value: unknown): ExplainPassageRequest {
 function explainMaterial(request: ExplainTarget): ExplainPassageDisclosure {
   if (!library) throw new Error("Local library unavailable");
   const contents = library.getBookContents(request.bookId);
-  const highlight = contents?.highlights.find(({ id }) => id === request.highlightId);
-  if (!contents || !highlight) throw new Error("That passage is no longer in your library");
+  if (!contents) {
+    // A quote from a film, show, song or game: its work names the medium and who made it.
+    const work = library.getWorkContents(request.bookId as WorkId);
+    const quote = work?.highlights.find(({ id }) => id === request.highlightId);
+    if (!work || !quote) throw new Error("That passage is no longer in your library");
+    return explainPassageDisclosure({
+      kind: workLabel(work.work).toLocaleLowerCase(),
+      passage: quote.text,
+      bookTitle: work.work.title,
+      authors: work.work.authors,
+      ...(work.work.description ? { description: work.work.description } : {}),
+      ...(request.includeNotes ? { notes: quote.notes.map(({ markdown }) => markdown) } : {}),
+    });
+  }
+  const highlight = contents.highlights.find(({ id }) => id === request.highlightId);
+  if (!highlight) throw new Error("That passage is no longer in your library");
   return explainPassageDisclosure({
     passage: highlight.text,
     bookTitle: contents.book.title,
@@ -1968,26 +2265,25 @@ function explainMaterial(request: ExplainTarget): ExplainPassageDisclosure {
   });
 }
 
-function describeExplainTask(request: ExplainTarget): AiTaskDisclosure {
+function describeExplainTask(request: ExplainTarget, choice?: AiChoice): AiTaskDisclosure {
   const summary = describeAi();
   if (!summary.enabled) throw new Error("AI features are disabled");
-  const providerId = summary.selectedProvider ?? summary.providers[0]?.id;
-  const provider = summary.providers.find(({ id }) => id === providerId);
-  if (!provider) throw new Error("An AI provider has not been configured");
-  if (provider.credential === "missing") throw new Error("The selected AI provider has no key yet");
+  const connection = chosenAiConnection(summary, choice?.connectionId);
+  if (!connection) throw new Error("An AI connection has not been set up");
+  const model = choice?.model ?? connection.selectedModel;
+  if (!connection.models.includes(model)) throw new Error("Selected AI model is unavailable");
+  if (connection.credential === "missing") throw new Error("That AI connection has no key yet");
   const disclosure = explainMaterial(request);
-  const disclosureId = aiDisclosures.issue({
-    providerId: provider.id,
-    model: provider.selectedModel,
-    material: disclosure,
-  });
+  const disclosureId = aiDisclosures.issue({ connectionId: connection.id, model, material: disclosure });
   return {
     disclosureId,
-    providerId: provider.id,
-    providerName: aiProviderName(provider.id),
-    model: provider.selectedModel,
-    trainsOnFreeTier: AI_FREE_TIER_TRAINING.has(provider.id),
-    consented: provider.consented,
+    connectionId: connection.id,
+    connectionLabel: connection.label,
+    providerId: connection.provider,
+    providerName: aiProviderName(connection.provider),
+    model,
+    trainsOnFreeTier: aiTrainsOnFreeTier(connection.provider),
+    consented: connection.consented,
     bookTitle: disclosure.bookTitle,
     authors: disclosure.authors,
     ...(disclosure.series ? { series: disclosure.series } : {}),
@@ -1999,37 +2295,36 @@ function describeExplainTask(request: ExplainTarget): AiTaskDisclosure {
   };
 }
 
-async function explainPassage(request: ExplainPassageRequest): Promise<PassageExplanation> {
-  if (aiRequests.has(request.requestId)) throw new Error("That AI request is already running");
+async function withAiRequest<T>(requestId: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (aiRequests.has(requestId)) throw new Error("That AI request is already running");
   if (aiRequests.size >= MAX_ACTIVE_AI_REQUESTS) throw new Error("Too many AI requests are already running");
-  // Resolving the provider enforces enabled, credential, and accepted terms
-  // before any material is prepared.
-  const provider = loadAiRuntimeProvider({ defaultConfigPath: remoteConfigPath() });
-  const bound = aiDisclosures.resolveFor(request.disclosureId, provider.id, provider.model);
   const controller = new AbortController();
-  aiRequests.set(request.requestId, controller);
-  try {
+  aiRequests.set(requestId, controller);
+  // Every failure leaves with its code, so the renderer never guesses from the wording.
+  try { return await run(controller.signal); } catch (error) { throw markAiFailure(error); } finally { aiRequests.delete(requestId); }
+}
+
+async function explainPassage(request: ExplainPassageRequest): Promise<PassageExplanation> {
+  const bound = aiDisclosures.resolve(request.disclosureId);
+  const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, { connectionId: bound.connectionId, model: bound.model });
+  return withAiRequest(request.requestId, async signal => {
     if (!request.followUp) {
-      const response = await generateAiText(provider, { ...explainPassageRequest(bound.material), signal: controller.signal });
+      const response = await generateText(provider, { ...explainPassageRequest(bound.material), signal });
       return { providerId: response.provider, model: response.model, explanation: parseExplanation(response.text), saveable: true };
     }
     // Follow-ups reuse the web companion's bounded prompts, so both apps hold
     // the same conversation. Only the disclosed passage and book details go out.
-    const { passage, bookTitle, authors, series, seriesNumber, publisher, description } = bound.material;
+    const { kind, passage, bookTitle, authors, series, seriesNumber, publisher, description } = bound.material;
     const input: CompanionInput = {
-      primary: { passage, bookTitle, authors, ...(series ? { series } : {}), ...(seriesNumber ? { seriesNumber } : {}), ...(publisher ? { publisher } : {}), ...(description ? { description } : {}) },
+      primary: { ...(kind ? { kind } : {}), passage, bookTitle, authors, ...(series ? { series } : {}), ...(seriesNumber ? { seriesNumber } : {}), ...(publisher ? { publisher } : {}), ...(description ? { description } : {}) },
       prompt: request.followUp.question,
       history: request.followUp.history,
     };
-    if (companionNeedsScopeCheck(input)) {
-      const verdict = await generateAiText(provider, { ...companionScopeRequest(input), signal: controller.signal });
-      if (!companionInScope(verdict.text)) return { providerId: verdict.provider, model: verdict.model, explanation: companionOutOfScope(input), saveable: false };
-    }
-    const response = await generateAiText(provider, { ...companionRequest(input), signal: controller.signal });
-    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: true };
-  } finally {
-    aiRequests.delete(request.requestId);
-  }
+    return answerInScope(provider, signal, {
+      ...(companionNeedsScopeCheck(input) ? { scope: companionScopeRequest(input) } : {}),
+      outOfScope: companionOutOfScope(input), answer: companionRequest(input), saveable: true,
+    });
+  });
 }
 
 function activeConfigPath(): string {
