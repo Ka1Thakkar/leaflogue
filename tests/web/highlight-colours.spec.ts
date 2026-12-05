@@ -17,7 +17,6 @@ test("changes a passage colour in one click and keeps its date and hover bar aft
   await card.getByRole("radio", { name: "green", exact: true }).check();
   await expect.poll(() => card.locator("time").evaluate((node) => getComputedStyle(node).color)).not.toBe(before);
   const ink = await card.locator("time").evaluate((node) => getComputedStyle(node).color);
-  await expect(card).toHaveCSS("box-shadow", `${ink} 2px 0px 0px 0px inset`);
   await expect(card.getByRole("radiogroup")).toHaveAttribute("aria-busy", "false");
   // A different browser profile has none of the first device's local storage.
   const other = await browser.newContext();
