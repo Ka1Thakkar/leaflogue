@@ -703,6 +703,29 @@ it("changes medium only after reviewing the current field and location removals"
   expect(contents.standaloneNotes[0]!).toEqual(note);
 });
 
+it("clears a deleted quote's location on a medium change too, so it never holds one the new medium rejects", () => {
+  const directory = mkdtempSync(join(tmpdir(), "leaflogue-medium-change-"));
+  const path = join(directory, "library.sqlite");
+  try {
+    const work = (() => {
+      using library = new LocalLibrary(path);
+      const book = library.createWork({ medium: "book", title: "Book" });
+      const gone = library.createHighlight({ bookId: book.id, text: "Deleted", location: { version: 1, kind: "page", page: 4 } });
+      library.deleteHighlight({ id: gone.id, bookId: book.id, expectedRevision: gone.revision });
+      const current = library.getWork(book.id)!;
+      const preview = library.previewWorkMediumChange(book.id, "film");
+      // Only quotes the reader can see are offered for review.
+      expect(preview.clearedQuoteLocations).toEqual([]);
+      library.changeWorkMedium({ id: book.id, medium: "film", expectedRevision: current.revision, confirmationToken: preview.confirmationToken });
+      return { id: book.id, quote: gone.id };
+    })();
+    const database = new DatabaseSync(path, { readOnly: true });
+    try {
+      expect(database.prepare("SELECT location_json FROM highlights WHERE id = ?").get(work.quote)).toEqual({ location_json: null });
+    } finally { database.close(); }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 it("rejects a stale medium-change review when another containment link was added", () => {
   using library = new LocalLibrary(":memory:");
   const show = library.createWork({ medium: "show", title: "Show" });

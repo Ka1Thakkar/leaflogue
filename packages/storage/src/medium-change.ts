@@ -14,14 +14,11 @@ import { requireStatusHistoryCapacity } from "./status-history";
 type LocationRemoval = { id: HighlightId; revision: number; clearTyped: boolean; clearLegacy: boolean };
 
 /**
- * Within an incoming-change transaction (outbox suppressed): make a work's
- * quotes, links and import provenance fit the medium another device chose.
- * Rows change in place without a revision bump, so a pending local edit keeps
- * its claim and still goes out; the sender's own quote and link updates
- * arrive afterwards and win as usual. Until then nothing here holds a
- * location or containment its work's medium does not allow.
+ * Clear, in place and without a revision bump, every quote location of a work
+ * that its new medium does not allow, archived and deleted quotes included,
+ * so restoring one never meets a location its medium rejects.
  */
-export function conformWorkToMedium(database: DatabaseSync, workId: WorkId, from: WorkMedium, to: WorkMedium, now: number): void {
+function conformQuoteLocations(database: DatabaseSync, workId: WorkId, from: WorkMedium, to: WorkMedium): void {
   const quotes = database.prepare(`SELECT id, location_json, source_location FROM highlights
     WHERE book_id = ? AND (location_json IS NOT NULL OR source_location IS NOT NULL)`)
     .all(workId) as unknown as { id: string; location_json: string | null; source_location: string | null }[];
@@ -33,6 +30,18 @@ export function conformWorkToMedium(database: DatabaseSync, workId: WorkId, from
       source_location = CASE WHEN ? THEN NULL ELSE source_location END WHERE id = ?`).run(clearTyped ? 1 : 0, clearLegacy ? 1 : 0, quote.id);
     database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(quote.id);
   }
+}
+
+/**
+ * Within an incoming-change transaction (outbox suppressed): make a work's
+ * quotes, links and import provenance fit the medium another device chose.
+ * Rows change in place without a revision bump, so a pending local edit keeps
+ * its claim and still goes out; the sender's own quote and link updates
+ * arrive afterwards and win as usual. Until then nothing here holds a
+ * location or containment its work's medium does not allow.
+ */
+export function conformWorkToMedium(database: DatabaseSync, workId: WorkId, from: WorkMedium, to: WorkMedium, now: number): void {
+  conformQuoteLocations(database, workId, from, to);
   const links = database.prepare(`SELECT links.id, links.from_work_id, source.medium AS from_medium, target.medium AS to_medium
     FROM work_links AS links JOIN books AS source ON source.id = links.from_work_id JOIN books AS target ON target.id = links.to_work_id
     WHERE links.kind = 'contains' AND links.deleted_at IS NULL AND (links.from_work_id = ? OR links.to_work_id = ?)`)
@@ -74,6 +83,8 @@ export class LocalMediumChanges {
           .run(location.clearTyped ? 1 : 0, location.clearLegacy ? 1 : 0, now, location.id);
         this.database.prepare("UPDATE source_annotations SET detached = 1 WHERE highlight_id = ?").run(location.id);
       }
+      // Archived and deleted quotes are not offered for review, but they too must fit the new medium.
+      conformQuoteLocations(this.database, input.id, preview.work.medium, input.medium);
       for (const id of preview.removedLinkIds) this.database.prepare(
         "UPDATE work_links SET deleted_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?",
       ).run(now, now, id);

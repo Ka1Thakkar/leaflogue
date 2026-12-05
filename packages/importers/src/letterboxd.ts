@@ -77,6 +77,7 @@ export function parseLetterboxdExport(files: readonly LetterboxdFile[], otherNam
   const budget = new ExtractionBudget("Letterboxd");
   const books: ImportBook[] = [];
   const annotations: ImportAnnotation[] = [];
+  const tooLong: ImportWarning[] = [];
   for (const film of films.values()) {
     const reviewed = film.reviews.length > 0;
     const book: ImportBook = {
@@ -93,7 +94,11 @@ export function parseLetterboxdExport(files: readonly LetterboxdFile[], otherNam
       // A rating alone is still the reader's verdict; it arrives with the opted-in film.
       : film.rating !== undefined ? new Map([[`letterboxd:rating:${film.providerRecordId}`, stars(film.rating)]]) : new Map<string, string>();
     for (const [providerRecordId, note] of reflections) {
-      if (new TextEncoder().encode(note).byteLength > MAX_NOTE_BYTES) throw new Error(`The review of ${film.title} exceeds the 24 KiB reflection limit`);
+      // One review too long to keep leaves only itself behind, named, not the whole export.
+      if (new TextEncoder().encode(note).byteLength > MAX_NOTE_BYTES) {
+        tooLong.push({ code: "skipped-records", providerRecordId, message: `Not imported: the review of ${film.title}, which is longer than a reflection can be (24 KiB).` });
+        continue;
+      }
       const annotation: ImportAnnotation = { providerRecordId, bookProviderRecordId: film.providerRecordId, note };
       budget.add(annotation);
       annotations.push(annotation);
@@ -101,7 +106,7 @@ export function parseLetterboxdExport(files: readonly LetterboxdFile[], otherNam
   }
   const document = { formatVersion: 1 as const, books, annotations };
   assertUniqueImportIds(document);
-  return { document, warnings: notImported(otherNames, likes, tagged.count) };
+  return { document, warnings: [...tooLong, ...notImported(otherNames, likes, tagged.count)] };
 }
 
 /**

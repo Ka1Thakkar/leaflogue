@@ -920,7 +920,8 @@ export const createHighlight = internalMutation({
       archived: false, revision: 1, createdAt: now, updatedAt: now,
     });
     await ctx.db.insert("dailyCandidates", {
-      libraryId: args.libraryId, highlightId: id, bookId: args.bookId, bookActive: isBookMedium(book.medium),
+      libraryId: args.libraryId, highlightId: id, bookId: args.bookId,
+      ...definedFields({ bookActive: true, medium: candidateMedium(mediumOf(book)) }),
     });
     if (noteMarkdown && noteId) {
       await requireUnusedNoteId(ctx, args.libraryId, noteId);

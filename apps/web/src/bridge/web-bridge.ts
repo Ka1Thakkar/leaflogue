@@ -180,7 +180,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       initialize: () => desktopOnly("Connecting a sync database"),
     },
     works: createWorks(everyMedium ? everyMediumReads(client, shelf) : booksAsWorks(library)),
-    ai: createAi(client),
+    ai: createAi(client, everyMedium),
     appearance: createAppearance(),
   };
 }

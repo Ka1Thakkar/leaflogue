@@ -57,7 +57,8 @@ const gone = () => new BackendError("That passage is no longer in your library."
 
 export function createLibrary(client: LibraryClient, everyMedium = false): { readonly library: Library; readonly statistics: LeaflogueBridge["statistics"] } {
   const highlightPages = new HighlightPages(client, everyMedium);
-  const passage = (highlightId: HighlightId) => client.query<WirePassage | null>("browse:highlight", { highlightId });
+  // `browse:highlight` reads only books unless asked for every medium.
+  const passage = (highlightId: HighlightId) => client.query<WirePassage | null>("browse:highlight", { highlightId, ...(everyMedium ? { medium: "any" } : {}) });
   const readingPages = <Row>(name: string, args: Record<string, unknown>) =>
     allPages((cursor) => client.query<Page<Row>>(name, { ...args, paginationOpts: { numItems: READING_PAGE, cursor } }));
 

@@ -43,6 +43,13 @@ describe("Letterboxd export", () => {
     expect(preview.document.books.some((book) => book.title === "A Deleted Film")).toBe(false);
   });
 
+  it("leaves out only a review too long to keep, and says so, instead of failing the whole export", () => {
+    const long = fixture(...EXPORT).map((file) => file.name === "reviews.csv" ? { ...file, text: file.text.replace("warmer", "warmer ".repeat(4000)) } : file);
+    const result = parseLetterboxdExport(long);
+    expect(result.document.annotations.length).toBe(preview.document.annotations.length - 1);
+    expect(result.warnings.some(({ message }) => message.includes("longer than a reflection can be"))).toBe(true);
+  });
+
   it("gives an edited review the same identity, so importing again updates instead of duplicating", () => {
     const edited = fixture(...EXPORT).map((file) => file.name === "reviews.csv" ? { ...file, text: file.text.replace("warmer", "kinder") } : file);
     const again = parseLetterboxdExport(edited);

@@ -3,6 +3,9 @@ import type { SourceCue } from "@leaflogue/contracts";
 import { detectSourceFormat, findSourceCue, getWorkAdapter, isTimedSource, normalizeSourceCues, normalizeWorkReference, parseLrc, parsePlainText, parseSource, parseSrt, parseVtt, quoteFromCues } from "./index";
 
 describe("LRC lyrics", () => {
+  it("reads a colon before the hundredths as the fraction, since LRC has no hours", () => {
+    expect(parseLrc("[00:12:34]Hello").map((cue) => cue.start)).toEqual([12.34]);
+  });
   it("keeps each stamped line with its time, sorted, ending where the next begins", () => {
     const cues = parseLrc([
       "\uFEFF[ti:Pink + White]",
@@ -110,6 +113,10 @@ describe("stored cues", () => {
 });
 
 describe("finding a quote's cue", () => {
+  it("matches whole words, so a short cue never matches inside a longer word", () => {
+    const cues: SourceCue[] = [{ text: "No." }, { text: "I know you were there" }];
+    expect(findSourceCue(cues, { text: "I know you were there" })).toBe(1);
+  });
   const timed: SourceCue[] = [{ start: 1, text: "Next time is next time." }, { start: 6432.5, text: "Now is now." }, { start: 6500, text: "Later." }];
 
   it("finds the line playing at a timestamp, to the whole second", () => {

@@ -66,7 +66,7 @@ function explainPrompt(notes: readonly string[]): string {
   return notes.length ? `${COMPANION_PROMPTS.explain}${NOTES_HEADING}${notes.map((note) => `\n- ${note}`).join("")}` : COMPANION_PROMPTS.explain;
 }
 
-export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
+export function createAi(client: LibraryClient, everyMedium = false): LeaflogueBridge["ai"] {
   const disclosures = new Map<string, Disclosed>();
   const cancelled = new Set<string>();
 
@@ -147,7 +147,7 @@ export function createAi(client: LibraryClient): LeaflogueBridge["ai"] {
     async describeExplainTask(bookId, highlightId, includeNotes, choice): Promise<AiTaskDisclosure> {
       const [summary, passage, book] = await Promise.all([
         describe(),
-        client.query<WirePassage | null>("browse:highlight", { highlightId }),
+        client.query<WirePassage | null>("browse:highlight", { highlightId, ...(everyMedium ? { medium: "any" } : {}) }),
         client.query<WireShelfBook | null>("browse:book", { bookId }),
       ]);
       if (!summary.enabled) throw new BackendError("AI features are turned off. Turn them on in Settings.", "LEAFLOGUE_AI_UNCONFIGURED");

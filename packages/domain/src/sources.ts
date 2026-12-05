@@ -24,6 +24,18 @@ function clockSeconds(value: string): number | undefined {
   return Number.isFinite(total) ? roundMillis(total) : undefined;
 }
 
+/**
+ * An LRC stamp, `mm:ss.xx` or `mm:ss:xx`: LRC has no hours, so a second colon
+ * starts the fraction, which `clockSeconds` would read as hours instead.
+ */
+function lrcSeconds(value: string): number | undefined {
+  const match = /^(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?$/u.exec(value.trim());
+  if (!match) return undefined;
+  const [, minutes = "0", seconds = "0", fraction = ""] = match;
+  if (Number(seconds) >= 60) return undefined;
+  return roundMillis(Number(minutes) * 60 + Number(seconds) + (fraction ? Number(fraction.padEnd(3, "0")) / 1000 : 0));
+}
+
 /** Times are kept to the millisecond, which every format here can express exactly. */
 const roundMillis = (seconds: number) => Math.round(seconds * 1000) / 1000;
 
@@ -55,7 +67,7 @@ export function parseLrc(text: string): SourceCue[] {
     const stamps: number[] = [];
     let rest = line.trim();
     for (let stamp = /^\[([^\]]+)\]/u.exec(rest); stamp; stamp = /^\[([^\]]+)\]/u.exec(rest)) {
-      const at = clockSeconds(stamp[1]!);
+      const at = lrcSeconds(stamp[1]!);
       if (at === undefined) break;
       stamps.push(at);
       rest = rest.slice(stamp[0].length);
@@ -195,9 +207,13 @@ export function findSourceCue(cues: readonly SourceCue[], quote: { readonly loca
   }
   const first = comparable(quote.text?.split("\n").find((line) => line.trim()) ?? "");
   if (!first) return undefined;
+  // Whole words only, so a short cue such as "No." never matches inside "know";
+  // a quote may hold a whole cue only when that cue is more than a word or two.
+  const padded = ` ${first} `;
   const index = cues.findIndex((cue) => {
     const words = comparable(cue.text);
-    return Boolean(words) && (words.includes(first) || first.includes(words));
+    if (!words) return false;
+    return ` ${words} `.includes(padded) || (words.split(" ").length >= 3 && padded.includes(` ${words} `));
   });
   return index >= 0 ? index : undefined;
 }
