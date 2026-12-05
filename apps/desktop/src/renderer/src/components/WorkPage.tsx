@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
+import { WORK_MEDIA } from "@leaflogue/contracts";
 import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
@@ -51,7 +52,8 @@ export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
     return () => { active = false; window.removeEventListener("leaflogue:annotations-changed", changed); };
   }, [workId]);
   const work = contents?.work;
-  useCrumb(work?.title);
+  const holder = useHolder(work);
+  useCrumb(work?.title, holder ? { label: holder.title, href: href.page(holder) } : undefined);
 
   if (contents === undefined) {
     if (!loadFailed) return <Loading>Opening…</Loading>;
@@ -77,6 +79,26 @@ export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
   }
   const replaceWork = (next: Work) => setContents((current) => current ? { ...current, work: next } : current);
   return <LoadedWork work={work} highlights={contents.highlights} standaloneNotes={contents.standaloneNotes} onWorkChanged={replaceWork} {...(focusHighlightId ? { focusHighlightId } : {})} {...(focusNoteId ? { focusNoteId } : {})} />;
+}
+
+/** The show or album an episode or song is in, read once its page opens; undefined for anything else. */
+function useHolder(work: Work | undefined): Work | undefined {
+  const [holder, setHolder] = useState<Work>();
+  const id = work?.id;
+  const contained = work !== undefined && WORK_MEDIA.some((medium) => getWorkAdapter(medium).childMedium === work.medium);
+  useEffect(() => {
+    setHolder(undefined);
+    if (!id || !contained) return;
+    let active = true;
+    void window.leaflogue.works.listLinks(id, { limit: 200 })
+      .then(({ items }) => {
+        const link = items.find((item) => item.kind === "contains" && item.toWorkId === id);
+        return link ? window.leaflogue.works.get(link.fromWorkId) : undefined;
+      })
+      .then((parent) => { if (active) setHolder(parent ?? undefined); }, () => undefined);
+    return () => { active = false; };
+  }, [id, contained]);
+  return holder;
 }
 
 function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHighlightId, focusNoteId }: {

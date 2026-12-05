@@ -5,6 +5,7 @@ import { ipcErrorMessage } from "../ipc-error";
 import { useConfirm } from "./Confirm";
 import { TrackList, useAlbumTracks } from "./AlbumTracks";
 import { EpisodeList, useEpisodes } from "./Episodes";
+import { useContainedSearch } from "./contained-search";
 import { Download, Plus, Trash2, Upload, X } from "./icons";
 import { keepOnlineSources } from "./online-sources";
 import { HighlightForm } from "./PassageForms";
@@ -306,10 +307,11 @@ function TracksView({ work, active }: ViewProps) {
 
 function Tracks({ album }: { readonly album: Work }) {
   const { tracks, error } = useAlbumTracks(album);
+  const search = useContainedSearch(tracks, "songs");
   if (error) return <InlineError>{error}</InlineError>;
   if (!tracks) return <Loading>Reading the tracklist…</Loading>;
   if (tracks.length === 0) return <Empty title="No songs yet"><p className="ll-muted">Add songs with Add song on this album&apos;s page. Each song keeps its own lyrics and quotes.</p></Empty>;
-  return <TrackList tracks={tracks} />;
+  return <div className={styles.list}>{search.field}{search.empty}<TrackList tracks={search.matching ?? []} /></div>;
 }
 
 /** A show's episodes, read fresh each time the tab opens. Adding them stays on the show's page. */
@@ -319,10 +321,11 @@ function EpisodesView({ work, active }: ViewProps) {
 
 function ShowEpisodes({ show }: { readonly show: Work }) {
   const { episodes, failed } = useEpisodes(show);
+  const search = useContainedSearch(episodes, "episodes");
   if (failed) return <InlineError>Leaflogue couldn&apos;t read this show&apos;s episodes just now.</InlineError>;
   if (!episodes) return <Loading>Reading the episodes…</Loading>;
   if (episodes.length === 0) return <Empty title="No episodes yet"><p className="ll-muted">Add episodes on this show&apos;s page, one at a time or all at once from TVmaze. Each episode keeps its own transcript and quotes.</p></Empty>;
-  return <EpisodeList episodes={episodes} />;
+  return <div className={styles.list}>{search.field}{search.empty}<EpisodeList episodes={search.matching ?? []} /></div>;
 }
 
 /** A game's reference links: pages kept beside it, opened in the browser after asking. */

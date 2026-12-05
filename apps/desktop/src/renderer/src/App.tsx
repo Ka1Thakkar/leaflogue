@@ -124,7 +124,7 @@ function Application() {
   const route = parseRoute(pageHash);
   const [capabilities, setCapabilities] = useState<SystemCapabilities>();
   const [failed, setFailed] = useState(false);
-  const [crumb, setCrumb] = useState<string>();
+  const [crumb, setCrumb] = useState<readonly Crumb[]>();
   const [importHistory, setImportHistory] = useState<readonly ImportRecord[]>([]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [libraryVersion, setLibraryVersion] = useState(0);
@@ -210,7 +210,7 @@ function Application() {
     ? `library:${route.collectionId ?? ""}:${route.tagId ?? ""}:${libraryVersion}`
     : `${route.name}:${"bookId" in route ? route.bookId : "workId" in route ? route.workId : ""}:${libraryVersion}`;
 
-  const crumbs = [...baseCrumbs(route), ...(crumb ? [{ label: crumb }] : [])];
+  const crumbs = [...baseCrumbs(route), ...(crumb ?? [])];
   const { expanded: sidebarExpanded, toggle: toggleSidebar } = sidebar;
   const syncOn = sync !== undefined && sync.state !== "off";
 

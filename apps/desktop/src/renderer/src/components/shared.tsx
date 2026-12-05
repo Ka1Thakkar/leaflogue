@@ -1,5 +1,5 @@
 import { useWorkspaceArtwork } from "./ArtworkWorkspace";
-import { KeyHint, MultiSelect, type MultiSelectProps } from "@leaflogue/ui";
+import { KeyHint, MultiSelect, type Crumb, type MultiSelectProps } from "@leaflogue/ui";
 import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage, WorkMedium } from "@leaflogue/contracts";
@@ -40,17 +40,22 @@ export function ImportTrigger({ children = "Import", className }: { readonly chi
   return <button type="button" className={className} onClick={open}>{children}</button>;
 }
 
-/** Lets a page name itself as the last step of the header's breadcrumb, such as a book's title. */
-const CrumbContext = createContext<((label: string | undefined) => void) | null>(null);
+/**
+ * Lets a page name itself as the last steps of the header's breadcrumb, such
+ * as a book's title, or a song's album and then the song.
+ */
+const CrumbContext = createContext<((crumbs: readonly Crumb[] | undefined) => void) | null>(null);
 export const CrumbProvider = CrumbContext.Provider;
 
-export function useCrumb(label: string | undefined): void {
+export function useCrumb(label: string | undefined, parent?: { readonly label: string; readonly href: string }): void {
   const set = useContext(CrumbContext);
+  const parentLabel = parent?.label;
+  const parentHref = parent?.href;
   useEffect(() => {
     if (!set) return;
-    set(label);
+    set(label === undefined ? undefined : [...(parentLabel && parentHref ? [{ label: parentLabel, href: parentHref }] : []), { label }]);
     return () => set(undefined);
-  }, [set, label]);
+  }, [set, label, parentLabel, parentHref]);
 }
 
 /** The one loading line: announced politely, muted, always an ellipsis. */

@@ -5,6 +5,7 @@ import { href } from "../router";
 import { Download, Plus } from "./icons";
 import { Dialog, InlineError } from "./shared";
 import { useContainedWorks, type ContainedEntry } from "./contained-works";
+import { useContainedSearch } from "./contained-search";
 import { parseDuration } from "./WorkForm";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
@@ -145,6 +146,7 @@ export function Episodes({ show, onShowChanged, readOnly = false }: { readonly s
       setPending(undefined);
     }
   }
+  const search = useContainedSearch(shown, "episodes");
   const allWatched = Boolean(shown?.length) && shown!.every(({ work }) => watched(work));
   const someWatched = !allWatched && Boolean(shown?.some(({ work }) => watched(work)));
 
@@ -177,7 +179,9 @@ export function Episodes({ show, onShowChanged, readOnly = false }: { readonly s
       {failed && <InlineError>Leaflogue couldn&apos;t read this show&apos;s episodes just now.</InlineError>}
       <InlineError>{error}</InlineError>
       {!readOnly && shown?.length === 0 && <p className="ll-muted">Add the episodes you watch to keep quotes and reflections on each one, and tick them off as you go.</p>}
-      <EpisodeList episodes={shown ?? []} {...(readOnly ? {} : { onWatch: (episode: Work, seen: boolean) => void watch(episode, seen) })} {...(pending ? { pending } : {})} />
+      {search.field}
+      {search.empty}
+      <EpisodeList episodes={search.matching ?? []} {...(readOnly ? {} : { onWatch: (episode: Work, seen: boolean) => void watch(episode, seen) })} {...(pending ? { pending } : {})} />
     </section>
   );
 }

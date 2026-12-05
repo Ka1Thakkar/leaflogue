@@ -149,3 +149,4 @@
 .containedPlace:hover, .containedPlace:focus-visible { color: var(--ui-text); text-decoration: underline; }
 .watchAll { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-dim); font-size: var(--text-sm); cursor: pointer; }
 .watchAll input { accent-color: var(--ui-text); }
+.listSearch { width: 100%; max-width: 22rem; }

@@ -10,6 +10,7 @@ import { useConfirm } from "./Confirm";
 import { formatDuration } from "./WorkForm";
 import { listAllWorks } from "./works-list";
 import { useContainedWorks } from "./contained-works";
+import { useContainedSearch } from "./contained-search";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
 
@@ -55,6 +56,7 @@ export function AlbumTracks({ album, readOnly = false }: { readonly album: Work;
   const [pending, setPending] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   const fetch = useSongFetch(album.id);
+  const search = useContainedSearch(tracks, "songs");
   // Songs added from MusicBrainz appear once they are in.
   useEffect(() => { if (fetch?.state === "done") reload(); }, [fetch]); // eslint-disable-line react-hooks/exhaustive-deps
   const last = tracks?.at(-1)?.link;
@@ -76,7 +78,9 @@ export function AlbumTracks({ album, readOnly = false }: { readonly album: Work;
     <InlineError>{error}</InlineError>
     {error && <button type="button" className="ll-button-secondary" onClick={reload}>Retry tracklist</button>}
     {editable && tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}
-    <TrackList tracks={tracks ?? []} actions={!editable ? undefined : track => <div className={sheet.trackActions}>
+    {search.field}
+    {search.empty}
+    <TrackList tracks={search.matching ?? []} actions={!editable ? undefined : track => <div className={sheet.trackActions}>
       <Dialog label={`Edit track number for ${track.work.title}`} title={`Disc and track number for ${track.work.title}`} icon={Pencil} iconOnly>
         {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
       </Dialog>
