@@ -1,78 +1,9 @@
-import { isUuid, WORK_MEDIA, WORK_ROOT_FIELDS, type WorkCredit, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption, type Work } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type WorkCredit, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type Work } from "@leaflogue/contracts";
 import { normalizeLibraryMetadata } from "./book-metadata";
+import { WORK_ADAPTERS } from "./media";
 
-function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly WorkStatusOption[] {
-  return Object.freeze(Object.entries(labels).map(([value, label]) => Object.freeze({ value: value as ReadingStatus, label })));
-}
-
-function adapter<const T extends WorkAdapter>(value: T): T {
-  for (const field of value.detailFields) { if (field.options) { for (const option of field.options) Object.freeze(option); Object.freeze(field.options); } Object.freeze(field); }
-  Object.freeze(value.detailFields);
-  Object.freeze(value.creditRoles);
-  Object.freeze(value.voiceRoles);
-  if (value.statistics) { if (value.statistics.finished) Object.freeze(value.statistics.finished); Object.freeze(value.statistics); }
-  Object.freeze(value.locationKinds);
-  Object.freeze(value.capabilities);
-  Object.freeze(value.rootFields);
-  if (value.quoteLabels.scene) Object.freeze(value.quoteLabels.scene);
-  Object.freeze(value.quoteLabels);
-  for (const row of value.byline.rows) { Object.freeze(row.roles); Object.freeze(row); }
-  Object.freeze(value.byline.rows);
-  Object.freeze(value.byline);
-  Object.freeze(value.source.formats);
-  Object.freeze(value.source);
-  return Object.freeze(value);
-}
-
-const VERSION = { key: "version", label: "Version", kind: "text" } as const;
-const DURATION = { key: "durationSeconds", label: "Duration", kind: "duration" } as const;
-const PLATFORMS = { key: "platforms", label: "Platforms", kind: "platforms" } as const;
-const CREDITS = { key: "credits", label: "Credits", kind: "credits" } as const;
-const SHOW_FORMAT = { key: "format", label: "Format", kind: "choice", options: [{ value: "anime", label: "Anime" }] } as const;
-/** The side panel's first tab per medium: what a reader keeps beside each kind of work. */
-const READER = { view: "reader", label: "Reader", formats: [] } as const;
-const LYRICS = { view: "lyrics", label: "Lyrics", formats: ["lrc", "txt"] } as const;
-const TRANSCRIPT = { view: "transcript", label: "Transcript", formats: ["srt", "vtt", "txt"] } as const;
-const EPISODES = { view: "episodes", label: "Episodes", formats: [] } as const;
-const TRACKS = { view: "tracks", label: "Tracks", formats: [] } as const;
-const REFERENCES = { view: "references", label: "References", formats: [] } as const;
 const MAX_CREDITS = 200;
 const MAX_CREDIT_TEXT = 300;
-
-/** Every supported medium has exactly one stateless policy, checked when the registry changes. */
-const WORK_ADAPTERS = Object.freeze({
-  book: adapter({ medium: "book", byline: { lead: "by", rows: [] }, quoteLabels: { speaker: "Said by", characters: true, noun: "passage" }, rootFields: WORK_ROOT_FIELDS, locationKinds: ["page", "scene"], detailFields: [], creditRoles: [], voiceRoles: [], label: "Book", plural: "Books", creatorLabel: "Author",
-    statistics: { medium: "book", label: "Books", title: "Your reading", finished: { one: "book finished", other: "books finished" } },
-    statuses: statuses({ unread: "Want to read", reading: "Reading", finished: "Read", paused: "Paused" }),
-    source: READER, capabilities: { reader: true, calibre: true, dialogue: false, lyrics: false } }),
-  film: adapter({ medium: "film", byline: { lead: "Directed by", rows: [{ label: "Written by", roles: ["Writer"] }, { label: "Starring", roles: ["Cast"], limit: 2 }] }, quoteLabels: { scene: { name: "scene", label: "Scene" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Film", plural: "Films", creatorLabel: "Director",
-    creditRoles: ["Director", "Writer", "Cast", "Music", "Cinematography", "Producer"], voiceRoles: ["Director", "Writer"],
-    statistics: { medium: "film", label: "Films", title: "Your watching", finished: { one: "film watched", other: "films watched" } },
-    statuses: statuses({ unread: "Want to watch", finished: "Watched" }),
-    source: TRANSCRIPT, capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  show: adapter({ medium: "show", byline: { lead: "Created by", rows: [{ label: "Starring", roles: ["Cast", "Voice cast"], limit: 2 }] }, quoteLabels: { scene: { name: "episode", label: "Episode" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["scene"], detailFields: [SHOW_FORMAT, VERSION, CREDITS], label: "Show", plural: "Shows", creatorLabel: "Studio or creator", childMedium: "episode",
-    creditRoles: ["Created by", "Studio", "Director", "Cast", "Voice cast", "Music"], voiceRoles: ["Created by", "Director"],
-    statistics: { medium: "show", label: "Shows", title: "Your watching", finished: { one: "episode watched", other: "episodes watched" }, finishedUnit: "episode" },
-    statuses: statuses({ unread: "Want to watch", reading: "Watching", finished: "Watched", paused: "On hold" }),
-    source: EPISODES, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  episode: adapter({ medium: "episode", byline: { lead: "Directed by", rows: [{ label: "Written by", roles: ["Writer"] }, { label: "Starring", roles: ["Guest cast"], limit: 2 }] }, quoteLabels: { scene: { name: "scene", label: "Scene" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["time", "scene"], detailFields: [VERSION, DURATION, CREDITS], label: "Episode", plural: "Episodes", creatorLabel: "Director",
-    creditRoles: ["Director", "Writer", "Guest cast"], voiceRoles: ["Director", "Writer"],
-    // Two states, like a film: an episode is short enough to be watched or not.
-    statuses: statuses({ unread: "Not watched", finished: "Watched" }), source: TRANSCRIPT, capabilities: { reader: false, calibre: false, dialogue: true, lyrics: false } }),
-  album: adapter({ medium: "album", byline: { lead: "by", rows: [] }, quoteLabels: { scene: { name: "scene", label: "Track" }, speaker: "Character", characters: false, noun: "quote" }, rootFields: [], locationKinds: ["scene"], detailFields: [VERSION, CREDITS], label: "Album", plural: "Albums", creatorLabel: "Artist", childMedium: "recording",
-    creditRoles: ["Artist", "Producer", "Label", "Artwork"], voiceRoles: ["Artist"],
-    statistics: { medium: "music", label: "Music", title: "Your listening", unfinished: "Listening repeats, so nothing is counted as finished." },
-    statuses: statuses({ unread: "Want to listen", reading: "Listening", finished: "Listened", paused: "On hold" }),
-    source: TRACKS, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-  recording: adapter({ medium: "recording", byline: { lead: "by", rows: [] }, quoteLabels: { scene: { name: "scene", label: "Scene" }, speaker: "Sung by", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["time"], detailFields: [VERSION, DURATION, CREDITS], label: "Song", plural: "Songs", creatorLabel: "Artist",
-    creditRoles: ["Artist", "Written by", "Composed by", "Lyrics by", "Produced by"], voiceRoles: ["Artist", "Written by", "Lyrics by"],
-    statuses: statuses({}), source: LYRICS, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: true } }),
-  game: adapter({ medium: "game", byline: { lead: "by", rows: [] }, quoteLabels: { scene: { name: "scene", label: "Scene or level" }, speaker: "Character", characters: true, noun: "quote" }, rootFields: [], locationKinds: ["scene"], detailFields: [VERSION, PLATFORMS, CREDITS], label: "Game", plural: "Games", creatorLabel: "Studio",
-    creditRoles: ["Developer", "Publisher", "Director", "Composer", "Voice cast"], voiceRoles: ["Developer", "Director"],
-    statistics: { medium: "game", label: "Games", title: "Your playing", finished: { one: "game finished", other: "games finished" } },
-    statuses: statuses({ unread: "Want to play", reading: "Playing", finished: "Finished", paused: "On hold" }),
-    source: REFERENCES, capabilities: { reader: false, calibre: false, dialogue: false, lyrics: false } }),
-} satisfies { readonly [M in WorkMedium]: WorkAdapter<M> });
 
 /**
  * A medium's credits: known roles only, names required, ordered by role as
