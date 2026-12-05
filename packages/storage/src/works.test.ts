@@ -1024,7 +1024,7 @@ describe("episodes and their show", () => {
 
   it("adds a release's songs to an album once, with the album's artist and cover", () => {
     using library = new LocalLibrary(":memory:");
-    const album = library.createWork({ medium: "album", title: "OK Computer", authors: ["Radiohead"], coverUrl: "https://example.test/ok.jpg" });
+    const album = library.createWork({ medium: "album", title: "OK Computer", authors: ["Radiohead"], releaseYear: 1997, coverUrl: "https://example.test/ok.jpg" });
     library.createContainedWork({ parentId: album.id, work: { medium: "recording", title: "Airbag", authors: ["Radiohead"] }, disc: 1, position: 1 });
     const tracks = [
       { disc: 1, position: 1, title: "Airbag", durationSeconds: 284 },
@@ -1035,9 +1035,21 @@ describe("episodes and their show", () => {
     expect(library.addTracks({ albumId: album.id, tracks })).toEqual({ added: 0, kept: 3 });
     const songs = library.listContainedWorks(album.id);
     expect(songs.map(({ link, work }) => [link.disc, link.position, work.title])).toEqual([[1, 1, "Airbag"], [1, 2, "Paranoid Android"], [2, 1, "Lull"]]);
-    expect(songs[1]!.work).toMatchObject({ medium: "recording", authors: ["Radiohead"], coverUrl: "https://example.test/ok.jpg", details: { durationSeconds: 383 } });
+    expect(songs[1]!.work).toMatchObject({ medium: "recording", authors: ["Radiohead"], releaseYear: 1997, coverUrl: "https://example.test/ok.jpg", details: { durationSeconds: 383 } });
     const show = library.createWork({ medium: "show", title: "Mushishi" });
     expect(() => library.addTracks({ albumId: show.id, tracks })).toThrow("Album changed");
+  });
+
+  it("gives a listing's episodes, and earlier ones without a cover, the show's cover", () => {
+    using library = new LocalLibrary(":memory:");
+    const show = library.createWork({ medium: "show", title: "Mushishi", coverUrl: "https://example.test/mushishi.jpg" });
+    const own = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "Chosen", coverUrl: "https://example.test/own.jpg" }, season: 1, number: 2 });
+    const bare = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "Bare" }, season: 1, number: 3 });
+    library.addEpisodes({ showId: show.id, episodes: [{ season: 1, number: 1, title: "The Green Seat" }] });
+    const covers = library.listContainedWorks(show.id).map(({ work }) => [work.title, work.coverUrl]);
+    expect(covers).toEqual(expect.arrayContaining([["The Green Seat", "https://example.test/mushishi.jpg"], ["Chosen", "https://example.test/own.jpg"], ["Bare", "https://example.test/mushishi.jpg"]]));
+    expect(library.getWork(bare.work.id)!.revision).toBe(bare.work.revision + 1);
+    expect(library.getWork(own.work.id)!.revision).toBe(own.work.revision);
   });
 
   it("adds nothing to a show that is gone or archived, or to anything but a show", () => {

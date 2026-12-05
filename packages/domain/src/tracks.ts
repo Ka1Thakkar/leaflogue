@@ -27,12 +27,12 @@ const isPlace = (value: unknown): value is number => typeof value === "number" &
  * The listed songs an album does not have yet, in listing order, so adding
  * the same release again adds nothing. A song is the album's already when
  * its disc and track match, or when the album has a song of that title. New
- * songs take the album's artists and cover, as a typed one does. At most
+ * songs take the album's artists, cover and year, as a typed one does. At most
  * `MAX_TRACKS_PER_ADD` are added at once.
  */
 export function planTrackAdditions(
   existing: readonly ExistingTrack[], listings: readonly TrackListing[],
-  album: { readonly authors: readonly string[]; readonly coverUrl?: string },
+  album: { readonly authors: readonly string[]; readonly coverUrl?: string; readonly releaseYear?: number },
 ): TrackPlan {
   const places = new Set(existing.filter((track) => isPlace(track.position)).map((track) => `${track.disc ?? 1}:${track.position}`));
   const titles = new Set(existing.map((track) => foldTitle(track.title)));
@@ -45,7 +45,7 @@ export function planTrackAdditions(
     try {
       work = normalizeWorkMetadata({
         medium: "recording", title: listing.title, authors: album.authors,
-        ...(album.coverUrl ? { coverUrl: album.coverUrl } : {}),
+        ...(album.coverUrl ? { coverUrl: album.coverUrl } : {}), ...(album.releaseYear ? { releaseYear: album.releaseYear } : {}),
         ...(listing.durationSeconds ? { details: { durationSeconds: listing.durationSeconds } } : {}),
       });
     } catch {

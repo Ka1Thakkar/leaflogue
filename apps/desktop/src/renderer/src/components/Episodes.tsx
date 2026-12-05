@@ -272,7 +272,7 @@ function EpisodeForm({ show, next, onClose, onAdded }: {
         if (Number.isNaN(duration)) { setError("Write the running time in minutes, like 24, or as 0:24."); return; }
         let work;
         try {
-          work = normalizeWorkMetadata({ medium: "episode", title: String(form.get("title") ?? ""), ...(duration ? { details: { durationSeconds: duration } } : {}) });
+          work = normalizeWorkMetadata({ medium: "episode", title: String(form.get("title") ?? ""), ...(show.coverUrl ? { coverUrl: show.coverUrl } : {}), ...(duration ? { details: { durationSeconds: duration } } : {}) });
         } catch {
           setError("Give the episode a title.");
           return;

@@ -384,7 +384,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       ).all(input.showId) as unknown as { season: number | null; number: number | null; title: string }[];
       const plan = planEpisodeAdditions(existing.map((row) => ({
         title: row.title, ...(row.season === null ? {} : { season: row.season }), ...(row.number === null ? {} : { number: row.number }),
-      })), input.episodes);
+      })), input.episodes, show.coverUrl ? { coverUrl: show.coverUrl } : {});
+      this.#fillContainedCovers(input.showId, show.coverUrl);
       for (const { season, number, work } of plan.add) this.createContainedWork({ parentId: input.showId, work, season, number });
       return { added: plan.add.length, kept: plan.kept };
     });
@@ -406,10 +407,24 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       ).all(input.albumId) as unknown as { disc: number | null; position: number | null; title: string }[];
       const plan = planTrackAdditions(existing.map((row) => ({
         title: row.title, ...(row.disc === null ? {} : { disc: row.disc }), ...(row.position === null ? {} : { position: row.position }),
-      })), input.tracks, { authors: album.authors, ...(album.coverUrl ? { coverUrl: album.coverUrl } : {}) });
+      })), input.tracks, { authors: album.authors, ...(album.coverUrl ? { coverUrl: album.coverUrl } : {}), ...(album.releaseYear ? { releaseYear: album.releaseYear } : {}) });
+      this.#fillContainedCovers(input.albumId, album.coverUrl);
       for (const { disc, position, work } of plan.add) this.createContainedWork({ parentId: input.albumId, work, disc, position });
       return { added: plan.add.length, kept: plan.kept };
     });
+  }
+  /**
+   * Give the episodes or songs already in `parentId` that have no cover the
+   * parent's, as a listing's new ones get. A cover the reader chose is kept.
+   * Each change is a revision, so it syncs like an edit. Call inside a write.
+   */
+  #fillContainedCovers(parentId: WorkId, coverUrl: string | undefined): void {
+    if (!coverUrl) return;
+    this.#database.prepare(
+      `UPDATE books SET cover_url = ?, updated_at = ?, revision = revision + 1
+       WHERE cover_url IS NULL AND deleted_at IS NULL AND archived = 0 AND id IN (
+         SELECT to_work_id FROM work_links WHERE from_work_id = ? AND kind = 'contains' AND deleted_at IS NULL)`,
+    ).run(coverUrl, Date.now(), parentId);
   }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
   listContainedWorks(id: WorkId): ContainedWork[] { return this.#workLinks.listContainedWorks(id); }

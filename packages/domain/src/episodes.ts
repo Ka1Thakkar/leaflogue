@@ -49,12 +49,17 @@ function foldTitle(title: string): string {
   return title.normalize("NFKC").trim().replace(/\s+/gu, " ").toLocaleLowerCase();
 }
 
+/** What a new episode takes from its show: its cover, so the episode looks like the show it belongs to. */
+export interface EpisodeShow {
+  readonly coverUrl?: string;
+}
+
 /** One listed episode as a new episode work, or undefined when its title or numbers are unusable. */
-function episodeWork(listing: EpisodeListing): NewWork<"episode"> | undefined {
+function episodeWork(listing: EpisodeListing, show: EpisodeShow): NewWork<"episode"> | undefined {
   const releaseYear = listing.airdate ? Number(listing.airdate.slice(0, 4)) : undefined;
   try {
     return normalizeWorkMetadata({
-      medium: "episode", title: listing.title,
+      medium: "episode", title: listing.title, ...(show.coverUrl ? { coverUrl: show.coverUrl } : {}),
       ...(releaseYear && releaseYear >= 1 && releaseYear <= 9999 ? { releaseYear } : {}),
       ...(listing.durationSeconds ? { details: { durationSeconds: listing.durationSeconds } } : {}),
     });
@@ -77,9 +82,10 @@ export interface EpisodePlan {
  * episode when its season and number match, whatever the reader titled it.
  * A special without a number is matched by title within its season and takes
  * the next free number there. Listings without a usable title or place are
- * left out. At most `MAX_EPISODES_PER_ADD` are added at once.
+ * left out. New episodes take the show's cover. At most `MAX_EPISODES_PER_ADD`
+ * are added at once.
  */
-export function planEpisodeAdditions(existing: readonly ExistingEpisode[], listings: readonly EpisodeListing[]): EpisodePlan {
+export function planEpisodeAdditions(existing: readonly ExistingEpisode[], listings: readonly EpisodeListing[], show: EpisodeShow = {}): EpisodePlan {
   const places = new Set<string>();
   const titles = new Set<string>();
   const highest = new Map<number, number>();
@@ -98,7 +104,7 @@ export function planEpisodeAdditions(existing: readonly ExistingEpisode[], listi
   for (const listing of listings) {
     if (planned.length >= MAX_EPISODES_PER_ADD) break;
     if (!isPlace(listing.season) || (listing.number !== undefined && !isPlace(listing.number))) continue;
-    const work = episodeWork(listing);
+    const work = episodeWork(listing, show);
     if (!work) continue;
     const { season } = listing;
     if (listing.number !== undefined ? places.has(`${season}:${listing.number}`) : titles.has(`${season}:${foldTitle(work.title)}`)) {
