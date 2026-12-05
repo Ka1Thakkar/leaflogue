@@ -1052,6 +1052,15 @@ describe("episodes and their show", () => {
     expect(library.getWork(own.work.id)!.revision).toBe(own.work.revision);
   });
 
+  it("changes its version when the library changes, and only then", () => {
+    using library = new LocalLibrary(":memory:");
+    const before = library.changeVersion();
+    library.listWorks();
+    expect(library.changeVersion()).toBe(before);
+    library.createWork({ medium: "film", title: "Arrival" });
+    expect(library.changeVersion()).not.toBe(before);
+  });
+
   it("adds nothing to a show that is gone or archived, or to anything but a show", () => {
     using library = new LocalLibrary(":memory:");
     const film = library.createWork({ medium: "film", title: "Perfect Days" });

@@ -729,6 +729,26 @@ void app.whenReady().then(async () => {
     if (!library) throw new Error("Local library unavailable");
     return library;
   };
+  /**
+   * The whole library read once for statistics, duplicates and widgets, and
+   * kept until the library changes: the library page asks for several at
+   * once, and reading everything for each held up the shelf. An export still
+   * reads afresh, for its own timestamp.
+   */
+  let snapshot: { readonly library: LocalLibrary; readonly version: string; readonly document: ReturnType<typeof createLibraryExport>; readonly views: Map<string, unknown> } | undefined;
+  const currentSnapshot = () => {
+    const current = works();
+    const version = current.changeVersion();
+    if (snapshot?.library !== current || snapshot.version !== version) snapshot = { library: current, version, document: createLibraryExport(current), views: new Map() };
+    return snapshot;
+  };
+  const librarySnapshot = () => currentSnapshot().document;
+  /** A view of the snapshot (statistics, duplicates) worked out once per library version. */
+  const snapshotView = <T,>(name: string, view: (document: ReturnType<typeof createLibraryExport>) => T): T => {
+    const { document, views } = currentSnapshot();
+    if (!views.has(name)) views.set(name, view(document));
+    return views.get(name) as T;
+  };
   const workId = (id: unknown): WorkId => {
     if (typeof id !== "string" || !isUuid(id)) throw new Error("Work request is invalid");
     return id as WorkId;
@@ -1118,14 +1138,9 @@ void app.whenReady().then(async () => {
   handle(LIBRARY_EXPORT_CHANNEL, async () => {
     return runExclusiveFileOperation(exportLibrary);
   });
-  handle(LIBRARY_STATISTICS_CHANNEL, () => {
-    if (!library) throw new Error("Local library unavailable");
-    return libraryStatistics(createLibraryExport(library));
-  });
-  handle(LIBRARY_DUPLICATES_CHANNEL, () => {
-    if (!library) throw new Error("Local library unavailable");
-    return findLibraryDuplicates(createLibraryExport(library));
-  });
+  // Statistics count by the calendar, so a new day counts afresh even when nothing changed.
+  handle(LIBRARY_STATISTICS_CHANNEL, () => snapshotView(`statistics:${new Date().toDateString()}`, (document) => libraryStatistics(document)));
+  handle(LIBRARY_DUPLICATES_CHANNEL, () => snapshotView("duplicates", findLibraryDuplicates));
   handle(LIBRARY_EXPORT_MARKDOWN_CHANNEL, async (options: unknown) => {
     if (typeof options !== "object" || options === null || Array.isArray(options) ||
         Object.keys(options).join() !== "includeArchived" || typeof (options as { includeArchived: unknown }).includeArchived !== "boolean") {
@@ -1199,7 +1214,7 @@ void app.whenReady().then(async () => {
     if (!Array.isArray(widgets) || widgets.length === 0 || widgets.length > WIDGET_LIMITS.evaluate) throw new Error("Widgets to count are invalid");
     const recipes = widgets.map((widget: unknown) => parseCustomWidget(widget));
     // One snapshot for the whole batch, counted in this computer's time zone.
-    const dataset = widgetDataset(createLibraryExport(library));
+    const dataset = widgetDataset(librarySnapshot());
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     return recipes.map((recipe) => evaluateWidget(dataset, recipe, { timeZone }));
   });

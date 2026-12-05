@@ -74,18 +74,22 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const [mediumTab, setMediumTab] = useState<MediumTab>("all");
   const [layout, setLayout] = useShelfLayout();
 
+  // The overview and duplicate check read the whole library, so they wait for the shelf to show first.
+  const shelfShown = books !== undefined;
   useEffect(() => {
+    if (!shelfShown) return;
     let active = true;
     // The overview is a bonus on top of the shelf: if it cannot be counted, the books still show.
     window.leaflogue.statistics.get().then((next) => { if (active) setStatistics(next); }, () => undefined);
     return () => { active = false; };
-  }, [version]);
+  }, [version, shelfShown]);
 
   useEffect(() => {
+    if (!shelfShown) return;
     let active = true;
     window.leaflogue.library.findDuplicates().then(({ books: groups }) => { if (active) setDuplicates(groups); }, () => undefined);
     return () => { active = false; };
-  }, [version]);
+  }, [version, shelfShown]);
 
   useEffect(() => {
     let active = true;

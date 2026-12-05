@@ -426,6 +426,16 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
          SELECT to_work_id FROM work_links WHERE from_work_id = ? AND kind = 'contains' AND deleted_at IS NULL)`,
     ).run(coverUrl, Date.now(), parentId);
   }
+  /**
+   * Changes whenever the library does: this connection's writes and any other
+   * connection's commits. Cheap to read, so a derived view can be kept until
+   * the library it was read from changes.
+   */
+  changeVersion(): string {
+    const own = this.#database.prepare("SELECT total_changes() AS changes").get() as { changes: number };
+    const others = this.#database.prepare("PRAGMA data_version").get() as { data_version: number };
+    return `${own.changes}:${others.data_version}`;
+  }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
   listContainedWorks(id: WorkId): ContainedWork[] { return this.#workLinks.listContainedWorks(id); }
   updateWorkLink(input: UpdateWorkLink): WorkLink { return this.#workLinks.updateWorkLink(input); }
