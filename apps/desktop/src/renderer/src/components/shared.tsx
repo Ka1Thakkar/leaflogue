@@ -197,7 +197,10 @@ export function Dialog({
         {...modal}
         className={presentation === "sidebar" ? "ui-companion" : `ll-dialog ${styles.dialog}`}
         aria-labelledby={id}
-        onClose={() => {
+        onClose={(event) => {
+          // A close event is delivered as its own task: on a slow machine the
+          // dialog may already be open again by then, and must stay open.
+          if (event.currentTarget.open) return;
           setOpen(false);
           trigger.current?.focus();
         }}
@@ -230,7 +233,7 @@ export function SheetDialog({ open, title, onClose, className, children }: {
   const id = useId();
   const modal = useModalDialog(open, onClose);
   return (
-    <dialog {...modal} className={`ll-dialog ${styles.dialog}${className ? ` ${className}` : ""}`} aria-labelledby={id} onClose={onClose}>
+    <dialog {...modal} className={`ll-dialog ${styles.dialog}${className ? ` ${className}` : ""}`} aria-labelledby={id} onClose={(event) => { if (!event.currentTarget.open) onClose(); }}>
       <div className={styles.dialogHeading}>
         <h2 id={id}>{title}</h2>
         <button type="button" className="ll-icon-button" onClick={onClose} aria-label="Close dialog" title="Close dialog">

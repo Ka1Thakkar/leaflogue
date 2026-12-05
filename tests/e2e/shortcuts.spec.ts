@@ -68,6 +68,8 @@ test("closes the window with ⌘W once nothing else is open", async () => {
   const session = await launch(profile);
   const { page } = session;
   await page.getByRole("button", { name: "Set up later" }).click();
+  // Setup closes once its choice is saved; until then ⌘W asks setup, which stays.
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(page.locator("#reading-context")).toBeHidden();
   // The window closes on the key going down, before its release can be sent.
   await Promise.all([page.waitForEvent("close"), page.keyboard.press(`${mod}+KeyW`).catch(() => undefined)]);
