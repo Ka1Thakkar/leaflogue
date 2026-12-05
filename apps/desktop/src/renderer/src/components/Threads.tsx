@@ -176,9 +176,9 @@ function ThreadForm({ pending, initial, onSubmit, onCancel }: {
   );
 }
 
-/** A book opens at the quote; any other work opens its own page. */
+/** A quote opens its work's page at the quote. */
 function quoteHref(work: Work | undefined, bookId: BookId, highlightId?: ThreadPassage["highlightId"]): string {
-  return work && work.medium !== "book" ? href.page(work) : href.book(bookId, highlightId);
+  return work ? href.page(work, highlightId ? { highlightId } : undefined) : href.book(bookId, highlightId);
 }
 
 function Thumb({ book, title }: { readonly book?: Work; readonly title: string }) {

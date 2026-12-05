@@ -95,10 +95,10 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           window.leaflogue.organization.listCollections(),
           window.leaflogue.organization.listTags(),
         ]);
-        const entries = await Promise.all(result.map(async (book) => [book.id, await window.leaflogue.organization.getBook(book.id)] as const));
-        if (!active) return;
         // Episodes live on their show's page; the shelf holds the show.
         const shelved = result.filter((book) => book.archived === (shelf === "archived") && book.medium !== "episode");
+        const entries = await Promise.all(shelved.map(async (book) => [book.id, await window.leaflogue.organization.getBook(book.id)] as const));
+        if (!active) return;
         setBooks(shelved);
         // Songs group under their album. Only albums are asked, and a failure just leaves songs ungrouped.
         void Promise.all(shelved.filter(({ medium }) => medium === "album").map(({ id }) => listAllWorkLinks(id)))
@@ -132,6 +132,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const filtered = useMemo(() => inMedium && orderShelf(inMedium.filter((book) => statusTab === "all" || book.status === statusTab), sort, placements), [inMedium, statusTab, sort, placements]);
   const pageKey = JSON.stringify([shelf, needle, collection, tag, mediumTab, statusTab, sort]);
   const [paging, setPaging] = useState({ key: pageKey, page: 0 });
+  // Without this, returning to an earlier filter would bring back the page it was left on.
   useEffect(() => { setPaging({ key: pageKey, page: 0 }); }, [pageKey]);
   const lastPage = Math.max(0, Math.ceil((filtered?.length ?? 0) / SHELF_PAGE_SIZE) - 1);
   const page = paging.key === pageKey ? Math.min(paging.page, lastPage) : 0;

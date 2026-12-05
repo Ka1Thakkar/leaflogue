@@ -25,6 +25,7 @@ import {
   type WidgetResult,
   type WidgetSort,
 } from "@leaflogue/contracts";
+import { excerpt } from "./text";
 
 /*
  * Custom dashboard widgets: validating a recipe, and counting it over a
@@ -395,17 +396,6 @@ export interface EvaluateWidgetOptions {
   readonly timeZone: string;
   /** For `this-year` and `last-year`; defaults to now. */
   readonly now?: number;
-}
-
-/** Long passages and notes are cut here; the book page has the rest. */
-const EXCERPT = 280;
-
-function excerpt(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length <= EXCERPT) return trimmed;
-  const cut = trimmed.slice(0, EXCERPT);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > EXCERPT * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 interface LocalTime {

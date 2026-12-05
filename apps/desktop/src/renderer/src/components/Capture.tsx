@@ -3,7 +3,7 @@ import { useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvider";
 import type { Work, WorkId } from "@leaflogue/contracts";
 import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useEditsEveryMedium } from "../host";
+import { canEditWork, useEditsEveryMedium } from "../host";
 import { parseRoute, useHash } from "../router";
 import { Feather } from "./icons";
 import { HighlightForm, NoteForm } from "./PassageForms";
@@ -54,7 +54,7 @@ function CaptureForm({ initialKind, onClose, onGone }: { readonly initialKind: K
   useEffect(() => {
     let active = true;
     listAllWorks().then(
-      (all) => { if (active) setWorks(all.filter((work) => everyMedium || work.medium === "book").sort((a, b) => b.updatedAt - a.updatedAt)); },
+      (all) => { if (active) setWorks(all.filter((work) => canEditWork(everyMedium, work)).sort((a, b) => b.updatedAt - a.updatedAt)); },
       () => { if (active) setFailed(true); },
     );
     return () => { active = false; };

@@ -229,7 +229,6 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
 /* Responsive visibility utilities. They outrank any component's display (a
    button's inline-flex) whatever order the stylesheets load in. */
 @media (min-width: 641px) { .ll-phone-only { display: none !important; } }
-@media (max-width: 640px) { .ll-wide-only { display: none !important; } }
 
 .ll-label {
   display: block;

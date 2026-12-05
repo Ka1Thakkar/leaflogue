@@ -129,13 +129,12 @@ export class ReaderStore {
   async open(bookId: string): Promise<ReaderDocument | undefined> {
     const edition = await this.edition(bookId);
     if (!edition) return undefined;
-    let document: ReaderDocument = edition.attachment.calibre !== undefined ? { ...edition.document, calibre: true } : edition.document;
-    const localAnchors = await this.anchors(bookId, document);
-    if (localAnchors) document = { ...document, localAnchors };
-    const bookmarks = await this.bookmarks(bookId, document);
-    if (bookmarks) document = { ...document, bookmarks };
-    const position = await this.position(bookId, document);
-    return position ? { ...document, position } : document;
+    const document: ReaderDocument = edition.attachment.calibre !== undefined ? { ...edition.document, calibre: true } : edition.document;
+    // Each sidecar is checked against the book alone, so the three reads run together.
+    const [localAnchors, bookmarks, position] = await Promise.all([
+      this.anchors(bookId, document), this.bookmarks(bookId, document), this.position(bookId, document),
+    ]);
+    return { ...document, ...(localAnchors ? { localAnchors } : {}), ...(bookmarks ? { bookmarks } : {}), ...(position ? { position } : {}) };
   }
   private async anchors(bookId: string, document: ReaderDocument): Promise<Record<string, string> | undefined> {
     const saved = await this.sidecar(bookId, "anchors.json");

@@ -10,7 +10,7 @@ import {
   WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
   WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
 } from "@leaflogue/contracts";
-import { suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
+import { isUuid, suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
 import { ARTICLE_PREVIEW_CHANNEL, ARTICLE_SAVE_CHANNEL, ARTICLE_CANCEL_CHANNEL } from "@leaflogue/contracts";
 import { ArticleCapture } from "./article-capture";
 import { chosenAiConnection, normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
@@ -1348,7 +1348,6 @@ function validateNewNote(value: unknown): NewNote {
   };
 }
 
-
 function validateUpdateNote(value: unknown): UpdateNote {
   const input = annotationRecord(value);
   return {
@@ -1589,10 +1588,6 @@ function revisionField(input: Record<string, unknown>): number {
   return value;
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
 function publicReader({ id, kind, label }: DetectedReader) {
   return { id, kind, label };
 }
@@ -1703,7 +1698,6 @@ function holdImport(provider: ImportProvider, preview: ImportPreview, selectedPa
     suggestedSourceName: pending.suggestedSourceName,
   };
 }
-
 
 async function inspectImportCopy(path: string, size: number, originalPath: string): Promise<{ provider: ImportProvider; preview: ImportPreview }> {
   const extension = extname(path).toLocaleLowerCase("en");

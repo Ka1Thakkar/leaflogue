@@ -1,4 +1,5 @@
 import type { BookId, HighlightId, ImportDocument } from "@leaflogue/contracts";
+import { dailyIndex } from "./media-statistics";
 
 export interface DailyCandidate {
   readonly id: HighlightId;
@@ -67,17 +68,8 @@ export function chooseDailyHighlightId(
   }
   const books = [...byBook.keys()].sort();
   const seedText = `${seed.localDay}\0${seed.timezone}\0${seed.candidateDigest}\0${seed.revision}`;
-  const bookCandidates = byBook.get(books[stableIndex(`${seedText}\0book`, books.length)]!)!;
-  return bookCandidates[stableIndex(`${seedText}\0passage`, bookCandidates.length)]!.id;
-}
-
-function stableIndex(seed: string, length: number): number {
-  let hash = 2166136261;
-  for (let index = 0; index < seed.length; index += 1) {
-    hash ^= seed.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0) % length;
+  const bookCandidates = byBook.get(books[dailyIndex(`${seedText}\0book`, books.length)]!)!;
+  return bookCandidates[dailyIndex(`${seedText}\0passage`, bookCandidates.length)]!.id;
 }
 
 export function normalizeBookText(value: string): string {

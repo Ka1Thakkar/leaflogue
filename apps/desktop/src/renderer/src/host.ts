@@ -37,9 +37,13 @@ export function useEditsEveryMedium(): boolean {
   return canEditEveryMedium(useHost());
 }
 
-/** Whether this work can be changed here: books always, other media where `canEditEveryMedium`. */
+/** Whether a work can be changed here: books always, other media where `canEditEveryMedium`. */
+export function canEditWork(everyMedium: boolean, work: { readonly medium: WorkMedium }): boolean {
+  return everyMedium || work.medium === "book";
+}
+
 export function useWorkEditable(work: { readonly medium: WorkMedium }): boolean {
-  return useEditsEveryMedium() || work.medium === "book";
+  return canEditWork(useEditsEveryMedium(), work);
 }
 
 /**

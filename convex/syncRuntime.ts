@@ -17,6 +17,7 @@ import { requireSyncKey } from "./syncKey";
 import { applySyncedChangeArgs, syncedChangeOutcomeValidator, syncedChangeValidator } from "./libraryContracts";
 import { syncChangeValidator } from "./readContracts";
 import schema from "./schema";
+import { mediumOf } from "./workMetadata";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 type QueryContext = GenericQueryCtx<DataModel>;
@@ -467,7 +468,7 @@ async function resolveSyncedState(
     return {
       entityType, operation: "upsert", ...claim,
       ...(includesSyncedWorkFields(current.medium, current.releaseYear, current.details ?? {}, current.pinnedHighlightId) ? {
-        work: { medium: current.medium ?? "book", details: current.details ?? {},
+        work: { medium: mediumOf(current), details: current.details ?? {},
           ...(current.releaseYear === undefined ? {} : { releaseYear: current.releaseYear }),
           ...(current.pinnedHighlightId === undefined ? {} : { pinnedHighlightId: current.pinnedHighlightId }) },
       } : {}),

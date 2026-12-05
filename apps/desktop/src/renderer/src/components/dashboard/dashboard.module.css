@@ -73,7 +73,6 @@
 .itemTitle { font-weight: 600; color: var(--ui-text); }
 
 /* Widget contents */
-.caption { margin-left: 8px; font: 400 var(--ui-text-sm) var(--ui-font); letter-spacing: 0; text-transform: none; color: var(--ui-dim); }
 .coverageList { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .coverage { display: grid; gap: 6px; }
 .coverage > div:first-child { display: flex; justify-content: space-between; gap: 10px; }

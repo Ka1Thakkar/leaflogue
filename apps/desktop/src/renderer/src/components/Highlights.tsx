@@ -214,7 +214,7 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
 
 
 
-                  <MenuItem asChild disabled={pending} onSelect={() => void remove()}><button type="button" className={`${styles.menuAction} ${styles.danger}`} disabled={pending}>
+                  <MenuItem asChild disabled={pending} onSelect={() => void remove()}><button type="button" className={styles.danger} disabled={pending}>
                     <Trash2 size={16} aria-hidden="true" />Delete highlight
                   </button></MenuItem>
 

@@ -11,6 +11,7 @@ import { paginationOptsValidator, queryGeneric } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import { requireLibraryAccess } from "./accessControl";
 import { workMediumValidator } from "./libraryContracts";
+import { mediumOf } from "./workMetadata";
 import schema from "./schema";
 
 /**
@@ -44,9 +45,6 @@ const invalid = (message: string) => new ConvexError({ code: "LEAFLOGUE_REQUEST_
 function tooLarge(what: string): never {
   throw new ConvexError({ code: "LEAFLOGUE_LIBRARY_TOO_LARGE", message: `This library has too many ${what} to show at once` });
 }
-
-/** A work's medium; rows written before multimedia have none and are books. */
-const mediumOf = (book: Book): WorkMedium => book.medium ?? "book";
 
 /** Which works' passages a read returns: one medium, or every medium. */
 type MediumScope = WorkMedium | "any";

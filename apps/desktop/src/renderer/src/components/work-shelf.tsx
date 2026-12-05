@@ -80,14 +80,14 @@ export function ShelfMenu({ archived, actions }: { readonly archived: boolean; r
   return (
     <Menu trigger={<button type="button" className="ll-icon-button" aria-label={label} title={label}><MoreHorizontal size={18} aria-hidden="true" /></button>}>
       {archived ? <>
-        <MenuItem asChild disabled={pending} onSelect={() => void setShelf(false)}><button type="button" className={styles.menuAction} disabled={pending}>
+        <MenuItem asChild disabled={pending} onSelect={() => void setShelf(false)}><button type="button" disabled={pending}>
           <ArchiveRestore size={16} aria-hidden="true" />Restore to library
         </button></MenuItem>
-        <MenuItem asChild disabled={pending} onSelect={() => void deleteArchived()}><button type="button" className={`${styles.menuAction} ${styles.danger}`} disabled={pending}>
+        <MenuItem asChild disabled={pending} onSelect={() => void deleteArchived()}><button type="button" className={styles.danger} disabled={pending}>
           <Trash2 size={16} aria-hidden="true" />Delete permanently
         </button></MenuItem>
       </> : (
-        <MenuItem asChild disabled={pending} onSelect={() => void setShelf(true)}><button type="button" className={`${styles.menuAction} ${styles.danger}`} disabled={pending}>
+        <MenuItem asChild disabled={pending} onSelect={() => void setShelf(true)}><button type="button" className={styles.danger} disabled={pending}>
           <Archive size={16} aria-hidden="true" />Archive {noun}
         </button></MenuItem>
       )}

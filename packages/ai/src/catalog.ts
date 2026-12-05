@@ -106,13 +106,9 @@ export const DEFAULT_AI_PROVIDERS: Readonly<Partial<Record<AiProviderId, AiProvi
   .filter((provider) => provider.models?.length)
   .map((provider) => [provider.id, Object.freeze({ models: modelIds(provider.id), defaultModel: provider.defaultModel!, capabilities: Object.freeze([...(provider.capabilities ?? [])]), apiKeyEnv: provider.keyVariable! })])));
 
-export const AI_PROVIDER_NAMES: Readonly<Record<AiProviderId, string>> = Object.freeze(Object.fromEntries(apiProviders.map((provider) => [provider.id, provider.name])) as Record<AiProviderId, string>);
-
 export function aiTrainsOnFreeTier(provider: string): boolean { return BY_ID.get(provider)?.trainsOnFreeTier === true; }
 
 export const LOCAL_CLAUDE_MODELS: readonly string[] = modelIds(LOCAL_CLAUDE_PROVIDER_ID);
-export const LOCAL_CLAUDE_NAME = BY_ID.get(LOCAL_CLAUDE_PROVIDER_ID)!.name;
-export const LOCAL_CODEX_NAME = BY_ID.get(LOCAL_CODEX_PROVIDER_ID)!.name;
 export const LOCAL_CODEX_MODELS: readonly string[] = modelIds(LOCAL_CODEX_PROVIDER_ID);
 
 /** What the desktop needs to ask the reader's Claude Code. */
@@ -140,14 +136,6 @@ export type AiRuntime = AiRuntimeProvider | LocalClaudeRuntime | LocalCodexRunti
 export function isLocalAiProvider(provider: string): boolean {
   const kind = BY_ID.get(provider)?.kind;
   return kind === "subscription" || kind === "agent";
-}
-export function isCustomAgentRuntime(runtime: AiRuntime): runtime is CustomAgentRuntime { return runtime.id === CUSTOM_AGENT_PROVIDER_ID; }
-export function isLocalCodexRuntime(runtime: AiRuntime): runtime is LocalCodexRuntime {
-  return runtime.id === LOCAL_CODEX_PROVIDER_ID;
-}
-
-export function isLocalClaudeRuntime(runtime: AiRuntime): runtime is LocalClaudeRuntime {
-  return runtime.id === LOCAL_CLAUDE_PROVIDER_ID;
 }
 
 export function aiProviderName(id: string): string { return BY_ID.get(id)?.name ?? id; }

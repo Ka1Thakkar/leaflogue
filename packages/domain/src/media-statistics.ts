@@ -24,6 +24,7 @@ import {
 } from "@leaflogue/contracts";
 import { knownFinishedYear } from "./widgets";
 import { getWorkAdapter, listWorkAdapters } from "./works";
+import { dayKey, excerpt } from "./text";
 
 /*
  * Statistics for every medium, worked out from the same snapshot the exports
@@ -38,7 +39,6 @@ const PROGRESS = 8;
 const THREADS = 6;
 /** The activity calendar shows at most 53 weeks. */
 const CALENDAR_DAYS = 53 * 7;
-const EXCERPT = 280;
 const DAY = 86_400_000;
 
 // --- Media and their policies ------------------------------------------
@@ -110,12 +110,6 @@ interface Row {
   readonly archived: boolean;
   readonly series?: string;
   readonly entries: readonly Entry[];
-}
-
-/** The reader's own calendar day, in this computer's time zone. */
-function dayKey(at: number): string {
-  const date = new Date(at);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function entry(kind: Entry["kind"], id: string, at: number, extra: Partial<Entry> = {}): Entry {
@@ -286,8 +280,8 @@ function buckets(written: readonly { row: Row; entry: Entry }[], media: readonly
   const keys = period === "year"
     ? Array.from({ length: context.now.getMonth() + 1 }, (_, month) => `${context.year}-${String(month + 1).padStart(2, "0")}`)
     : (() => {
-      const years = written.map(({ entry: item }) => item.year).filter((year) => year <= context.year);
-      const first = years.length ? Math.min(...years) : context.year;
+      // A reduce, not Math.min(...years): a spread over every quote can overflow the stack.
+      const first = written.reduce((earliest, { entry: item }) => item.year <= context.year ? Math.min(earliest, item.year) : earliest, context.year);
       return Array.from({ length: context.year - first + 1 }, (_, index) => String(first + index));
     })();
   return keys.map((key) => ({ key, counts: counts(media, tallies.get(key) ?? new Map()) }));
@@ -420,15 +414,6 @@ function finishedByYear(finishable: readonly Row[], media: readonly StatisticsMe
   const first = period === "year" ? context.year - 1 : Math.min(context.year, ...years.keys());
   return Array.from({ length: context.year - first + 1 }, (_, index) => first + index)
     .map((year) => ({ year, counts: counts(media, years.get(year) ?? new Map()) }));
-}
-
-/** Long quotes are cut here for the dashboard; the work's page has the rest. */
-function excerpt(text: string): string {
-  const trimmed = text.trim();
-  if (trimmed.length <= EXCERPT) return trimmed;
-  const cut = trimmed.slice(0, EXCERPT);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > EXCERPT * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /** One of the tab's quotes for today, the same all day: spread by day and tab over every quote, oldest first. */

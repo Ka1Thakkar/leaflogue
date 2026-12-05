@@ -100,7 +100,7 @@ function TrackForm({ album, track, next, tracks, onSaved }: {
   useEffect(() => {
     if (mode !== "existing") return;
     let active = true;
-    void listAllWorks().then(items => { if (active) setSongs(items.filter(work => work.medium === "recording" && !tracks.some(row => row.work.id === work.id))); }, () => { if (active) setError("Songs couldn't be loaded. Choose New song or reopen this dialog to retry."); });
+    void listAllWorks(false, "recording").then(items => { if (active) setSongs(items.filter(work => !tracks.some(row => row.work.id === work.id))); }, () => { if (active) setError("Songs couldn't be loaded. Choose New song or reopen this dialog to retry."); });
     return () => { active = false; };
   }, [mode, tracks]);
   return <form className={styles.form} onSubmit={async event => {

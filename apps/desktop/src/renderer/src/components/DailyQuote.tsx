@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { WORK_MEDIA, type DailyHighlight, type HighlightListEntry, type QuoteLocation, type ResolvedCoverImage, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { dailyIndex, describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
-import { useEditsEveryMedium } from "../host";
+import { canEditWork, useEditsEveryMedium } from "../host";
 import { href } from "../router";
 import { artStyle, Cover, creatorsLabel, Dialog, Loading } from "./shared";
 import { AddHighlight } from "./Highlights";
@@ -83,7 +83,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
   const open = href.page(work, { highlightId: quote.id });
   const label = getWorkAdapter(work.medium).label;
   // Where this medium only reads (the web app, for now), the quote opens but takes no new writing.
-  const editable = everyMedium || work.medium === "book";
+  const editable = canEditWork(everyMedium, work);
   return (
     <section className={styles.spot} aria-label="Today's quote" style={artStyle(art)}>
       <a className={styles.cover} href={open} aria-label={`Open this quote in ${work.title}`} tabIndex={-1}><Cover book={work} onArt={setArt} /></a>
