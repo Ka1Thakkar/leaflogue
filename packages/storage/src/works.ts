@@ -1,6 +1,6 @@
-import type { HighlightId, NewWork, PinQuote, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
+import type { NewWork, PinQuote, Work, WorkId, WorkPage, WorkQuery } from "@leaflogue/contracts";
 import { requireRevision, type ReadingStatus, type ReadingStatusEvent, type ReadingStatusEventId, type SetBookReadingStatus, type UpdateBookMetadata, type UpdateWorkMetadata, type WorkMetadata, type WorkReadingStatusChange } from "@leaflogue/contracts";
-import { getWorkAdapter, showStatusAfterEpisode, normalizeBookMetadata, normalizeWorkDetails, normalizeWorkMetadata, type NormalizedBookMetadata } from "@leaflogue/domain";
+import { bookAsWork, getWorkAdapter, showStatusAfterEpisode, normalizeBookMetadata, normalizeWorkDetails, normalizeWorkMetadata, type NormalizedBookMetadata } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { bookSelect, mapBook, type BookRow } from "./rows";
@@ -175,6 +175,19 @@ export class LocalWorks  {
     return row ? this.mapWork(row) : undefined;
   }
 
+  /** Live works by id, read in a few queries rather than one per id; missing ids are left out. */
+  getWorks(ids: readonly WorkId[]): Work[] {
+    const works: Work[] = [];
+    // SQLite caps bound parameters, so long lists are read in slices.
+    for (let start = 0; start < ids.length; start += 500) {
+      const slice = ids.slice(start, start + 500);
+      const rows = this.database.prepare(`${workSelect} WHERE books.id IN (${slice.map(() => "?").join(", ")}) AND books.deleted_at IS NULL`)
+        .all(...slice) as unknown as WorkRow[];
+      works.push(...rows.map((row) => this.mapWork(row)));
+    }
+    return works;
+  }
+
   listWorks(query: WorkQuery = {}): WorkPage {
     const limit = query.limit ?? 60;
     const offset = query.offset ?? 0;
@@ -190,15 +203,12 @@ export class LocalWorks  {
   }
 
   private mapWork(row: WorkRow): Work {
-    const policy = getWorkAdapter(row.medium);
-    const { publisher, series, seriesNumber, isbn13, status, completedOn, ...base } = mapBook(row);
-    return { ...base, medium: policy.medium,
-      ...(row.live_pin ? { pinnedHighlightId: row.live_pin as HighlightId } : {}),
+    const { medium } = getWorkAdapter(row.medium);
+    return bookAsWork(mapBook(row), {
+      medium,
+      details: normalizeWorkDetails(medium, JSON.parse(row.details_json)),
       ...(row.release_year === null ? {} : { releaseYear: row.release_year }),
-      details: normalizeWorkDetails(policy.medium, JSON.parse(row.details_json)),
-      ...(policy.medium === "book" ? { ...(publisher ? { publisher } : {}), ...(series ? { series } : {}),
-        ...(seriesNumber ? { seriesNumber } : {}), ...(isbn13 ? { isbn13 } : {}) } : {}),
-      ...(policy.statuses.length > 0 ? { status, ...(completedOn ? { completedOn } : {}) } : {}),
-    } as Work;
+      ...(row.live_pin ? { pinnedHighlightId: row.live_pin } : {}),
+    });
   }
 }

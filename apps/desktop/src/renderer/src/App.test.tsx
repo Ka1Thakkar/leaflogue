@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookContents, BookId, Highlight, WorkContents, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work, WorkSource } from "@leaflogue/contracts";
+import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookContents, BookId, Highlight, WorkContents, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work, WorkId, WorkSource } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { mediaStatistics } from "@leaflogue/domain";
 import { App } from "./App";
@@ -291,6 +291,16 @@ beforeEach(() => {
       list: vi.fn().mockImplementation(async (query?: { includeArchived?: boolean }) => {
         const shelf = await window.leaflogue.library.listBooks(query?.includeArchived ? { includeArchived: true } : undefined);
         return { items: shelf.map((book) => ({ ...book, medium: "book", details: {} })), hasMore: false };
+      }),
+      // Contained works follow the test's own links and works, as the library joins them.
+      listContained: vi.fn().mockImplementation(async (id: WorkId) => {
+        const { works } = window.leaflogue;
+        const { items } = await works.listLinks(id);
+        const entries = await Promise.all(items.filter((link) => link.kind === "contains" && link.fromWorkId === id).map(async (link) => {
+          const work = await works.get(link.toWorkId);
+          return work ? [{ link, work }] : [];
+        }));
+        return entries.flat();
       }),
     },
     covers: { resolve: vi.fn().mockResolvedValue(undefined), cancel: vi.fn().mockResolvedValue(undefined) },

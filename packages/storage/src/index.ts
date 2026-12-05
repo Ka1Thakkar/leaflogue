@@ -390,6 +390,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     });
   }
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage { return this.#workLinks.listWorkLinks(id, query); }
+  listContainedWorks(id: WorkId): ContainedWork[] { return this.#workLinks.listContainedWorks(id); }
   updateWorkLink(input: UpdateWorkLink): WorkLink { return this.#workLinks.updateWorkLink(input); }
   deleteWorkLink(input: DeleteWorkLink): void { return this.#workLinks.deleteWorkLink(input); }
 

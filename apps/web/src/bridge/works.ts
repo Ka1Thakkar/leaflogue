@@ -1,4 +1,5 @@
 import type { Book, BookContents, DailyMediaSetting, LeaflogueBridge, Work, WorkContents, WorkId, WorkLink } from "@leaflogue/contracts";
+import { getWorkAdapter } from "@leaflogue/domain";
 import { desktopOnly, type LibraryClient } from "./client";
 import { readAnnotationRows } from "./library";
 import type { ShelfReads } from "./organization";
@@ -90,6 +91,19 @@ export function createWorks(reads: WorkReads): LeaflogueBridge["works"] {
       const links = await reads.links(id);
       const items = links.slice(offset, query?.limit === undefined ? undefined : offset + query.limit);
       return { items, hasMore: offset + items.length < links.length };
+    },
+    async listContained(id) {
+      const parent = await reads.get(id);
+      const childMedium = parent && getWorkAdapter(parent.medium).childMedium;
+      if (!childMedium) return [];
+      const links = (await reads.links(id)).filter((link) => link.kind === "contains" && link.fromWorkId === id);
+      if (links.length === 0) return [];
+      // One read of the shelf rather than one per contained work.
+      const works = new Map((await reads.list(true)).map((work) => [work.id, work]));
+      return links.flatMap((link) => {
+        const work = works.get(link.toWorkId);
+        return work?.medium === childMedium ? [{ link, work }] : [];
+      });
     },
     createLink: () => later("Linking works"),
     createContained: () => later("Adding episodes"),

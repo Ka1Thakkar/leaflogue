@@ -7,7 +7,7 @@ import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE
 import { validateAddCatalogEpisodes, validateShowSearch, validateChangeWorkMedium, validateDailyMedia, validateDeleteWorkLink, validateNewContainedWork, validateNewWork, validateNewWorkLink, validatePinQuote, validateUpdateWorkLink, validateUpdateWorkMetadata, validateWorkMediumPreview, validateWorkQuery } from "./work-ipc";
 import {
   WORKS_CHANGE_MEDIUM_CHANNEL, WORKS_CONTENTS_CHANNEL, WORKS_CREATE_CHANNEL, WORKS_CREATE_CONTAINED_CHANNEL, WORKS_CREATE_LINK_CHANNEL, WORKS_DAILY_MEDIA_CHANNEL, WORKS_DELETE_LINK_CHANNEL,
-  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
+  WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_CONTAINED_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_STATUS_CHANNEL,
   WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
 } from "@leaflogue/contracts";
 import { isUuid, suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
@@ -751,6 +751,7 @@ void app.whenReady().then(async () => {
     if (query !== undefined && (typeof query !== "object" || query === null || Array.isArray(query))) throw new Error("Work link query is invalid");
     return works().listWorkLinks(workId(id), query as WorkLinkQuery | undefined);
   });
+  handle(WORKS_LIST_CONTAINED_CHANNEL, (id: unknown) => works().listContainedWorks(workId(id)));
   handle(WORKS_CREATE_LINK_CHANNEL, (input: unknown) => works().createWorkLink(validateNewWorkLink(input)));
   handle(WORKS_CREATE_CONTAINED_CHANNEL, (input: unknown) => works().createContainedWork(validateNewContainedWork(input)));
   handle(WORKS_UPDATE_LINK_CHANNEL, (input: unknown) => works().updateWorkLink(validateUpdateWorkLink(input)));

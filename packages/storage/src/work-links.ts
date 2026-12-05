@@ -1,5 +1,5 @@
-import { requireRevision, type DeleteWorkLink, type NewWorkLink, type UpdateWorkLink, type WorkId, type WorkLink, type WorkLinkId, type WorkLinkPage, type WorkLinkQuery, type WorkRepository } from "@leaflogue/contracts";
-import { normalizeWorkLink, workLinkSlotHolders, type WorkLinkSlotCandidate } from "@leaflogue/domain";
+import { requireRevision, type ContainedWork, type Work, type DeleteWorkLink, type NewWorkLink, type UpdateWorkLink, type WorkId, type WorkLink, type WorkLinkId, type WorkLinkPage, type WorkLinkQuery, type WorkRepository } from "@leaflogue/contracts";
+import { getWorkAdapter, normalizeWorkLink, workLinkSlotHolders, type WorkLinkSlotCandidate } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { writeTransaction } from "./sqlite-utils";
@@ -9,7 +9,7 @@ export type LinkRow = { id: string; kind: NewWorkLink["kind"]; from_work_id: str
   created_at: number; updated_at: number; revision: number };
 
 export class LocalWorkLinks {
-  constructor(private readonly database: DatabaseSync, private readonly works: Pick<WorkRepository, "getWork">) {}
+  constructor(private readonly database: DatabaseSync, private readonly works: Pick<WorkRepository, "getWork"> & { getWorks(ids: readonly WorkId[]): Work[] }) {}
 
   createWorkLink(input: NewWorkLink): WorkLink {
     return writeTransaction(this.database, () => {
@@ -65,6 +65,24 @@ export class LocalWorkLinks {
        ORDER BY link.kind, link.season, link.number, link.disc, link.position, link.id LIMIT ? OFFSET ?`,
     ).all(id, id, limit + 1, offset) as unknown as LinkRow[];
     return { items: rows.slice(0, limit).map(mapLink), hasMore: rows.length > limit };
+  }
+
+  listContainedWorks(id: WorkId): ContainedWork[] {
+    const parent = this.works.getWork(id);
+    const childMedium = parent && getWorkAdapter(parent.medium).childMedium;
+    if (!childMedium) return [];
+    const rows = this.database.prepare(
+      `SELECT link.* FROM work_links AS link
+       JOIN books AS target ON target.id = link.to_work_id AND target.deleted_at IS NULL AND target.medium = ?
+       WHERE link.deleted_at IS NULL AND link.kind = 'contains' AND link.from_work_id = ?
+       ORDER BY link.season, link.number, link.disc, link.position, link.id LIMIT 10001`,
+    ).all(childMedium, id) as unknown as LinkRow[];
+    if (rows.length > 10000) throw new Error("This work holds too many works to show at once");
+    const works = new Map(this.works.getWorks(rows.map((row) => row.to_work_id as WorkId)).map((work) => [work.id, work]));
+    return rows.flatMap((row) => {
+      const work = works.get(row.to_work_id as WorkId);
+      return work ? [{ link: mapLink(row), work }] : [];
+    });
   }
 
   deleteWorkLink(input: DeleteWorkLink): void {

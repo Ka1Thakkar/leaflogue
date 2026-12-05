@@ -1,4 +1,4 @@
-import { isUuid, WORK_MEDIA, type WorkCredit, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption } from "@leaflogue/contracts";
+import { isUuid, WORK_MEDIA, type WorkCredit, type Book, type NewWork, type SyncedWorkFields, type WorkMetadata, type ReadingStatus, type WorkAdapter, type WorkMedium, type WorkStatusOption, type Work } from "@leaflogue/contracts";
 import { normalizeLibraryMetadata } from "./book-metadata";
 
 function statuses(labels: Partial<Record<ReadingStatus, string>>): readonly WorkStatusOption[] {
@@ -163,6 +163,32 @@ function normalizeReleaseYear(value: unknown): number | undefined {
     throw new Error("Release year must be between 1 and 9999");
   }
   return value;
+}
+
+/**
+ * A stored book row as a work of its medium, for every reader of rows (the
+ * desktop's library and the web bridge). Books keep their book-only fields;
+ * other media leave them out, and keep a status only when the medium has one.
+ * `details` arrive already checked by the caller.
+ */
+export function bookAsWork(book: Book, fields: {
+  readonly medium: WorkMedium;
+  readonly details: object;
+  readonly releaseYear?: number;
+  readonly pinnedHighlightId?: string;
+}): Work {
+  const policy = getWorkAdapter(fields.medium);
+  const { publisher, series, seriesNumber, isbn13, status, completedOn, ...base } = book;
+  return {
+    ...base,
+    medium: policy.medium,
+    ...(fields.pinnedHighlightId !== undefined ? { pinnedHighlightId: fields.pinnedHighlightId } : {}),
+    ...(fields.releaseYear !== undefined ? { releaseYear: fields.releaseYear } : {}),
+    details: fields.details,
+    ...(policy.medium === "book" ? { ...(publisher ? { publisher } : {}), ...(series ? { series } : {}),
+      ...(seriesNumber ? { seriesNumber } : {}), ...(isbn13 ? { isbn13 } : {}) } : {}),
+    ...(policy.statuses.length > 0 ? { status, ...(completedOn ? { completedOn } : {}) } : {}),
+  } as Work;
 }
 
 /** Validate stored/editor details without re-normalizing the rest of a retained work. */

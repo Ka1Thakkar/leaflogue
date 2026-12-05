@@ -18,7 +18,7 @@ import type {
   WorkDetailsByMedium,
   WorkMedium,
 } from "@leaflogue/contracts";
-import { getWorkAdapter } from "@leaflogue/domain";
+import { bookAsWork } from "@leaflogue/domain";
 
 /**
  * What the backend's `browse:*` and `reading:*` functions return (the same on
@@ -160,23 +160,12 @@ export function toBook(book: WireBook, highlightCount = book.highlightCount ?? 0
  * the desktop's works do. An episode has one: watched or not.
  */
 export function toWork(wire: WireBook, highlightCount = wire.highlightCount ?? 0): Work {
-  const book = toBook(wire, highlightCount);
-  const medium = wire.medium ?? "book";
-  const releaseYear = {
+  return bookAsWork(toBook(wire, highlightCount), {
+    medium: wire.medium ?? "book",
+    details: wire.details ?? {},
     ...(wire.releaseYear !== undefined ? { releaseYear: wire.releaseYear } : {}),
     ...(wire.pinnedHighlightId !== undefined ? { pinnedHighlightId: wire.pinnedHighlightId } : {}),
-  };
-  if (medium === "book") return { ...book, ...releaseYear, medium, details: {} };
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- left out: only books have these.
-  const { publisher, series, seriesNumber, isbn13, status, completedOn, ...shared } = book;
-  const hasStatus = getWorkAdapter(medium).statuses.length > 0;
-  return {
-    ...shared,
-    ...releaseYear,
-    medium,
-    details: wire.details ?? {},
-    ...(hasStatus ? { status, ...(completedOn !== undefined ? { completedOn } : {}) } : {}),
-  } as Work;
+  });
 }
 
 export function toNote(note: WirePassageNote, bookId: BookId, highlightId?: HighlightId): Note {

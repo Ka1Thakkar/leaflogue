@@ -2412,6 +2412,7 @@ export const WORKS_PIN_QUOTE_CHANNEL = "works:pin-quote";
 export const WORKS_PREVIEW_MEDIUM_CHANNEL = "works:preview-medium";
 export const WORKS_CHANGE_MEDIUM_CHANNEL = "works:change-medium";
 export const WORKS_LIST_LINKS_CHANNEL = "works:list-links";
+export const WORKS_LIST_CONTAINED_CHANNEL = "works:list-contained";
 export const WORKS_CREATE_LINK_CHANNEL = "works:create-link";
 export const WORKS_CREATE_CONTAINED_CHANNEL = "works:create-contained";
 export const WORKS_UPDATE_LINK_CHANNEL = "works:update-link";
@@ -2727,6 +2728,8 @@ export interface LeaflogueBridge {
     previewMediumChange(id: WorkId, medium: WorkMedium): Promise<WorkMediumChangePreview>;
     changeMedium(input: ChangeWorkMedium): Promise<WorkMediumChange>;
     listLinks(id: WorkId, query?: WorkLinkQuery): Promise<WorkLinkPage>;
+    /** The works inside this one (a show's episodes, an album's songs) with the links that place them. */
+    listContained(id: WorkId): Promise<readonly ContainedWork[]>;
     createLink(input: NewWorkLink): Promise<WorkLink>;
     /** Add a work inside another, such as an episode in its show: both or neither. */
     createContained(input: NewContainedWork): Promise<ContainedWork>;
@@ -2845,7 +2848,7 @@ export const BRIDGE_CHANNELS = {
     list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
     updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, pinQuote: WORKS_PIN_QUOTE_CHANNEL,
     previewMediumChange: WORKS_PREVIEW_MEDIUM_CHANNEL, changeMedium: WORKS_CHANGE_MEDIUM_CHANNEL,
-    listLinks: WORKS_LIST_LINKS_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, createContained: WORKS_CREATE_CONTAINED_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
+    listLinks: WORKS_LIST_LINKS_CHANNEL, listContained: WORKS_LIST_CONTAINED_CHANNEL, createLink: WORKS_CREATE_LINK_CHANNEL, createContained: WORKS_CREATE_CONTAINED_CHANNEL, updateLink: WORKS_UPDATE_LINK_CHANNEL, deleteLink: WORKS_DELETE_LINK_CHANNEL,
     getDailyMedia: WORKS_DAILY_MEDIA_CHANNEL, setDailyMedia: WORKS_SET_DAILY_MEDIA_CHANNEL,
   },
   sources: {

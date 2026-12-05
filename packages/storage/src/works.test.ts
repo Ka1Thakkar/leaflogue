@@ -726,6 +726,17 @@ it("clears a deleted quote's location on a medium change too, so it never holds 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+it("reads a show's episodes with their links in one call, leaving out related works", () => {
+  using library = new LocalLibrary(":memory:");
+  const show = library.createWork({ medium: "show", title: "Show" });
+  const second = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "Second" }, season: 1, number: 2 });
+  const first = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "First" }, season: 1, number: 1 });
+  const film = library.createWork({ medium: "film", title: "Film" });
+  library.createWorkLink({ kind: "adaptation", fromWorkId: show.id, toWorkId: film.id });
+  expect(library.listContainedWorks(show.id).map(({ work, link }) => [work.title, link.id])).toEqual([["First", first.link.id], ["Second", second.link.id]]);
+  expect(library.listContainedWorks(film.id)).toEqual([]);
+});
+
 it("rejects a stale medium-change review when another containment link was added", () => {
   using library = new LocalLibrary(":memory:");
   const show = library.createWork({ medium: "show", title: "Show" });

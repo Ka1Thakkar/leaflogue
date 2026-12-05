@@ -211,6 +211,8 @@ export interface WorkRepository {
   /** Add a show's listed episodes it does not have yet, all in one write. */
   addEpisodes(input: AddEpisodes): EpisodesAdded;
   listWorkLinks(id: WorkId, query?: WorkLinkQuery): WorkLinkPage;
+  /** The works inside `id` (a show's episodes, an album's songs) with the links that place them, read at once. */
+  listContainedWorks(id: WorkId): readonly ContainedWork[];
   deleteWorkLink(input: DeleteWorkLink): void;
   updateWorkLink(input: UpdateWorkLink): WorkLink;
   setNoteMembership(input: SetNoteMembership): NoteMembership;

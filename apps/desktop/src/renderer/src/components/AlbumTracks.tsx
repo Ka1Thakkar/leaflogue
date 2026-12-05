@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Select, SelectItem } from "@leaflogue/ui";
 import type { Work, WorkLink } from "@leaflogue/contracts";
 import { normalizeWorkMetadata } from "@leaflogue/domain";
@@ -8,7 +8,7 @@ import { Pencil, Plus, X } from "./icons";
 import { useConfirm } from "./Confirm";
 import { formatDuration } from "./WorkForm";
 import { listAllWorks } from "./works-list";
-import { readContainedWorks } from "./contained-works";
+import { useContainedWorks } from "./contained-works";
 import styles from "./knowledge.module.css";
 import sheet from "./work.module.css";
 
@@ -16,23 +16,16 @@ export type Track = { link: WorkLink; work: Work };
 const ordered = (a: Track, b: Track) => (a.link.disc ?? 1) - (b.link.disc ?? 1) || (a.link.position ?? Infinity) - (b.link.position ?? Infinity) || a.work.title.localeCompare(b.work.title);
 
 /**
- * An album's songs in disc and track order, read once per album and re-read
- * on demand. Shared by the work page's Tracks panel and the side panel.
+ * An album's songs in disc and track order, re-read on demand. Shared by the
+ * work page's Tracks panel and the side panel. `error` covers both reading
+ * the list and the panel's own changes; reloading clears it.
  */
 export function useAlbumTracks(album: Work) {
-  const [tracks, setTracks] = useState<Track[]>();
-  const [error, setError] = useState("");
-  const [version, setVersion] = useState(0);
-  const reload = () => setVersion(value => value + 1);
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const rows = await readContainedWorks(album);
-      if (active) { setTracks(rows.sort(ordered)); setError(""); }
-    })().catch(() => { if (active) setError("The tracklist couldn't be loaded. Try again."); });
-    return () => { active = false; };
-  }, [album, version]);
-  return { tracks, error, setError, reload };
+  const { entries, failed, reload } = useContainedWorks(album);
+  const tracks = useMemo(() => (entries ? [...entries].sort(ordered) : undefined), [entries]);
+  const [actionError, setError] = useState("");
+  const error = actionError || (failed ? "The tracklist couldn't be loaded. Try again." : "");
+  return { tracks, error, setError, reload: () => { setError(""); reload(); } };
 }
 
 /** The numbered tracklist; `actions` adds a track's controls where it can be edited. */
