@@ -755,6 +755,17 @@ describe("settings", () => {
     expect(install).not.toHaveBeenCalled();
   });
 
+  it("says when this build's channel differs from the saved one", async () => {
+    override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "beta" }) } });
+    await render("#/settings");
+    expect(document.body.textContent).toContain("This build is beta but your saved channel is stable. You'll move to stable with its next release that's newer than this one.");
+  });
+
+  it("says nothing about channels when the build matches the saved one", async () => {
+    await render("#/settings");
+    expect(document.body.textContent).not.toContain("This build is");
+  });
+
   it("leaves the channel to Flathub in a Flathub copy", async () => {
     override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "stable", channelLocked: "flatpak" }) } });
     await render("#/settings");

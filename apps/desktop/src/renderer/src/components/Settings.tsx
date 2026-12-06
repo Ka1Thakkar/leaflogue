@@ -553,12 +553,13 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
   const [error, setError] = useState("");
   const [automatic, setAutomatic] = useState<boolean>();
   const [channel, setChannel] = useState<UpdateChannelName>();
+  const [buildChannel, setBuildChannel] = useState<UpdateChannelName>();
   useEffect(() => {
     let active = true;
     window.leaflogue.updates.describe().then((settings) => {
       if (!active) return;
       setAutomatic(settings.automaticCheck);
-      if (!settings.channelLocked) setChannel(settings.channel);
+      if (!settings.channelLocked) { setChannel(settings.channel); setBuildChannel(settings.buildChannel); }
       if (settings.availableVersion) {
         setStatus({ state: "available", currentVersion, version: settings.availableVersion, releasedAt: "", notesUrl: `${RELEASES_URL}/tag/v${settings.availableVersion}` });
       }
@@ -600,6 +601,12 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
               <SelectItem value="beta">Beta</SelectItem>
             </Select>
           </div>
+        )}
+        {/* Routine checks never go backwards, so a build ahead of its saved channel stays until that channel catches up. */}
+        {channel && buildChannel && channel !== buildChannel && (
+          <p className={styles.status}>
+            This build is {CHANNEL_NAMES[buildChannel]} but your saved channel is {CHANNEL_NAMES[channel]}. You'll move to {CHANNEL_NAMES[channel]} with its next release that's newer than this one.
+          </p>
         )}
         <div className={styles.buttons}>
           <button {...settingAnchor("updates-check")} className="ll-button-secondary" disabled={pending} onClick={async () => {

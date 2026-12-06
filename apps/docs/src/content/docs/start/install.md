@@ -130,6 +130,11 @@ has already upgraded. If that happens, restore the backup Leaflogue saved just
 before the upgrade, or switch back to beta. Only a channel change offers an
 older version; ordinary checks never go backwards.
 
+If the copy you're running came from a different channel than the one you
+saved, Settings says so, for example "This build is beta but your saved
+channel is stable." You'll move over with that channel's next release that's
+newer than yours.
+
 Copies installed from Flathub are kept up to date by your software centre, so
 they don't show these settings.
 
