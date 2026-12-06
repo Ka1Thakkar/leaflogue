@@ -305,6 +305,13 @@ Repeat that test after each source change. Intel Mac
 and Windows jobs have been configured but have not yet run for this source.
 No public beta, signing/notarization, or native Windows acceptance is claimed.
 
+On 6 December the maintainer removed a local 1.0.0 ARM64 Mac build installed
+in `~/Applications` (emptying the Trash) and reinstalled it. The library,
+settings and AI connections in `~/Library/Application Support/@leaflogue`
+were kept, and the app opened without first-run setup. This was a daily-use
+Mac, not a clean machine, and not a published candidate, so the stable
+uninstall gate stays open.
+
 ## Clean Linux release validation
 
 Use this procedure before calling a Leaflogue Linux artifact supported. Run it
