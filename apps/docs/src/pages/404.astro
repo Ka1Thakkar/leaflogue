@@ -33,7 +33,9 @@ import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
     position: fixed;
     inset: var(--sl-nav-height) 0 0;
     z-index: 1;
-    overflow: auto;
+    /* Scrolls down on short screens, but never sideways: the soft pool
+       behind the text reaches past the column on purpose. */
+    overflow: hidden auto;
     display: flex; flex-direction: column; align-items: center;
     background: var(--stone-wall);
     container-type: size;
@@ -128,6 +130,8 @@ import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
   }
   .lost-copy::before {
     content: ""; position: absolute; inset: -8px -96px -72px; z-index: -1;
+    /* Reach past the column, but never past the screen edges. */
+    inset-inline: max(-96px, calc((100% - 100cqw) / 2));
     background: radial-gradient(closest-side, color-mix(in srgb, var(--stone-wall) 90%, transparent) 62%, transparent);
     pointer-events: none;
   }
@@ -162,6 +166,7 @@ import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
       text-align: right;
     }
     .lost .lost-title { font-size: clamp(44px, 5.2cqw, 76px); }
+    .lost-copy::before { left: -96px; right: calc(-1 * clamp(32px, 7cqw, 120px)); }
     .lost-lede { margin-right: 0; }
     .lost-ways { justify-content: flex-end; }
     .lost-credit {

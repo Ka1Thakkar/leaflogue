@@ -56,3 +56,16 @@ test("guide search and theme selection remain usable", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+
+test("the 404 page fits the screen without sideways scrolling", async ({ page }) => {
+  for (const mode of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: mode });
+    await page.goto("/no-such-page/");
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole("heading", { level: 1, name: "Not quite touching." })).toBeVisible();
+    // The page body is its own scroll box, so check it as well as the document.
+    const fits = await page.evaluate(() => [document.documentElement, document.querySelector(".lost")!]
+      .every(element => element.scrollWidth <= element.clientWidth));
+    expect(fits, mode).toBe(true);
+  }
+});
