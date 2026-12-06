@@ -19,7 +19,7 @@ may be distributed under it. There is no separate copyright assignment.
 
 ## Development
 
-Use Node 22.22.2 or newer (see `.nvmrc`) and the npm version pinned in
+Use Node 22.23.4 or newer (see `.nvmrc`) and the npm version pinned in
 `package.json` through Corepack:
 
 ```sh
