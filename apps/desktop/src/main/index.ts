@@ -128,7 +128,7 @@ import {
   AI_SAVE_CHANNEL,
   AI_ACCEPT_TERMS_CHANNEL,
   AI_DESCRIBE_TASK_CHANNEL,
-  AI_EXPLAIN_CHANNEL, AI_CHAT_CHANNEL, AI_SAVE_ASSISTANT_ACCESS_CHANNEL,
+  AI_EXPLAIN_CHANNEL, AI_CHAT_CHANNEL, AI_CHAT_PROGRESS_CHANNEL, AI_SAVE_ASSISTANT_ACCESS_CHANNEL,
   AI_CANCEL_CHANNEL,
   AI_LOCAL_CLAUDE_CHANNEL,
   AI_SAVE_CONNECTION_CHANNEL,
@@ -1302,6 +1302,7 @@ void app.whenReady().then(async () => {
     return withAiRequest(request.requestId, async signal => answerWithAssistant({
       runtime: provider, access: describeAi().assistant, request, signal, library: reader,
       generate: (runtime, call) => generateText(runtime, call), mcp: mcpCommand, sessions: assistantSessionsRoot(desktopPaths.configDirectory),
+      onSteps: (steps) => { mainWindow?.webContents.send(AI_CHAT_PROGRESS_CHANNEL, { requestId: request.requestId, steps }); },
     }));
   });
   handle(AI_SAVE_ASSISTANT_ACCESS_CHANNEL, (input: unknown) => {

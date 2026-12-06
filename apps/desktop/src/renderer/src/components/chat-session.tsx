@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fitCompanionHistory } from "@leaflogue/ai";
-import type { AssistantProposalCard } from "@leaflogue/contracts";
+import type { AssistantProposalCard, AssistantStep } from "@leaflogue/contracts";
 import { Icon } from "@leaflogue/ui";
-import { ArrowRight, Check, Copy, Sparkles } from "./icons";
+import { ArrowRight, BookOpen, Check, ChevronRight, Copy, Network, Search, Sparkles, type AppIcon } from "./icons";
 import { MarkdownText } from "./MarkdownText";
 import styles from "./knowledge.module.css";
 
@@ -21,10 +21,12 @@ export interface ChatMessage {
   readonly by?: { readonly model: string; readonly account: string };
   /** How long the reply took. */
   readonly tookMs?: number;
+  /** What the Assistant did on the way to this reply. */
+  readonly steps?: readonly AssistantStep[];
 }
 
 /** How one kind of conversation answers: general chat and a quote's explanation differ only here. */
-export type ChatSend = (question: string, history: readonly ChatMessage[], requestId: string) => Promise<{ readonly text: string; readonly saveable?: boolean; readonly proposals?: readonly AssistantProposalCard[]; readonly by?: ChatMessage["by"] }>;
+export type ChatSend = (question: string, history: readonly ChatMessage[], requestId: string) => Promise<{ readonly text: string; readonly saveable?: boolean; readonly proposals?: readonly AssistantProposalCard[]; readonly by?: ChatMessage["by"]; readonly steps?: readonly AssistantStep[] }>;
 
 /**
  * One conversation: its messages, the reply in flight, stopping it, and a
@@ -37,14 +39,19 @@ export function useChatSession(send: ChatSend) {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState<{ readonly question: string; readonly history: readonly ChatMessage[] }>();
   const request = useRef<string | undefined>(undefined);
+  // The reply in flight's steps as they happen, for the reader to watch.
+  const [steps, setSteps] = useState<readonly AssistantStep[]>([]);
   const cancel = () => { if (request.current) void window.leaflogue.ai.cancel(request.current).catch(() => undefined); };
   useEffect(() => cancel, []);
+  useEffect(() => window.leaflogue.ai.onChatProgress?.((progress) => {
+    if (progress.requestId === request.current) setSteps(progress.steps);
+  }), []);
 
   async function ask(question: string, history: readonly ChatMessage[] = messages): Promise<void> {
     if (request.current) return;
     const requestId = crypto.randomUUID();
     request.current = requestId;
-    setPending(true); setError(""); setRetry(undefined);
+    setPending(true); setError(""); setRetry(undefined); setSteps([]);
     const sentAt = Date.now();
     setMessages([...history, { id: crypto.randomUUID(), role: "reader", text: question, at: sentAt }]);
     try {
@@ -54,6 +61,7 @@ export function useChatSession(send: ChatSend) {
       setMessages((current) => [...current, {
         id: crypto.randomUUID(), role: "companion", text: answer.text, saveable: answer.saveable !== false, at, tookMs: at - sentAt,
         ...(answer.by ? { by: answer.by } : {}), ...(answer.proposals?.length ? { proposals: answer.proposals } : {}),
+        ...(answer.steps?.length ? { steps: answer.steps } : {}),
       }]);
     } catch (cause) {
       if (request.current !== requestId) return;
@@ -65,7 +73,7 @@ export function useChatSession(send: ChatSend) {
   }
 
   return {
-    messages, pending, error, setError,
+    messages, pending, error, setError, steps,
     ask,
     retry: retry && (() => void ask(retry.question, retry.history)),
     stop: cancel,
@@ -116,13 +124,53 @@ export function ChatTranscript({ session, thinking, actions }: {
         <div key={message.id} className={styles.message} data-role={message.role}>
           {/* Your words sit in a bubble on the right; a reply is plain text. Each is named for a screen reader. */}
           <article className={message.role === "companion" ? styles.reply : styles.question} aria-label={message.role === "companion" ? "Assistant" : "You"}>
+            {message.steps?.length ? <ChatSteps steps={message.steps} /> : null}
             <MarkdownText className="ui-companion-markdown" text={message.text} />
             {message.role === "companion" && actions?.(message)}
           </article>
           <MessageDetails message={message} />
         </div>
       ))}
-      {session.pending && <p className={styles.companionThinking} role="status"><Sparkles size={16} aria-hidden="true" />{thinking}</p>}
+      {session.pending && (session.steps.length
+        ? <div className={styles.reply}><ChatSteps steps={session.steps} live /></div>
+        : <p className={styles.companionThinking} role="status"><Sparkles size={16} aria-hidden="true" />{thinking}</p>)}
+    </div>
+  );
+}
+
+/** Which icon a step wears, by the kind of tool it used. */
+function stepIcon(tool: string): AppIcon {
+  if (tool.startsWith("search_") || tool.startsWith("list_")) return Search;
+  if (tool.includes("thread")) return Network;
+  if (tool.startsWith("propose_")) return Sparkles;
+  return BookOpen;
+}
+
+/**
+ * What the Assistant did on the way to a reply, one quiet line each. While it
+ * works the lines arrive as it goes; once it has answered they fold into one
+ * summary line that opens on click, as a coding agent's steps do.
+ */
+export function ChatSteps({ steps, live = false }: { readonly steps: readonly AssistantStep[]; readonly live?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const rows = (
+    <ol className={styles.chatSteps}>
+      {steps.map((step, index) => {
+        const StepIcon = stepIcon(step.tool);
+        return <li key={`${step.at}-${index}`} data-latest={live && index === steps.length - 1 ? "" : undefined}><StepIcon size={14} aria-hidden="true" /><span>{step.title}</span></li>;
+      })}
+    </ol>
+  );
+  if (live) return <div role="status" aria-label="Working">{rows}</div>;
+  const summary = steps.length === 1 ? steps[0]!.title : `Looked through your library · ${steps.length} steps`;
+  return (
+    <div className={styles.chatStepGroup} data-open={open ? "" : undefined}>
+      <button type="button" className={styles.chatStepSummary} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {steps.length === 1 ? (() => { const StepIcon = stepIcon(steps[0]!.tool); return <StepIcon size={14} aria-hidden="true" />; })() : <Search size={14} aria-hidden="true" />}
+        <span>{summary}</span>
+        {steps.length > 1 && <ChevronRight size={14} aria-hidden="true" className={styles.chatStepChevron} />}
+      </button>
+      {open && steps.length > 1 && rows}
     </div>
   );
 }

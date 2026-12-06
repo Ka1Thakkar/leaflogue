@@ -37,7 +37,7 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
     const appState = summary?.assistant.appState ? currentAppState() : undefined;
     const answer = await window.leaflogue.ai.chat({ requestId, choice, question, history: history.map(({ role, text }) => ({ role, text })), ...(appState ? { appState } : {}) });
     const by = connection && aiChoiceDescription(connection, answer.model || choice.model, choice.effort ?? connection.selectedEffort);
-    return { text: answer.explanation, saveable: false, ...(by ? { by } : {}), ...(answer.proposals ? { proposals: answer.proposals } : {}) };
+    return { text: answer.explanation, saveable: false, ...(by ? { by } : {}), ...(answer.proposals ? { proposals: answer.proposals } : {}), ...(answer.steps ? { steps: answer.steps } : {}) };
   });
 
   const empty = <div><h2>What stayed with you?</h2><p className="ll-muted">Ask a question, or choose Explain on a quote to talk it through here.</p></div>;
@@ -80,7 +80,7 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
         <a className="ll-icon-button" href={href.settings()} aria-label="Manage connections" title="Manage connections · chats aren't kept"><Icon name="settings" size={15} /></a>
       </div>
     </>}>
-      {session.messages.length ? <ChatTranscript session={session} thinking={summary?.assistant.library ? "Looking through your library…" : "Thinking…"}
+      {session.messages.length ? <ChatTranscript session={session} thinking="Thinking…"
         actions={(message) => message.proposals && <ProposalCards cards={message.proposals} />} /> : empty}
       {session.error && <ChatError message={session.error} actions={session.retry && <button type="button" className="ll-button-secondary" onClick={session.retry}>Try again</button>} />}
     </ChatFrame>

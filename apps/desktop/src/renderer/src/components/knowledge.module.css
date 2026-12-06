@@ -676,3 +676,21 @@
 .catalogResults button { display: grid; gap: 3px; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-bg); cursor: pointer; }
 .catalogResults button:hover, .catalogResults button[aria-pressed="true"] { background: var(--ui-raised); }
 .catalogResults span, .catalogResults small { color: var(--ui-dim); }
+
+/* The Assistant's steps: quiet lines above a reply, folded into one once it has answered. */
+.chatSteps { display: grid; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.chatSteps li { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--pencil); font-size: var(--text-sm); }
+.chatSteps li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatSteps li > svg { flex: none; opacity: 0.8; }
+.chatSteps li[data-latest] { color: var(--ink); }
+.chatSteps li[data-latest] > span { background: linear-gradient(90deg, var(--pencil) 0%, var(--ink) 50%, var(--pencil) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-step-shimmer 1.6s linear infinite; }
+@keyframes chat-step-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .chatSteps li[data-latest] > span { animation: none; color: var(--ink); background: none; } }
+.chatStepGroup { margin: 0 0 10px; }
+.chatStepGroup .chatSteps { margin: 8px 0 0 22px; }
+.chatStepSummary { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 2px 0; border: 0; background: none; color: var(--pencil); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.chatStepSummary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatStepSummary:hover { color: var(--ink); }
+.chatStepSummary:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; border-radius: 4px; }
+.chatStepChevron { flex: none; transition: transform 120ms ease; }
+.chatStepGroup[data-open] .chatStepChevron { transform: rotate(90deg); }

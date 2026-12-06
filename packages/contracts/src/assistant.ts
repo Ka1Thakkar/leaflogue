@@ -41,3 +41,18 @@ export const MAX_APP_STATE_TEXT = 300;
 export const MAX_APP_STATE_FILTERS = 12;
 /** At most this many suggestions come back from one answer. */
 export const MAX_ASSISTANT_PROPOSALS = 8;
+
+/** One thing the Assistant did while answering, as the reader reads it: "Searched quotes for “tides”". */
+export interface AssistantStep {
+  /** The tool it used, e.g. `search_passages`. */
+  readonly tool: string;
+  readonly title: string;
+  readonly at: number;
+}
+/** At most this many steps are kept for one answer. */
+export const MAX_ASSISTANT_STEPS = 40;
+/** The steps so far of the answer `requestId` asked for, sent while it works. */
+export interface AssistantProgress {
+  readonly requestId: string;
+  readonly steps: readonly AssistantStep[];
+}

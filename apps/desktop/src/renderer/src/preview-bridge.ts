@@ -152,6 +152,8 @@ export function installPreviewBridge(): void {
   };
   // The browser preview can open in any theme: ?theme=nord&mode=light.
   const previewQuery = new URLSearchParams(window.location.search);
+/** Listeners for the preview Assistant's steps as it "works". */
+const chatProgress = new Set<(progress: { readonly requestId: string; readonly steps: readonly { readonly tool: string; readonly title: string; readonly at: number }[] }) => void>();
   let previewAppearance: AppearanceConfiguration = appearanceConfiguration({
     themeId: previewQuery.get("theme") ?? "rose-pine",
     mode: previewQuery.get("mode") === "light" ? "light" : "dark",
@@ -660,14 +662,34 @@ export function installPreviewBridge(): void {
         }),
       }),
       ai: Object.freeze({
-        chat: async () => {
-          await new Promise(resolve => setTimeout(resolve, 300));
+        chat: async (request: { readonly requestId: string }) => {
+          // ?ai-steps=1: the Assistant looks things up first, step by step, as a library-reading answer does.
+          const steps = previewQuery.get("ai-steps") === "1" ? [
+            { tool: "get_app_state", title: "Checked what you have open", at: Date.now() },
+            { tool: "list_works", title: "Searched your books for “the gate of the feral gods”", at: Date.now() },
+            { tool: "get_work", title: "Read about The Gate of the Feral Gods", at: Date.now() },
+            { tool: "search_passages", title: "Searched quotes in The Gate of the Feral Gods for “gods”", at: Date.now() },
+          ] : [];
+          const pause = Number(previewQuery.get("ai-step-ms") ?? 350);
+          for (let index = 0; index < steps.length; index++) {
+            await new Promise(resolve => setTimeout(resolve, pause));
+            for (const listener of chatProgress) listener({ requestId: request.requestId, steps: steps.slice(0, index + 1) });
+          }
+          await new Promise(resolve => setTimeout(resolve, steps.length ? pause : 300));
+          if (steps.length) {
+            return { providerId: "anthropic", model: "preview", saveable: false, steps,
+              explanation: "> “The gods are not kind, but they are just; they keep the ledger we forget.”\n\nFrom **The Gate of the Feral Gods**, your highlight in chapter 12." };
+          }
           // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
           const proposals = previewQuery.get("ai-proposals") === "1" ? [
             { id: "proposal-1", proposal: { kind: "keep_quote" as const, workId: previewBook.id, workTitle: previewBook.title, text: "The Beauty of the House is immeasurable; its Kindness infinite.", reflection: "You keep returning to how the House provides; this line is the plainest statement of that trust, and worth setting beside the tides passage." } },
             { id: "proposal-2", proposal: { kind: "set_status" as const, workId: previewBook.id, workTitle: previewBook.title, medium: "book" as const, status: "finished" as const } },
           ] : undefined;
           return { providerId: "anthropic", model: "preview", explanation: proposals ? "Here are two things you could do with **Piranesi**." : "A **preview reply**. This conversation contains only your messages.", saveable: false, ...(proposals ? { proposals } : {}) };
+        },
+        onChatProgress: (listener: (progress: { readonly requestId: string; readonly steps: readonly { readonly tool: string; readonly title: string; readonly at: number }[] }) => void) => {
+          chatProgress.add(listener);
+          return () => { chatProgress.delete(listener); };
         },
         saveAssistantAccess: async (assistant: AiConfigurationSummary["assistant"]) => {
           const next: { -readonly [K in keyof AiConfigurationSummary]: AiConfigurationSummary[K] } = { ...previewAiConfig, assistant };

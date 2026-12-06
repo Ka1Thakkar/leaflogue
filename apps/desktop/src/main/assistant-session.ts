@@ -1,6 +1,6 @@
 import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { MAX_ASSISTANT_PROPOSALS, type AppStateSnapshot, type AssistantProposal } from "@leaflogue/contracts";
+import { MAX_ASSISTANT_PROPOSALS, MAX_ASSISTANT_STEPS, type AppStateSnapshot, type AssistantProposal, type AssistantStep } from "@leaflogue/contracts";
 import { allowedTools, type ToolPermissions, type ToolSession } from "./library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { readProposalCards } from "./proposal-cards";
@@ -32,6 +32,8 @@ export function createAssistantSession(input: {
 }): {
   readonly mcp: LocalCliMcp;
   readonly proposals: ReturnType<typeof readProposalCards>;
+  /** What the agent has done so far, read from the session as it works. */
+  readonly steps: () => AssistantStep[];
   readonly dispose: () => void;
 } {
   const now = input.now ?? Date.now();
@@ -51,8 +53,26 @@ export function createAssistantSession(input: {
       tools: allowedTools(input.permissions).map(({ name }) => name),
     },
     proposals: readProposalCards(join(directory, "proposals.jsonl")),
+    steps: () => readSteps(join(directory, "steps.jsonl")),
     dispose: () => rmSync(directory, { recursive: true, force: true }),
   };
+}
+
+/** The steps a session's server wrote, each checked: a damaged line is skipped, never shown. */
+export function readSteps(file: string): AssistantStep[] {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  const steps: AssistantStep[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim() || steps.length >= MAX_ASSISTANT_STEPS) continue;
+    try {
+      const value = JSON.parse(line) as Partial<AssistantStep>;
+      if (typeof value.tool === "string" && typeof value.title === "string" && typeof value.at === "number") {
+        steps.push({ tool: value.tool.slice(0, 80), title: value.title.slice(0, 300), at: value.at });
+      }
+    } catch { /* a line cut short while being written */ }
+  }
+  return steps;
 }
 
 /** Sessions left by an answer that never finished, such as when the app quit mid-answer. */
@@ -101,6 +121,8 @@ export function readAssistantSession(root: string, id: string, clock: () => numb
   const { permissions } = record;
   const alive = () => readRecord(directory, clock()) !== undefined;
   const proposals = join(directory, "proposals.jsonl");
+  const steps = join(directory, "steps.jsonl");
+  let stepCount = 0;
   return {
     permissions,
     alive,
@@ -114,6 +136,11 @@ export function readAssistantSession(root: string, id: string, clock: () => numb
         const id = `proposal-${index + 1}`;
         appendFileSync(proposals, `${JSON.stringify({ id, proposal })}\n`, { mode: 0o600 });
         return id;
+      },
+      step(tool: string, title: string) {
+        if (stepCount >= MAX_ASSISTANT_STEPS || !alive()) return;
+        stepCount += 1;
+        appendFileSync(steps, `${JSON.stringify({ tool, title, at: clock() })}\n`, { mode: 0o600 });
       },
     },
   };

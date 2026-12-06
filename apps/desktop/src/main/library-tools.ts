@@ -22,6 +22,8 @@ export interface ToolSession {
   readonly appState?: AppStateSnapshot;
   /** Records a suggestion for the reader to confirm; returns its id, or throws when there are too many. */
   propose(proposal: AssistantProposal): string;
+  /** Notes a tool call for the reader's view of the answer's steps. */
+  step?(tool: string, title: string): void;
 }
 
 /** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
@@ -176,4 +178,50 @@ export function proposalCollector(appState?: AppStateSnapshot): ToolSession & { 
     },
     cards: () => cards,
   };
+}
+
+const quoted = (value: unknown) => typeof value === "string" && value.trim() ? `“${value.trim().length > 60 ? `${value.trim().slice(0, 60).trimEnd()}…` : value.trim()}”` : undefined;
+const titleOf = (library: ToolReader | undefined, id: unknown): string | undefined => {
+  if (!library || typeof id !== "string") return undefined;
+  try { return library.getWork(id as WorkId)?.title; } catch { return undefined; }
+};
+const pluralOf = (medium: unknown) => {
+  try { return typeof medium === "string" ? getWorkAdapter(medium).plural.toLocaleLowerCase() : undefined; } catch { return undefined; }
+};
+
+/**
+ * One tool call as the reader reads it in the Assistant's steps: what it
+ * looked for and in what, by name where the library knows it. Never the
+ * tool's raw arguments, which hold ids.
+ */
+export function describeToolCall(library: ToolReader | undefined, name: string, args: unknown): string {
+  const input = typeof args === "object" && args !== null ? args as Record<string, unknown> : {};
+  const query = quoted(input.query);
+  const work = titleOf(library, input.workId ?? input.bookId);
+  switch (name) {
+    case "list_books": return query ? `Searched your books for ${query}` : "Listed your books";
+    case "list_works": {
+      const kind = pluralOf(input.medium) ?? "library";
+      return query ? `Searched your ${kind} for ${query}` : `Listed your ${kind}`;
+    }
+    case "get_book":
+    case "get_work": return work ? `Read about ${work}` : "Read a work's details";
+    case "search_passages": {
+      const where = work ? ` in ${work}` : pluralOf(input.medium) ? ` from your ${pluralOf(input.medium)}` : "";
+      return query ? `Searched quotes${where} for ${query}` : `Browsed quotes${where}`;
+    }
+    case "list_threads": return "Listed your threads";
+    case "get_thread": {
+      let thread: string | undefined;
+      try { thread = typeof input.threadId === "string" ? library?.getThread(input.threadId as ThreadId)?.thread.name : undefined; } catch { thread = undefined; }
+      return thread ? `Read the thread ${quoted(thread)}` : "Read a thread";
+    }
+    case "get_app_state": return "Checked what you have open";
+    case "propose_keep_quote": return work ? `Suggested keeping a quote from ${work}` : "Suggested keeping a quote";
+    case "propose_add_to_thread": return quoted(input.threadName) ? `Suggested adding a quote to ${quoted(input.threadName)}` : "Suggested adding a quote to a thread";
+    case "propose_tag_quote": return quoted(input.tagName) ? `Suggested tagging a quote ${quoted(input.tagName)}` : "Suggested a tag";
+    case "propose_set_status": return work ? `Suggested a new status for ${work}` : "Suggested a new status";
+    case "propose_open": return work ? `Suggested opening ${work}` : "Suggested opening a work";
+    default: return "Used a library tool";
+  }
 }

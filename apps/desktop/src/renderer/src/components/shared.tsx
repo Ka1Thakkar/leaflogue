@@ -2,7 +2,8 @@ import { useWorkspaceArtwork } from "./ArtworkWorkspace";
 import { KeyHint, MultiSelect, type Crumb, type MultiSelectProps } from "@leaflogue/ui";
 import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
-import type { Book, ReadingStatus, ResolvedCoverImage, WorkMedium } from "@leaflogue/contracts";
+import type { Book, ReadingStatus, ResolvedCoverImage, WorkId, WorkMedium } from "@leaflogue/contracts";
+import { INHERITS_COVER, parentCover } from "./parent-covers";
 import { MarkdownText, PlainText } from "./MarkdownText";
 import { useModalDialog } from "./dismiss";
 import styles from "./knowledge.module.css";
@@ -260,7 +261,8 @@ export function ArtStage({ art }: { readonly art?: ResolvedCoverImage }) {
 
 /** A work's cover, framed by its medium: a print for films, a sleeve and record for albums, a case for games. */
 export function Cover({ book, onArt }: {
-  readonly book: Pick<Book, "title" | "authors" | "coverUrl"> & { readonly medium?: WorkMedium };
+  /** With its id, an episode or song without art of its own wears its show's or album's. */
+  readonly book: Pick<Book, "title" | "authors" | "coverUrl"> & { readonly medium?: WorkMedium; readonly id?: WorkId };
   /** The resolved art and its accent, for a page to tint itself with; undefined while there is none. Pass a stable callback. */
   readonly onArt?: (art: ResolvedCoverImage | undefined) => void;
 }) {
@@ -282,15 +284,25 @@ export function Cover({ book, onArt }: {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  const borrows = !book.coverUrl && book.id !== undefined && book.medium !== undefined && INHERITS_COVER.has(book.medium);
+  const [borrowed, setBorrowed] = useState<{ readonly id: string; readonly url?: string }>();
+  useEffect(() => {
+    if (!borrows || !visible) return;
+    let active = true;
+    const id = book.id as WorkId;
+    void parentCover(id).then((url) => { if (active) setBorrowed({ id, ...(url ? { url } : {}) }); });
+    return () => { active = false; };
+  }, [borrows, visible, book.id]);
+  const coverUrl = book.coverUrl ?? (borrows && borrowed?.id === book.id ? borrowed.url : undefined);
   useEffect(() => {
     let active = true;
     let pending = false;
     setResolved(undefined);
     onArt?.(undefined);
-    if (!book.coverUrl || !visible) return () => { active = false; };
+    if (!coverUrl || !visible) return () => { active = false; };
     const requestId = crypto.randomUUID();
     pending = true;
-    void window.leaflogue.covers.resolve(book.coverUrl, requestId).then((cover) => {
+    void window.leaflogue.covers.resolve(coverUrl, requestId).then((cover) => {
       pending = false;
       if (!active || !cover) return;
       setResolved(cover);
@@ -300,7 +312,7 @@ export function Cover({ book, onArt }: {
       active = false;
       if (pending) void window.leaflogue.covers.cancel(requestId).catch(() => undefined);
     };
-  }, [book.coverUrl, onArt, visible]);
+  }, [coverUrl, onArt, visible]);
   return (
     <div ref={coverElement} className={`ll-book-cover ${styles.cover}`} data-medium={book.medium ?? "book"} data-accent={resolved?.accent ? "" : undefined} style={resolved?.accent ? { "--cover-accent": resolved.accent } as CSSProperties : undefined}>
       <div className={styles.coverFace}>

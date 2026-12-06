@@ -1,4 +1,5 @@
 import {
+  AI_CHAT_PROGRESS_CHANNEL,
   APPEARANCE_CHANGED_CHANNEL,
   BRIDGE_CHANNELS,
   IMPORT_READERS_CHANGED_CHANNEL,
@@ -7,6 +8,7 @@ import {
   UPDATES_AVAILABLE_CHANNEL,
   WINDOW_FULL_SCREEN_CHANNEL,
   type AppearanceConfiguration,
+  type AssistantProgress,
   type BookId,
   type BridgeInvokers,
   type ConnectedReader,
@@ -74,7 +76,11 @@ const bridge: LeaflogueBridge = Object.freeze({
   remote: Object.freeze(invokers("remote")),
   works: Object.freeze(invokers("works")),
   sources: Object.freeze(invokers("sources")),
-  ai: Object.freeze(invokers("ai")),
+  ai: Object.freeze({
+    ...invokers("ai"),
+    onChatProgress: (listener: (progress: AssistantProgress) => void) =>
+      subscribe(AI_CHAT_PROGRESS_CHANNEL, (value): value is AssistantProgress => isObject(value) && "requestId" in value && typeof value.requestId === "string" && "steps" in value && Array.isArray(value.steps), listener),
+  }),
   appearance: Object.freeze({
     ...invokers("appearance"),
     onChanged: (listener: (configuration: AppearanceConfiguration) => void) =>

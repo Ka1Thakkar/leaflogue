@@ -8,7 +8,7 @@ import { LocalLibrary } from "@leaflogue/storage";
 import { mcpAccessEnabled, readMcpAccess } from "./mcp-access";
 import { outsideSuggestionSession, outsideSuggestionsFolder } from "./outside-suggestions";
 import { assistantSessionsRoot, readAssistantSession } from "./assistant-session";
-import { allowedTools, type ToolPermissions, type ToolReader, type ToolSession } from "./library-tools";
+import { allowedTools, describeToolCall, type ToolPermissions, type ToolReader, type ToolSession } from "./library-tools";
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 /** An outside agent reads, when the reader has switched MCP on, and nothing more. */
@@ -45,7 +45,11 @@ export function createMcpServer(read: <T>(fn: (library: ToolReader) => T) => T, 
   // Only what the reader allows; the reader's view and suggestions need a session to carry them.
   for (const tool of allowedTools(session ? permissions : { ...permissions, appState: false, suggestions: false })) {
     server.registerTool(tool.name, { description: tool.description, inputSchema: tool.input, annotations },
-      (args: unknown) => result((library) => tool.run(library, args, session)));
+      (args: unknown) => result((library) => {
+        // The app's own Assistant shows the reader each step as it happens.
+        try { session?.step?.(tool.name, describeToolCall(library, tool.name, args)); } catch { /* a step is only for show */ }
+        return tool.run(library, args, session);
+      }));
   }
   return server;
 }

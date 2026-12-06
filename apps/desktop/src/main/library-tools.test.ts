@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { LocalLibrary } from "@leaflogue/storage";
-import { allowedTools, LIBRARY_TOOLS, proposalCollector } from "./library-tools";
+import { allowedTools, describeToolCall, LIBRARY_TOOLS, proposalCollector } from "./library-tools";
 import { createLocalMcpServer } from "./mcp-server";
 import { createAssistantSession, readAssistantSession } from "./assistant-session";
 
@@ -96,6 +96,8 @@ describe("the app's own Assistant through a subscription CLI", () => {
       expect(JSON.stringify(await client.callTool({ name: "get_app_state", arguments: {} }))).toContain("Arrival");
       expect((await client.callTool({ name: "propose_set_status", arguments: { workId: film.id, status: "finished" } })).isError).not.toBe(true);
       expect(made.proposals()).toEqual([{ id: "proposal-1", proposal: { kind: "set_status", workId: film.id, workTitle: "Arrival", medium: "film", status: "finished" } }]);
+      // Each call is written down for the reader's view of the answer's steps, by name.
+      expect(made.steps().map(({ tool, title }) => [tool, title])).toEqual([["get_app_state", "Checked what you have open"], ["propose_set_status", "Suggested a new status for Arrival"]]);
 
       // Once the answer is done the session is gone, and a server still connected reads nothing more.
       made.dispose();
@@ -105,5 +107,21 @@ describe("the app's own Assistant through a subscription CLI", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("tool calls as the reader reads them", () => {
+  it("names what each call looked for, by title where the library knows it, never by id", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const thread = library.createThread({ name: "Language" });
+    expect(describeToolCall(library, "search_passages", { query: "the gate of the feral gods" })).toBe("Searched quotes for “the gate of the feral gods”");
+    expect(describeToolCall(library, "search_passages", { bookId: film.id })).toBe("Browsed quotes in Arrival");
+    expect(describeToolCall(library, "list_works", { medium: "film", query: "arrival" })).toBe("Searched your films for “arrival”");
+    expect(describeToolCall(library, "get_work", { workId: film.id })).toBe("Read about Arrival");
+    expect(describeToolCall(library, "get_work", { workId: "8c061d5e-7aab-4c55-8f02-0e7909cecc91" })).toBe("Read a work's details");
+    expect(describeToolCall(library, "get_thread", { threadId: thread.id })).toBe("Read the thread “Language”");
+    expect(describeToolCall(library, "propose_tag_quote", { tagName: "Revisit" })).toBe("Suggested tagging a quote “Revisit”");
+    expect(describeToolCall(undefined, "unknown_tool", {})).toBe("Used a library tool");
   });
 });

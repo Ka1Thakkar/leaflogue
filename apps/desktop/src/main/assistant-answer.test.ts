@@ -26,9 +26,13 @@ describe("an Assistant answer", () => {
     ];
     const sent: string[] = [];
     const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => { sent.push(String(init?.body)); return json(replies.shift()); });
-    const answer = await answerWithAssistant({ runtime: { id: "anthropic", model: "m", apiKey: "k" }, access: allowed, request, signal: new AbortController().signal, library, generate: inScope, mcp, sessions, fetch });
+    const progress: string[][] = [];
+    const answer = await answerWithAssistant({ runtime: { id: "anthropic", model: "m", apiKey: "k" }, access: allowed, request, signal: new AbortController().signal, library, generate: inScope, mcp, sessions, fetch, onSteps: (steps) => progress.push(steps.map(({ title }) => title)) });
     expect(answer.explanation).toBe("I suggested marking Arrival as watched.");
     expect(answer.lookups).toBe(2);
+    // Each step reaches the reader as it happens, named as they'd say it, and stays with the reply.
+    expect(progress).toEqual([["Checked what you have open"], ["Checked what you have open", "Suggested a new status for Arrival"]]);
+    expect(answer.steps?.map(({ tool, title }) => [tool, title])).toEqual([["get_app_state", "Checked what you have open"], ["propose_set_status", "Suggested a new status for Arrival"]]);
     expect(answer.proposals).toEqual([{ id: "proposal-1", proposal: { kind: "set_status", workId: film.id, workTitle: "Arrival", medium: "film", status: "finished" } }]);
     // The reader's view went with the question, and again through the tool; the film is not yet changed.
     const first = JSON.parse(sent[0]!) as { messages: { content: string }[] };
@@ -64,9 +68,15 @@ describe("an Assistant answer", () => {
       // The MCP server, run by the CLI, records a suggestion in the session folder.
       const directory = join(sessions, call.mcp.args.find((arg) => arg.startsWith("--assistant-session="))!.split("=")[1]!);
       appendFileSync(join(directory, "proposals.jsonl"), `${JSON.stringify({ id: "proposal-1", proposal: { kind: "open", workId: "w", workTitle: "Arrival", medium: "film" } })}\n`);
+      appendFileSync(join(directory, "steps.jsonl"), `${JSON.stringify({ tool: "get_app_state", title: "Checked what you have open", at: 1 })}\nnot json\n`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
       return { provider: "claude-local", model: "default", text: "You are on Writing." };
     });
-    const answer = await answerWithAssistant({ runtime: { id: "claude-local", model: "default" } as never, access: allowed, request, signal: new AbortController().signal, library, generate: generate as never, mcp, sessions });
+    const progress: number[] = [];
+    const answer = await answerWithAssistant({ runtime: { id: "claude-local", model: "default" } as never, access: allowed, request, signal: new AbortController().signal, library, generate: generate as never, mcp, sessions, onSteps: (steps) => progress.push(steps.length), stepPollMs: 5 });
+    // The server's steps are read from the session while the CLI works; a damaged line is skipped.
+    expect(progress).toEqual([1]);
+    expect(answer.steps).toEqual([{ tool: "get_app_state", title: "Checked what you have open", at: 1 }]);
     expect(answer.explanation).toBe("You are on Writing.");
     // Only the session's name: the server finds it in its own config folder, never at a path it is handed.
     expect(session?.args).toEqual(["--mcp", expect.stringMatching(/^--assistant-session=session-[A-Za-z0-9]{6}$/u)]);

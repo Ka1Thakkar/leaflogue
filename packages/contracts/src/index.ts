@@ -2344,6 +2344,8 @@ export interface PassageExplanation {
   readonly proposals?: readonly import("./assistant").AssistantProposalCard[];
   /** How many times the Assistant looked something up in the library for this answer. */
   readonly lookups?: number;
+  /** What the Assistant did on the way, in order. */
+  readonly steps?: readonly import("./assistant").AssistantStep[];
 }
 
 export interface AiSettingsInput {
@@ -2533,6 +2535,8 @@ export const SYNC_CONFLICT_RESOLVE_CHANNEL = "sync:resolve-conflict";
 export const SYNC_RUN_CHANNEL = "sync:run";
 export const SYNC_STATUS_CHANNEL = "sync:status";
 export const SYNC_STATUS_CHANGED_CHANNEL = "sync:status-changed";
+/** Main to renderer: what the Assistant has done so far for one answer. */
+export const AI_CHAT_PROGRESS_CHANNEL = "ai:chat-progress";
 export const BACKUP_CREATE_CHANNEL = "backup:create";
 export const BACKUP_RESTORE_CHANNEL = "backup:restore";
 export const LIBRARY_EXPORT_CHANNEL = "library:export";
@@ -2973,6 +2977,8 @@ export interface LeaflogueBridge {
     acceptTerms(connectionId: string): Promise<AiConfigurationSummary>;
     /** Desktop conversation containing only user-provided messages, without library context. */
     chat(input: AiChatRequest): Promise<PassageExplanation>;
+    /** Optional: each answer's steps as it works, until it ends. */
+    onChatProgress?(listener: (progress: import("./assistant").AssistantProgress) => void): () => void;
     /** What an explanation would transmit, without sending anything. A choice overrides the default connection and model. */
     describeExplainTask(bookId: BookId, highlightId: HighlightId, includeNotes: boolean, choice?: AiChoice): Promise<AiTaskDisclosure>;
     explainPassage(input: ExplainPassageRequest): Promise<PassageExplanation>;

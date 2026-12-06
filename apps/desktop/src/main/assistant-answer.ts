@@ -3,9 +3,9 @@ import {
   CHAT_OUT_OF_SCOPE, chatAgentRequest, chatRequest, chatScopeRequest, companionInScope, CUSTOM_AGENT_PROVIDER_ID, isLocalAiProvider,
   parseCompanionAnswer, runAiAgent, type AiEffort, type AiRuntime, type AiRuntimeProvider, type AiTool, type ChatAccess,
 } from "@leaflogue/ai";
-import type { AiChatRequest, AssistantAccess, PassageExplanation } from "@leaflogue/contracts";
+import { MAX_ASSISTANT_STEPS, type AiChatRequest, type AssistantAccess, type AssistantStep, type PassageExplanation } from "@leaflogue/contracts";
 import { createAssistantSession } from "./assistant-session";
-import { allowedTools, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "./library-tools";
+import { allowedTools, describeToolCall, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "./library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -33,6 +33,10 @@ export async function answerWithAssistant(deps: {
   /** The app's own folder for subscription-CLI sessions. */
   readonly sessions: string;
   readonly fetch?: Fetch;
+  /** Told the answer's steps so far each time one is added, for the reader to watch. */
+  readonly onSteps?: (steps: readonly AssistantStep[]) => void;
+  /** How often a subscription CLI's steps are read while it works. */
+  readonly stepPollMs?: number;
 }): Promise<PassageExplanation> {
   const { runtime, access, request, signal } = deps;
   // What this turn may do: the reader's switches, with their view only when it came along.
@@ -58,15 +62,20 @@ export async function answerWithAssistant(deps: {
     const tools = allowedTools(permissions);
     const collector = proposalCollector(permissions.appState ? request.appState : undefined);
     const offered: AiTool[] = tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: schemaOf(tool) }));
+    const steps: AssistantStep[] = [];
     const answer = await runAiAgent(runtime as AiRuntimeProvider, { system: prompt.system, prompt: prompt.prompt, tools: offered, maxOutputTokens: 2_000, signal }, async ({ name, arguments: args }) => {
       const tool = tools.find((candidate) => candidate.name === name);
       if (!tool) return JSON.stringify({ error: `There is no tool called ${name}.` });
       const parsed = z.object(tool.input).safeParse(args);
       if (!parsed.success) return JSON.stringify({ error: "Those arguments do not fit this tool.", issues: parsed.error.issues.slice(0, 5).map((issue) => issue.message) });
+      if (steps.length < MAX_ASSISTANT_STEPS) {
+        steps.push({ tool: name, title: describeToolCall(deps.library, name, parsed.data), at: Date.now() });
+        deps.onSteps?.([...steps]);
+      }
       try { return JSON.stringify(tool.run(deps.library, parsed.data, collector)); }
       catch (error) { return JSON.stringify({ error: error instanceof Error ? error.message : "The tool could not run." }); }
     }, deps.fetch);
-    return { providerId: answer.provider, model: answer.model, explanation: parseCompanionAnswer(answer.text), saveable: false, proposals: collector.cards(), lookups: answer.toolCalls };
+    return { providerId: answer.provider, model: answer.model, explanation: parseCompanionAnswer(answer.text), saveable: false, proposals: collector.cards(), lookups: answer.toolCalls, ...(steps.length ? { steps } : {}) };
   }
 
   if (runtime.id === CUSTOM_AGENT_PROVIDER_ID) {
@@ -77,10 +86,20 @@ export async function answerWithAssistant(deps: {
   }
 
   const session = createAssistantSession({ root: deps.sessions, ...(request.appState ? { appState: request.appState } : {}), permissions, mcp: deps.mcp() });
+  // The CLI's server writes each step into the session; read them as it works.
+  let shown = 0;
+  const report = () => {
+    const steps = session.steps();
+    if (steps.length !== shown) { shown = steps.length; deps.onSteps?.(steps); }
+    return steps;
+  };
+  const watch = deps.onSteps ? setInterval(report, deps.stepPollMs ?? 400) : undefined;
   try {
     const response = await deps.generate(runtime, { system: prompt.system, prompt: prompt.prompt, signal, mcp: session.mcp });
-    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false, proposals: session.proposals() };
+    const steps = report();
+    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false, proposals: session.proposals(), ...(steps.length ? { steps } : {}) };
   } finally {
+    if (watch) clearInterval(watch);
     session.dispose();
   }
 }
