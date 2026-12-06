@@ -154,7 +154,36 @@ for (const mode of ["dark", "light"] as const) test(`assistant steps ${mode}`, a
   await page.screenshot({ path: `${shots}/steps-done-${mode}-${info.project.name}.png` });
   await panel.getByRole("button", { name: /Looked through your library · 4 steps/ }).click();
   await page.screenshot({ path: `${shots}/steps-open-${mode}-${info.project.name}.png` });
-  await panel.getByRole("link", { name: "Open in reader" }).click();
+  await panel.getByRole("link", { name: "Matt Dinniman, The Gate of the Feral Gods" }).click();
   await page.waitForTimeout(1200);
   await page.screenshot({ path: `${shots}/steps-reader-${mode}-${info.project.name}.png` });
+});
+
+for (const mode of ["dark", "light"] as const) test(`thread work filter ${mode}`, async ({ page }, info) => {
+  test.skip(info.project.name !== "wide");
+  await page.emulateMedia({ colorScheme: mode });
+  await page.goto(`/?thread-works=1&cover=bright&theme=leaflogue&mode=${mode}#/threads/737b142b-13a4-424c-a909-55901c759eff`);
+  const works = page.getByRole("list", { name: "Show quotes from one work" });
+  await works.waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${shots}/thread-all-${mode}.png` });
+  await works.getByRole("button", { name: "Jonathan Strange & Mr Norrell, 2 quotes" }).click();
+  await expect(page.locator("ol blockquote")).toHaveCount(2);
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: `${shots}/thread-one-${mode}.png` });
+  await works.getByRole("button", { name: "Jonathan Strange & Mr Norrell, 2 quotes" }).click();
+  await expect(page.locator("ol blockquote")).toHaveCount(3);
+  await expect(page.getByRole("link", { name: "Open in Piranesi" }).first()).toBeVisible();
+});
+
+test("reader problem is a toast", async ({ page }, info) => {
+  test.skip(info.project.name !== "wide");
+  const panel = await openAssistant(page, `?ai-steps=1&ai-step-ms=50&reader=epub&mode=dark`);
+  await panel.getByRole("textbox", { name: "Message Assistant", exact: true }).fill("quote");
+  await panel.getByRole("button", { name: "Send question", exact: true }).click();
+  await panel.getByRole("link", { name: "Matt Dinniman, The Gate of the Feral Gods" }).click();
+  await expect(page.getByRole("status").getByText(/could not be uniquely matched/)).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Reading context" }).getByText(/could not be uniquely matched/)).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${shots}/reader-toast-dark.png` });
 });

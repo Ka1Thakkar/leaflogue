@@ -19,13 +19,16 @@ export interface AppStateSnapshot {
   readonly filters?: Readonly<Record<string, string>>;
 }
 
+/** A saved quote a thread suggestion would add, as it read when suggested. */
+export interface ThreadQuoteSuggestion { readonly bookId: BookId; readonly highlightId: HighlightId; readonly highlightRevision: number; readonly excerpt: string }
+
 /**
  * A change the Assistant suggests. Nothing is written until the reader
  * confirms its card; the app then carries it out with its usual checks.
  */
 export type AssistantProposal =
   | { readonly kind: "keep_quote"; readonly workId: BookId; readonly workTitle: string; readonly text: string; readonly location?: QuoteLocation; readonly reflection?: string }
-  | { readonly kind: "add_to_thread"; readonly bookId: BookId; readonly highlightId: HighlightId; readonly highlightRevision: number; readonly excerpt: string; readonly threadId?: ThreadId; readonly threadName: string }
+  | { readonly kind: "add_to_thread"; readonly bookId: BookId; readonly highlightId: HighlightId; readonly highlightRevision: number; readonly excerpt: string; readonly threadId?: ThreadId; readonly threadName: string; readonly also?: readonly ThreadQuoteSuggestion[] }
   | { readonly kind: "tag_quote"; readonly bookId: BookId; readonly highlightId: HighlightId; readonly highlightRevision: number; readonly excerpt: string; readonly tagName: string }
   | { readonly kind: "set_status"; readonly workId: BookId; readonly workTitle: string; readonly medium: WorkMedium; readonly status: ReadingStatus }
   | { readonly kind: "open"; readonly workId: BookId; readonly workTitle: string; readonly medium: WorkMedium; readonly highlightId?: HighlightId };

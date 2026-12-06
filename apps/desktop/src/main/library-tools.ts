@@ -34,6 +34,8 @@ export const readerLink = (bookId: string, highlightId: string) => `leaflogue://
 /** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
 export type ToolKind = "read" | "state" | "suggest";
 /** The switch, of the reader's three, that allows each kind of tool. */
+/** The most quotes one thread suggestion carries. */
+const MAX_THREAD_SUGGESTION_QUOTES = 20;
 const SWITCH: Readonly<Record<ToolKind, keyof ToolPermissions>> = { read: "library", state: "appState", suggest: "suggestions" };
 
 export interface LibraryTool {
@@ -167,11 +169,12 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
     if (!target || target.archived) return { notFound: true };
     return suggest(session, { kind: "keep_quote", workId: target.id, workTitle: target.title, text, ...(reflection ? { reflection } : {}) });
   } }),
-  tool({ name: "propose_add_to_thread", kind: "suggest", description: "Suggest adding a saved quote to a thematic thread, an existing one by id or a new one by name. The reader confirms first.", input: { highlightId: uuid, threadId: uuid.optional(), threadName: z.string().trim().min(1).max(MAX_THREAD_NAME_LENGTH) }, run: (library, { highlightId, threadId, threadName }, session) => {
-    const quote = library.getQuote(highlightId as HighlightId);
-    if (!quote) return { notFound: true };
+  tool({ name: "propose_add_to_thread", kind: "suggest", description: "Suggest adding saved quotes to a thematic thread, an existing one by id or a new one by name. Put every quote you suggest for the thread in one call, so the reader confirms them together. The reader confirms first.", input: { highlightIds: z.array(uuid).min(1).max(MAX_THREAD_SUGGESTION_QUOTES), threadId: uuid.optional(), threadName: z.string().trim().min(1).max(MAX_THREAD_NAME_LENGTH) }, run: (library, { highlightIds, threadId, threadName }, session) => {
+    const quotes = [...new Set(highlightIds)].flatMap(id => { const quote = library.getQuote(id as HighlightId); return quote ? [{ bookId: quote.bookId, highlightId: quote.id, highlightRevision: quote.revision, excerpt: excerptOf(quote.text) }] : []; });
+    const [first, ...also] = quotes;
+    if (!first) return { notFound: true };
     const existing = threadId ? library.listThreads().find(item => item.id === threadId) : library.listThreads().find(item => item.name.toLocaleLowerCase() === threadName.toLocaleLowerCase());
-    return suggest(session, { kind: "add_to_thread", bookId: quote.bookId, highlightId: quote.id, highlightRevision: quote.revision, excerpt: excerptOf(quote.text), ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }) });
+    return suggest(session, { kind: "add_to_thread", ...first, ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }), ...(also.length ? { also } : {}) });
   } }),
   tool({ name: "propose_tag_quote", kind: "suggest", description: "Suggest tagging a saved quote, with an existing tag or a new one. The reader confirms first.", input: { highlightId: uuid, tagName: z.string().trim().min(1).max(MAX_TAG_NAME_LENGTH) }, run: (library, { highlightId, tagName }, session) => {
     const quote = library.getQuote(highlightId as HighlightId);
@@ -246,7 +249,11 @@ export function describeToolCall(library: ToolReader | undefined, name: string, 
     }
     case "get_app_state": return "Checked what you have open";
     case "propose_keep_quote": return work ? `Suggested keeping a quote from ${work}` : "Suggested keeping a quote";
-    case "propose_add_to_thread": return quoted(input.threadName) ? `Suggested adding a quote to ${quoted(input.threadName)}` : "Suggested adding a quote to a thread";
+    case "propose_add_to_thread": {
+      const count = Array.isArray(input.highlightIds) ? new Set(input.highlightIds).size : 1;
+      const what = count > 1 ? `${count} quotes` : "a quote";
+      return quoted(input.threadName) ? `Suggested adding ${what} to ${quoted(input.threadName)}` : `Suggested adding ${what} to a thread`;
+    }
     case "propose_tag_quote": return quoted(input.tagName) ? `Suggested tagging a quote ${quoted(input.tagName)}` : "Suggested a tag";
     case "propose_set_status": return work ? `Suggested a new status for ${work}` : "Suggested a new status";
     case "propose_open": return work ? `Suggested opening ${work}` : "Suggested opening a work";

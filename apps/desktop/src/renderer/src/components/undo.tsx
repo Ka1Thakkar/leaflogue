@@ -74,6 +74,20 @@ export function offerUndo({ message, undo: revert, failed }: { readonly message:
   changed();
 }
 
+const NOTICE_MS = 8_000;
+/**
+ * A problem to mention without putting an error in the middle of the page: the
+ * reader, say, keeps its pages clean. It goes after a few seconds or on Dismiss,
+ * and the same message twice shows once.
+ */
+export function showProblem(message: string): void {
+  if (!message || failures.some((item) => item.message === message)) return;
+  const id = ++nextId;
+  failures = [...failures, { id, message }];
+  changed();
+  setTimeout(() => { failures = failures.filter((item) => item.id !== id); changed(); }, NOTICE_MS);
+}
+
 function undo(id: number) {
   const item = pending.find((entry) => entry.id === id);
   if (!item) return;

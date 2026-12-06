@@ -218,8 +218,12 @@ function quoteHref(work: Work | undefined, bookId: BookId, highlightId?: ThreadP
   return work ? href.page(work, highlightId ? { highlightId } : undefined) : href.book(bookId, highlightId);
 }
 
-function Thumb({ book, title }: { readonly book?: Work; readonly title: string }) {
-  return <span className={styles.thumb} data-thumb=""><Cover book={book ?? { title, authors: [] }} /></span>;
+function Thumb({ book, title, href: link }: { readonly book?: Work; readonly title: string; readonly href?: string }) {
+  const cover = <Cover book={book ?? { title, authors: [] }} />;
+  // On a quote, the cover opens the work at that quote; the label names the quote's work.
+  return link
+    ? <a href={link} className={styles.thumb} data-thumb="" aria-label={`Open in ${title}`} title={`Open in ${title}`}>{cover}</a>
+    : <span className={styles.thumb} data-thumb="">{cover}</span>;
 }
 
 function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
@@ -232,6 +236,8 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   const [thread, setThread] = useState<ThreadDetails | null>();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  // The works above the quotes narrow them to one work; choosing it again shows them all.
+  const [only, setOnly] = useState<BookId>();
   const { pending, error, setError, run } = useAction();
   const load = useCallback(async () => {
     try {
@@ -314,6 +320,9 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
     perBook.set(passage.bookId, entry);
   }
   const { name, description } = thread.thread;
+  // A work whose last quote left the thread no longer narrows anything.
+  const shown = only && perBook.has(only) ? passages.filter((passage) => passage.bookId === only) : passages;
+  const filtering = perBook.size > 1;
   return (
     <section className={`ui-panel ${styles.detail}`} aria-labelledby="thread-title">
       <header className={styles.head}>
@@ -333,15 +342,17 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
           </>
         )}
         {perBook.size > 0 && (
-          <ul className={styles.books} aria-label="Works in this thread">
-            {[...perBook].map(([bookId, { title, count }]) => (
-              <li key={bookId}>
-                <a href={quoteHref(books.get(bookId), bookId)}>
-                  <Thumb book={books.get(bookId)} title={title} />
-                  <span><span>{title}</span><span className="ui-sub">{countOf(count, "quote")}</span></span>
-                </a>
-              </li>
-            ))}
+          <ul className={styles.books} aria-label={filtering ? "Show quotes from one work" : "Works in this thread"}>
+            {[...perBook].map(([bookId, { title, count }]) => {
+              // Covers alone, so a thread across many works stays one row; the title is the name and the hover text.
+              const name = `${title}, ${countOf(count, "quote")}`;
+              const label = <><Thumb book={books.get(bookId)} title={title} /><span className={styles.count} aria-hidden="true">{count}</span></>;
+              return <li key={bookId}>
+                {filtering
+                  ? <button type="button" aria-label={name} title={name} aria-pressed={only === bookId} onClick={() => setOnly(only === bookId ? undefined : bookId)}>{label}</button>
+                  : <div role="img" aria-label={name} title={name}>{label}</div>}
+              </li>;
+            })}
           </ul>
         )}
       </header>
@@ -350,9 +361,9 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
         <p className={`ui-sub ${styles.none}`}>No quotes yet. Use the thread action beside any quote to connect it here.</p>
       ) : (
         <ol className={styles.passages}>
-          {passages.map((passage) => (
+          {shown.map((passage) => (
             <li key={passage.highlightId}>
-              <Thumb book={books.get(passage.bookId)} title={passage.bookTitle} />
+              <Thumb book={books.get(passage.bookId)} title={passage.bookTitle} href={quoteHref(books.get(passage.bookId), passage.bookId, passage.highlightId)} />
               <div className={styles.passageBody}>
                 <p className={styles.passageMeta}>
                   <a href={quoteHref(books.get(passage.bookId), passage.bookId, passage.highlightId)}>{passage.bookTitle}</a>

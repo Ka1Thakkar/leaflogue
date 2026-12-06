@@ -1,7 +1,7 @@
 import { useReaderPopover } from "./reader-popover";
 import { isDictionaryWord } from "./DictionaryPanel";
 import { HIGHLIGHT_COLOURS } from "@leaflogue/contracts";
-import { scheduleDelete } from "./undo";
+import { scheduleDelete, showProblem } from "./undo";
 import { startOnFirstQuote } from "./first-quote-status";
 import { ReaderPreferenceControls, READER_TABS, type ReaderTab } from "./ReaderPreferences";
 import { applyReaderTypography, useReaderPreferences, type ReaderTypography } from "./reader-preferences";
@@ -25,6 +25,8 @@ import { LAYER, useShortcut, useShortcuts } from "../shortcuts/ShortcutProvider"
 import { announceAnnotationsChanged, onAnnotationsChanged } from "./annotations-changed";
 
 type Position = ReaderDocument["position"];
+// Problems go to a toast: the reader keeps its pages free of error text.
+const setError = (message: string) => showProblem(message);
 const escape = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;");
 const GAP = 48;
 /** One chapter as reading markup. Paragraph numbers are chapter-scoped, as saved positions and anchors expect. */
@@ -127,7 +129,6 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const paintedRanges = useRef<{ highlight: SavedHighlight; range: Range }[]>([]);
   const [opened, setOpened] = useState(embedded);
   const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   // Key presses inside the book's pages go to the app's shortcuts through this.
@@ -830,7 +831,6 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       {openFailure.detail && <details className={styles.readerTools}><summary>Technical details</summary><p className="ll-muted">{openFailure.detail}</p></details>}
     </div>}
     {!book && !openFailure && <><p className="ll-muted">{target ? "Link a book file to find this highlight in its original context." : "Link an EPUB or PDF to read it here."} The file stays in its original location.</p><button className="ll-button-secondary" disabled={busy} onClick={attach}>{busy ? "Checking for book file…" : "Attach book file"}</button>{window.leaflogue.calibre && <button className="ll-button-secondary" onClick={() => setCalibreOpen(true)}>Link from Calibre</button>}<p className="ll-muted">Book files are not included in library backups.</p></>}
-    {error && <InlineError>{error}</InlineError>}
     {book?.source && <p className="ll-muted">Captured {new Date(book.source.capturedAt).toLocaleDateString()} from {new URL(book.source.url).hostname}. Full article text stays on this computer. <button className="ll-text-button" onClick={() => void window.leaflogue.system.openExternal(book.source!.url)}>Open source website</button></p>}
     {book && !embedded && <button className="ll-button-secondary" onClick={() => setOpened(!opened)}>{opened ? "Close reader" : book.format === "article" ? "Read article" : book.format === "pdf" ? "Read PDF" : "Read EPUB"}</button>}
     {calibreOpen && <div className={styles.overlay}><div role="dialog" aria-label="Calibre library" className={styles.options} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setCalibreOpen(false); } }}><CalibrePicker bookId={bookId} title={contents?.book.title ?? ""} onClose={() => setCalibreOpen(false)} onLinked={(next) => { anchor.current = next.position; setBook(next); setChapter(next.position.chapter); setCalibreOpen(false); setOptionsOpen(false); setOpened(true); setError(""); setOpenFailure(undefined); }} /></div></div>}

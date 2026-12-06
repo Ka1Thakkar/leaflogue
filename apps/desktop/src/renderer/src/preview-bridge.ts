@@ -494,7 +494,12 @@ const chatProgress = new Set<(progress: { readonly requestId: string; readonly s
         list: async () => previewThreads,
         get: async (id: Thread["id"]) => {
           const thread = previewThreads.find((item) => item.id === id);
-          return thread ? { thread, passages: previewMembership.includes(id) ? [{ highlightId: previewContents.highlights[0]!.id, bookId: previewBook.id, bookTitle: previewBook.title, authors: previewBook.authors, text: previewContents.highlights[0]!.text, notes: previewContents.highlights[0]!.notes, addedAt: now }] : [] } : undefined;
+          const kept = previewMembership.includes(id) ? [{ highlightId: previewContents.highlights[0]!.id, bookId: previewBook.id, bookTitle: previewBook.title, authors: previewBook.authors, text: previewContents.highlights[0]!.text, notes: previewContents.highlights[0]!.notes, addedAt: now }] : [];
+          // ?thread-works=1: the thread also gathers quotes from a second book.
+          const more = previewQuery.get("thread-works") === "1" ? ["Can a magician kill a man by magic? Lord Wellington asked Strange.", "I would rather be a magician than anything."].map((text, index) => ({
+            highlightId: `7a0e9b3c-1d2f-4e5a-8b6c-9d0e1f2a3b5${index}` as never, bookId: "ad97b895-7fd8-46af-8de1-c12b1ca284af" as never, bookTitle: "Jonathan Strange & Mr Norrell", authors: ["Susanna Clarke"], text, notes: [], addedAt: now - index,
+          })) : [];
+          return thread ? { thread, passages: [...kept, ...more] } : undefined;
         },
         getHighlightMembership: async () => previewMembership,
         create: async (input: { name: string; description?: string }) => {
@@ -678,7 +683,7 @@ const chatProgress = new Set<(progress: { readonly requestId: string; readonly s
           await new Promise(resolve => setTimeout(resolve, steps.length ? pause : 300));
           if (steps.length) {
             return { providerId: "anthropic", model: "preview", saveable: false, steps,
-              explanation: `> “The gods are not kind, but they are just; they keep the ledger we forget.”\n\nFrom **The Gate of the Feral Gods**, chapter 12. [Open in reader](leaflogue://read/${previewBook.id}?highlight=98da45c8-a8ea-42fc-aaae-8d75ec12dc16)` };
+              explanation: `> “The gods are not kind, but they are just; they keep the ledger we forget.”\n\n— [Matt Dinniman, The Gate of the Feral Gods](leaflogue://read/${previewBook.id}?highlight=98da45c8-a8ea-42fc-aaae-8d75ec12dc16)` };
           }
           // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
           const proposals = previewQuery.get("ai-proposals") === "1" ? [

@@ -22,12 +22,12 @@ it("opens the side reader at the quote from the Assistant's link", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
   await act(async () => root.render(<ContextWorkspaceProvider>
-    <MarkdownText text={`"The further away I get." [Open in reader](leaflogue://read/${bookId}?highlight=${highlightId})`} />
+    <MarkdownText text={`"The further away I get." — [Susanna Clarke, Good Material](leaflogue://read/${bookId}?highlight=${highlightId})`} />
     <MarkdownText text="[Elsewhere](javascript:alert(1))" />
     <Probe />
   </ContextWorkspaceProvider>));
   const link = host.querySelector<HTMLAnchorElement>("a[data-reader-link]")!;
-  expect(link.textContent).toBe("Open in reader");
+  expect(link.textContent).toBe("Susanna Clarke, Good Material");
   await act(async () => { link.click(); await Promise.resolve(); await Promise.resolve(); });
   expect(open).toHaveBeenCalledWith(bookId);
   expect(workspace!).toMatchObject({ open: true, tab: "reader", book: { id: bookId, title: "Good Material" }, readerTarget: { highlightId } });

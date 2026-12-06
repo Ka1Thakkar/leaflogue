@@ -659,7 +659,7 @@
 .proposals { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
 .proposal { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-panel); }
 .proposal > div:first-child { display: grid; gap: 2px; min-width: 0; }
-.proposal > div:first-child > span { overflow-wrap: anywhere; font-size: var(--ui-text-sm); }
+.proposal > div:first-child > span { overflow-wrap: anywhere; font-size: var(--ui-text-sm); white-space: pre-line; }
 .proposal[data-state="done"], .proposal[data-state="dismissed"] { opacity: 0.75; }
 .proposal p { margin: 0; font-size: var(--ui-text-sm); }
 .proposalActions { display: flex; gap: 6px; }

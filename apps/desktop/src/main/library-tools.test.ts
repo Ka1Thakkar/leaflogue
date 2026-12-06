@@ -21,7 +21,7 @@ describe("library tools", () => {
     expect(run(library, "get_app_state", {}, session)).toEqual({ page: "work", work: { id: film.id, title: "Arrival", medium: "film" }, quoteId: quote.id });
 
     expect(run(library, "propose_set_status", { workId: film.id, status: "finished" }, session)).toMatchObject({ proposed: true, id: "proposal-1" });
-    expect(run(library, "propose_add_to_thread", { highlightId: quote.id, threadName: "Language" }, session)).toMatchObject({ proposed: true });
+    expect(run(library, "propose_add_to_thread", { highlightIds: [quote.id], threadName: "Language" }, session)).toMatchObject({ proposed: true });
     expect(run(library, "propose_keep_quote", { workId: film.id, text: "Now is now.", reflection: "Hirayama's rule." }, session)).toMatchObject({ proposed: true });
     expect(session.cards().map(({ proposal }) => proposal)).toEqual([
       { kind: "set_status", workId: film.id, workTitle: "Arrival", medium: "film", status: "finished" },
@@ -32,6 +32,20 @@ describe("library tools", () => {
     expect(library.getWork(film.id)?.status).toBe("unread");
     expect(library.listThreads()).toEqual([]);
     expect(library.listHighlights({ bookId: film.id }).entries).toHaveLength(1);
+  });
+
+  it("suggests a new thread with every quote for it on one card", () => {
+    using library = new LocalLibrary(":memory:");
+    const book = library.createWork({ medium: "book", title: "White Nights" });
+    const first = library.createHighlight({ bookId: book.id, text: "A few brotherly words." });
+    const second = library.createHighlight({ bookId: book.id, text: "Somewhere he can go." });
+    const session = proposalCollector();
+    run(library, "propose_add_to_thread", { highlightIds: [first.id, second.id, first.id, "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41"], threadName: "The need to be seen" }, session);
+    expect(session.cards().map(({ proposal }) => proposal)).toEqual([{
+      kind: "add_to_thread", bookId: book.id, highlightId: first.id, highlightRevision: first.revision, excerpt: "A few brotherly words.", threadName: "The need to be seen",
+      also: [{ bookId: book.id, highlightId: second.id, highlightRevision: second.revision, excerpt: "Somewhere he can go." }],
+    }]);
+    expect(describeToolCall(library, "propose_add_to_thread", { highlightIds: [first.id, second.id], threadName: "The need to be seen" })).toBe("Suggested adding 2 quotes to “The need to be seen”");
   });
 
   it("refuses suggestions about things that are not there, and outside the app", () => {
