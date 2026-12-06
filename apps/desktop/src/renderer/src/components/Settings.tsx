@@ -6,7 +6,7 @@ import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
-import { BUILT_IN_THEMES } from "@leaflogue/appearance";
+import { BUILT_IN_THEMES, themeAccents } from "@leaflogue/appearance";
 import { Icon, type IconName } from "@leaflogue/ui";
 import type {
   AiChoice,
@@ -223,6 +223,32 @@ function AccountPanel() {
 }
 
 const BUILT_IN_IDS: ReadonlySet<string> = new Set(BUILT_IN_THEMES.map(({ id }) => id));
+/**
+ * The accents the chosen theme offers, as swatches in the mode on show. The
+ * theme's own comes first and is saved as "default", so another theme then
+ * opens in its own accent; any other choice carries across themes that offer it.
+ */
+function AccentChoice({ appearance, disabled, onChoose }: { readonly appearance: AppearanceConfiguration; readonly disabled: boolean; readonly onChoose: (accent: string) => void }) {
+  const accents = themeAccents(appearance.themes.find(({ id }) => id === appearance.themeId));
+  if (!accents.length) return null;
+  const mode = document.documentElement.dataset.appearance === "dark" ? "dark" : "light";
+  const current = accents.find(({ id }) => id === appearance.accent) ?? accents[0]!;
+  return (
+    <div className={styles.row} role="radiogroup" aria-labelledby="settings-accent" {...settingAnchor("accent")}>
+      <div><span id="settings-accent">Accent</span></div>
+      <div className={styles.accents}>
+        {accents.map((accent, index) => (
+          <label key={accent.id} className={styles.accent} title={accent.name}>
+            <input type="radio" name="Accent" value={accent.id} disabled={disabled} checked={current.id === accent.id} aria-label={`${accent.name}${index === 0 ? " (theme default)" : ""}`} onChange={() => onChoose(index === 0 ? "default" : accent.id)} />
+            <span aria-hidden="true" style={{ background: accent[mode] }} />
+          </label>
+        ))}
+        <span className="ui-sub">{current.name}{current.id === accents[0]!.id ? " · theme default" : ""}</span>
+      </div>
+    </div>
+  );
+}
+
 const ARTWORK_OPTIONS: readonly { readonly value: ArtworkStrength; readonly title: string; readonly body: string }[] = [
   { value: "subtle", title: "Subtle", body: "A soft wash of the artwork behind the top of the page. Quiet enough for long sessions." },
   { value: "immersive", title: "Immersive", body: "The artwork fills the top of the window, and the bar and sidebar turn see-through." },
@@ -279,11 +305,11 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
     return () => { active = false; stop(); window.removeEventListener(APPEARANCE_SAVED_EVENT, saved); };
   }, []);
 
-  async function save(themeId: string, mode: AppearanceMode, artwork?: ArtworkStrength) {
+  async function save(themeId: string, mode: AppearanceMode, choice: { readonly artwork?: ArtworkStrength; readonly accent?: string } = {}) {
     setPending(true);
     setMessage("");
     try {
-      const result = await window.leaflogue.appearance.save({ themeId, mode, ...(artwork ? { artwork } : {}) });
+      const result = await window.leaflogue.appearance.save({ themeId, mode, ...choice });
       setAppearance(result);
       activateAppearance(result);
       setMessage(desktop ? "Appearance saved to the protected configuration file." : "Appearance saved.");
@@ -349,12 +375,13 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
               <SelectItem value="dark">Dark</SelectItem>
             </Select>
           </div>
+          <AccentChoice appearance={appearance} disabled={pending} onChoose={(accent) => void save(appearance.themeId, appearance.mode, { accent })} />
           <fieldset className={styles.artwork} disabled={pending} {...settingAnchor("artwork")}>
             <legend className="ui-label">Artwork <span className={styles.legendNote}>how much a cover or poster colours the page around it</span></legend>
             <div className={styles.artworkOptions}>
               {ARTWORK_OPTIONS.map(({ value, title, body }) => (
                 <label key={value} className={styles.artworkOption} data-option={value} data-current={appearance.artwork === value ? "" : undefined}>
-                  <input type="radio" name="Artwork" value={value} checked={appearance.artwork === value} onChange={() => void save(appearance.themeId, appearance.mode, value)} />
+                  <input type="radio" name="Artwork" value={value} checked={appearance.artwork === value} onChange={() => void save(appearance.themeId, appearance.mode, { artwork: value })} />
                   <span className={styles.artworkPreview} aria-hidden="true"><span /><span /><span /></span>
                   <span><span>{appearance.artwork === value && <Check size={14} className={styles.check} aria-hidden="true" />}<strong>{title}</strong>{value === "subtle" && <span className={styles.default}>Default</span>}</span><small>{body}</small></span>
                 </label>

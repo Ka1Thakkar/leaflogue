@@ -25,13 +25,6 @@
 .panelHead > :global(.ui-tabs) { border: 0; }
 .byline b { color: var(--ui-text); font-weight: 500; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-/* The first action leads in the work's own colour, mixed toward the text so its label always reads. */
-.actions > :global(.ll-button) {
-  background: color-mix(in oklab, var(--work-tint) 45%, var(--ui-text));
-  border-color: transparent;
-  color: var(--ui-bg);
-}
-.actions > :global(.ll-button:hover) { background: color-mix(in oklab, var(--work-tint) 30%, var(--ui-text)); }
 
 /* Where the pinned quote sits: beside the title, under it on narrow windows. */
 .pull { min-width: 0; margin-bottom: 4px; overflow-wrap: anywhere; }

@@ -160,7 +160,7 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
     >
       <div className={styles.passageMeta} data-meta="">
-        {showBook && work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
+        {showBook && work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
         {!showBook && place && <a href={page} data-contained-place="">{place}</a>}
         <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
@@ -276,7 +276,7 @@ function ReflectionCard({ reflection, work, onSaved }: {
       onClick={(event) => { if (opensFromCard(event)) navigate(page); }}
       {...(art?.accent ? { "data-tinted": "", style: { "--tint": art.accent } as CSSProperties } : {})}>
       <div className={styles.passageMeta} data-meta="">
-        {work && <span className={styles.metaCover} aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
+        {work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         <a href={page}>{reflection.bookTitle}</a>
         <time dateTime={new Date(reflection.createdAt).toISOString()}>
           {new Date(reflection.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}

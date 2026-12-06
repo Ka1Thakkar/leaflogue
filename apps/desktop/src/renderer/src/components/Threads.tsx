@@ -182,7 +182,7 @@ function quoteHref(work: Work | undefined, bookId: BookId, highlightId?: ThreadP
 }
 
 function Thumb({ book, title }: { readonly book?: Work; readonly title: string }) {
-  return <span className={styles.thumb}><Cover book={book ?? { title, authors: [] }} /></span>;
+  return <span className={styles.thumb} data-thumb=""><Cover book={book ?? { title, authors: [] }} /></span>;
 }
 
 function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {

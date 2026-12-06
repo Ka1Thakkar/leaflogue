@@ -241,6 +241,8 @@ function Application() {
       <a href="#content" className="ll-skip" onClick={(event) => { event.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <Dictionary />
       <div className="ui-frame">
+        {/* The artwork spans the whole window, so the sidebar frosts over it as the header does. */}
+        <ArtworkWorkspace>
         <NavRail
           label="Main navigation"
           brand={{ label: "Leaflogue", href: href.library(), icon: <Leaf size={18} strokeWidth={1.8} aria-hidden="true" /> }}
@@ -256,7 +258,6 @@ function Application() {
             { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: settingsOpen || route.name === "sync-conflicts", placement: "end" as const, ...keysFor("go.settings") },
           ]}
         />
-        <ArtworkWorkspace>
           {/* The page column: its header and the page. Expanding the context panel hides the whole column. */}
           <div className="ll-center">
           <AppHeader crumbs={crumbs} titleBar={mac} start={showSidebar}>

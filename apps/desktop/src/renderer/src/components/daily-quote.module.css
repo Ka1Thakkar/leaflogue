@@ -67,7 +67,6 @@
 }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 21px; }
 /* Open leads in the cover's colour, mixed toward the text so its label always reads. */
-.actions > :global(.ll-button):first-child { background: color-mix(in oklab, var(--spot-tint) 45%, var(--ui-text)); border-color: transparent; color: var(--ui-bg); }
 .actions > :global(.ll-button):not(:first-child) { background: transparent; border-color: var(--ui-control); color: var(--ui-text); }
 /* The other media's covers, to switch to: three to a column, a new column for each three more media. */
 .recent { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 40px; gap: 10px; align-self: center; align-content: center; }

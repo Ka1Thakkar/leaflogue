@@ -762,7 +762,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     setOptionsOpen(true);
   }, LAYER.panel);
   if (!window.leaflogue.reader) return null;
-  return <section ref={readerSection} tabIndex={book ? 0 : undefined} className={styles.reader} aria-label={book?.format === "article" ? "Local article reader" : book?.format === "pdf" ? "Local PDF reader" : "Local EPUB reader"}>
+  return <section ref={readerSection} tabIndex={book ? 0 : undefined} data-focus-region="" className={styles.reader} aria-label={book?.format === "article" ? "Local article reader" : book?.format === "pdf" ? "Local PDF reader" : "Local EPUB reader"}>
     {confirmDialog}
     {!book && openFailure && <div role="group" aria-label="Book file problem" className={styles.failure}>
       <InlineError>{openFailure.kind === "unknown" ? "This book file could not be opened." : FAILURES[openFailure.kind]}</InlineError>

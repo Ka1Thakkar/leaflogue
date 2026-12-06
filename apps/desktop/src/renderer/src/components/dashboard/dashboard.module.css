@@ -130,7 +130,6 @@
 .units > span { display: inline-flex; align-items: center; gap: 5px; }
 /* A small cover in its medium's shape, as Threads shows them; the placeholder's words are left out at this size. */
 .thumb { display: block; width: 26px; }
-.thumb[data-medium="show"], .thumb[data-medium="episode"] { width: 34px; }
 .thumb :global(.ll-book-cover) { box-shadow: none; border: 1px solid var(--ui-line-strong); }
 .thumb :global(.ll-book-placeholder) > * { display: none; }
 .threads { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }

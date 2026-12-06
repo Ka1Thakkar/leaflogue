@@ -14,7 +14,7 @@
 .sources li { display: grid; gap: 6px; align-content: start; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-bg); }
 .sources li[data-current] { background: color-mix(in srgb, var(--ui-text) 11%, var(--ui-bg)); }
 .sources strong { font-weight: 600; }
-.sources code { justify-self: start; padding: 2px 6px; border-radius: 4px; background: var(--ui-raised); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sources code { justify-self: start; padding: 2px 6px; border-radius: 4px; background: var(--ui-raised); font-family: inherit; font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
 .choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 14px 14px; }
 
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

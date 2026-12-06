@@ -1212,7 +1212,7 @@ describe("library", () => {
   it("opens on its counts, today's quote and the shelf, leaving the dashboard to Statistics", async () => {
     installLibrary();
     await render();
-    expect(Array.from(document.querySelectorAll("[aria-label='Library counts'] dt")).map((term) => term.textContent)).toEqual(["Works", "Quotes", "Threads"]);
+    expect(Array.from(document.querySelectorAll("[aria-label='Library counts'] dt")).map((term) => term.textContent)).toEqual(["Works", "Quote", "Threads"]);
     expect(button("Customise")).toBeUndefined();
     expect(document.querySelector("main")?.textContent).not.toContain("Today's highlight");
   });

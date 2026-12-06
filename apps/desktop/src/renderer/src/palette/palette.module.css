@@ -14,7 +14,7 @@
   box-shadow: 0 24px 60px -20px var(--drop, rgb(0 0 0 / 0.5));
   font: var(--ui-text-md)/1.4 var(--ui-font);
 }
-.dialog::backdrop { background: color-mix(in srgb, var(--ink, #2a2521) 45%, transparent); }
+.dialog::backdrop { background: var(--ui-scrim); -webkit-backdrop-filter: var(--ui-scrim-blur); backdrop-filter: var(--ui-scrim-blur); }
 
 .dialog[open] { display: flex; }
 

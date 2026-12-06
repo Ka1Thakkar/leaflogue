@@ -20,6 +20,6 @@ export function useScrollFade<T extends HTMLElement>(text: string | undefined) {
     const element = ref.current;
     if (element) setAtEnd(element.scrollTop + element.clientHeight >= element.scrollHeight - 1);
   };
-  const props: HTMLAttributes<T> & { "data-scrolls"?: string } = scrolls ? { "data-scrolls": atEnd ? "end" : "", tabIndex: 0, onScroll } : {};
+  const props: HTMLAttributes<T> & { "data-scrolls"?: string; "data-focus-region"?: string } = scrolls ? { "data-scrolls": atEnd ? "end" : "", "data-focus-region": "", tabIndex: 0, onScroll } : {};
   return [ref, props] as const;
 }

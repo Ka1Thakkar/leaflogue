@@ -355,9 +355,9 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         title={shelf === "archived" ? "Archived" : "Your library"}
         meta={books && (
           <dl className={sheet.counts} aria-label="Library counts">
-            <div><dt>Works</dt><dd>{books.length.toLocaleString()}</dd></div>
-            <div><dt>Quotes</dt><dd>{books.reduce((sum, work) => sum + work.highlightCount, 0).toLocaleString()}</dd></div>
-            {statistics && <div><dt>Threads</dt><dd>{statistics.totals.threads.toLocaleString()}</dd></div>}
+            <div><dt>{books.length === 1 ? "Work" : "Works"}</dt><dd>{books.length.toLocaleString()}</dd></div>
+            {((quotes) => <div><dt>{quotes === 1 ? "Quote" : "Quotes"}</dt><dd>{quotes.toLocaleString()}</dd></div>)(books.reduce((sum, work) => sum + work.highlightCount, 0))}
+            {statistics && <div><dt>{statistics.totals.threads === 1 ? "Thread" : "Threads"}</dt><dd>{statistics.totals.threads.toLocaleString()}</dd></div>}
           </dl>
         )}
         actions={(

@@ -1,7 +1,7 @@
 /* Settings is laid over the page: a framed window with its sections on the left. */
 .overlay { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 32px; border: 0; background: transparent; color: var(--ui-text); }
 .overlay[open] { display: grid; place-items: center; }
-.overlay::backdrop { background: color-mix(in srgb, var(--ui-bg) 55%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.overlay::backdrop { background: var(--ui-scrim); -webkit-backdrop-filter: var(--ui-scrim-blur); backdrop-filter: var(--ui-scrim-blur); }
 .frame { display: grid; grid-template-columns: 232px minmax(0, 1fr); width: min(1180px, 100%); height: min(860px, 100%); overflow: hidden; border: 1px solid var(--ui-line-strong); border-radius: 12px; background: var(--ui-bg); box-shadow: 0 30px 80px -24px rgb(0 0 0 / 0.55); }
 .nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 0 10px 12px; overflow-y: auto; border-right: 1px solid var(--ui-line); background: color-mix(in srgb, var(--ui-text) 3%, var(--ui-bg)); }
 .navTitle { display: flex; align-items: center; flex: none; height: var(--ui-header-height); margin: 0 0 6px; padding: 0 10px; font: 600 var(--ui-text-md)/1 var(--ui-font); }
@@ -45,6 +45,14 @@
 .themes { margin: 0; padding: 12px 14px 14px; border: 0; border-bottom: 1px solid var(--ui-line); min-width: 0; }
 .themes > legend { float: left; width: 100%; margin-bottom: 10px; padding: 0; }
 /* Artwork: two option cards, each with a tiny picture of how strongly the art shows. */
+/* Accent swatches: one round chip per colour, the chosen one ringed. */
+.accents { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.accent { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; cursor: pointer; }
+.accent > input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.accent > span { width: 20px; height: 20px; border-radius: 999px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-text) 18%, transparent); }
+.accent:has(input:checked) { box-shadow: 0 0 0 2px var(--ui-text); }
+.accent:has(input:focus-visible) { outline: var(--ui-focus-ring); outline-offset: 2px; }
+.accents > :global(.ui-sub) { margin-left: 4px; }
 .artwork { margin: 0; padding: 12px 14px 14px; border: 0; border-bottom: 1px solid var(--ui-line); min-width: 0; }
 .artwork > legend { float: left; width: 100%; margin-bottom: 10px; padding: 0; }
 .artwork > :global(.ui-sub) { margin-top: 10px; }

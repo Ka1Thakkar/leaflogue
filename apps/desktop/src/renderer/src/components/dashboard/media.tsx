@@ -52,7 +52,7 @@ export function scopeChart(scope: StatisticsScope): CSSProperties | undefined {
 /** A work's cover, small and framed by its medium, as Threads shows it. */
 export function WorkThumb({ work }: { readonly work: Pick<StatisticsWork, "title" | "creators" | "coverUrl" | "medium"> }) {
   return (
-    <span className={styles.thumb} data-medium={work.medium} aria-hidden="true">
+    <span className={styles.thumb} data-medium={work.medium} data-thumb="" aria-hidden="true">
       <Cover book={{ title: work.title, authors: work.creators, medium: work.medium, ...(work.coverUrl ? { coverUrl: work.coverUrl } : {}) }} />
     </span>
   );

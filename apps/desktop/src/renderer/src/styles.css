@@ -13,7 +13,8 @@
   --font-sans: var(--ui-font);
   --font-reader: var(--ui-font-reading);
   --font-condensed: var(--ui-font-condensed);
-  --font-mono: ui-monospace, monospace;
+  /* Chromium has no ui-monospace, so each platform's own code face is named. */
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
   /* The type scale: every size in the app is one of these. */
   --text-xs: 0.6875rem;
   --text-sm: 0.78rem;
@@ -46,13 +47,16 @@
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --primary: var(--ink);
+  --primary: var(--pen);
   --primary-foreground: var(--paper);
   --muted-foreground: var(--pencil);
   --accent: var(--pen);
   --destructive: var(--stamp);
 
   --surface: var(--ruled);
+  /* The page dims toward its own background, so the scrim darkens a dark theme and pales a light one — never the reverse. */
+  --ui-scrim: color-mix(in srgb, var(--ui-bg) 60%, transparent);
+  --ui-scrim-blur: blur(6px);
   --margin-red: color-mix(in srgb, var(--stamp) 90%, var(--paper));
   --washi: color-mix(in srgb, color-mix(in srgb, var(--highlighter) 55%, var(--kraft)) 82%, transparent);
   --graph: color-mix(in srgb, var(--pen) 7%, var(--paper));
@@ -147,9 +151,14 @@ textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   outline: var(--ui-focus-ring);
   outline-offset: 2px;
 }
+/* Places focus is moved to by the app (a page, a pane, a passage it opened
+   at) are not controls: they take no ring. Regions a reader can Tab into to
+   scroll or turn pages (the reader, long panes) get a quiet inner edge in
+   place of the ring, rather than a bright outline around the whole area. */
+[tabindex="-1"]:focus-visible { outline: none; }
+[data-focus-region]:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
 /* Text boxes take focus from a click as well as the keyboard, so a ring would
-   follow every click. They signal focus with the caret and a slight tint of
-   their own surface instead; their resting edge never changes. */
+   follow every click. They signal focus with the caret and a firmer edge. */
 textarea:focus-visible,
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"]):focus-visible {
   outline: 0;
@@ -263,7 +272,8 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
 }
 .ll-field:not(input, textarea):focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
 .ll-field:hover:not(:disabled) { border-color: var(--ui-field-edge-hover); }
-.ll-field:is(input, textarea):focus { background: color-mix(in srgb, var(--ui-text) 5%, var(--paper)); }
+/* Focus firms the edge rather than changing the fill, so a focused box matches the fields beside it. */
+.ll-field:is(input, textarea):focus { border-color: var(--ui-field-edge-hover); }
 .ll-field::placeholder { color: var(--muted-foreground); opacity: 0.85; }
 .ll-field:disabled { opacity: 0.62; }
 textarea.ll-field {
@@ -371,8 +381,8 @@ textarea.ll-field {
   background: var(--ruled);
   box-shadow: 0 24px 60px -20px var(--drop);
 }
-/* The page dims toward its own background, so the scrim darkens a dark theme and pales a light one — never the reverse. */
-.ll-dialog::backdrop { background: color-mix(in srgb, var(--ui-bg) 60%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+/* Every overlay (dialogs, Settings, the command palette, setup) dims and blurs the page the same way. */
+.ll-dialog::backdrop { background: var(--ui-scrim); -webkit-backdrop-filter: var(--ui-scrim-blur); backdrop-filter: var(--ui-scrim-blur); }
 
 /* Artwork setting: how strongly a work's art washes the surfaces behind it. */
 :root { --art-strength: 0.3; }
@@ -444,7 +454,7 @@ textarea.ll-field {
 .ll-popover .ll-muted { font-size: var(--text-sm); }
 .ll-popover-alert { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 .ll-popover-footer { margin-top: 0.75rem; }
-.ll-status-ok { color: var(--primary); flex-shrink: 0; }
+.ll-status-ok { color: var(--foreground); flex-shrink: 0; }
 .ll-status-alert { color: var(--destructive); flex-shrink: 0; }
 
 /* The app's one icon button: the same quiet square everywhere, tinted with ink on hover so it reads over paper and artwork alike. */
@@ -474,7 +484,7 @@ textarea.ll-field {
   padding: 0.25rem 0;
   border: 0;
   background: none;
-  color: var(--primary);
+  color: var(--foreground);
   font-size: var(--text-xs);
   text-decoration: none;
   cursor: pointer;
@@ -606,13 +616,13 @@ textarea.ll-field {
 /* The page column: its header on top, the page scrolling beneath it. */
 .ll-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 /*
- * The page's header and the side panel's are frosted in the theme's own
+ * The page's header, the side panel's and the sidebar are frosted in the theme's own
  * colours: a 3% ink tint over a translucent layer of its paper, blurring
  * what is behind. On plain pages that is simply a 3% tint; over a work's
  * artwork it keeps each header readable as its own band while the art
  * still shows through softly.
  */
-.ll-center > .ui-header, [data-reading-context] > header {
+.ll-center > .ui-header, [data-reading-context] > header, .ui-frame .ui-rail {
   background:
     linear-gradient(color-mix(in srgb, var(--ui-text) 3%, transparent), color-mix(in srgb, var(--ui-text) 3%, transparent)),
     color-mix(in srgb, var(--ui-bg) 55%, transparent);
@@ -626,8 +636,12 @@ textarea.ll-field {
 @media (min-width: 641px) { .ui-main > .ll-page { padding-right: calc(var(--ui-gutter) - var(--ui-scrollbar)); } }
 .ui-rail { top: 0; height: 100%; }
 @media (max-width: 640px) {
-  .ui-frame { padding-bottom: var(--ui-tabbar-height); }
-  .ui-rail { top: auto; height: var(--ui-tabbar-height); }
+  /* Pages scroll beneath the floating tab bar, and end clear of it. */
+  .ui-main { padding-bottom: var(--ui-tabbar-height); }
+  .ui-rail { top: auto; height: 52px; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ll-center > .ui-header, [data-reading-context] > header, .ui-frame .ui-rail { background: var(--ui-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* Words a search matched, painted over the passage's own text (see search-marks.ts). */

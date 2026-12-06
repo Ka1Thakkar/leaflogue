@@ -1,4 +1,4 @@
-import type { AppearanceConfiguration, AppearanceMode, AppearanceSettingsInput, ArtworkStrength, ThemeDefinition, ThemeTokens } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, AppearanceMode, AppearanceSettingsInput, ArtworkStrength, ThemeAccent, ThemeDefinition, ThemeTokens } from "@leaflogue/contracts";
 
 /** Platform-neutral built-in theme catalog and appearance validation. */
 
@@ -53,75 +53,88 @@ function tokens(palette: Palette): ThemeTokens {
   };
 }
 
-function theme(id: string, name: string, light: Palette, dark: Palette): ThemeDefinition {
-  return Object.freeze({ id, name, light: Object.freeze(tokens(light)), dark: Object.freeze(tokens(dark)) });
+type AccentRow = readonly [id: string, name: string, light: string, dark: string];
+
+/**
+ * A built-in theme. Its first accent is its pen; the rest are offered in
+ * Settings. Each is tuned per mode to clear 3:1 on the page and its panels,
+ * with paper or ink readable on it for primary buttons.
+ */
+function theme(id: string, name: string, light: Omit<Palette, "accent">, dark: Omit<Palette, "accent">, accents: readonly AccentRow[]): ThemeDefinition {
+  const [first] = accents;
+  return Object.freeze({
+    id, name,
+    light: Object.freeze(tokens({ ...light, accent: first![2] })),
+    dark: Object.freeze(tokens({ ...dark, accent: first![3] })),
+    accents: Object.freeze(accents.map(([accentId, accentName, lightColor, darkColor]) => Object.freeze({ id: accentId, name: accentName, light: lightColor, dark: darkColor }))),
+  });
 }
 
 export const BUILT_IN_THEMES: readonly ThemeDefinition[] = Object.freeze([
   theme("leaflogue", "Leaflogue", {
-    chart: "#3f7a5a", background: "#fbf6ea", surface: "#fdfbf4", elevated: "#f1ead9", text: "#2a2521",
-    subtle: "#6d6459", accent: "#27508c", accentText: "#ffffff", bookCover: "#c9a97d",
+    chart: "#27508c", background: "#fbf6ea", surface: "#fdfbf4", elevated: "#f1ead9", text: "#2a2521",
+    subtle: "#6d6459", accentText: "#ffffff", bookCover: "#c9a97d",
     bookCoverText: "#46381f", highlight: "#ffd84d", highlighterWash: "#ffd84d", dot: "#e7dfcf",
     selection: "#ffd84d", danger: "#bf453a", ruledLine: "#e9e3d5", hairline: "#2a252126",
     edge: "#2a252121", border: "#d8cdb4", shadow: "#2a2521a8",
   }, {
-    chart: "#8cc7a1", background: "#211d17", surface: "#241f19", elevated: "#2b251d", text: "#ece5d6",
-    subtle: "#a79c88", accent: "#8fb6ea", accentText: "#172335", bookCover: "#6d5638",
+    chart: "#8fb6ea", background: "#211d17", surface: "#241f19", elevated: "#2b251d", text: "#ece5d6",
+    subtle: "#a79c88", accentText: "#172335", bookCover: "#6d5638",
     bookCoverText: "#f0e4cd", highlight: "#ffd84d", highlighterWash: "#ffd84d3d", dot: "#393229",
     selection: "#735f22", danger: "#d9695c", ruledLine: "#2e2922", hairline: "#ece5d626",
     edge: "#ece5d61c", border: "#3d3529", shadow: "#000000b8",
-  }),
+  }, [["blue", "Ink blue", "#27508c", "#8fb6ea"], ["red", "Oxblood", "#a5432f", "#e3876b"], ["gold", "Brass", "#91640f", "#e2b552"], ["green", "Fern", "#3f7a5a", "#8cc7a1"], ["purple", "Violet", "#6b4f8f", "#b9a0dd"]]),
   theme("everforest", "Everforest", {
     chart: "#b5539c", background: "#fdf6e3", surface: "#f4f0d9", elevated: "#efebd4", text: "#5c6a72",
-    subtle: "#5f6b73", accent: "#388ebd", accentText: "#1e2326", bookCover: "#3a94c5",
-    bookCoverText: "#1e2326", highlight: "#dfa000",
+    subtle: "#5f6b73", accentText: "#1e2326", bookCover: "#d8d3ba",
+    bookCoverText: "#4d5960", highlight: "#dfa000",
     selection: "#f0ead4", danger: "#c23e3b", border: "#d3c6aa", shadow: "#5c6a7270",
   }, {
     chart: "#d699b6", background: "#2d353b", surface: "#343f44", elevated: "#3d484d", text: "#d3c6aa",
-    subtle: "#aeb6aa", accent: "#7fbbb3", accentText: "#20282c", highlight: "#dbbc7f",
+    subtle: "#aeb6aa", accentText: "#20282c", highlight: "#dbbc7f",
     bookCover: "#3a515d", bookCoverText: "#d3c6aa",
     selection: "#543a48", danger: "#e98f91", border: "#56635f", shadow: "#000000a8",
-  }),
+  }, [["red", "Red", "#df0a07", "#e67e80"], ["orange", "Orange", "#b75309", "#e69875"], ["gold", "Yellow", "#8f6800", "#dbbc7f"], ["green", "Green", "#606f01", "#a7c080"], ["blue", "Blue", "#30769d", "#7fbbb3"], ["purple", "Purple", "#c32b92", "#d699b6"]]),
   theme("catppuccin", "Catppuccin", {
     chart: "#8839ef", background: "#eff1f5", surface: "#e6e9ef", elevated: "#dce0e8", text: "#4c4f69",
-    subtle: "#5c5f77", accent: "#1e66f5", accentText: "#ffffff", highlight: "#df8e1d",
+    subtle: "#5c5f77", accentText: "#ffffff", highlight: "#df8e1d", bookCover: "#ccd0da", bookCoverText: "#4c4f69",
     selection: "#c3c7d3", danger: "#d00f38", border: "#9ca0b0", shadow: "#4c4f6966",
   }, {
     chart: "#cba6f7", background: "#1e1e2e", surface: "#181825", elevated: "#313244", text: "#cdd6f4",
-    subtle: "#bac2de", accent: "#89b4fa", accentText: "#11111b", highlight: "#f9e2af",
+    subtle: "#bac2de", accentText: "#11111b", highlight: "#f9e2af",
     bookCover: "#45475a", bookCoverText: "#cdd6f4",
     selection: "#45475a", danger: "#f38ba8", border: "#585b70", shadow: "#000000a8",
-  }),
+  }, [["red", "Red", "#d20f39", "#f38ba8"], ["orange", "Peach", "#b84201", "#fab387"], ["gold", "Yellow", "#975e15", "#f9e2af"], ["green", "Green", "#317821", "#a6e3a1"], ["blue", "Blue", "#145ff5", "#89b4fa"], ["purple", "Mauve", "#8839ef", "#cba6f7"], ["pink", "Pink", "#c21b97", "#f5c2e7"]]),
   theme("rose-pine", "Rosé Pine", {
     chart: "#907aa9", background: "#faf4ed", surface: "#fffaf3", elevated: "#f2e9e1", text: "#464261",
-    subtle: "#625e7a", accent: "#286983", accentText: "#ffffff", highlight: "#ea9d34",
+    subtle: "#625e7a", accentText: "#ffffff", highlight: "#ea9d34", bookCover: "#cecacd", bookCoverText: "#464261",
     selection: "#dfdad9", danger: "#9f4965", border: "#b8b3c2", shadow: "#46426166",
   }, {
     chart: "#c4a7e7", background: "#191724", surface: "#1f1d2e", elevated: "#26233a", text: "#e0def4",
-    subtle: "#aaa6c2", accent: "#9ccfd8", accentText: "#191724", highlight: "#f6c177",
+    subtle: "#aaa6c2", accentText: "#191724", highlight: "#f6c177",
     bookCover: "#524f67", bookCoverText: "#e0def4", selection: "#403d52", danger: "#eb6f92",
     border: "#524f67", shadow: "#000000a8",
-  }),
+  }, [["red", "Love", "#a95069", "#eb6f92"], ["gold", "Gold", "#a06110", "#f6c177"], ["green", "Pine", "#286983", "#3d8caf"], ["blue", "Foam", "#42767c", "#9ccfd8"], ["purple", "Iris", "#7c6398", "#c4a7e7"]]),
   theme("tokyo-night", "Tokyo Night", {
     chart: "#7847bd", background: "#e6e7ed", surface: "#dfe0e7", elevated: "#d5d6df", text: "#343b58",
-    subtle: "#515568", accent: "#2959aa", accentText: "#ffffff", highlight: "#8f5e15",
+    subtle: "#515568", accentText: "#ffffff", highlight: "#8f5e15", bookCover: "#b7bbcf", bookCoverText: "#343b58",
     selection: "#c4c8da", danger: "#8c4351", border: "#a8aec4", shadow: "#343b5866",
   }, {
     chart: "#bb9af7", background: "#1a1b26", surface: "#24283b", elevated: "#292e42", text: "#c0caf5",
-    subtle: "#a9b1d6", accent: "#7aa2f7", accentText: "#16161e", highlight: "#e0af68",
+    subtle: "#a9b1d6", accentText: "#16161e", highlight: "#e0af68",
     bookCover: "#414868", bookCoverText: "#c0caf5",
     selection: "#414868", danger: "#f7768e", border: "#565f89", shadow: "#000000b0",
-  }),
+  }, [["red", "Red", "#cf0a43", "#f7768e"], ["orange", "Orange", "#9d5200", "#ff9e64"], ["gold", "Yellow", "#7e6238", "#e0af68"], ["green", "Green", "#536e36", "#9ece6a"], ["blue", "Blue", "#1664cf", "#7aa2f7"], ["purple", "Magenta", "#8030ed", "#bb9af7"]]),
   theme("nord", "Nord", {
     chart: "#8a5a82", background: "#eceff4", surface: "#e5e9f0", elevated: "#d8dee9", text: "#2e3440",
-    subtle: "#4c566a", accent: "#4c6f99", accentText: "#ffffff", highlight: "#b06f00",
+    subtle: "#4c566a", accentText: "#ffffff", highlight: "#b06f00", bookCover: "#c5cdd9", bookCoverText: "#2e3440",
     selection: "#c8d0dc", danger: "#a9444e", border: "#9aa6b8", shadow: "#2e344066",
   }, {
     chart: "#b48ead", background: "#2e3440", surface: "#3b4252", elevated: "#434c5e", text: "#eceff4",
-    subtle: "#d8dee9", accent: "#88c0d0", accentText: "#202631", highlight: "#ebcb8b",
+    subtle: "#d8dee9", accentText: "#202631", highlight: "#ebcb8b",
     bookCover: "#4c566a", bookCoverText: "#eceff4",
     selection: "#4c566a", danger: "#ea98a0", border: "#5f6b7d", shadow: "#000000a8",
-  }),
+  }, [["red", "Aurora red", "#b04851", "#d18b94"], ["orange", "Aurora orange", "#a65737", "#d38d78"], ["gold", "Aurora yellow", "#8d6517", "#ebcb8b"], ["green", "Aurora green", "#5d7140", "#a3be8c"], ["blue", "Frost", "#4d6d95", "#88c0d0"], ["purple", "Aurora purple", "#8b5d84", "#b894b1"]]),
 ]);
 
 const THEME_IDS = new Set(BUILT_IN_THEMES.map(({ id }) => id));
@@ -141,14 +154,22 @@ export const THEME_TOKEN_KEYS = Object.freeze([
 export const OPTIONAL_THEME_TOKEN_KEYS = Object.freeze(["chart"] as const satisfies readonly (keyof ThemeTokens)[]);
 const TOKEN_KEY_SET: ReadonlySet<string> = new Set([...THEME_TOKEN_KEYS, ...OPTIONAL_THEME_TOKEN_KEYS]);
 
+/** Accent ids any built-in theme offers, plus "default" for the theme's own pen. */
+const ACCENT_IDS: ReadonlySet<string> = new Set(["default", ...BUILT_IN_THEMES.flatMap((definition) => definition.accents?.map(({ id }) => id) ?? [])]);
+
 export function validateAppearanceSettings(value: unknown, availableThemeIds: ReadonlySet<string> = THEME_IDS): AppearanceSettingsInput {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Appearance settings are invalid");
   const input = value as Record<string, unknown>;
   if (typeof input.themeId !== "string" || !availableThemeIds.has(input.themeId)) throw new Error("Theme is unavailable");
   if (typeof input.mode !== "string" || !APPEARANCE_MODES.has(input.mode as AppearanceMode)) throw new Error("Appearance mode is invalid");
   if (input.artwork !== undefined && !ARTWORK_STRENGTHS.has(input.artwork as ArtworkStrength)) throw new Error("Artwork setting is invalid");
-  if (Object.keys(input).some((key) => key !== "themeId" && key !== "mode" && key !== "artwork")) throw new Error("Appearance settings contain unknown fields");
-  return { themeId: input.themeId, mode: input.mode as AppearanceMode, ...(input.artwork !== undefined ? { artwork: input.artwork as ArtworkStrength } : {}) };
+  if (input.accent !== undefined && (typeof input.accent !== "string" || !ACCENT_IDS.has(input.accent))) throw new Error("Accent setting is invalid");
+  if (Object.keys(input).some((key) => key !== "themeId" && key !== "mode" && key !== "artwork" && key !== "accent")) throw new Error("Appearance settings contain unknown fields");
+  return {
+    themeId: input.themeId, mode: input.mode as AppearanceMode,
+    ...(input.artwork !== undefined ? { artwork: input.artwork as ArtworkStrength } : {}),
+    ...(input.accent !== undefined ? { accent: input.accent as string } : {}),
+  };
 }
 
 export function appearanceConfiguration(
@@ -162,7 +183,26 @@ export function appearanceConfiguration(
   const themeId = typeof settings?.themeId === "string" && availableThemeIds.has(settings.themeId) ? settings.themeId : DEFAULT_THEME_ID;
   const mode = typeof settings?.mode === "string" && APPEARANCE_MODES.has(settings.mode) ? settings.mode : DEFAULT_APPEARANCE_MODE;
   const artwork = settings?.artwork !== undefined && ARTWORK_STRENGTHS.has(settings.artwork) ? settings.artwork : DEFAULT_ARTWORK;
-  return { themeId, mode, artwork, themes, ...(problem ? { problem } : {}) };
+  const accent = typeof settings?.accent === "string" && settings.accent !== "default" && ACCENT_IDS.has(settings.accent) ? settings.accent : undefined;
+  return { themeId, mode, artwork, ...(accent ? { accent } : {}), themes, ...(problem ? { problem } : {}) };
+}
+
+/**
+ * The theme's tokens in one mode with the chosen accent as its pen. A theme
+ * that does not offer that accent (a custom theme, or one without it) keeps
+ * its own.
+ */
+export function accentedTokens(definition: ThemeDefinition, mode: "light" | "dark", accent?: string): ThemeTokens {
+  const choice = accent ? definition.accents?.find(({ id }) => id === accent) : undefined;
+  if (!choice) return definition[mode];
+  const tokens = definition[mode];
+  // A theme whose marks are its pen (Leaflogue) keeps them in the chosen accent too.
+  return { ...tokens, pen: choice[mode], ...(tokens.chart === tokens.pen ? { chart: choice[mode] } : {}) };
+}
+
+/** The accents a theme offers, its own first. Custom themes offer none. */
+export function themeAccents(definition: ThemeDefinition | undefined): readonly ThemeAccent[] {
+  return definition?.accents ?? [];
 }
 
 export function parseThemeManifest(value: unknown): ThemeDefinition {

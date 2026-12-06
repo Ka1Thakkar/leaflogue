@@ -147,7 +147,9 @@ test("one artwork wash spans both panes and survives expanding the reader", asyn
   await expect(panel).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await page.getByRole("button", { name: "Expand context panel", exact: true }).click();
   await expect(page.locator("#content")).toBeHidden();
-  expect((await panel.boundingBox())?.width).toBe(bounds?.width);
+  // Expanded, the panel takes the whole page column: the window minus the sidebar the wash also spans.
+  const rail = await page.getByRole("navigation", { name: "Main navigation" }).boundingBox();
+  expect((await panel.boundingBox())?.width).toBe((bounds?.width ?? 0) - (rail?.width ?? 0));
 });
 
 test("the compact context panel keeps the shared artwork without page content showing through", async ({ page }, testInfo) => {

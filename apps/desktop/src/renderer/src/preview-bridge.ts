@@ -709,7 +709,7 @@ export function installPreviewBridge(): void {
       appearance: Object.freeze({
         describe: async () => previewAppearance,
         save: async (input: AppearanceSettingsInput) => {
-          previewAppearance = appearanceConfiguration(input);
+          previewAppearance = appearanceConfiguration({ artwork: previewAppearance.artwork, ...(previewAppearance.accent ? { accent: previewAppearance.accent } : {}), ...input });
           return previewAppearance;
         },
         exportTheme: async (themeId: string) => ({ fileName: `${themeId}-custom.json`, themeName: `${previewAppearance.themes.find(({ id }) => id === themeId)?.name ?? themeId} custom` }),

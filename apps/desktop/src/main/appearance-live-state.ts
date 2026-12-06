@@ -36,5 +36,5 @@ export class AppearanceLiveState {
 }
 
 function usable(configuration: AppearanceConfiguration): AppearanceConfiguration {
-  return { themeId: configuration.themeId, mode: configuration.mode, artwork: configuration.artwork, themes: configuration.themes };
+  return { themeId: configuration.themeId, mode: configuration.mode, artwork: configuration.artwork, ...(configuration.accent ? { accent: configuration.accent } : {}), themes: configuration.themes };
 }

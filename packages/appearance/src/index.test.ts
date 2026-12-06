@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appearanceConfiguration, applyThemeOverrides, BUILT_IN_THEMES, exportableThemeManifest, parseThemeManifest, parseThemeOverrides, themeContrastProblems, validateAppearanceSettings } from "./index";
+import { accentedTokens, appearanceConfiguration, applyThemeOverrides, BUILT_IN_THEMES, exportableThemeManifest, parseThemeManifest, parseThemeOverrides, themeContrastProblems, validateAppearanceSettings } from "./index";
 
 describe("appearance domain", () => {
   it("ships complete light and dark token sets with readable body text", () => {
@@ -36,6 +36,33 @@ describe("appearance domain", () => {
       expect(luminance(theme.dark.kraft), `${theme.id} dark cover`)
         .toBeGreaterThan(luminance(theme.dark.paper));
     }
+  });
+
+  it("offers each built-in theme's accents only where they read on its pages, with a readable label colour", () => {
+    for (const theme of BUILT_IN_THEMES) {
+      expect(theme.accents?.length, theme.id).toBeGreaterThan(1);
+      for (const accent of theme.accents ?? []) {
+        for (const mode of ["light", "dark"] as const) {
+          const tokens = accentedTokens(theme, mode, accent.id);
+          expect(themeContrastProblems({ ...theme, [mode]: tokens }), `${theme.id} ${accent.id} ${mode}`).toEqual([]);
+          expect(Math.max(contrast(tokens.paper, tokens.pen), contrast(tokens.ink, tokens.pen)), `${theme.id} ${accent.id} ${mode} button label`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  });
+
+  it("uses red as the accent for every theme but Leaflogue, and keeps a chosen accent across themes that offer it", () => {
+    expect(BUILT_IN_THEMES.map((theme) => theme.accents?.[0]?.id)).toEqual(["blue", "red", "red", "red", "red", "red"]);
+    const rosePine = BUILT_IN_THEMES.find(({ id }) => id === "rose-pine")!;
+    expect(accentedTokens(rosePine, "dark").pen).toBe("#eb6f92");
+    expect(accentedTokens(rosePine, "dark", "blue").pen).toBe("#9ccfd8");
+    expect(accentedTokens(rosePine, "dark", "pink").pen).toBe("#eb6f92");
+    const leaflogue = BUILT_IN_THEMES[0]!;
+    expect(accentedTokens(leaflogue, "light", "red")).toMatchObject({ pen: "#a5432f", chart: "#a5432f" });
+    expect(appearanceConfiguration({ themeId: "nord", mode: "dark", accent: "default" }).accent).toBeUndefined();
+    expect(appearanceConfiguration({ themeId: "nord", mode: "dark", accent: "green" }).accent).toBe("green");
+    expect(validateAppearanceSettings({ themeId: "nord", mode: "dark", accent: "green" })).toEqual({ themeId: "nord", mode: "dark", accent: "green" });
+    expect(() => validateAppearanceSettings({ themeId: "nord", mode: "dark", accent: "chartreuse" })).toThrow(/Accent/u);
   });
 
   it("preserves every established Leaflogue semantic token", () => {

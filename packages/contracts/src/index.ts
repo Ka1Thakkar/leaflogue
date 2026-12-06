@@ -2363,11 +2363,22 @@ export interface ThemeTokens {
   readonly chart?: string;
 }
 
+/** One accent a built-in theme offers in place of its own pen, tuned for each mode. */
+export interface ThemeAccent {
+  /** Shared across themes (red, blue…), so a chosen accent carries over when the theme changes. */
+  readonly id: string;
+  readonly name: string;
+  readonly light: string;
+  readonly dark: string;
+}
+
 export interface ThemeDefinition {
   readonly id: string;
   readonly name: string;
   readonly light: ThemeTokens;
   readonly dark: ThemeTokens;
+  /** Built-in themes only: the accents the reader may pick; the theme's own pen is the default. */
+  readonly accents?: readonly ThemeAccent[];
 }
 
 /** How much a work's cover or poster colours the page around it. */
@@ -2377,6 +2388,8 @@ export interface AppearanceConfiguration {
   readonly themeId: string;
   readonly mode: AppearanceMode;
   readonly artwork: ArtworkStrength;
+  /** The chosen accent's id; left out, each theme uses its own default. */
+  readonly accent?: string;
   readonly themes: readonly ThemeDefinition[];
   readonly problem?: string;
 }
@@ -2391,6 +2404,8 @@ export interface AppearanceSettingsInput {
   readonly mode: AppearanceMode;
   /** Left out, the saved choice stays as it is (Subtle when there is none). */
   readonly artwork?: ArtworkStrength;
+  /** An accent id, or "default" for the theme's own. Left out, the saved choice stays as it is. */
+  readonly accent?: string;
 }
 
 export const SYSTEM_CAPABILITIES_CHANNEL = "system:get-capabilities";

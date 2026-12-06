@@ -59,7 +59,8 @@
 
   --ui-header-height: 44px;
   --ui-rail-width: 52px;
-  --ui-tabbar-height: 60px;
+  /* The phone tab bar floats this far up from the bottom, as a pill. */
+  --ui-tabbar-height: calc(76px + env(safe-area-inset-bottom, 0px));
   --ui-radius: 6px;
   --ui-radius-sm: 5px;
   --ui-gutter: 24px;
@@ -261,44 +262,45 @@ a.ui-status:hover { color: var(--ui-text); }
   text-align: center;
 }
 
-/* Phones: the rail becomes a tab bar along the bottom with its labels shown. */
+/* Phones: the rail becomes a floating pill of icons near the bottom, frosted
+   like the header; each destination keeps its name for assistive tech. */
 @media (max-width: 640px) {
   :root { --ui-gutter: 16px; }
   .ui-header { padding-left: 16px; }
   :root:not([data-full-screen]) :is(.ui-rail[data-inset][data-expanded], .ui-rail[data-inset]:not([data-expanded])) ~ * .ui-header { padding-left: 80px; }
   .ui-header-start { display: none; }
-  .ui-frame { display: block; padding-bottom: var(--ui-tabbar-height); }
-  .ui-rail {
+  .ui-frame { display: block; }
+  .ui-rail, .ui-rail[data-expanded] {
     position: fixed;
-    inset: auto 0 0;
+    inset: auto auto calc(12px + env(safe-area-inset-bottom, 0px)) 50%;
     z-index: 30;
-    width: auto;
-    height: var(--ui-tabbar-height);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 32px);
+    height: 52px;
     flex-direction: row;
-    gap: 0;
-    padding: 0;
-    border-right: 0;
-    border-top: 1px solid var(--ui-line);
-    background: var(--ui-panel);
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+    border: 1px solid var(--ui-line);
+    border-radius: 999px;
+    box-shadow: 0 12px 32px -14px var(--drop, rgb(0 0 0 / 0.5));
   }
   .ui-rail-gap, .ui-rail-head, .ui-rail-resize { display: none; }
   .ui-rail-end { margin-top: 0; }
-  .ui-rail[data-expanded] { width: auto; padding-inline: 0; }
-  .ui-rail[data-expanded] .ui-rail-item { justify-content: center; gap: 4px; padding: 0; font: 600 11.5px/1 var(--ui-font-condensed); }
-  .ui-rail[data-expanded] .ui-badge { position: absolute; }
-  .ui-rail-item {
-    flex: 1;
-    width: auto;
-    height: 100%;
-    flex-direction: column;
-    gap: 4px;
-    border-radius: 0;
-    font: 600 11.5px/1 var(--ui-font-condensed);
-    letter-spacing: 0.02em;
+  .ui-rail-item, .ui-rail[data-expanded] .ui-rail-item {
+    flex: none;
+    width: 52px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 999px;
+    touch-action: manipulation;
   }
-  .ui-rail-item[aria-current="page"] { background: var(--ui-selected); }
-  .ui-rail-item > span:not(.ui-badge) { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .ui-rail-item > span:not(.ui-badge), .ui-rail[data-expanded] .ui-rail-item > span:not(.ui-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ui-rail[data-expanded] .ui-badge { position: absolute; }
   .ui-rail-item[data-phone="hidden"] { display: none; }
+  .ui-rail-item > .ui-key-hint { display: none; }
   .ui-search { display: none; }
   .ui-status > span { display: none; }
   .ui-title { font-size: 22px; }
@@ -330,6 +332,19 @@ a.ui-status:hover { color: var(--ui-text); }
 .ui-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 
 .ui-tabs { display: flex; gap: 2px; min-width: 0; padding-block: 4px; overflow-x: auto; scrollbar-width: none; }
+/* Tabs that run past the edge scroll sideways; the edge with more tabs beyond it
+   fades out, so the cut-off tab reads as "more this way" rather than clipped. */
+@property --ui-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --ui-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes ui-scroll-fade { from { --ui-fade-start: 0px; --ui-fade-end: 28px; } to { --ui-fade-start: 28px; --ui-fade-end: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .ui-tabs {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--ui-fade-start), #000 calc(100% - var(--ui-fade-end)), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 var(--ui-fade-start), #000 calc(100% - var(--ui-fade-end)), transparent);
+    animation: ui-scroll-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}
 .ui-tab {
   height: 30px;
   padding: 0 12px;
@@ -366,8 +381,8 @@ a.ui-status:hover { color: var(--ui-text); }
   cursor: pointer;
 }
 .ui-btn:hover:not(:disabled) { background: var(--ui-raised); }
-.ui-btn[data-variant="primary"] { border-color: var(--ui-text); background: var(--ui-text); color: var(--ui-bg); font-weight: 600; }
-.ui-btn[data-variant="primary"]:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-text) 88%, var(--ui-bg)); }
+.ui-btn[data-variant="primary"] { border-color: var(--primary, var(--ui-text)); background: var(--primary, var(--ui-text)); color: var(--primary-foreground, var(--ui-bg)); font-weight: 600; }
+.ui-btn[data-variant="primary"]:hover:not(:disabled) { background: color-mix(in srgb, var(--primary, var(--ui-text)) 88%, var(--ui-bg)); }
 .ui-btn[data-variant="danger"] { color: var(--ui-danger); }
 .ui-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .ui-icon-btn {

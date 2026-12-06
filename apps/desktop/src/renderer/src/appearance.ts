@@ -1,5 +1,6 @@
 import type { AppearanceConfiguration, ThemeTokens } from "@leaflogue/contracts";
-import { toneProperties } from "@leaflogue/ui";
+import { accentedTokens } from "@leaflogue/appearance";
+import { contrastRatio, toneProperties } from "@leaflogue/ui";
 
 type RequiredToken = Exclude<keyof ThemeTokens, "chart">;
 
@@ -31,7 +32,7 @@ export function applyAppearance(configuration: AppearanceConfiguration, systemDa
   if (!definition) throw new Error("Leaflogue has no usable theme");
   const mode = configuration.mode === "system" ? (systemDark ? "dark" : "light") : configuration.mode;
   const root = document.documentElement;
-  const values = definition[mode];
+  const values = accentedTokens(definition, mode, configuration.accent);
   for (const [token, property] of Object.entries(TOKEN_PROPERTIES) as [RequiredToken, string][]) {
     root.style.setProperty(property, values[token]);
   }
@@ -39,8 +40,9 @@ export function applyAppearance(configuration: AppearanceConfiguration, systemDa
   for (const [property, value] of Object.entries(toneProperties(values))) root.style.setProperty(property, value);
   root.style.setProperty("--background", values.paper);
   root.style.setProperty("--foreground", values.ink);
-  root.style.setProperty("--primary", values.ink);
-  root.style.setProperty("--primary-foreground", values.paper);
+  // Primary actions wear the accent, labelled in whichever of paper or ink reads better on it.
+  root.style.setProperty("--primary", values.pen);
+  root.style.setProperty("--primary-foreground", contrastRatio(values.paper, values.pen) >= contrastRatio(values.ink, values.pen) ? values.paper : values.ink);
   root.style.setProperty("--muted-foreground", values.pencil);
   root.style.setProperty("--accent", values.pen);
   root.style.setProperty("--destructive", values.stamp);

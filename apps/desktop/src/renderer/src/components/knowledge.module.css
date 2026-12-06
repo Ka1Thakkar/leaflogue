@@ -49,7 +49,7 @@
   border-radius: 3px;
   box-shadow: 0 4px 12px -8px var(--drop);
 }
-.cover { position: relative; isolation: isolate; }
+.cover { position: relative; isolation: isolate; container: cover / inline-size; }
 .coverFace { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .cover img {
   display: block;
@@ -163,6 +163,18 @@
   -webkit-line-clamp: 2;
   opacity: 0.8;
   overflow: hidden;
+}
+/* Thumbnails (a list row, a card's footer): too small to letter or to carry a
+   medium's frame, so every medium shows the same plain face, artwork or kraft.
+   Rows mark their thumbnails with data-thumb, since a cover cannot query its own
+   size for the layers it draws around itself. */
+:global([data-thumb]) .cover { aspect-ratio: 2 / 3; }
+:global([data-thumb]) .cover::before, :global([data-thumb]) .cover::after { content: none; }
+@container cover (max-width: 48px) {
+  .cloth { padding: 0; border-left-width: 2px; }
+  .cloth :is(span, small) { display: none; }
+  .coverFace { inset: 0 !important; translate: none !important; aspect-ratio: auto !important; padding: 0 !important; border-bottom: 0 !important; mask: none !important; }
+  .cover[data-medium="film"] .coverFace, .cover[data-medium="game"] .coverFace { background: var(--kraft); }
 }
 .emptyBook {
   width: 76px;

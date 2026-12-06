@@ -3,15 +3,12 @@
 .tabsRow > :global(.ui-tabs) { flex: 1; }
 /* Beside the tabs, as wide as its words: stronger than the field's full width. */
 .tabsRow .statusSelect { flex: 0 0 auto; width: auto; min-width: 9rem; height: 30px; align-self: center; margin-bottom: 6px; }
-/* The library's few numbers beside its title: a label over each. */
-/* The numbers, not their small labels, sit on the title's baseline. Chromium
-   doesn't baseline-align this stacked block, so both rest on the row's bottom
-   and the numbers rise by the difference between the two fonts' descents. */
-:global(.ui-title-row):has(> :global(.ui-sub) > .counts) { align-items: flex-end; }
-.counts { display: flex; gap: 22px; margin: 0 0 3px; }
-.counts > div { display: grid; gap: 2px; }
-.counts dt { color: var(--ui-dim); font: 600 10px/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; }
-.counts dd { order: 1; margin: 0; color: var(--ui-text); font: 600 20px/1 var(--ui-font-condensed); }
+/* The counts read as the page's subtitle line, as on every other page: "5 works · 2 quotes · 1 thread". */
+.counts { display: flex; flex-wrap: wrap; margin: 0; }
+.counts > div { display: flex; gap: 0.3em; align-items: baseline; }
+.counts > div + div::before { content: "·"; order: -2; margin: 0 0.15em 0 0.45em; color: var(--ui-dim); }
+.counts dt { color: var(--ui-dim); text-transform: lowercase; }
+.counts dd { order: -1; margin: 0; color: var(--ui-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .books { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .book {
