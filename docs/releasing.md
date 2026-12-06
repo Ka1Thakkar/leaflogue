@@ -12,32 +12,54 @@ and validation checklists.
 
 ## Release process
 
-### Cross-platform beta
+Leaflogue has two channels, read from the version string: `1.2.3` is stable
+and `1.2.3-beta.4` is beta. Readers choose a channel in Settings; a
+[managed policy](../apps/docs/src/content/docs/help/managed-updates.md) can
+pin it. Every release is built by one reusable workflow,
+`.github/workflows/release-build.yml`, which builds one exact commit at one
+version on every platform, attests the packages, and signs the update feeds.
+The version is stamped into the desktop package at build time, so the
+checked-in version only sets which release the betas lead to.
 
-1. Review the exact source, licence notices, dependency audit and release notes.
-2. Keep the desktop manifest and lockfile at the same version; verify with
-   `node scripts/verify-release-version.mjs v0.1.0-beta.2`.
-3. Pass the Quality workflow, including native package and MCP client checks.
-4. Dispatch **Cross-platform beta candidate** on the reviewed source. It creates
-   an unpublished draft prerelease and uploads Linux x64/ARM64, Mac ARM64/Intel,
-   Windows x64, backend and evidence files directly to that draft. It does not
-   use GitHub Actions artifact storage and does not publish automatically.
-5. Check every checksum manifest, SBOM, dependency audit and build-input record.
-   A failed or incomplete candidate remains a draft and must not be promoted.
-6. Complete [native beta acceptance](#cross-platform-beta-validation), including
-   normal installation and screen-reader testing, and retain the actual results.
-   For the experimental beta the maintainer approved experimental publication with these
-   human checks explicitly pending. Do not mark them passed.
-7. Create the matching beta tag from the reviewed source, dispatch the candidate
-   workflow on that tag so the backend version matches, and verify tagged CI and
-   all assets. Publish as a prerelease with the pending checks and signing limits
-   in its notes. A stable release still requires all manual acceptance gates.
+### Scheduled betas
 
-The beta uses ad-hoc Mac signing without notarization and unsigned Windows
-packages. Release notes must disclose that status and observed OS prompts.
-Beta updates are explicit manual replacement; do not claim a signed stable feed.
+`.github/workflows/beta-scheduled.yml` runs daily (and on dispatch):
+
+1. It does nothing when the repository variable `PAUSE_BETA` is `true`, or
+   when `main` is still at the commit of the latest published beta (dispatch
+   with **force** to rebuild anyway).
+2. It numbers the beta with `scripts/release-plan.mjs next-beta`: the desktop
+   version's `X.Y.Z`, or the patch after the latest stable once that has
+   shipped, and the next free `-beta.N`, counting drafts left by failed runs.
+3. It runs the full check and production audit, builds Linux x64/ARM64, Mac
+   ARM64/Intel and Windows x64 on native runners, signs the beta feeds, and
+   publishes a prerelease that is never marked latest.
+
+Runs never overlap, and share the `leaflogue-release` queue with stable
+promotion. A failed run leaves its draft; delete it before retrying that
+number, or let the next run take the following number.
+
+Betas use ad-hoc Mac signing without notarization and unsigned Windows
+packages, and their notes say so.
 
 ### Stable releases
+
+`.github/workflows/release-stable.yml` (dispatch only) promotes the latest
+published beta, or a named one. It rebuilds that beta's exact commit at the
+version the beta led to (`1.0.0-beta.3` becomes `1.0.0`), so stable never
+ships code beta users haven't run. It signs both stable and beta feeds, so
+beta installs move up to it too, and leaves the release as a **draft**. A
+maintainer records the gates below, replaces the notes with the release
+notes, and publishes it as the latest release.
+
+### Repository settings the workflows need
+
+- Environment `beta-release`: holds `LEAFLOGUE_BETA_UPDATE_SIGNING_KEY` and
+  allows the `main` branch (scheduled betas run there).
+- Environment `release`: holds `LEAFLOGUE_UPDATE_SIGNING_KEY`, allows `main`,
+  and should require a maintainer's approval, so every stable signing is a
+  deliberate act.
+- Variable `PAUSE_BETA`: set to `true` to pause scheduled betas.
 
 Stable Linux update manifests use the separately protected release environment
 and Ed25519 key described in [ADR 0007](decisions/0007-signed-updates-and-flathub.md).
@@ -60,14 +82,20 @@ a stable release. CI never ticks a human check.
 - [ ] Record the Gatekeeper and SmartScreen prompts users will see.
 - [ ] Review final tagged CI, release notes and checksums, then publish.
 
-### Beta update feed
+### Update feeds
 
-The tagged cross-platform workflow signs five beta manifests with the separate
-`LEAFLOGUE_BETA_UPDATE_SIGNING_KEY` in the `release` environment. That environment
-accepts only `v*` tags. The private key is never included in source, logs, or
-release files. Keep an offline backup; the public beta key is compiled into
+`scripts/sign-release-feeds.sh` signs five manifests per channel (Linux
+x64/ARM64, Mac ARM64/Intel, Windows x64) from the exact files uploaded to the
+draft. Betas carry beta feeds; stable releases carry both. Each key lives in
+its own environment and is never included in source, logs, or release files.
+Keep offline backups; the public keys are compiled into
 `apps/desktop/src/main/update-keys.ts`. Rotate with an overlap release so
 installed copies continue to trust updates.
+
+Moving between channels never weakens these checks. A channel switch may
+offer an older release (beta back to stable) only on the check that follows
+the reader's choice, and the app asks first. Routine checks still refuse a
+feed that goes backwards on the build's own channel.
 
 Before publishing, verify each manifest/signature pair with the compiled public
 key and verify its exact filename, platform, architecture, size, version, and
@@ -215,22 +243,16 @@ boundary against temporary profiles. No real personal library is used.
 
 ### Candidate workflow
 
-After reviewing and committing the final source, dispatch **Cross-platform
-beta candidate** (`.github/workflows/beta-desktop.yml`) on that exact commit.
-It runs the quality gate and production audit, creates one draft prerelease,
-and builds/validates each platform on its native runner. Linux packages and
-the Convex bundle use the existing validators. Assets go directly into the
-draft GitHub Release; no Actions artifact storage is used.
+`release-build.yml` runs the quality gate and production audit, creates one
+draft release, and builds/validates each platform on its native runner.
+Linux packages and the Convex bundle use the existing validators. Assets go
+directly into the draft GitHub Release; no Actions artifact storage is used.
 
-The initial draft is explicitly incomplete. Its notes are updated only when
-all native jobs and the Linux/backend job pass. Failed or partial candidates
-must not be published. Ordinary Quality CI also runs the three native Mac/Windows
-matrix jobs. The legacy Linux stable-tag publisher does not handle beta tags.
-
-Before publication, set the matching beta version across versioned packages
-and lockfile, rebuild the candidate, and review its assets and notes. Promote
-only the exact verified source to the corresponding prerelease tag; do not
-reuse artifacts from an earlier source or silently substitute local files.
+The draft is explicitly incomplete until every build, test and signing job
+passes; a failed run's draft must not be published. Ordinary Quality CI also
+runs the three native Mac/Windows matrix jobs. Every asset in a release comes
+from that one run on that one commit; never add files from an earlier run or
+a local build.
 
 ### Beta signing decision — 10 November 2026
 
