@@ -97,11 +97,18 @@ const imageLayout: HastPluginDefinition = {
   },
 };
 
+/** The hero a blog post's first-line image becomes; the post page reads it from `remarkPluginFrontmatter.hero`. */
+export type BlogHero = { src: string; alt: string };
+
 const blogHero: HastPluginDefinition = {
   name: "blog-hero",
   before(root, context) {
     const first = root.children.find(child => child.type !== "text" || child.value.trim());
-    if (first?.type === "element" && soleImage(first)) context.removeNode(first);
+    const img = first?.type === "element" ? soleImage(first) : undefined;
+    if (!img) return;
+    const astro = (context.data as { astro?: { frontmatter: Record<string, unknown> } }).astro;
+    if (astro) astro.frontmatter.hero = { src: String(img.properties.src ?? ""), alt: String(img.properties.alt ?? "") } satisfies BlogHero;
+    context.removeNode(first!);
   },
 };
 

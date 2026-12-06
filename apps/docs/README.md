@@ -56,9 +56,8 @@ search; the blog list is not. `example-post.md` shows every feature and stays a
 draft. Drafts are only a publishing switch: the repository is public, so don't
 commit anything private in one.
 
-After changing a Markdown plugin, delete `.astro/data-store.json` before
-building. Astro reuses its cached render of any post or guide whose file hasn't
-changed.
+`npm run build` passes `--force`, so Astro re-renders every page instead of
+reusing its content cache, and a change to a Markdown plugin always shows.
 
 ## Design
 

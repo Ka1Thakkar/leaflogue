@@ -9,11 +9,11 @@ import { relatedPages } from "../markdown/pages";
 const { entry, sidebar } = Astro.locals.starlightRoute;
 type Entry = (typeof sidebar)[number];
 const hrefs = (entries: Entry[]): string[] => entries.flatMap(item => (item.type === "link" ? [item.href] : hrefs(item.entries)));
-const order = hrefs(sidebar);
+const rank = new Map(hrefs(sidebar).map((href, index) => [href, index]));
 const guides = entry.data.blog ? [] : (await getCollection("docs"))
   .map(page => ({ id: page.id, href: `/${page.id}/`, title: page.data.title, tags: page.data.tags, group: page.id.split("/")[0] }))
-  .filter(page => order.includes(page.href))
-  .sort((a, b) => order.indexOf(a.href) - order.indexOf(b.href));
+  .filter(page => rank.has(page.href))
+  .sort((a, b) => rank.get(a.href)! - rank.get(b.href)!);
 const current = guides.find(page => page.id === entry.id);
 const related = current ? relatedPages(current, guides) : [];
 ---

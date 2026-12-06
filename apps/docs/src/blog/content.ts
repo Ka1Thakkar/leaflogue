@@ -20,8 +20,6 @@ export type BlogPost<S extends BlogSource = BlogSource> = {
   excerpt: string;
   date?: Date;
   tags: string[];
-  /** An image on the post's first line; the banner shows it and the body drops it. */
-  hero?: { src: string; alt: string };
   minutes: number;
   source: S;
 };
@@ -49,7 +47,6 @@ function toPost<S extends BlogSource>(source: S): BlogPost<S> {
     excerpt: source.data.excerpt ?? excerptOf(body),
     date: source.data.date,
     tags: source.data.tags,
-    hero: leadingImage(body),
     minutes: readingTimeMinutes(body),
     source,
   };
@@ -68,10 +65,4 @@ function excerptOf(markdown: string) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 180);
-}
-
-function leadingImage(markdown: string) {
-  const first = markdown.split("\n").map(line => line.trim()).find(Boolean);
-  const match = first?.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/);
-  return match ? { src: match[2]!, alt: match[1]! } : undefined;
 }

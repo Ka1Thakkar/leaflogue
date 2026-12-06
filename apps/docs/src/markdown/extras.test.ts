@@ -10,8 +10,9 @@ const image = (title?: string) => ({ type: "element", tagName: "img", properties
 
 /** Runs a root hook against a fake tree and returns what it did. */
 async function runRoot(plugin: ReturnType<typeof named>, children: unknown[]) {
-  const calls: { replaced: [unknown, unknown][]; removed: unknown[] } = { replaced: [], removed: [] };
+  const calls: { replaced: [unknown, unknown][]; removed: unknown[]; frontmatter: Record<string, unknown> } = { replaced: [], removed: [], frontmatter: {} };
   await plugin.before!({ type: "root", children } as never, {
+    data: { astro: { frontmatter: calls.frontmatter } },
     replaceNode: (node: unknown, next: unknown) => calls.replaced.push([node, next]),
     removeNode: (node: unknown) => calls.removed.push(node),
   } as never);
@@ -95,11 +96,14 @@ describe("image layout", () => {
 });
 
 describe("blog hero", () => {
-  it("removes the leading image from blog posts only", async () => {
+  it("moves a blog post's leading image into its frontmatter as the hero", async () => {
     expect(plugins("/site/src/content/docs/a.md").map(plugin => plugin.name)).toEqual(["inline-marks", "image-layout"]);
     const hero = paragraph(image());
-    const { removed } = await runRoot(named("/site/src/content/blog/a.md", "blog-hero"), [text("\n"), hero, paragraph(image())]);
+    const { removed, frontmatter } = await runRoot(named("/site/src/content/blog/a.md", "blog-hero"), [text("\n"), hero, paragraph(image())]);
     expect(removed).toEqual([hero]);
-    expect((await runRoot(named("/site/src/content/blog/a.md", "blog-hero"), [paragraph(text("Words first.")), hero])).removed).toEqual([]);
+    expect(frontmatter.hero).toEqual({ src: "/a.webp", alt: "A" });
+    const later = await runRoot(named("/site/src/content/blog/a.md", "blog-hero"), [paragraph(text("Words first.")), hero]);
+    expect(later.removed).toEqual([]);
+    expect(later.frontmatter.hero).toBeUndefined();
   });
 });

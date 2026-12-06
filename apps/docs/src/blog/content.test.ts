@@ -34,12 +34,6 @@ describe("posts", () => {
     ]);
     expect(blog.posts.map(post => post.id)).toEqual(["new", "old", "apple", "zebra"]);
   });
-
-  it("uses an image on the first line as the hero", () => {
-    const blog = buildBlog([source("a", {}, "\n![Shelf](/salon/shelf.webp \"caption\")\n\nText."), source("b", {}, "Text.\n\n![Late](/late.webp)")]);
-    expect(blog.post("a")!.hero).toEqual({ src: "/salon/shelf.webp", alt: "Shelf" });
-    expect(blog.post("b")!.hero).toBeUndefined();
-  });
 });
 
 describe("related posts", () => {

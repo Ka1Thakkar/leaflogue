@@ -5,15 +5,18 @@ import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import RelatedPages from "../../components/RelatedPages.astro";
 import { blogHref, getBlog } from "../../blog/collection";
 import { formatPostDate } from "../../blog/content";
+import type { BlogHero } from "../../markdown/extras";
 
 // Drafts never reach getBlog(), so they get no page at all.
 export const getStaticPaths = (async () => (await getBlog()).posts.map(post => ({ params: { slug: post.id } }))) satisfies GetStaticPaths;
 
 const blog = await getBlog();
 const post = blog.post(Astro.params.slug)!;
-const { Content, headings } = await render(post.source);
+const { Content, headings, remarkPluginFrontmatter } = await render(post.source);
+// The Markdown extras lift a first-line image out of the body (src/markdown/extras.ts).
+const hero = remarkPluginFrontmatter.hero as BlogHero | undefined;
 const related = blog.related(post).map(item => ({ href: blogHref(item.id), title: item.title, meta: item.tags.slice(0, 2).join(" · ") }));
-const head = post.hero && Astro.site ? [{ tag: "meta" as const, attrs: { property: "og:image", content: new URL(post.hero.src, Astro.site).href } }] : [];
+const head = hero && Astro.site ? [{ tag: "meta" as const, attrs: { property: "og:image", content: new URL(hero.src, Astro.site).href } }] : [];
 ---
 <StarlightPage
   hasSidebar={false}
@@ -25,7 +28,7 @@ const head = post.hero && Astro.site ? [{ tag: "meta" as const, attrs: { propert
     blog: {
       crumbs: [{ label: "Blog", href: blogHref() }],
       facts: [post.date && formatPostDate(post.date), `${post.minutes} min read`, ...post.tags].filter((fact): fact is string => Boolean(fact)),
-      hero: post.hero,
+      hero,
     },
   }}
 >
