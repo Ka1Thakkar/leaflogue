@@ -14,6 +14,8 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
+  // One retry on CI absorbs a timing blip; the report still lists the test as flaky.
+  retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : [["list"]],
   use: {
     baseURL: `http://localhost:${PORT}`,

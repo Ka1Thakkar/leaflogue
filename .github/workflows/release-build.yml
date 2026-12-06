@@ -57,7 +57,7 @@ jobs:
       - run: npm run check
         env:
           NODE_OPTIONS: --max-old-space-size=8192
-      - run: npm audit --omit=dev --audit-level=high
+      - run: bash scripts/audit-production.sh
 
   draft:
     name: Create the draft release

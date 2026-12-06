@@ -118,12 +118,33 @@ describe("generateReleaseEvidence", () => {
     await expect(
       generateReleaseEvidence(
         { architecture: "x64", artifactDirectory: directory },
-        { commandRunner }
+        { commandRunner, retryDelayMs: 0 }
       )
     ).rejects.toThrow("npm audit did not produce a dependency vulnerability report");
 
     await expect(
       readFile(join(directory, `Leaflogue-${VERSION}-x64.production-audit.json`), "utf8")
     ).rejects.toThrow();
+  });
+
+  it("asks npm audit again when the registry answers without a report", async () => {
+    const directory = await createReleaseDirectory();
+    await writeReleaseSet(directory);
+    let audits = 0;
+    const commandRunner = async (_command, argumentsList) => {
+      if (argumentsList[0] === "sbom") return { code: 0, stdout: JSON.stringify({ bomFormat: "CycloneDX" }) };
+      audits += 1;
+      return audits === 1
+        ? { code: 1, stdout: JSON.stringify({ error: { code: "ECONNRESET" } }) }
+        : { code: 0, stdout: JSON.stringify({ metadata: { vulnerabilities: { total: 0 } } }) };
+    };
+
+    const paths = await generateReleaseEvidence(
+      { architecture: "x64", artifactDirectory: directory },
+      { commandRunner, retryDelayMs: 0 }
+    );
+
+    expect(audits).toBe(2);
+    expect(JSON.parse(await readFile(paths.audit, "utf8"))).toEqual({ metadata: { vulnerabilities: { total: 0 } } });
   });
 });
