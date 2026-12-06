@@ -1,6 +1,6 @@
 import { AiFailure } from "@leaflogue/ai";
 import { userInfo } from "node:os";
-import { locateLocalCli, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
+import { locateLocalCli, LOOKUP_TURNS, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
 import type { LocalClaudeStatus } from "@leaflogue/contracts";
 
 /** Where the reader's own Claude Code lives, and which model it should use. */
@@ -46,13 +46,20 @@ const DEFAULT_TIMEOUT_MS = 120_000;
  * A passage can contain instructions, so Claude must have nothing to act with.
  */
 function sandboxArguments(claude: LocalClaude, request: LocalCliRequest): string[] {
+  const { mcp } = request;
   return [
     "--print", "--output-format", "json",
     "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
     "--tools", "",
+    // With the library: only Leaflogue's own server, and only its tools by name.
+    ...(mcp ? [
+      "--mcp-config", JSON.stringify({ mcpServers: { leaflogue: { command: mcp.command, args: mcp.args, ...(mcp.env ? { env: mcp.env } : {}) } } }),
+      "--allowedTools", mcp.tools.map((name) => `mcp__leaflogue__${name}`).join(","),
+    ] : []),
     // One reply, thought through briefly: the sidebar wants a quick answer, and a
     // passage that tries to steer Claude cannot make it run long on the reader's plan.
-    "--max-turns", "1",
+    // Looking things up takes a few turns more, still capped.
+    "--max-turns", String(mcp ? LOOKUP_TURNS : 1),
     ...(claude.model.startsWith("claude-haiku-4-5") ? [] : ["--effort", "low"]),
     "--system-prompt", request.system,
     ...(claude.model === "default" ? [] : ["--model", claude.model]),

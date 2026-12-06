@@ -61,6 +61,19 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     expect(argv.join(" ")).not.toContain("I am a sick man.");
   });
 
+  it("reaches only Leaflogue's own MCP server and tools when the Assistant may look things up", async () => {
+    const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Two quotes mention the sea." }));`);
+    const mcp = { command: "/Applications/Leaflogue.app/Contents/MacOS/Leaflogue", args: ["--mcp", "--assistant-session=/tmp/leaflogue-assistant-1"], tools: ["search_passages", "get_app_state"] };
+    await runLocalClaude({ command: claude.command, model: "default" }, { system: "Answer.", prompt: "Which quotes mention the sea?", mcp });
+    const { argv } = await claude.recorded();
+    expect(JSON.parse(argv[argv.indexOf("--mcp-config") + 1]!)).toEqual({ mcpServers: { leaflogue: { command: mcp.command, args: mcp.args } } });
+    expect(argv[argv.indexOf("--allowedTools") + 1]).toBe("mcp__leaflogue__search_passages,mcp__leaflogue__get_app_state");
+    // Still no built-in tools, none of the reader's own MCP servers, and a capped number of turns.
+    expect(argv[argv.indexOf("--tools") + 1]).toBe("");
+    expect(argv).toContain("--strict-mcp-config");
+    expect(Number(argv[argv.indexOf("--max-turns") + 1])).toBeGreaterThan(1);
+  });
+
   it("pins an older Haiku version without sending its unsupported effort option", async () => {
     const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ is_error: false, result: "OK" }));`);
     await runLocalClaude({ command: claude.command, model: "claude-haiku-4-5-20251001" }, { system: "s", prompt: "p" });

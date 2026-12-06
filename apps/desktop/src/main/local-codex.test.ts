@@ -35,6 +35,20 @@ describe.skipIf(process.platform === "win32")("Codex subscription adapter", () =
     expect(record.args).toEqual(expect.arrayContaining(["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "read-only", "--json", "features.shell_tool=false", "features.apps=false", "features.code_mode_host=false", "project_doc_max_bytes=0"]));
     expect(record.args).not.toContain("--model");
   });
+  it("gives Codex only Leaflogue's own MCP server and tools when the Assistant may look things up", async () => {
+    const cli = await fakeCodex('console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message",text:"Two."}})); console.log(JSON.stringify({type:"turn.completed"}));');
+    const mcp = { command: "/opt/Leaflogue", args: ["--mcp", "--assistant-session=/tmp/leaflogue-assistant-1"], tools: ["search_passages"] };
+    await runLocalCodex({ id: "codex-local", command: cli.command, model: "default" }, { system: "Answer", prompt: "Sea?", mcp });
+    const { args } = JSON.parse(await readFile(cli.record, "utf8")) as { args: string[] };
+    expect(args).toEqual(expect.arrayContaining([
+      'mcp_servers.leaflogue.command="/opt/Leaflogue"',
+      'mcp_servers.leaflogue.args=["--mcp","--assistant-session=/tmp/leaflogue-assistant-1"]',
+      'mcp_servers.leaflogue.enabled_tools=["search_passages"]',
+    ]));
+    expect(args).not.toContain("mcp_servers={}");
+    expect(args).toEqual(expect.arrayContaining(["features.shell_tool=false", "read-only"]));
+  });
+
   it("defaults to the OS user's Codex account and passes an explicit model", async () => {
     const cli = await fakeCodex('console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message",text:"OK"}})); console.log(JSON.stringify({type:"turn.completed"}));');
     vi.stubEnv("CODEX_HOME", "/inherited-other-account");

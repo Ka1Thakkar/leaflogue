@@ -2,6 +2,26 @@ import { AiFailure } from "@leaflogue/ai";
 import type { LocalCodexRuntime } from "@leaflogue/ai";
 import { baseCliEnvironment, locateLocalCli, runLocalCliProcess, type LocalCliRequest } from "./local-cli";
 
+/** A TOML basic string; JSON's escaping is valid TOML for the paths and words passed here. */
+const toml = (value: string) => JSON.stringify(value);
+
+/**
+ * No MCP servers from the reader's setup. With the library, only Leaflogue's
+ * own server for this answer, its tools approved without asking, since they
+ * read or merely suggest.
+ */
+export function codexMcpArguments(request: LocalCliRequest): string[] {
+  const { mcp } = request;
+  if (!mcp) return ["-c", "mcp_servers={}"];
+  return [
+    "-c", `mcp_servers.leaflogue.command=${toml(mcp.command)}`,
+    "-c", `mcp_servers.leaflogue.args=[${mcp.args.map(toml).join(",")}]`,
+    ...(mcp.env ? ["-c", `mcp_servers.leaflogue.env={${Object.entries(mcp.env).map(([key, value]) => `${key}=${toml(value)}`).join(",")}}`] : []),
+    "-c", `mcp_servers.leaflogue.enabled_tools=[${mcp.tools.map(toml).join(",")}]`,
+    "-c", "approval_policy=\"never\"",
+  ];
+}
+
 /** Reuse the bounded, cancellable CLI process with a Codex-specific wire adapter. */
 export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCliRequest): Promise<string> {
   const command = locateLocalCli("codex", runtime.command);
@@ -13,7 +33,7 @@ export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCl
     "-c", 'forced_login_method="chatgpt"', "-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false",
     "-c", "features.code_mode_host=false", "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "features.browser_use=false",
     "-c", "features.computer_use=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
-    "-c", "web_search=\"disabled\"", "-c", "mcp_servers={}", "-c", "model_reasoning_effort=\"low\"",
+    "-c", "web_search=\"disabled\"", ...codexMcpArguments(request), "-c", "model_reasoning_effort=\"low\"",
     ...(runtime.model === "default" ? [] : ["--model", runtime.model]), "-",
   ];
   const { stdout, stderr, exitCode } = await runLocalCliProcess(command, args, {

@@ -24,20 +24,34 @@ export interface ToolSession {
   propose(proposal: AssistantProposal): string;
 }
 
+/** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
+export type ToolKind = "read" | "state" | "suggest";
+
 export interface LibraryTool {
   readonly name: string;
   readonly description: string;
   readonly input: z.ZodRawShape;
-  /** Only in the app's own Assistant, never offered to outside agents. */
-  readonly session: boolean;
+  readonly kind: ToolKind;
   readonly run: (library: ToolReader, args: never, session: ToolSession | undefined) => unknown;
 }
 
+/** What the reader allows an agent, from their settings. Nothing beyond it is ever offered. */
+export interface ToolPermissions {
+  readonly read: boolean;
+  readonly state: boolean;
+  readonly suggest: boolean;
+}
+
+/** The tools these permissions allow, in the list's order. */
+export function allowedTools(permissions: ToolPermissions): readonly LibraryTool[] {
+  return LIBRARY_TOOLS.filter((tool) => permissions[tool.kind]);
+}
+
 function tool<S extends z.ZodRawShape>(definition: {
-  readonly name: string; readonly description: string; readonly input: S; readonly session?: boolean;
+  readonly name: string; readonly description: string; readonly input: S; readonly kind?: ToolKind;
   readonly run: (library: ToolReader, args: z.infer<z.ZodObject<S>>, session: ToolSession | undefined) => unknown;
 }): LibraryTool {
-  return { ...definition, session: definition.session ?? false, run: definition.run as LibraryTool["run"] };
+  return { ...definition, kind: definition.kind ?? "read", run: definition.run as LibraryTool["run"] };
 }
 
 const pagination = { limit: z.number().int().min(1).max(50).default(20), offset: z.number().int().min(0).max(100000).default(0) };
@@ -124,32 +138,32 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   } }),
 
   // The app's own Assistant only.
-  tool({ name: "get_app_state", session: true, description: "What the reader is looking at right now: the page, the work open on it, the quote in hand, the reader's place in a book, and the page's filters. Ids only; read details with the other tools.", input: {}, run: (_library, _args, session) =>
+  tool({ name: "get_app_state", kind: "state", description: "What the reader is looking at right now: the page, the work open on it, the quote in hand, the reader's place in a book, and the page's filters. Ids only; read details with the other tools.", input: {}, run: (_library, _args, session) =>
     session?.appState ?? { page: "unknown" } }),
-  tool({ name: "propose_keep_quote", session: true, description: "Suggest keeping a quote from a work, optionally with the reader's reflection. Use only for words the reader asked to keep. The reader confirms before anything is saved.", input: { workId: uuid, text: z.string().trim().min(1).max(20_000), reflection: z.string().trim().max(20_000).optional() }, run: (library, { workId, text, reflection }, session) => {
+  tool({ name: "propose_keep_quote", kind: "suggest", description: "Suggest keeping a quote from a work, optionally with the reader's reflection. Use only for words the reader asked to keep. The reader confirms before anything is saved.", input: { workId: uuid, text: z.string().trim().min(1).max(20_000), reflection: z.string().trim().max(20_000).optional() }, run: (library, { workId, text, reflection }, session) => {
     const target = requireWork(library, workId);
     if (!target || target.archived) return { notFound: true };
     return suggest(session, { kind: "keep_quote", workId: target.id, workTitle: target.title, text, ...(reflection ? { reflection } : {}) });
   } }),
-  tool({ name: "propose_add_to_thread", session: true, description: "Suggest adding a saved quote to a thematic thread, an existing one by id or a new one by name. The reader confirms first.", input: { highlightId: uuid, threadId: uuid.optional(), threadName: z.string().trim().min(1).max(200) }, run: (library, { highlightId, threadId, threadName }, session) => {
+  tool({ name: "propose_add_to_thread", kind: "suggest", description: "Suggest adding a saved quote to a thematic thread, an existing one by id or a new one by name. The reader confirms first.", input: { highlightId: uuid, threadId: uuid.optional(), threadName: z.string().trim().min(1).max(200) }, run: (library, { highlightId, threadId, threadName }, session) => {
     const quote = library.getQuote(highlightId as HighlightId);
     if (!quote) return { notFound: true };
     const existing = threadId ? library.listThreads().find(item => item.id === threadId) : library.listThreads().find(item => item.name.toLocaleLowerCase() === threadName.toLocaleLowerCase());
-    return suggest(session, { kind: "add_to_thread", highlightId: quote.id, excerpt: excerptOf(quote.text), ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }) });
+    return suggest(session, { kind: "add_to_thread", bookId: quote.bookId, highlightId: quote.id, excerpt: excerptOf(quote.text), ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }) });
   } }),
-  tool({ name: "propose_tag_quote", session: true, description: "Suggest tagging a saved quote, with an existing tag or a new one. The reader confirms first.", input: { highlightId: uuid, tagName: z.string().trim().min(1).max(100) }, run: (library, { highlightId, tagName }, session) => {
+  tool({ name: "propose_tag_quote", kind: "suggest", description: "Suggest tagging a saved quote, with an existing tag or a new one. The reader confirms first.", input: { highlightId: uuid, tagName: z.string().trim().min(1).max(100) }, run: (library, { highlightId, tagName }, session) => {
     const quote = library.getQuote(highlightId as HighlightId);
     if (!quote) return { notFound: true };
     const existing = library.listTags().find(item => item.name.toLocaleLowerCase() === tagName.toLocaleLowerCase());
-    return suggest(session, { kind: "tag_quote", highlightId: quote.id, excerpt: excerptOf(quote.text), tagName: existing?.name ?? tagName });
+    return suggest(session, { kind: "tag_quote", bookId: quote.bookId, highlightId: quote.id, excerpt: excerptOf(quote.text), tagName: existing?.name ?? tagName });
   } }),
-  tool({ name: "propose_set_status", session: true, description: "Suggest changing a work's status, such as reading, finished or unread (watched, played, listened in the work's own words). The reader confirms first.", input: { workId: uuid, status: z.enum(["unread", "reading", "finished", "paused"]) }, run: (library, { workId, status }, session) => {
+  tool({ name: "propose_set_status", kind: "suggest", description: "Suggest changing a work's status, such as reading, finished or unread (watched, played, listened in the work's own words). The reader confirms first.", input: { workId: uuid, status: z.enum(["unread", "reading", "finished", "paused"]) }, run: (library, { workId, status }, session) => {
     const target = requireWork(library, workId);
     if (!target || target.archived) return { notFound: true };
     if (!getWorkAdapter(target.medium).statuses.some(option => option.value === status)) return { error: `A ${workLabel(target).toLocaleLowerCase()} has no such status.` };
     return suggest(session, { kind: "set_status", workId: target.id, workTitle: target.title, medium: target.medium, status: status as ReadingStatus });
   } }),
-  tool({ name: "propose_open", session: true, description: "Suggest opening a work's page, optionally at one of its quotes, for the reader to choose.", input: { workId: uuid, highlightId: uuid.optional() }, run: (library, { workId, highlightId }, session) => {
+  tool({ name: "propose_open", kind: "suggest", description: "Suggest opening a work's page, optionally at one of its quotes, for the reader to choose.", input: { workId: uuid, highlightId: uuid.optional() }, run: (library, { workId, highlightId }, session) => {
     const target = requireWork(library, workId);
     if (!target) return { notFound: true };
     const quote = highlightId ? library.getQuote(highlightId as HighlightId) : undefined;

@@ -12,7 +12,19 @@ export interface LocalCliRequest {
   readonly prompt: string;
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  /** Leaflogue's own MCP server for this one answer, and the only tools the CLI may call. */
+  readonly mcp?: LocalCliMcp;
 }
+
+export interface LocalCliMcp {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env?: Readonly<Record<string, string>>;
+  readonly tools: readonly string[];
+}
+
+/** Turns a CLI may take when it can look things up: a few look-ups, then an answer. */
+export const LOOKUP_TURNS = 12;
 
 interface ProcessOutput {
   readonly stdout: string;

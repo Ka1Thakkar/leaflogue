@@ -25,8 +25,8 @@ export interface AppStateSnapshot {
  */
 export type AssistantProposal =
   | { readonly kind: "keep_quote"; readonly workId: BookId; readonly workTitle: string; readonly text: string; readonly location?: QuoteLocation; readonly reflection?: string }
-  | { readonly kind: "add_to_thread"; readonly highlightId: HighlightId; readonly excerpt: string; readonly threadId?: ThreadId; readonly threadName: string }
-  | { readonly kind: "tag_quote"; readonly highlightId: HighlightId; readonly excerpt: string; readonly tagName: string }
+  | { readonly kind: "add_to_thread"; readonly bookId: BookId; readonly highlightId: HighlightId; readonly excerpt: string; readonly threadId?: ThreadId; readonly threadName: string }
+  | { readonly kind: "tag_quote"; readonly bookId: BookId; readonly highlightId: HighlightId; readonly excerpt: string; readonly tagName: string }
   | { readonly kind: "set_status"; readonly workId: BookId; readonly workTitle: string; readonly medium: WorkMedium; readonly status: ReadingStatus }
   | { readonly kind: "open"; readonly workId: BookId; readonly workTitle: string; readonly medium: WorkMedium; readonly highlightId?: HighlightId };
 
