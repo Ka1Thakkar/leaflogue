@@ -72,10 +72,12 @@ the [website](https://leaflogue-docs.vercel.app/) has them in every accent.
 
 ## Get Leaflogue
 
-**[0.1.1-beta.6 is available as an experimental beta](https://github.com/Ka1Thakkar/leaflogue/releases/tag/v0.1.1-beta.6).**
-Automated checks and signed update-feed validation pass. Clean-desktop
-installation, manual updates/uninstall,
-and actual Orca, VoiceOver, and Narrator acceptance are still pending.
+**[Leaflogue 1.0.0 is in beta](https://github.com/Ka1Thakkar/leaflogue/releases).**
+Betas publish as `1.0.0-beta.N`; the newest is at the top of GitHub Releases.
+Once installed, choose **Beta** under Settings → Backups and your data → Updates to get each new beta
+in the app. Automated checks and signed update feeds pass, and VoiceOver on Mac
+has been checked by hand. Clean-machine installation, Orca on Linux, and any
+hands-on Windows testing are still pending.
 Back up your library before testing; keep another copy of irreplaceable data.
 
 | Platform | Beta architecture | Downloads |
@@ -111,9 +113,13 @@ You host the sync backend and web app yourself. Start with the
 Deployment variables are documented in
 [`docs/configuration.md`](docs/configuration.md).
 
-## Reader beta and next steps
+## What's in 1.0.0
 
-**0.1.1-beta.6** includes paged local EPUB and PDF reading, a right context sidebar,
+**1.0.0** brings films, shows, music and games into the same library, a
+Writing page for every medium, and an Assistant that works with your library.
+See the [1.0.0 release notes](docs/releases/1.0.0.md).
+
+The reader includes paged local EPUB and PDF reading, a right context sidebar,
 read-only Calibre linking with EPUB/KEPUB/PDF choice and no duplicate files, shared library
 highlights and notes, and navigation between a passage and its reader context.
 Per-highlight colours sync across desktop and web clients and adapt to each theme.
@@ -130,9 +136,6 @@ reviewed ambiguous matches and per-highlight theme-adapted colours are included.
 The opt-in read-only MCP server remains available; see the
 [agent setup guide](apps/docs/src/content/docs/ai/mcp.md).
 
-**1.0.0** brings films, shows, music and games into the same library, a
-Writing page for every medium, and an Assistant that works with your library.
-Its betas publish as `1.0.0-beta.N`; see the [1.0.0 release notes](docs/releases/1.0.0.md).
 The [versioned roadmap](docs/roadmap.md) and [reader plan](docs/releases/0.1.1.md)
 cover the longer-term scope.
 
