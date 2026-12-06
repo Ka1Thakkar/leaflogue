@@ -32,7 +32,10 @@ export function readerLocationRange(doc: ReaderRoot, location: ReaderLocation): 
 function rangeAt(root: ReaderRoot, chapter: number, paragraph: number, start: number, endParagraph: number, end: number) {
   const first = root.querySelector(`[data-chapter="${chapter}"][data-paragraph="${paragraph}"]`);
   const last = root.querySelector(`[data-chapter="${chapter}"][data-paragraph="${endParagraph}"]`);
-  if (!first || !last || start < 0 || end < 0) return undefined;
+  return first && last ? rangeBetween(root, first, start, last, end) : undefined;
+}
+function rangeBetween(root: ReaderRoot, first: Element, start: number, last: Element, end: number) {
+  if (start < 0 || end < 0) return undefined;
   const doc = ownerOf(root);
   const a = textPoint(doc, first, start); const b = textPoint(doc, last, end);
   if (!a || !b) return undefined;
@@ -40,34 +43,53 @@ function rangeAt(root: ReaderRoot, chapter: number, paragraph: number, start: nu
   return range.collapsed ? undefined : range;
 }
 
+/** The characters `\s` matches, without a regular expression per character. */
+function isSpace(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13) || code === 0xa0 || code === 0x1680 || (code >= 0x2000 && code <= 0x200a)
+    || code === 0x2028 || code === 0x2029 || code === 0x202f || code === 0x205f || code === 0x3000 || code === 0xfeff;
+}
+
 interface IndexedChapter {
   blocks: { element: HTMLElement; start: number; length: number }[];
   normalized: string;
   offsets: Int32Array;
 }
-const editionIndexes = new WeakMap<ReaderRoot, { hash: string; first: Element | null; chapters: IndexedChapter[] }>();
-function editionIndex(doc: ReaderRoot, book: ReaderDocument) {
+interface EditionIndex {
+  hash: string;
+  first: Element | null;
+  chapters: IndexedChapter[];
+  /** Where each saved highlight matched (or didn't), so a refetch or an Undo doesn't search the book again. */
+  matches: Map<string, ReaderLocation | null>;
+}
+const editionIndexes = new WeakMap<ReaderRoot, EditionIndex>();
+function edition(doc: ReaderRoot, book: ReaderDocument): EditionIndex {
   const first = doc.querySelector("[data-chapter][data-paragraph]");
   const cached = editionIndexes.get(doc);
-  if (cached?.hash === book.sha256 && cached.first === first) return cached.chapters;
+  if (cached?.hash === book.sha256 && cached.first === first) return cached;
   const chapters = book.chapters.map((_, chapter) => {
     let raw = "";
     const blocks = Array.from(doc.querySelectorAll<HTMLElement>(`[data-chapter="${chapter}"][data-paragraph]`)).map((element) => {
       const start = raw.length; raw += `${element.textContent ?? ""}\n\n`;
       return { element, start, length: element.textContent?.length ?? 0 };
     });
-    let normalized = ""; const offsets = new Int32Array(raw.length); let length = 0;
+    // Built a code unit at a time: whitespace runs become one space, curly quotes straight ones.
+    const units = new Uint16Array(raw.length); const offsets = new Int32Array(raw.length); let length = 0;
     for (let index = 0; index < raw.length; index++) {
-      let char = raw[index]!;
-      if (/\s/u.test(char)) { if (!normalized || normalized.endsWith(" ")) continue; char = " "; }
-      else char = char.replace(/[‘’]/u, "'").replace(/[“”]/u, '"');
-      normalized += char; offsets[length++] = index;
+      let code = raw.charCodeAt(index);
+      if (isSpace(code)) { if (length === 0 || units[length - 1] === 32) continue; code = 32; }
+      else if (code === 0x2018 || code === 0x2019) code = 39;
+      else if (code === 0x201c || code === 0x201d) code = 34;
+      units[length] = code; offsets[length++] = index;
     }
+    let normalized = "";
+    for (let at = 0; at < length; at += 8192) normalized += String.fromCharCode(...units.subarray(at, Math.min(length, at + 8192)));
     return { blocks, normalized, offsets: offsets.subarray(0, length) };
   });
-  if (first) editionIndexes.set(doc, { hash: book.sha256, first, chapters });
-  return chapters;
+  const index = { hash: book.sha256, first, chapters, matches: new Map<string, ReaderLocation | null>() };
+  if (first) editionIndexes.set(doc, index);
+  return index;
 }
+function editionIndex(doc: ReaderRoot, book: ReaderDocument) { return edition(doc, book).chapters; }
 
 /** Explicit edition anchors first; imported quotes are placed only when unique. */
 export function matchReaderHighlight(doc: ReaderRoot, book: ReaderDocument, highlight: SavedHighlight): Range | undefined {
@@ -76,6 +98,15 @@ export function matchReaderHighlight(doc: ReaderRoot, book: ReaderDocument, high
 }
 /** Where a saved highlight sits in this edition, independent of which chapters are on screen. */
 export function matchReaderLocation(doc: ReaderRoot, book: ReaderDocument, highlight: SavedHighlight): ReaderLocation | undefined {
+  const { matches } = edition(doc, book);
+  const key = `${highlight.sourceLocation ?? ""}\u0000${highlight.text}`;
+  const known = matches.get(key);
+  if (known !== undefined) return known ?? undefined;
+  const location = locate(doc, book, highlight);
+  matches.set(key, location ?? null);
+  return location;
+}
+function locate(doc: ReaderRoot, book: ReaderDocument, highlight: SavedHighlight): ReaderLocation | undefined {
   const quote = normalizedQuote(highlight.text);
   if (!quote) return undefined;
   if (/^(?:epub|article):/u.test(highlight.sourceLocation ?? "")) {
@@ -89,15 +120,16 @@ export function matchReaderLocation(doc: ReaderRoot, book: ReaderDocument, highl
     // A deliberately attached replacement file may locate the unchanged quote,
     // but never inherits coordinates from a different edition or format.
   }
-  const candidates = readerHighlightCandidates(doc, book, highlight.text, 2);
-  return candidates.length === 1 ? parseReaderLocation(candidates[0]!.location) : undefined;
+  const places = quotePlaces(doc, book, highlight.text, 2);
+  return places.length === 1 ? parseReaderLocation(places[0]!.location) : undefined;
 }
 export interface ReaderHighlightCandidate { range: Range; chapter: number; location: string; excerpt: string }
-/** Explicit review may find an imported quote in several places or a new edition. */
-export function readerHighlightCandidates(doc: ReaderRoot, book: ReaderDocument, text: string, limit = 100): ReaderHighlightCandidate[] {
+interface QuotePlace { chapter: number; location: string; first: Element; startOffset: number; last: Element; endOffset: number }
+/** Where a quote appears in this edition, as text offsets: no DOM ranges, so placing every saved highlight stays cheap. */
+function quotePlaces(doc: ReaderRoot, book: ReaderDocument, text: string, limit: number): QuotePlace[] {
   const quote = normalizedQuote(text);
   if (!quote) return [];
-  const found: ReaderHighlightCandidate[] = [];
+  const found: QuotePlace[] = [];
   const chapters = editionIndex(doc, book);
   for (let chapter = 0; chapter < chapters.length; chapter++) {
     const { blocks, normalized, offsets } = chapters[chapter]!;
@@ -110,14 +142,20 @@ export function readerHighlightCandidates(doc: ReaderRoot, book: ReaderDocument,
       if (first && last) {
         const paragraph = Number(first.element.dataset.paragraph); const endParagraph = Number(last.element.dataset.paragraph);
         const startOffset = rawStart - first.start; const endOffset = rawEnd - last.start;
-        const range = rangeAt(doc, chapter, paragraph, startOffset, endParagraph, endOffset);
-        if (range) found.push({ range, chapter, location: `${book.format === "article" ? "article" : "epub"}:${book.sha256}:${chapter}:${paragraph}:${startOffset}:${endParagraph}:${endOffset}`, excerpt: first.element.textContent?.slice(Math.max(0, startOffset - 60), startOffset + 180) ?? "" });
+        found.push({ chapter, location: `${book.format === "article" ? "article" : "epub"}:${book.sha256}:${chapter}:${paragraph}:${startOffset}:${endParagraph}:${endOffset}`, first: first.element, startOffset, last: last.element, endOffset });
         if (found.length >= limit) return found;
       }
       cursor = start + 1;
     }
   }
   return found;
+}
+/** Explicit review may find an imported quote in several places or a new edition. */
+export function readerHighlightCandidates(doc: ReaderRoot, book: ReaderDocument, text: string, limit = 100): ReaderHighlightCandidate[] {
+  return quotePlaces(doc, book, text, limit).flatMap(({ chapter, location, first, startOffset, last, endOffset }) => {
+    const range = rangeBetween(doc, first, startOffset, last, endOffset);
+    return range ? [{ range, chapter, location, excerpt: first.textContent?.slice(Math.max(0, startOffset - 60), startOffset + 180) ?? "" }] : [];
+  });
 }
 
 export function readerSelection(doc: Document, book: ReaderDocument) {

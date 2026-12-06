@@ -1,4 +1,5 @@
-import type { BookId, HighlightId, ImportDocument, UpdateBookMetadata } from "@leaflogue/contracts";
+import type { BookId, HighlightId, ImportDocument } from "@leaflogue/contracts";
+import { dailyIndex } from "./media-statistics";
 
 export interface DailyCandidate {
   readonly id: HighlightId;
@@ -67,17 +68,8 @@ export function chooseDailyHighlightId(
   }
   const books = [...byBook.keys()].sort();
   const seedText = `${seed.localDay}\0${seed.timezone}\0${seed.candidateDigest}\0${seed.revision}`;
-  const bookCandidates = byBook.get(books[stableIndex(`${seedText}\0book`, books.length)]!)!;
-  return bookCandidates[stableIndex(`${seedText}\0passage`, bookCandidates.length)]!.id;
-}
-
-function stableIndex(seed: string, length: number): number {
-  let hash = 2166136261;
-  for (let index = 0; index < seed.length; index += 1) {
-    hash ^= seed.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0) % length;
+  const bookCandidates = byBook.get(books[dailyIndex(`${seedText}\0book`, books.length)]!)!;
+  return bookCandidates[dailyIndex(`${seedText}\0passage`, bookCandidates.length)]!.id;
 }
 
 export function normalizeBookText(value: string): string {
@@ -88,18 +80,6 @@ export function normalizeBookText(value: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
-}
-
-export function normalizeIsbn13(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  const digits = value.replace(/[^0-9]/g, "");
-  if (digits.length !== 13) return undefined;
-
-  const sum = [...digits].reduce(
-    (total, digit, index) => total + Number(digit) * (index % 2 === 0 ? 1 : 3),
-    0,
-  );
-  return sum % 10 === 0 ? digits : undefined;
 }
 
 export function assertUniqueImportIds(document: ImportDocument): void {
@@ -122,6 +102,21 @@ export function assertUniqueImportIds(document: ImportDocument): void {
   }
 }
 
+/**
+ * The document as it will be written: opt-in works (such as films logged on
+ * Letterboxd without a review) and their writing stay out unless the reader
+ * asked for them in the review. Renderer counts and the commit share this.
+ */
+export function importedDocument(document: ImportDocument, includeOptIn: boolean): ImportDocument {
+  if (includeOptIn || !document.books.some(({ optIn }) => optIn)) return document;
+  const left = new Set(document.books.filter(({ optIn }) => optIn).map(({ providerRecordId }) => providerRecordId));
+  return {
+    ...document,
+    books: document.books.filter(({ providerRecordId }) => !left.has(providerRecordId)),
+    annotations: document.annotations.filter(({ bookProviderRecordId }) => !left.has(bookProviderRecordId)),
+  };
+}
+
 function assertUnique(values: readonly string[], label: string): void {
   const seen = new Set<string>();
   for (const value of values) {
@@ -131,88 +126,7 @@ function assertUnique(values: readonly string[], label: string): void {
   }
 }
 
-export const BOOK_METADATA_LIMITS = Object.freeze({
-  title: 1_000,
-  author: 500,
-  authors: 50,
-  description: 20_000,
-  publisher: 500,
-  series: 500,
-  seriesNumber: 40,
-  language: 35,
-  coverUrl: 2_048,
-});
-
-export interface NormalizedBookMetadata {
-  readonly title: string;
-  readonly authors: readonly string[];
-  readonly description?: string;
-  readonly publisher?: string;
-  readonly series?: string;
-  readonly seriesNumber?: string;
-  readonly language?: string;
-  readonly isbn13?: string;
-  readonly coverUrl?: string;
-}
-
-/** Keep what the reader wrote, only trimming and collapsing whitespace. */
-function displayText(value: string): string {
-  return value.normalize("NFC").trim().replace(/\s+/gu, " ");
-}
-
-/** One normalization for every provider, so an edit means the same everywhere. */
-export function normalizeBookMetadata(input: Omit<UpdateBookMetadata, "id" | "expectedRevision">): NormalizedBookMetadata {
-  const title = displayText(input.title);
-  if (!title) throw new Error("Book title is required");
-  if (title.length > BOOK_METADATA_LIMITS.title) throw new Error("Book title is too long");
-  if (!Array.isArray(input.authors) || input.authors.length > BOOK_METADATA_LIMITS.authors) throw new Error("Book authors are invalid");
-  const authors = [...new Set(input.authors.map((author) => {
-    if (typeof author !== "string") throw new Error("Book authors are invalid");
-    const name = displayText(author);
-    if (name.length > BOOK_METADATA_LIMITS.author) throw new Error("Book author is too long");
-    return name;
-  }).filter(Boolean))];
-  const optional = (value: string | undefined, label: string, maximum: number, collapse = true) => {
-    if (value === undefined) return undefined;
-    if (typeof value !== "string") throw new Error(`Book ${label} is invalid`);
-    const text = collapse ? displayText(value) : value.normalize("NFC").trim();
-    if (text.length > maximum) throw new Error(`Book ${label} is too long`);
-    return text || undefined;
-  };
-  const description = optional(input.description, "description", BOOK_METADATA_LIMITS.description, false);
-  const publisher = optional(input.publisher, "publisher", BOOK_METADATA_LIMITS.publisher);
-  const series = optional(input.series, "series", BOOK_METADATA_LIMITS.series);
-  const seriesNumber = optional(input.seriesNumber, "series number", BOOK_METADATA_LIMITS.seriesNumber);
-  const language = optional(input.language, "language", BOOK_METADATA_LIMITS.language);
-  let isbn13: string | undefined;
-  if (input.isbn13 !== undefined && input.isbn13.trim()) {
-    isbn13 = normalizeIsbn13(input.isbn13);
-    if (!isbn13) throw new Error("ISBN-13 is invalid");
-  }
-  let coverUrl: string | undefined;
-  if (input.coverUrl !== undefined && input.coverUrl.trim()) {
-    const candidate = optional(input.coverUrl, "cover URL", BOOK_METADATA_LIMITS.coverUrl, false);
-    try {
-      if (!candidate) throw new Error();
-      const parsed = new URL(candidate);
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error();
-      coverUrl = parsed.toString();
-    } catch {
-      throw new Error("Book cover URL must be an HTTPS URL without embedded credentials");
-    }
-  }
-  return {
-    title,
-    authors,
-    ...(description ? { description } : {}),
-    ...(publisher ? { publisher } : {}),
-    ...(series ? { series } : {}),
-    ...(seriesNumber ? { seriesNumber } : {}),
-    ...(language ? { language } : {}),
-    ...(isbn13 ? { isbn13 } : {}),
-    ...(coverUrl ? { coverUrl } : {}),
-  };
-}
+export { BOOK_METADATA_LIMITS, normalizeBookMetadata, normalizeIsbn13, type NormalizedBookMetadata } from "./book-metadata";
 export * from "./publications";
 
 const POSITION_SUFFIX = /(?:^|\s·\s)(\d{1,3})%$/u;
@@ -252,6 +166,7 @@ export function canonicalImportJson(kind: "book" | "annotation", record: object)
 }
 export * from "./widgets";
 export * from "./library-statistics";
+export * from "./media-statistics";
 export * from "./library-duplicates";
 export * from "./dashboards";
 
@@ -263,3 +178,13 @@ export function importedHighlightDiffers(
   return highlight.text !== source.text?.trim() ||
     (highlight.sourceLocation?.trim() || undefined) !== (source.location?.trim() || undefined);
 }
+
+export * from "./works";
+export * from "./work-links";
+export * from "./episodes";
+export * from "./tracks";
+export * from "./library-settings";
+export * from "./medium-change";
+export * from "./quote-locations";
+export * from "./sources";
+export * from "./status-tidy";

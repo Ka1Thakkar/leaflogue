@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { BookContents, BookId, LibraryExportDocument } from "@leaflogue/contracts";
+import type { BookContents, BookId, LibraryExportDocument, WorkId } from "@leaflogue/contracts";
 import { createMarkdownExport, markdownSlug, writeMarkdownExport } from "./markdown-export";
 
 const at = Date.parse("2026-09-20T10:00:00.000Z");
@@ -27,8 +27,12 @@ function book(id: BookId, title: string, overrides: Partial<BookContents> = {}):
 
 const document: LibraryExportDocument = {
   format: "leaflogue-library",
-  formatVersion: 4,
+  formatVersion: 5,
   exportedAt: "2026-10-05T08:00:00.000Z",
+  works: [],
+  workLinks: [],
+  noteMemberships: [],
+  dailyMedia: { media: ["book"] },
   books: [
     book(orchard, "The Glass Orchard: \"Seasons\"", {
       highlights: [{
@@ -52,6 +56,29 @@ const document: LibraryExportDocument = {
   dailySelections: [],
 };
 
+describe("Markdown export of films, shows, music and games", () => {
+  const film = "7c762143-9bd6-46f9-8bc7-b3d6865e048e" as WorkId;
+  const files = createMarkdownExport({
+    ...document,
+    works: [{
+      work: { id: film, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: {}, archived: false, createdAt: at, updatedAt: at, revision: 1, highlightCount: 1 },
+      highlights: [{ id: "af095476-ce19-4c2c-9ef0-e6a9b98b37b1" as never, bookId: film as unknown as BookId, text: "Next time is next time.", location: { version: 1, kind: "time", at: 5400, speaker: "Hirayama" }, createdAt: at, updatedAt: at, revision: 1, notes: [] }],
+      standaloneNotes: [{ id: "9e984365-bd08-4b1b-8de9-d5f8a87a26a0" as never, bookId: film as unknown as BookId, markdown: "About care.", origin: "reader", createdAt: at, updatedAt: at, revision: 1 }],
+    }],
+  });
+  const byPath = new Map(files.map(({ path, content }) => [path, content]));
+
+  it("files each one under its medium, with who made it, its year, and where each quote comes from", () => {
+    const content = byPath.get("films/perfect-days.md")!;
+    expect(content).toContain('medium: "film"');
+    expect(content).toContain('creators: ["Wim Wenders"]');
+    expect(content).toContain("release_year: 2023");
+    expect(content).toContain("## Quotes\n\n> Next time is next time.\n\n*1:30:00 · Hirayama · Added 2026-09-20*");
+    expect(content).toContain("## Reflections\n\nAbout care.");
+    expect(byPath.get("library.md")).toContain("## Perfect Days (2023) — Wim Wenders");
+  });
+});
+
 describe("Markdown export", () => {
   const files = createMarkdownExport(document);
   const byPath = new Map(files.map(({ path, content }) => [path, content]));
@@ -70,7 +97,7 @@ describe("Markdown export", () => {
     expect(content).toContain("Return to this **image**.");
     expect(content).toContain("*Tags: Revisit · Threads: Patience · Added 2026-01-04*");
     expect(content).toContain(`<!-- leaflogue:passage ${PASSAGE} -->`);
-    expect(content).toContain(`## Notes\n\nThoughts on the whole book.\n\n<!-- leaflogue:note ${NOTE} -->`);
+    expect(content).toContain(`## Reflections\n\nThoughts on the whole book.\n\n<!-- leaflogue:note ${NOTE} -->`);
     expect(content.endsWith("\n")).toBe(true);
     expect(content).not.toMatch(/\n{3,}/u);
   });
@@ -79,7 +106,7 @@ describe("Markdown export", () => {
     const library = byPath.get("library.md")!;
     expect(library).toContain('## The Glass Orchard: "Seasons" — Imogen Vale');
     expect(library).toContain("> Every pane held a season.");
-    expect(library).toContain("### Notes");
+    expect(library).toContain("### Reflections");
     expect(library).not.toContain("leaflogue:");
   });
 
@@ -92,7 +119,7 @@ describe("Markdown export", () => {
   it("writes into a new dated folder, never into an existing one, and leaves nothing temporary", () => {
     const parent = mkdtempSync(join(tmpdir(), "leaflogue-markdown-"));
     try {
-      expect(writeMarkdownExport(parent, document)).toEqual({ folderName: "Leaflogue Markdown 2026-10-05", booksExported: 2, highlightsExported: 1, notesExported: 2 });
+      expect(writeMarkdownExport(parent, document)).toEqual({ folderName: "Leaflogue Markdown 2026-10-05", booksExported: 2, worksExported: 0, highlightsExported: 1, notesExported: 2 });
       expect(writeMarkdownExport(parent, document).folderName).toBe("Leaflogue Markdown 2026-10-05 (2)");
       expect(readdirSync(parent).sort()).toEqual(["Leaflogue Markdown 2026-10-05", "Leaflogue Markdown 2026-10-05 (2)"]);
       const folder = join(parent, "Leaflogue Markdown 2026-10-05");

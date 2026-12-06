@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CalibreReference, ReaderBookmark, ReaderDocument, ReaderFailureKind } from "@leaflogue/contracts";
 import { readReaderSource } from "./reader-source";
@@ -18,6 +19,11 @@ const readBookFile = (path: string) => readReaderSource(path, MAX_FILE);
  * Opening failures carry a stable marker through IPC, so the reader can offer
  * the right recovery (locate, Calibre reconnect, unlink) without parsing prose.
  */
+/** Whether a book has a file attached for the reader, from the library file's path alone (the MCP server has nothing more). */
+export function readerFileAttached(libraryFile: string, bookId: string): boolean {
+  return /^[\da-f-]{36}$/iu.test(bookId) && existsSync(join(`${libraryFile}.epubs`, `${bookId}.attachment.json`));
+}
+
 export class BookFileError extends Error {
   constructor(readonly kind: ReaderFailureKind, message: string, calibre: boolean, options?: ErrorOptions) {
     super(`${message} [book-file:${kind}${calibre ? "+calibre" : ""}]`, options);
@@ -129,13 +135,12 @@ export class ReaderStore {
   async open(bookId: string): Promise<ReaderDocument | undefined> {
     const edition = await this.edition(bookId);
     if (!edition) return undefined;
-    let document: ReaderDocument = edition.attachment.calibre !== undefined ? { ...edition.document, calibre: true } : edition.document;
-    const localAnchors = await this.anchors(bookId, document);
-    if (localAnchors) document = { ...document, localAnchors };
-    const bookmarks = await this.bookmarks(bookId, document);
-    if (bookmarks) document = { ...document, bookmarks };
-    const position = await this.position(bookId, document);
-    return position ? { ...document, position } : document;
+    const document: ReaderDocument = edition.attachment.calibre !== undefined ? { ...edition.document, calibre: true } : edition.document;
+    // Each sidecar is checked against the book alone, so the three reads run together.
+    const [localAnchors, bookmarks, position] = await Promise.all([
+      this.anchors(bookId, document), this.bookmarks(bookId, document), this.position(bookId, document),
+    ]);
+    return { ...document, ...(localAnchors ? { localAnchors } : {}), ...(bookmarks ? { bookmarks } : {}), ...(position ? { position } : {}) };
   }
   private async anchors(bookId: string, document: ReaderDocument): Promise<Record<string, string> | undefined> {
     const saved = await this.sidecar(bookId, "anchors.json");
@@ -177,8 +182,11 @@ export class ReaderStore {
     if (!link) throw new Error("The linked PDF changed. Relink this edition before reading it.");
     const attachment = link.value;
     const source = attachment.calibre && this.resolveCalibre ? await this.resolveCalibre(attachment.calibre) : attachment.path;
-    const bytes = await readReaderFile(source);
-    if (attachment.sha256 !== sha256 || createHash("sha256").update(bytes).digest("hex") !== sha256 || bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("The linked PDF changed. Relink this edition before reading it.");
+    const { bytes, size, mtimeMs } = await readBookFile(source);
+    // Opening the PDF just checksummed this file; while its size and change time hold, that check stands.
+    const cached = this.editions.get(bookId);
+    const verified = cached?.raw === link.raw && cached.source === source && cached.size === size && cached.mtimeMs === mtimeMs && cached.document.sha256 === sha256;
+    if (attachment.sha256 !== sha256 || (!verified && createHash("sha256").update(bytes).digest("hex") !== sha256) || bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("The linked PDF changed. Relink this edition before reading it.");
     return new Uint8Array(bytes);
   }
   async unlink(bookId: string): Promise<void> {

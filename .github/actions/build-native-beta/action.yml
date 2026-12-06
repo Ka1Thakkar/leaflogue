@@ -7,6 +7,10 @@ inputs:
   architecture:
     description: Native x64 or arm64 architecture
     required: true
+  version:
+    description: Release version to stamp into the desktop package before building. Empty keeps the checked-in version.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -22,6 +26,12 @@ runs:
         test "$(npm --version)" = "12.0.2"
         npm ci
         node node_modules/electron/install.js
+    - name: Stamp the release version
+      if: inputs.version != ''
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+      run: bash scripts/stamp-release-version.sh "$RELEASE_VERSION"
     - name: Verify native update helper startup before packaging
       shell: bash
       run: npx vitest run apps/desktop/src/main/update-native.test.ts

@@ -1,5 +1,6 @@
 @import "@fontsource/gloock/latin-400.css";
 @import "@fontsource-variable/instrument-sans";
+@import "./accents.css";
 /* Leaflogue — Salon direction.
    The site is a walk through the rooms of a Salon: each section is a room
    with its own wall colour, taken from Panini's Modern Rome (1757) and the
@@ -13,8 +14,9 @@
   --sans: "Instrument Sans", system-ui, sans-serif;
 
   /* Light: distempered plaster, the rooms by daylight. */
-  --red-wall: #e7cfc3;      /* rose distemper */
-  --red-ink: #3b1510;
+  /* The accent wall: plaster tinted with the chosen accent (accents.css). */
+  --red-wall: color-mix(in oklab, var(--acc-pale) var(--acc-wall-mix), #e3dccf);
+  --red-ink: color-mix(in oklab, var(--acc-deep) 30%, #1d1410);
   --stone-wall: #ece6da;
   --green-wall: #d6ddd0;
   --blue-wall: #d3dae0;
@@ -24,10 +26,10 @@
   --label: #4a3529;
   --paper: #fbf7ef;
   --paper-ink: #24170f;
-  --dark-mount: #2c1712;
+  --dark-mount: color-mix(in oklab, var(--acc-night) 45%, #1a1210);
   --dark-mount-ink: #f2e6d6;
-  --accent: #9a2e1f;        /* Panini's drapery red */
-  --accent-ink: #fff6ec;
+  --accent: var(--acc-deep);
+  --accent-ink: #fff8f0;
   --verdigris: #3e6b55;
   --line: color-mix(in srgb, var(--ink) 16%, transparent);
   --shadow: 0 1px 1px rgb(60 25 15 / 0.08), 0 10px 24px -8px rgb(60 25 15 / 0.30), 0 30px 60px -30px rgb(60 25 15 / 0.35);
@@ -39,8 +41,8 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not(.light) .salon {
     /* Dark: the rooms by lamplight, saturated Salon walls. */
-    --red-wall: #4d1a14;
-    --red-ink: #f6e4d6;
+    --red-wall: color-mix(in oklab, var(--acc-night) 85%, #1a1410);
+    --red-ink: color-mix(in oklab, var(--acc-bright) 18%, #f6ece0);
     --stone-wall: #241b16;
     --green-wall: #1c2b23;
     --blue-wall: #18222c;
@@ -50,10 +52,10 @@
     --label: #e4cfbc;
     --paper: #f3eadb;
     --paper-ink: #22150e;
-    --dark-mount: #1d0d0a;
+    --dark-mount: color-mix(in oklab, var(--acc-night) 30%, #120b08);
     --dark-mount-ink: #f1e3d2;
-    --accent: #e0704f;
-    --accent-ink: #2a0c06;
+    --accent: var(--acc-bright);
+    --accent-ink: #1a1410;
     --verdigris: #8cc2a6;
     --line: color-mix(in srgb, var(--ink) 18%, transparent);
     --shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 12px 26px -8px rgb(0 0 0 / 0.55), 0 34px 70px -30px rgb(0 0 0 / 0.65);
@@ -63,9 +65,9 @@
   }
 }
 :root[data-theme="dark"] .salon, :root.dark .salon {
-  --red-wall: #4d1a14; --red-ink: #f6e4d6; --stone-wall: #241b16; --green-wall: #1c2b23; --blue-wall: #18222c;
+  --red-wall: color-mix(in oklab, var(--acc-night) 85%, #1a1410); --red-ink: color-mix(in oklab, var(--acc-bright) 18%, #f6ece0); --stone-wall: #241b16; --green-wall: #1c2b23; --blue-wall: #18222c;
   --ink: #f3e7d8; --ink-2: #d4c0ad; --ink-3: #ad9682; --label: #e4cfbc; --paper: #f3eadb; --paper-ink: #22150e;
-  --dark-mount: #1d0d0a; --dark-mount-ink: #f1e3d2; --accent: #e0704f; --accent-ink: #2a0c06; --verdigris: #8cc2a6;
+  --dark-mount: color-mix(in oklab, var(--acc-night) 30%, #120b08); --dark-mount-ink: #f1e3d2; --accent: var(--acc-bright); --accent-ink: #1a1410; --verdigris: #8cc2a6;
   --line: color-mix(in srgb, var(--ink) 18%, transparent);
   --shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 12px 26px -8px rgb(0 0 0 / 0.55), 0 34px 70px -30px rgb(0 0 0 / 0.65);
   --shadow-lift: 0 2px 2px rgb(0 0 0 / 0.25), 0 20px 36px -10px rgb(0 0 0 / 0.6), 0 48px 90px -30px rgb(0 0 0 / 0.7);
@@ -76,7 +78,7 @@
 @scope (.salon) {
 *, *::before, *::after { box-sizing: border-box; }
 :scope { -webkit-text-size-adjust: 100%; }
-:scope { margin: 0; background: var(--stone-wall); color: var(--ink); font: 400 16px/1.55 var(--sans); font-feature-settings: "ss01"; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+:scope { margin: 0; background: var(--stone-wall); color: var(--ink); font: 400 16px/1.55 var(--sans); font-feature-settings: "ss01"; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; overflow-x: clip; }
 img { display: block; max-width: 100%; height: auto; }
 a { color: inherit; }
 ::selection { background: var(--mark); color: inherit; }
@@ -186,30 +188,36 @@ mark { background: linear-gradient(transparent 52%, var(--mark) 52%, var(--mark)
 h2 { margin: 0; max-width: 18ch; font: 400 clamp(38px, 4.2vw, 64px)/1.02 var(--display); letter-spacing: -0.015em; text-wrap: balance; }
 .intro { max-width: 58ch; margin: 22px 0 0; font: 400 19px/1.55 var(--read); color: var(--ink-2); text-wrap: pretty; }
 
-/* The livret: the Salon's numbered catalogue, as the feature list. */
-.livret { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 72px; align-items: start; margin-top: 64px; }
-.livret > div:first-child { position: sticky; top: 32px; }
-.plate { margin: 0; }
-.plate .mount img { width: 100%; filter: sepia(.25) contrast(1.02); }
-.room-stone .plate .mount { background: #efe7d6; }
-.plate figcaption { max-width: 80ch; margin-top: 12px; font: 500 12.5px/1.45 var(--sans); color: var(--ink-3); }
-.plate figcaption i { color: var(--ink-2); }
-.entries { margin: 0; padding: 0; list-style: none; columns: 2; column-gap: 40px; }
-.entries li { break-inside: avoid; display: grid; grid-template-columns: 46px 1fr; gap: 0 4px; padding: 16px 0 18px; border-top: 1px solid var(--line); }
-.entries .n { font: 400 22px/1.1 var(--display); color: var(--accent); font-variant-numeric: tabular-nums; }
-.entries h3 { margin: 0 0 6px; font: 600 16px/1.3 var(--sans); }
-.entries p { grid-column: 2; margin: 0; font: 400 15px/1.5 var(--sans); color: var(--ink-2); }
+/* The livret: the Salon's numbered catalogue, as the feature list. The
+   headline sits over a grid: three lead features hung large, then the rest
+   as smaller cartels. */
+.livret { margin-top: 64px; }
+.livret-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px 72px; align-items: end; }
+.livret-head .intro { margin: 0; }
+.entries { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; margin: 56px 0 0; padding: 0; list-style: none; }
+.entries li { grid-column: span 2; display: flex; flex-direction: column; gap: 8px; padding: 22px 24px 24px; border: 1px solid var(--line); border-radius: 18px; background: color-mix(in srgb, var(--ink) 3.5%, transparent); }
+.entries .n { font: 400 22px/1 var(--display); color: var(--accent); font-variant-numeric: tabular-nums; }
+.entries h3 { margin: 6px 0 0; font: 600 16px/1.3 var(--sans); color: var(--ink); }
+.entries p { margin: 0; font: 400 15px/1.5 var(--sans); color: var(--ink-2); }
+.entries .lead { padding: 28px 28px 30px; background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: color-mix(in srgb, var(--accent) 22%, var(--line)); }
+.entries .lead .n { font-size: 40px; }
+.entries .lead h3 { margin-top: 18px; font: 400 clamp(24px, 2.2vw, 30px)/1.1 var(--display); letter-spacing: -.01em; }
+.entries .lead p { font: 400 17px/1.55 var(--read); }
 .readers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .readers span { padding: 4px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 7%, transparent); font: 500 12.5px/1.2 var(--sans); }
 
-/* On the line: the product, hung at eye level. */
-.line-hang { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 22px; margin-top: 56px; align-items: start; }
-.line-hang .main { grid-column: 1 / 9; }
-.line-side { grid-column: 9 / 13; display: flex; flex-direction: column; gap: 20px; }
-.line-hang .under2 { grid-column: 1 / -1; }
+/* On the line: the product, hung at eye level. Each screenshot hangs large
+   with its label beside it, alternating sides down the wall. */
+.exhibits { display: grid; gap: 96px; margin-top: 72px; }
+.exhibit { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 56px; align-items: center; margin: 0; }
+.exhibit:nth-child(even) { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+.exhibit:nth-child(even) .piece { order: 2; }
+.exhibit figcaption .no { font: 700 12px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.exhibit figcaption h3 { margin: 14px 0 0; font: 400 clamp(28px, 2.8vw, 40px)/1.08 var(--display); letter-spacing: -.015em; color: var(--ink); text-wrap: balance; }
+.exhibit figcaption p { margin: 16px 0 0; max-width: 34ch; font: 400 18px/1.55 var(--read); color: var(--ink-2); text-wrap: pretty; }
 .room-green .cartel { color: var(--ink-2); }
 .cartel strong { font-weight: 700; color: var(--ink); }
-.shot-dark, .phone-shot { display: none; }
+.shot-dark { display: none; }
 
 /* Pillars: three cartels in the blue room. */
 .pillars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; margin-top: 56px; }
@@ -265,8 +273,12 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
   .wall { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-areas:
     "h h h h h h" "a a a d d d" "j j j j j j" "e e e f f f" "b b b b c c" "i i i k k k"; }
   .skied .mount, .skied:hover .mount { transform: none; }
-  .livret { grid-template-columns: 1fr; gap: 40px; } .livret > div:first-child { position: static; }
-  .line-hang .main, .line-side, .line-hang .under2 { grid-column: 1 / -1; }
+  .livret-head { grid-template-columns: 1fr; gap: 22px; }
+  .entries li { grid-column: span 3; } .entries .lead { grid-column: span 2; padding: 24px; }
+  .exhibit, .exhibit:nth-child(even) { grid-template-columns: 1fr; gap: 24px; }
+  .exhibit .piece, .exhibit:nth-child(even) .piece { order: 2; }
+  .exhibit figcaption p { max-width: 52ch; }
+  .exhibits { gap: 72px; margin-top: 48px; }
   .pillars { grid-template-columns: 1fr; }
   .close-grid { grid-template-columns: 1fr; } .close figure { justify-self: start; }
 }
@@ -280,9 +292,6 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
   .wall { gap: 14px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas:
     "h h" "a d" "j j" "e e" "f f" "i i" "c c" "k k"; }
   .desk-only { display: none; }
-  .line-hang .main .shot-light, .line-hang .main .shot-dark { display: none !important; }
-  .line-hang .main .phone-shot { display: block; aspect-ratio: 780 / 1240; object-fit: cover; object-position: top; }
-  .line-hang .main { width: 78%; justify-self: center; }
   .stat dl { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .stack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; align-items: start; }
   .stack > .wide { grid-column: 1 / -1; }
@@ -301,8 +310,16 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
   .sect { padding: 72px 0 76px; }
   h2 { font-size: 38px; }
   .intro { font-size: 17.5px; }
-  .entries { columns: 1; margin-top: 32px; }
-  .line-hang { gap: 18px; margin-top: 36px; }
+  .entries { grid-template-columns: 1fr; gap: 12px; margin-top: 32px; }
+  .entries li, .entries .lead { grid-column: auto; padding: 18px 20px 20px; }
+  .entries .lead .n { font-size: 30px; } .entries .lead h3 { margin-top: 10px; }
+  /* The smaller features become a compact numbered list under the leads. */
+  .entries li:not(.lead) { display: grid; grid-template-columns: 34px 1fr; gap: 4px 0; padding: 16px 0 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+  .entries li:not(.lead) .n { grid-row: span 2; }
+  .entries li:not(.lead) h3 { margin: 0; }
+  .entries .lead + li:not(.lead) { margin-top: 12px; }
+  .exhibits { gap: 56px; margin-top: 36px; }
+  .exhibit figcaption h3 { font-size: 26px; } .exhibit figcaption p { font-size: 17px; }
   .pillars { margin-top: 36px; gap: 16px; } .pillar h3 { font-size: 24px; }
   .faq { grid-template-columns: 1fr; margin-top: 28px; }
   .close { padding: 76px 0 64px; } .close h2 { font-size: 44px; }
@@ -344,13 +361,33 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
 .salon .top .mark { gap:9px; }
 .salon .top .mark > svg { flex:none; width:18px; height:18px; }
 
-.salon .dictionary-feature { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); gap:64px; align-items:center; margin-top:72px; padding-top:54px; border-top:1px solid var(--line); }
-.salon .dictionary-copy h3 { margin:0 0 24px; font:400 clamp(32px,3.6vw,52px)/1.08 var(--display); letter-spacing:-.02em; }
-.salon .dictionary-copy h3 em { font-family:var(--read); font-weight:400; }
-.salon .dictionary-copy > p:not(.kicker) { font:400 18px/1.65 var(--read); max-width:42ch; }
-.salon .dictionary-copy > p.dictionary-detail { margin:20px 0; font:500 12px/1.5 var(--sans); color:var(--ink-2); }
-.salon .dictionary-guide { font:500 14px/1.4 var(--sans); text-underline-offset:4px; }
-.salon .dictionary-feature figure { min-width:0; margin:0; }
-.salon .dictionary-shot { padding:0; overflow:hidden; }
-.salon .dictionary-shot img { width:100%; height:auto; }
-@media(max-width:720px) { .salon .dictionary-feature { grid-template-columns:minmax(0,1fr); gap:28px; margin-top:44px; padding-top:34px; } }
+/* App screenshots that follow the chosen accent and light/dark mode
+   (components/AppShot.astro): only the matching capture is displayed. */
+.salon .app-shot { display: none; }
+:root:is(:not([data-accent]), [data-accent="red"]) .salon .app-shot[data-shot-accent="red"][data-shot-mode="light"],
+:root[data-accent="blue"] .salon .app-shot[data-shot-accent="blue"][data-shot-mode="light"],
+:root[data-accent="gold"] .salon .app-shot[data-shot-accent="gold"][data-shot-mode="light"],
+:root[data-accent="green"] .salon .app-shot[data-shot-accent="green"][data-shot-mode="light"],
+:root[data-accent="purple"] .salon .app-shot[data-shot-accent="purple"][data-shot-mode="light"] { display: block; }
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-mode="light"] { display: none !important; }
+:root:is(:not([data-accent]), [data-accent="red"]):not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="red"][data-shot-mode="dark"],
+:root[data-accent="blue"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="blue"][data-shot-mode="dark"],
+:root[data-accent="gold"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="gold"][data-shot-mode="dark"],
+:root[data-accent="green"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="green"][data-shot-mode="dark"],
+:root[data-accent="purple"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="purple"][data-shot-mode="dark"] { display: block; }
+}
+:root:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-mode="light"] { display: none !important; }
+:root:is(:not([data-accent]), [data-accent="red"]):is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="red"][data-shot-mode="dark"],
+:root[data-accent="blue"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="blue"][data-shot-mode="dark"],
+:root[data-accent="gold"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="gold"][data-shot-mode="dark"],
+:root[data-accent="green"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="green"][data-shot-mode="dark"],
+:root[data-accent="purple"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="purple"][data-shot-mode="dark"] { display: block; }
+
+/* The masthead stays at the top of the window, on a frosted strip of the
+   accent wall, with a hairline once the page moves beneath it. */
+.salon .masthead { position: sticky; top: 0; z-index: 50; background: color-mix(in srgb, var(--red-wall) 92%, transparent); color: var(--red-ink); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
+.salon .masthead::before { display: none; }
+.salon .masthead { transition: box-shadow .25s ease; }
+:root[data-scrolled] .salon .masthead { box-shadow: 0 1px 0 color-mix(in srgb, var(--red-ink) 14%, transparent), 0 10px 24px -18px rgb(0 0 0 / .45); }
+html:has(.salon .masthead) { scroll-padding-top: 80px; }

@@ -1,4 +1,5 @@
 import {
+  aiProvider,
   AI_OPENAI_COMPATIBLE_ENDPOINT_VARIABLE,
   AI_PROVIDER_IDS,
   AI_PROVIDER_KEY_VARIABLES,
@@ -130,14 +131,15 @@ export async function companion(context: RequestContext, libraryId: string, args
   const env = context.config.env;
   const apiKey = env[AI_PROVIDER_KEY_VARIABLES[choice.provider]]?.trim();
   const endpoint = env[AI_OPENAI_COMPATIBLE_ENDPOINT_VARIABLE]?.trim();
-  if (!apiKey || (choice.provider === "openai-compatible" && !endpoint)) {
+  const takesEndpoint = aiProvider(choice.provider)?.fields.includes("endpoint") === true;
+  if (!apiKey || (takesEndpoint && !endpoint)) {
     throw failure("LEAFLOGUE_AI_UNCONFIGURED", `Set ${AI_PROVIDER_KEY_VARIABLES[choice.provider]} on the server to use this provider`);
   }
   const provider: AiRuntimeProvider = {
     id: choice.provider,
     model: choice.model,
     apiKey,
-    ...(choice.provider === "openai-compatible" && endpoint ? { endpoint } : {}),
+    ...(takesEndpoint && endpoint ? { endpoint } : {}),
   };
   const remaining = await claimRequest(context);
   const input = { primary, ...(secondary ? { secondary } : {}), prompt: args.prompt, history: args.history };

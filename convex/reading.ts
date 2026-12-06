@@ -5,7 +5,7 @@ import type {
   QueryBuilder,
 } from "convex/server";
 import { queryGeneric } from "convex/server";
-import { requireLibraryAccess } from "./accessControl";
+import { requireGeneration, requireLibraryAccess } from "./accessControl";
 import {
   bookPageValidator,
   changePageValidator,
@@ -16,6 +16,7 @@ import {
   notePageValidator,
 } from "./readContracts";
 import schema from "./schema";
+import { isBookMedium } from "./workMetadata";
 
 const MAX_PAGE_ITEMS = 100;
 const MAX_PAGE_ROWS_READ = 100;
@@ -42,7 +43,7 @@ export const listBooks = query({
             .eq("archived", false))
           .order("asc")
           .paginate(pagination);
-    return { ...page, page: page.page.map(mapBook) };
+    return { ...page, page: page.page.filter((book) => isBookMedium(book.medium)).map(mapBook) };
   },
 });
 
@@ -144,11 +145,6 @@ function requiredSequence(value: number): number {
   return value;
 }
 
-function requireGeneration(value: number): number {
-  if (!Number.isSafeInteger(value) || value < 1) throw new Error("Library sync generation is invalid");
-  return value;
-}
-
 function requiredLimit(value: number): number {
   if (!Number.isSafeInteger(value) || value < 1 || value > MAX_PAGE_ITEMS) {
     throw new Error(`Page size must be between 1 and ${MAX_PAGE_ITEMS}`);
@@ -187,6 +183,7 @@ function mapHighlight(highlight: DocumentByName<DataModel, "highlights">) {
     text: highlight.text,
     ...(highlight.colour !== undefined ? { colour: highlight.colour } : {}),
     ...(highlight.sourceLocation !== undefined ? { sourceLocation: highlight.sourceLocation } : {}),
+    ...(highlight.location !== undefined ? { location: highlight.location } : {}),
     ...(highlight.sourceCreatedAt !== undefined ? { sourceCreatedAt: highlight.sourceCreatedAt } : {}),
     archived: highlight.archived,
     ...(highlight.deletedAt !== undefined ? { deletedAt: highlight.deletedAt } : {}),

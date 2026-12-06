@@ -1,0 +1,25 @@
+/* Keys as a key cap: ⌥⌘B, or Ctrl+Alt+B. */
+.keys {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: 4px;
+  color: var(--ui-text);
+  font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.none { color: var(--ui-dim); font-size: var(--ui-text-sm); }
+
+/* The ⌘/ sheet: every shortcut, grouped, in two columns where there's room. */
+.sheet { width: min(760px, calc(100vw - 2rem)); }
+.groups { columns: 2 300px; column-gap: 28px; }
+.group { break-inside: avoid; margin: 0 0 18px; }
+.group h3 { margin: 0 0 6px; }
+.list { display: grid; gap: 2px; margin: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.row dt { color: var(--ui-text); font-size: var(--ui-text-sm); }
+.row dd { margin: 0; }
+.foot { margin: 6px 0 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }

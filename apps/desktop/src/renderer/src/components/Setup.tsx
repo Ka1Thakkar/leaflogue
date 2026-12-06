@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Cloud, Database, HardDrive, Leaf } from "../components/icons";
 import type { RemoteConfigurationSummary, RemoteDatabaseStatus, SystemCapabilities } from "@leaflogue/contracts";
 import { useConfirm } from "./Confirm";
+import { useModalDialog } from "./dismiss";
 import styles from "./setup.module.css";
 import { InlineError } from "./shared";
 import { useAction } from "./useAction";
@@ -19,11 +20,9 @@ export function FirstRunSetup({ capabilities, onComplete }: {
   const [summary, setSummary] = useState<RemoteConfigurationSummary>();
   const [status, setStatus] = useState<RemoteDatabaseStatus>();
   const { pending, setPending, error, setError, run } = useAction();
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (dialog.current && !dialog.current.open) dialog.current.showModal();
-  }, []);
+  // First-run setup must be finished, so Escape and the backdrop do nothing.
+  const modal = useModalDialog(true, () => undefined, { dismissible: false });
   useEffect(() => heading.current?.focus(), [step]);
 
   async function finish() {
@@ -62,7 +61,7 @@ export function FirstRunSetup({ capabilities, onComplete }: {
   }
 
   return (
-    <dialog ref={dialog} className={styles.wizard} aria-labelledby="setup-title" onCancel={(event) => event.preventDefault()}>
+    <dialog {...modal} className={styles.wizard} aria-labelledby="setup-title">
         <div className={styles.brand}><Leaf size={18} aria-hidden="true" />Leaflogue</div>
         <ol className={styles.progress} aria-label="Setup progress">
           {[0, 1, 2, 3].map((item) => <li key={item} aria-current={item === step ? "step" : undefined} className={item <= step ? styles.reached : undefined}><span>{item + 1}</span></li>)}

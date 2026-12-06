@@ -1,49 +1,115 @@
 import { useEffect, useState } from "react";
-import type { LibraryStatistics } from "@leaflogue/contracts";
-import { TitleRow } from "@leaflogue/ui";
-import { useDesktop } from "../host";
+import type { LibraryStatistics, MediaStatistics, StatisticsPeriod, StatisticsScope } from "@leaflogue/contracts";
+import { statisticsPolicy } from "@leaflogue/domain";
+import { Dot, Select, SelectItem, TitleRow } from "@leaflogue/ui";
 import { href } from "../router";
-import { Empty, InlineError, Loading } from "./shared";
-import { readingSummary } from "./reading-summary";
+import { Empty, InlineError } from "./shared";
 import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
+import { mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./statistics.module.css";
+import { Bone, StatisticsSkeleton } from "./skeletons";
 import { useCommands } from "../palette/commands";
+
+/** The page's title across every medium; each medium's own comes from its adapter ("Your reading"). */
+const ALL_MEDIA_TITLE = "What stayed with you";
+
+const PERIODS: readonly { readonly value: StatisticsPeriod; readonly label: string }[] = [
+  { value: "year", label: "This year" },
+  { value: "all", label: "All time" },
+];
+
+/**
+ * The tab actually shown. A library of one medium has no tabs and reads as
+ * that medium's own page; a tab whose medium has since gone falls back to All
+ * media.
+ */
+export function shownScope(chosen: StatisticsScope, media: MediaStatistics): StatisticsScope {
+  if (media.media.length === 1) return media.media[0]!;
+  return chosen === "all" || media.media.includes(chosen) ? chosen : "all";
+}
+
+/** Quotes and reflections a tab holds in the period, for its count. */
+function writingIn(media: MediaStatistics, scope: StatisticsScope, period: StatisticsPeriod): number {
+  const slice = media.scopes[scope]?.[period];
+  return slice ? slice.quotes + slice.reflections : 0;
+}
+
+/** One row of medium tabs with their counts; choosing one scopes every widget below. */
+function MediumTabs({ media, scope, period, onChoose }: {
+  readonly media: MediaStatistics;
+  readonly scope: StatisticsScope;
+  readonly period: StatisticsPeriod;
+  readonly onChoose: (scope: StatisticsScope) => void;
+}) {
+  return (
+    <div className={`ui-tabs ${styles.tabs}`} role="tablist" aria-label="Medium">
+      {(["all", ...media.media] as const).map((tab) => (
+        <button key={tab} type="button" role="tab" className="ui-tab" aria-selected={scope === tab} onClick={() => onChoose(tab)}>
+          {tab !== "all" && <Dot color={mediumColor(tab)} />}
+          {tab === "all" ? "All media" : tabLabel(tab)}
+          <span className={styles.count}>{writingIn(media, tab, period).toLocaleString()}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function StatisticsPage() {
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   const [error, setError] = useState("");
+  const [chosen, setChosen] = useState<StatisticsScope>("all");
+  const [period, setPeriod] = useState<StatisticsPeriod>("year");
   const dashboard = useDashboard("statistics");
-  const desktop = useDesktop();
-  useCommands(statistics && !dashboard.editing && dashboard.layout && !(statistics.totals.books === 0 && statistics.totals.highlights === 0)
+  const media = statistics?.media;
+  const empty = media !== undefined && media.media.length === 0;
+  useCommands(statistics && !empty && !dashboard.editing && dashboard.layout
     ? [{ id: "page.customise", title: "Customise this page", subtitle: "Arrange the statistics widgets", keywords: "dashboard widgets layout", icon: "layout", run: dashboard.start }]
     : []);
   useEffect(() => {
     let active = true;
     window.leaflogue.statistics.get().then(
       (result) => { if (active) setStatistics(result); },
-      () => { if (active) setError("Leaflogue could not work out your reading statistics."); },
+      () => { if (active) setError("Leaflogue could not work out your statistics."); },
     );
     return () => { active = false; };
   }, []);
 
-  const empty = statistics && statistics.totals.books === 0 && statistics.totals.highlights === 0;
-  const summary = statistics ? readingSummary(statistics) : undefined;
+  const scope = media ? shownScope(chosen, media) : "all";
+  const title = scope === "all" ? ALL_MEDIA_TITLE : statisticsPolicy(scope).title;
+  const controls = statistics && !empty ? (
+    <span className={styles.controls}>
+      <Select className="ll-field" aria-label="Period" value={period} onValueChange={(value) => setPeriod(value as StatisticsPeriod)}>
+        {PERIODS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+      </Select>
+      <DashboardControls state={dashboard} />
+    </span>
+  ) : !statistics && !error ? (
+    // The period and Customise arrive with the numbers; hold their place so the page doesn't drop.
+    <span className={styles.controls} aria-hidden="true"><Bone w="128px" h="30px" /><Bone w="116px" h="30px" /></span>
+  ) : undefined;
 
   return (
     <div className={styles.page}>
       <TitleRow
-        title="Your reading"
-        meta={desktop ? "Drawn from your library on this computer. Nothing extra is tracked." : "Drawn from your library as it is. Nothing extra is tracked."}
-        actions={statistics && !empty ? <DashboardControls state={dashboard} /> : undefined}
+        title={title}
+        actions={controls}
       />
       <InlineError>{error}</InlineError>
-      {!statistics && !error && <Loading>Counting your books…</Loading>}
+      {!statistics && !error && <StatisticsSkeleton />}
       {empty && (
         <Empty title="Nothing to count yet">
-          <p className="ll-muted">Add or import some books and these numbers will fill in. <a className="ll-text-link" href={href.library()}>Go to your library</a></p>
+          <p className="ll-muted">
+            Add or import books, films, shows, music or games, keep a quote or two, and these numbers will fill in.{" "}
+            <a className="ll-text-link" href={href.library()}>Go to your library</a>
+          </p>
         </Empty>
       )}
-      {statistics && !empty && <Dashboard state={dashboard} statistics={statistics} {...(summary ? { summary } : {})} />}
+      {statistics && media && !empty && (
+        <>
+          {media.media.length > 1 && <MediumTabs media={media} scope={scope} period={period} onChoose={setChosen} />}
+          <Dashboard state={dashboard} statistics={statistics} scope={scope} period={period} />
+        </>
+      )}
     </div>
   );
 }

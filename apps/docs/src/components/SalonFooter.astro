@@ -1,0 +1,54 @@
+---
+import { getCollection } from "astro:content";
+import Default from "@astrojs/starlight/components/Footer.astro";
+import RelatedPages from "./RelatedPages.astro";
+import { relatedPages } from "../markdown/pages";
+
+// Related guides follow the sidebar's reading order. Pages with their own
+// opening (blog posts list their own related posts, the 404) skip this.
+const { entry, sidebar } = Astro.locals.starlightRoute;
+type Entry = (typeof sidebar)[number];
+const hrefs = (entries: Entry[]): string[] => entries.flatMap(item => (item.type === "link" ? [item.href] : hrefs(item.entries)));
+const rank = new Map(hrefs(sidebar).map((href, index) => [href, index]));
+const guides = entry.data.opening ? [] : (await getCollection("docs"))
+  .map(page => ({ id: page.id, href: `/${page.id}/`, title: page.data.title, tags: page.data.tags, group: page.id.split("/")[0] }))
+  .filter(page => rank.has(page.href))
+  .sort((a, b) => rank.get(a.href)! - rank.get(b.href)!);
+const current = guides.find(page => page.id === entry.id);
+const related = current ? relatedPages(current, guides) : [];
+---
+<RelatedPages heading="Related guides" pages={related} />
+<Default />
+
+<script>
+  // ||Spoilers|| are buttons; selecting one reveals or hides its text.
+  for (const spoiler of document.querySelectorAll<HTMLButtonElement>(".md-spoiler")) {
+    spoiler.addEventListener("click", () => {
+      const revealed = spoiler.getAttribute("aria-pressed") !== "true";
+      spoiler.setAttribute("aria-pressed", String(revealed));
+      spoiler.setAttribute("aria-label", revealed ? "Spoiler, select to hide" : "Spoiler, select to reveal");
+    });
+  }
+</script>
+
+<style is:global>
+  /* Markdown extras (src/markdown/extras.ts). */
+  .sl-markdown-content .md-spoiler { font: inherit; line-height: 1.2; color: transparent; background: var(--ink); border: 0; border-radius: 3px; padding: 0 .2em; cursor: pointer; transition: color .15s, background-color .15s; }
+  .sl-markdown-content .md-spoiler[aria-pressed="true"] { color: inherit; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .sl-markdown-content .md-spoiler:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sl-markdown-content mark { background: color-mix(in srgb, var(--highlighter) 55%, transparent); color: inherit; padding: 0 .1em; border-radius: 2px; }
+  .sl-markdown-content .md-image { margin: 0; }
+  .sl-markdown-content .md-image img { display: block; max-width: 100%; height: auto; border-radius: 6px; }
+  .sl-markdown-content .md-image-framed { aspect-ratio: var(--md-image-aspect); width: var(--md-image-width, 100%); height: var(--md-image-height, auto); max-width: 100%; overflow: hidden; border-radius: 6px; }
+  .sl-markdown-content .md-image-framed img, .sl-markdown-content .md-side .md-image img { width: 100%; height: 100%; object-fit: contain; }
+  .sl-markdown-content .md-image-cover img { object-fit: cover; }
+  .sl-markdown-content .md-side { display: grid; gap: 1.25rem; align-items: start; }
+  .sl-markdown-content .md-side-text > * + * { margin-top: 1.25rem; }
+  .sl-markdown-content .md-side .md-image { aspect-ratio: var(--md-image-aspect); height: var(--md-image-height, auto); overflow: hidden; border-radius: 6px; }
+  @media (min-width: 50rem) {
+    .sl-markdown-content .md-side { grid-template-columns: minmax(0, 1fr) var(--md-image-width, clamp(12rem, 28vw, 20rem)); }
+    .sl-markdown-content .md-side-left { grid-template-columns: var(--md-image-width, clamp(12rem, 28vw, 20rem)) minmax(0, 1fr); }
+    .sl-markdown-content .md-side-left .md-image { order: -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sl-markdown-content .md-spoiler { transition: none; } }
+</style>

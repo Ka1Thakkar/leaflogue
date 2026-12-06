@@ -29,7 +29,7 @@ and no Leaflogue account.
   or failed. Hover over it for details, or select it to open the sync
   settings. When a sync brings in changes, the page you are on refreshes to
   show them.
-- **Everything syncs:** books and their reading history, passages, notes,
+- **Everything syncs:** books and their reading history, passages, reflections,
   tags, collections, threads, and the daily highlight.
 - **Nothing is lost when two computers disagree.** If the same thing changed
   on both, one version wins on every computer and the other is kept for you to
@@ -46,7 +46,7 @@ key) can read and change your library. Keep them like a password.
 
 ## Follow sync progress
 
-Starting in **0.1.1-beta.4**, Settings shows live progress in **Settings → Sync → Remote library**,
+Settings shows live progress in **Settings → Sync → Remote library**,
 including connecting/preparing, sending changes, receiving changes, sent and
 received counts, and how many local edits remain queued. Background sync from
 the header uses the same status. A finished run keeps its result and finish time.

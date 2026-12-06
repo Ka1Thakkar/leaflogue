@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { MAX_HIGHLIGHT_SEARCH_LENGTH, type HighlightListEntry } from "@leaflogue/contracts";
-import { Icon } from "@leaflogue/ui";
+import { formatChord, MAX_HIGHLIGHT_SEARCH_LENGTH, type HighlightListEntry, type ResolvedCoverImage, type ShortcutId } from "@leaflogue/contracts";
+import { Icon, KeyHint } from "@leaflogue/ui";
 import { aiAvailable } from "./actions";
 import { usePageCommands } from "./commands";
 import { fuzzyScore } from "./fuzzy";
-import { actionItems, bookItems, EMPTY_SOURCES, GROUPS, organizationItems, pageItems, passageItems, recentItem, searchAllItem, settingItems, type GroupName, type PaletteItem, type PaletteSources, type ShellState } from "./items";
+import { actionItems, workItems, EMPTY_SOURCES, GROUPS, organizationItems, pageItems, passageItems, recentItem, searchAllItem, settingItems, type GroupName, type PaletteItem, type PaletteSources, type ShellState } from "./items";
 import { readMemory, remember, usageBoost } from "./recent";
+import { useBackdropDismiss } from "../components/dismiss";
+import { Cover } from "../components/shared";
+import { listAllWorks } from "../components/works-list";
+import { useShortcut, useShortcutKeys, useShortcuts } from "../shortcuts/ShortcutProvider";
 import styles from "./palette.module.css";
 
 /** Typed first, these narrow the palette to one kind of thing. */
@@ -27,15 +31,17 @@ function parse(input: string): { readonly prefix?: Prefix; readonly text: string
 const PREFIX_GROUPS: Readonly<Record<Prefix, readonly GroupName[]>> = {
   ">": ["This page", "Actions"],
   "#": ["Tags"],
-  "@": ["Books"],
+  "@": ["Library"],
   "/": ["Pages", "Settings"],
 };
 
 /** How many of each group show while searching everything; a prefix shows them all. */
-const CAPS: Partial<Record<GroupName, number>> = { Books: 6, Tags: 4, Threads: 4, Collections: 4, Pages: 5, Settings: 6, Actions: 8, "This page": 8 };
+const CAPS: Partial<Record<GroupName, number>> = { Library: 6, Tags: 4, Threads: 4, Collections: 4, Pages: 5, Settings: 6, Actions: 8, "This page": 8 };
 /** Where the library's own search results sit among the fuzzy matches. */
 const PASSAGE_SCORE = 52;
 const DEBOUNCE_MS = 140;
+/** How many covers the empty palette's shelf holds. */
+const SHELF_SIZE = 6;
 const PASSAGE_LIMIT = 8;
 const TABBABLE = "a[href], button:not(:disabled), input:not(:disabled):not([type='hidden']), select:not(:disabled), textarea:not(:disabled), summary, [tabindex]:not([tabindex='-1'])";
 
@@ -45,8 +51,8 @@ interface Group {
 }
 
 async function loadSources(): Promise<PaletteSources> {
-  const [books, tags, collections, threads, readers, ai, appearance] = await Promise.allSettled([
-    window.leaflogue.library.listBooks({ includeArchived: true }),
+  const [works, tags, collections, threads, readers, ai, appearance] = await Promise.allSettled([
+    listAllWorks(true),
     window.leaflogue.organization.listTags(),
     window.leaflogue.organization.listCollections(),
     window.leaflogue.threads.list(),
@@ -56,7 +62,7 @@ async function loadSources(): Promise<PaletteSources> {
   ]);
   const value = <T,>(result: PromiseSettledResult<T>, fallback: T): T => result.status === "fulfilled" ? result.value ?? fallback : fallback;
   return {
-    books: value(books, []),
+    works: value(works, []),
     tags: value(tags, []),
     collections: value(collections, []),
     threads: value(threads, []),
@@ -79,24 +85,37 @@ function rank(items: readonly PaletteItem[], text: string, field: "author" | und
 }
 
 /**
- * The header's search bar and the palette it opens: books, passages, notes,
+ * The header's search button and the palette it opens: books, passages, notes,
  * tags, threads, collections, pages, every setting, and the app's actions,
  * in one keyboard-first list. Everything is read and ranked on this device.
  */
-export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mod"> }) {
-  const mac = navigator.platform?.toLowerCase().includes("mac") ?? false;
-  const mod = mac ? "⌘" : "Ctrl ";
+export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "keys"> }) {
+  const { bindings, mac } = useShortcuts();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [sources, setSources] = useState<PaletteSources>(EMPTY_SOURCES);
+  const worksById = useMemo(() => new Map(sources.works.map((work) => [work.id as string, work])), [sources.works]);
+  // Each cover once it has resolved, so the highlighted row can carry its art.
+  const [arts, setArts] = useState<Readonly<Record<string, ResolvedCoverImage>>>({});
+  // One stable callback per work, so a cover does not resolve again on every render.
+  const [artCallbacks] = useState(() => new Map<string, (art: ResolvedCoverImage | undefined) => void>());
+  const onArtFor = (id: string) => {
+    let callback = artCallbacks.get(id);
+    if (!callback) {
+      callback = (resolved) => {
+        if (resolved) setArts((current) => current[id]?.url === resolved.url ? current : { ...current, [id]: resolved });
+      };
+      artCallbacks.set(id, callback);
+    }
+    return callback;
+  };
   const [memory, setMemory] = useState(readMemory);
   const [found, setFound] = useState<{ readonly text: string; readonly entries: readonly HighlightListEntry[] }>();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const bar = useRef<HTMLInputElement>(null);
+  const bar = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<HTMLElement | null>(null);
-  const ignoreBarFocus = useRef(false);
   const search = useRef(0);
   const listId = useId();
   const pageCommands = usePageCommands();
@@ -118,28 +137,15 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     const element = dialog.current;
     const target = returnTo.current;
     returnTo.current = null;
-    // Closing a dialog hands focus back by itself; landing on the bar must not reopen it.
-    ignoreBarFocus.current = true;
-    try {
-      if (element?.open) element.close();
-      if (target?.isConnected) target.focus({ preventScroll: true });
-    } finally {
-      ignoreBarFocus.current = false;
-    }
+    if (element?.open) element.close();
+    if (target?.isConnected) target.focus({ preventScroll: true });
     setOpen(false);
   }, []);
+  const backdrop = useBackdropDismiss(hide);
 
   // ⌘K (Ctrl K) opens it from anywhere, and closes it again.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if ((event.key !== "k" && event.key !== "K") || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      if (dialog.current?.open) hide();
-      else show();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [show, hide]);
+  useShortcut("palette.toggle", () => { if (dialog.current?.open) hide(); else show(); });
+  const paletteKeys = useShortcutKeys("palette.toggle");
 
   const { prefix, text } = parse(query);
 
@@ -150,7 +156,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     const ticket = ++search.current;
     const words = text.slice(0, MAX_HIGHLIGHT_SEARCH_LENGTH);
     const timer = setTimeout(() => {
-      window.leaflogue.library.listHighlights({ search: words, sort: "relevance", limit: PASSAGE_LIMIT }).then(
+      window.leaflogue.library.listHighlights({ search: words, sort: "relevance", medium: "any", limit: PASSAGE_LIMIT }).then(
         (page) => { if (ticket === search.current) setFound({ text: words, entries: page.entries }); },
         () => { if (ticket === search.current) setFound({ text: words, entries: [] }); },
       );
@@ -159,12 +165,15 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
   }, [wantsPassages, text]);
   const passagesFor = wantsPassages && found?.text === text.slice(0, MAX_HIGHLIGHT_SEARCH_LENGTH) ? found.entries : undefined;
 
-  const shellState: ShellState = useMemo(() => ({ ...shell, mod }), [shell, mod]);
+  const shellState: ShellState = useMemo(() => ({
+    ...shell,
+    keys: (id: ShortcutId) => { const chord = bindings[id]; return chord ? formatChord(chord, mac) : undefined; },
+  }), [shell, bindings, mac]);
   const everything = useMemo(() => [
     ...actionItems(sources, shellState, pageCommands),
-    ...bookItems(sources.books),
+    ...workItems(sources.works),
     ...organizationItems(sources),
-    ...pageItems(shellState.host),
+    ...pageItems(shellState),
     ...settingItems(shellState.host),
   ], [sources, shellState, pageCommands]);
 
@@ -174,10 +183,15 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     if (!prefix && !text) {
       // Before anything is typed: what was used lately, then what this page and the app offer.
       const live = new Map(everything.map((item) => [item.key, item]));
-      const recent = memory.recent.map((entry) => recentItem(entry, live)).filter((item): item is PaletteItem => item !== undefined);
+      // A shelf of covers first: what is being read, watched, played or listened to now.
+      const continuing = workItems([...sources.works].filter((work) => work.status === "reading" && !work.archived)
+        .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, SHELF_SIZE)).map((item) => ({ ...item, group: "Continue" as const }));
+      const onShelf = new Set(continuing.map(({ key }) => key));
+      const recent = memory.recent.map((entry) => recentItem(entry, live)).filter((item): item is PaletteItem => item !== undefined && !onShelf.has(item.key));
       const shownRecent = new Set(recent.map(({ key }) => key));
       const suggestions = everything.filter((item) => !item.onlyWhenSearched && !shownRecent.has(item.key));
       return [
+        { name: "Continue" as const, items: continuing },
         { name: "Recent" as const, items: recent },
         { name: "This page" as const, items: byGroup("This page", suggestions) },
         { name: "Pages" as const, items: byGroup("Pages", suggestions).slice(0, 6) },
@@ -196,13 +210,13 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
     }
     if (passagesFor) {
       const { passages, notes } = passageItems(text, passagesFor);
-      if (passages.length > 0) result.push({ name: "Passages", items: passages, best: PASSAGE_SCORE });
-      if (notes.length > 0) result.push({ name: "Notes", items: notes, best: PASSAGE_SCORE - 1 });
+      if (passages.length > 0) result.push({ name: "Quotes", items: passages, best: PASSAGE_SCORE });
+      if (notes.length > 0) result.push({ name: "Reflections", items: notes, best: PASSAGE_SCORE - 1 });
     }
     result.sort((left, right) => right.best - left.best || GROUPS.indexOf(left.name) - GROUPS.indexOf(right.name));
     if (!prefix && text) result.push({ name: "Search", items: [searchAllItem(text)], best: -Infinity });
     return result;
-  }, [open, prefix, text, everything, memory, passagesFor]);
+  }, [open, prefix, text, everything, memory, passagesFor, sources.works]);
 
   const flat = useMemo(() => groups.flatMap(({ items }) => items), [groups]);
   const current = flat[Math.min(active, flat.length - 1)];
@@ -244,7 +258,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
       hide();
     } else if (event.key === "Tab") {
       event.preventDefault();
-      // Opened by tabbing onto the bar, Tab carries on past it, so the
+      // Opened from the search button, Tab carries on past it, so the
       // palette never traps someone moving through the header.
       if (returnTo.current !== bar.current || !bar.current) return;
       const from = bar.current;
@@ -260,29 +274,19 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
   const results = flat.length;
   return (
     <>
-      <div className="ui-search" onClick={show}>
-        <Icon name="search" size={14} strokeWidth={2} />
-        <input
-          ref={bar}
-          type="search"
-          readOnly
-          aria-label="Search and commands"
-          aria-haspopup="dialog"
-          aria-keyshortcuts="Meta+K Control+K"
-          placeholder="Search or run a command"
-          onFocus={(event) => {
-            // Tabbing here opens the palette; returning focus from it, or to the window, does not.
-            if (!ignoreBarFocus.current && event.relatedTarget !== null) show();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
-              event.preventDefault();
-              show();
-            }
-          }}
-        />
-        <kbd aria-hidden="true">{mac ? "⌘K" : "Ctrl K"}</kbd>
-      </div>
+      <button
+        ref={bar}
+        type="button"
+        className="ll-icon-button"
+        aria-label="Search and commands"
+        aria-haspopup="dialog"
+        aria-keyshortcuts={paletteKeys?.aria}
+        title={paletteKeys ? `Search and commands (${paletteKeys.label})` : "Search and commands"}
+        onClick={show}
+      >
+        <Icon name="search" size={17} />
+        <KeyHint keys={paletteKeys?.label} />
+      </button>
       {createPortal(
         <dialog
           ref={dialog}
@@ -291,7 +295,7 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
           onCancel={(event) => { event.preventDefault(); hide(); }}
           // The close event arrives a moment after closing; by then it may have been reopened.
           onClose={() => { if (!dialog.current?.open) setOpen(false); }}
-          onClick={(event) => { if (event.target === event.currentTarget) hide(); }}
+          {...backdrop}
         >
           <div className={styles.inner}>
             <div className={styles.field}>
@@ -334,12 +338,14 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
             )}
             <div id={listId} role="listbox" aria-label="Results" className={styles.list}>
               {groups.map((group) => (
-                <div key={group.name} role="group" aria-labelledby={`${listId}-${group.name.replace(/\s/gu, "-")}`} className={styles.group}>
+                <div key={group.name} role="group" aria-labelledby={`${listId}-${group.name.replace(/\s/gu, "-")}`} className={styles.group} data-shelf={group.name === "Continue" ? "" : undefined}>
                   <div id={`${listId}-${group.name.replace(/\s/gu, "-")}`} role="presentation" className={`ui-label ${styles.groupName}`}>{group.name}</div>
                   {group.items.map((item) => {
                     index += 1;
                     const position = index;
                     const selected = position === currentIndex;
+                    // The highlighted row carries its cover's art, blurred behind it, as a work's page does.
+                    const art = selected && item.coverOf ? arts[item.coverOf] : undefined;
                     return (
                       <div
                         key={`${group.name}:${item.key}`}
@@ -347,11 +353,15 @@ export function CommandPalette({ shell }: { readonly shell: Omit<ShellState, "mo
                         role="option"
                         aria-selected={selected}
                         className={styles.option}
+                        data-art={art ? "" : undefined}
+                        style={art ? { "--row-art": `url(${JSON.stringify(art.url)})`, "--row-tint": art.accent } as CSSProperties : undefined}
                         onMouseMove={() => { if (!selected) setActive(position); }}
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={(event) => choose(item, event.metaKey || event.ctrlKey)}
                       >
-                        <Icon name={item.icon} size={15} className={styles.icon} />
+                        {item.coverOf && worksById.has(item.coverOf)
+                          ? <span className={styles.cover} aria-hidden="true"><Cover book={worksById.get(item.coverOf)!} onArt={onArtFor(item.coverOf)} /></span>
+                          : <Icon name={item.icon} size={15} className={styles.icon} />}
                         <span className={styles.text}>
                           <span className={item.quote ? styles.quote : styles.title}>{item.title}</span>
                           {item.subtitle && <span className={styles.subtitle}>{item.subtitle}</span>}

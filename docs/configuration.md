@@ -340,6 +340,78 @@ desktop counts recipes in the main process over a snapshot of the library
 [`config.ai.example.json`](../config.ai.example.json) records the intended shape.
 `ai.enabled` defaults to `false`.
 
+AI settings are a set of **connections** under `ai.connections`, keyed by an id
+(`[a-z0-9-]`, up to 64 characters). Each names its `provider`, an optional
+`label`, and the chosen `model`; `ai.selectedConnection` is the default. A reader
+may keep several connections for the same provider, each with its own key,
+model and accepted terms. A request may name another connection and model for
+itself without changing the default. Files from before connections
+(`providers`, `selectedProvider`, `selectedModels`) are read as one connection
+per provider and rewritten in the new shape the next time AI settings are saved;
+a file may not mix both shapes. Three connections are always offered and can be
+changed but not removed: `gemini`, `claude-local` and `codex-local`.
+
+`claude-local` (**Claude subscription**, desktop only) runs the reader's own,
+unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
+it accepts only `label`, `model` (an offered explicit version or a CLI alias), `claudeCommand` (an executable path accepting `~/`, when Claude Code is not in a
+usual place) and `claudeConfigDirectory` (a folder path accepting `~/`, passed as
+`CLAUDE_CONFIG_DIR`). Leaflogue never handles the Claude sign-in. Each call runs
+with no tools, safe mode (no plugins, hooks, skills or MCP servers), no saved
+session, one turn at low effort, from an empty temporary folder, with a trimmed
+environment that drops API keys, and with the prompt on standard input.
+
+`codex-local` (**Codex subscription**, desktop only) uses the installed Codex CLI
+signed in with ChatGPT. It accepts `label`, an offered `model`, `codexCommand` (optional executable path accepting `~/`), and
+`codexConfigDirectory` (optional path accepting `~/`, passed as `CODEX_HOME`). Leave the
+folder blank to use the OS user's `~/.codex`, or add separate named connections
+for personal and work folders. Sign in to the chosen folder with
+`CODEX_HOME=/full/path/to/folder codex login` before using it. No API key is used.
+Requests run in an empty temporary directory with user configuration and rules
+ignored, shell, apps, browser, computer use, and multi-agent tools disabled,
+read-only permissions, and ephemeral sessions. Both subscription adapters reuse
+the same bounded, cancellable process runner.
+
+Settings → Optional AI → Add connection offers both subscription connections and
+API-key connections (OpenAI, Anthropic, Gemini, Mistral, xAI, DeepSeek and
+OpenAI-compatible services). A provider does not need to be declared in the config
+first. For API connections, enter the exact available model IDs, one per line;
+OpenAI-compatible services also need their base endpoint. Keep multiple named
+connections for different keys or accounts. Choose the active connection and model
+from the Assistant composer. Keys remain in the protected config and are never
+returned to the renderer. Changing connection parameters does not accept its
+first-use disclosure automatically.
+
+Folder and executable fields accept `~` and `~/…`; Leaflogue expands these using
+the operating-system account's home, even when a preview overrides `HOME`. Blank
+subscription fields retain automatic executable discovery and the default
+`~/.claude` or `~/.codex` account. Other relative paths remain ambiguous and are
+rejected.
+
+### Custom local agents (desktop)
+
+Choose **Custom local agent**, name the connection, enter its executable
+(e.g. `~/.local/bin/leaflogue-agent`), and list its models. Arguments are optional,
+one literal argument per line. There is no shell interpolation.
+
+The executable must read a single JSON object from stdin:
+
+```json
+{"version":1,"system":"Leaflogue task instructions","prompt":"The selected material and question","model":"your-selected-model"}
+```
+
+It writes only its answer as plain text on stdout, then exits successfully. Put
+logs on stderr. An existing agent with another protocol needs a wrapper that
+translates this object to its own API or CLI. Leaflogue reuses the subscription
+process runner for cancellation, timeout and output limits, and starts the program
+in an empty temporary directory without inherited API-key environment variables.
+The program is user-trusted and runs with the user's permissions: Leaflogue cannot
+disable tools in an arbitrary custom executable. Its own credentials can be
+managed by the wrapper or the local agent.
+
+General chat is instructed to stay on books, films, shows, music, games, articles,
+their creators and language from those works. This is a soft product guardrail,
+not a guarantee that an external model or custom program follows the scope.
+
 Google Gemini is offered without any catalog in the config, so a free Google AI
 Studio key works out of the box. Its default models are the current free-tier
 Flash and Flash-Lite models the free tier serves reliably (`gemini-2.5-flash`,
@@ -364,10 +436,10 @@ To use a free key:
 
 Other providers still need their own catalog entry.
 
-Before Leaflogue sends anything to a provider it shows exactly what would be
+Before Leaflogue sends anything through a connection it shows exactly what would be
 transmitted and records the reader's acceptance as `consentAcceptedAt` on that
-provider. The trusted runtime refuses to resolve a provider without it, so
-clearing that field in the config asks again on the next request. Each provider declares the models exposed by
+connection. The trusted runtime refuses to resolve a connection without it, so
+clearing that field in the config asks again on the next request. Each API connection declares the models exposed by
 the UI and one default model. A provider may use `apiKeyEnv` to avoid putting a
 key in JSON, or the desktop setup form may write `apiKey` into its protected
 configuration. Logs, exports, IPC responses, and configuration summaries redact
@@ -593,8 +665,11 @@ choose **Save connection**. Unsent changes stay queued until then.
 After updating the desktop, download and verify that release's Convex bundle,
 extract it, and run its `deploy.sh` again (`--production` for production). The
 new extracted directory asks you to select the existing project; it never needs
-the desktop sync key to deploy. This desktop requires Convex schema 17 and
-mutation contract 24. Install the current desktop and deploy its matching bundle
+the desktop sync key to deploy. This desktop requires Convex schema 19 and
+mutation contract 26 (work credits and pins, work links, reflection membership,
+the daily-media setting, replicated medium changes, and quote marks whose
+parts are all optional, including a show's episode). Install the current
+desktop and deploy its matching bundle
 before syncing. **Check connection** names the exact release archive and deploy
 command on a version mismatch; no data is exchanged with a mismatched backend.
 Queued edits, including colours, remain in the local database. **Sync now**
@@ -827,3 +902,22 @@ local SQLite layer.
 Exports contain reading data and a versioned settings allowlist. They exclude
 credentials, device tokens, local paths, temporary import copies, logs, and
 deployment configuration.
+
+### Model names in chat
+
+The compact chat control uses a provider icon. Its tooltip and menu retain the
+full connection name so Personal and Work accounts remain distinguishable.
+Versioned choices such as **Opus 5.5** send their full model ID unchanged.
+**Account default** and entries labelled **CLI alias** follow the CLI/account
+configuration; they do not promise a particular version.
+
+Claude subscription choices include Opus/Sonnet/Haiku 5.5, older Opus 5, Sonnet 5,
+Sonnet 4.6 and Haiku 4.5. Codex choices include the 6.2 models, 6.1 Sol/Terra,
+6 Sol/Astra and 6 Luna. Available access depends on the account and installed
+CLI. Existing API-provider model allowlists remain unchanged. Older models are
+not necessarily cheaper: choose a supported efficient model for lower usage.
+
+Catalog reviewed 2 December 2026 against the
+[Claude model catalog](https://platform.claude.com/docs/en/models/overview),
+[Claude Code model configuration](https://code.claude.com/docs/en/model-config)
+and [Codex model guidance](https://learn.chatgpt.com/docs/models?surface=app).

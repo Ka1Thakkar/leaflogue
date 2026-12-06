@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BookContents, BookId, ReadingStatusEvent } from "@leaflogue/contracts";
+import type { BookContents, BookId, HighlightId, NoteId, ReadingStatusEvent, WorkContents, WorkId } from "@leaflogue/contracts";
 import { assertSafeExportDestination, countLibraryExport, createLibraryExport, writeLibraryExport } from "./library-export";
 
 const firstBook = "5a540f21-7f61-44d7-89a5-f1b4643ce26c" as BookId;
@@ -51,11 +51,39 @@ const readingStatusEvents = new Map<BookId, readonly ReadingStatusEvent[]>([
 const threads = [{ id: "70000000-0000-4000-8000-000000000000" as never, name: "Labyrinths", passageCount: 1, createdAt: timestamp, updatedAt: timestamp, revision: 1 }];
 const threadHighlightMemberships = [{ threadId: threads[0]!.id, highlightId: contents.get(firstBook)!.highlights[0]!.id, addedAt: timestamp }];
 const dailySelections = [{ id: "80000000-0000-4000-8000-000000000000" as never, localDay: "2026-09-20", timezone: "UTC", highlightId: contents.get(firstBook)!.highlights[0]!.id, candidateDigest: "a".repeat(64), recentHighlightIds: [contents.get(firstBook)!.highlights[0]!.id], selectedAt: timestamp, updatedAt: timestamp, revision: 1 }];
+const film = "7c762143-9bd6-46f9-8bc7-b3d6865e048e" as WorkId;
+const show = "8d873254-acf7-4a0a-9cd8-c4e7976f159f" as WorkId;
+const filmNote = "9e984365-bd08-4b1b-8de9-d5f8a87a26a0" as NoteId;
+const filmQuote = "af095476-ce19-4c2c-9ef0-e6a9b98b37b1" as HighlightId;
+const works = new Map<WorkId, WorkContents>([
+  [film, {
+    work: { id: film, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: { durationSeconds: 7440 }, pinnedHighlightId: filmQuote, archived: false, createdAt: timestamp, updatedAt: timestamp, revision: 3, highlightCount: 1 },
+    highlights: [{ id: filmQuote, bookId: film as unknown as BookId, text: "Next time is next time.", location: { version: 1, kind: "time", at: 5400, speaker: "Hirayama" }, createdAt: timestamp, updatedAt: timestamp, revision: 1, notes: [] }],
+    standaloneNotes: [{ id: filmNote, bookId: film as unknown as BookId, markdown: "About care.", origin: "reader", createdAt: timestamp, updatedAt: timestamp, revision: 1 }],
+  }],
+  [show, {
+    work: { id: show, medium: "show", title: "Mushishi", authors: [], status: "unread", details: {}, archived: true, createdAt: timestamp, updatedAt: timestamp, revision: 1, highlightCount: 0 },
+    highlights: [],
+    standaloneNotes: [],
+  }],
+]);
+const workLink = { id: "b0a65870-df2a-4d3d-8fb0-f7bac0c48c22" as never, fromWorkId: show, toWorkId: film, kind: "same-story", createdAt: timestamp, updatedAt: timestamp, revision: 1 } as const;
+const noteMembership = { workId: film, noteId: filmNote, tagIds: [tags[0]!.id], threadIds: [], revision: 2 };
 const organizationRepository = {
+  listWorks: ({ offset = 0, limit = 60 }: { offset?: number; limit?: number } = {}) => {
+    const all = [...contents.values()].map(({ book }) => ({ ...book, medium: "book" as const, details: {} })).concat([...works.values()].map(({ work }) => work) as never[]);
+    return { items: all.slice(offset, offset + limit), hasMore: offset + limit < all.length };
+  },
+  getWorkContents: (id: WorkId) => works.get(id),
+  // Both ends of a link list it; the export keeps it once.
+  listWorkLinks: (id: WorkId) => ({ items: id === film || id === show ? [workLink] : [], hasMore: false }),
+  getNoteMembership: (workId: WorkId, noteId: NoteId) => workId === film && noteId === filmNote ? noteMembership : undefined,
+  getDailyMedia: () => ({ media: ["book", "film"] as const, revision: 4 }),
+
   readSnapshot: <T>(read: () => T): T => read(),
   listCollections: () => collections,
   listTags: () => tags,
-  getBookOrganization: (id: BookId) => organizations.get(id),
+  getBookOrganization: (id: BookId) => organizations.get(id) ?? (works.has(id as unknown as WorkId) ? { bookId: id, collectionIds: [], tagIds: [], highlightTags: [] } : undefined),
   listReadingStatusHistory: (id: BookId) => readingStatusEvents.get(id) ?? [],
   iterateReadingStatusHistory: (id: BookId) => readingStatusEvents.get(id)?.values() ?? [][Symbol.iterator](),
   listThreads: () => threads,
@@ -73,7 +101,7 @@ describe("library export", () => {
 
     expect(document).toMatchObject({
       format: "leaflogue-library",
-      formatVersion: 4,
+      formatVersion: 5,
       exportedAt: "2026-09-20T10:00:00.000Z",
       books: [{ book: { title: "Piranesi", archived: false } }, { book: { title: "Archived", completedOn: "2024-02-29", archived: true } }],
       collections: [{ name: "Keepers" }],
@@ -89,7 +117,22 @@ describe("library export", () => {
       ...readingStatusEvents.get(secondBook)!,
     ]);
     expect(JSON.stringify(document)).not.toMatch(/credential|databaseUrl|deviceId/i);
-    expect(countLibraryExport(document)).toEqual({ booksExported: 2, highlightsExported: 1, notesExported: 2 });
+    expect(countLibraryExport(document)).toEqual({ booksExported: 2, worksExported: 2, highlightsExported: 2, notesExported: 3 });
+  });
+
+  it("exports films, shows, music and games with their quotes, links, reflection threads and daily media", () => {
+    const document = createLibraryExport({
+      ...organizationRepository,
+      listBooks: () => [...contents.values()].map(({ book }) => book),
+      getBookContents: (id) => contents.get(id),
+    }, new Date(timestamp));
+
+    expect(document.formatVersion).toBe(5);
+    expect(document.works).toEqual([works.get(film), works.get(show)]);
+    expect(document.workLinks).toEqual([workLink]);
+    expect(document.noteMemberships).toEqual([noteMembership]);
+    expect(document.dailyMedia).toEqual({ media: ["book", "film"] });
+    expect(document.organizations.map(({ bookId }) => bookId)).toEqual([firstBook, secondBook, film, show]);
   });
 
   it("fails instead of writing a partial snapshot", () => {
@@ -118,7 +161,7 @@ describe("library export", () => {
       }, new Date(timestamp));
 
       expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(document);
-      expect(counts).toEqual({ booksExported: 2, highlightsExported: 1, notesExported: 2 });
+      expect(counts).toEqual({ booksExported: 2, worksExported: 2, highlightsExported: 2, notesExported: 3 });
       expect(statSync(path).mode & 0o777).toBe(0o600);
       expect(readdirSync(directory)).toEqual(["library.json"]);
     } finally {
@@ -179,6 +222,7 @@ describe("library export", () => {
       expect(() => writeLibraryExport(path, {
         ...organizationRepository,
         listBooks: () => [contents.get(firstBook)!.book],
+        listWorks: () => ({ items: [], hasMore: false }),
         getBookContents: () => ({
           ...contents.get(firstBook)!,
           book: { ...contents.get(firstBook)!.book, revision },

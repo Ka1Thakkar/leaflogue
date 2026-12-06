@@ -3,7 +3,7 @@ title: Review synced changes
 description: What Leaflogue does when two computers change the same thing.
 ---
 
-When two computers change the same passage or note before syncing, Leaflogue
+When two computers change the same passage or reflection before syncing, Leaflogue
 cannot know which you meant. It never throws either away:
 
 - **One version wins on every computer**, so all your computers show the

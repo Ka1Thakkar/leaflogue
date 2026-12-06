@@ -1,0 +1,161 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+---
+<StarlightPage
+  hasSidebar={false}
+  frontmatter={{ title: "Page not found", pagefind: false, tableOfContents: false, opening: { hidden: true } }}
+>
+  <section class="lost not-content" aria-labelledby="lost-title">
+    <figure class="lost-art" role="img" aria-label="Michelangelo's Creation of Adam: Adam reclines on the left and God, carried by angels, sweeps in from the right; their outstretched hands reach toward each other, fingertips not quite touching.">
+      <div class="lost-fresco">
+        <img src="/salon/creation-hands.webp" width="2200" height="844" alt="" />
+      </div>
+    </figure>
+    <div class="lost-copy">
+      <p class="lost-eyebrow">Error 404 · Page not found</p>
+      <h1 id="lost-title" class="lost-title">Not quite touching.</h1>
+      <p class="lost-lede">This page isn't here. It may have moved, or the link may have a typo. Let these hands lead you back.</p>
+      <nav class="lost-ways" aria-label="Way back">
+        <a class="lost-primary" href="/start/install/">Start with the guides <span aria-hidden="true">→</span></a>
+      </nav>
+    </div>
+    <p class="lost-credit">Michelangelo, <i>The Creation of Adam</i> (detail), about 1512. Sistine Chapel, public domain.</p>
+  </section>
+</StarlightPage>
+
+<style>
+  /* The page below the header is one wall. The fresco runs corner to corner,
+     Adam at the lower left and God at the upper right, with the fingertips'
+     gap in the upper middle; the text sits centred just beneath it. */
+  .lost {
+    --meet-y: 30cqh;
+    position: fixed;
+    inset: var(--sl-nav-height) 0 0;
+    z-index: 1;
+    /* Scrolls down on short screens, but never sideways: the soft pool
+       behind the text reaches past the column on purpose. */
+    overflow: hidden auto;
+    display: flex; flex-direction: column; align-items: center;
+    background: var(--stone-wall);
+    container-type: size;
+  }
+  .lost-art { --mx: 50%; --my: var(--meet-y); position: absolute; inset: 0; margin: 0; overflow: hidden; pointer-events: none; }
+
+  /* The painting, rotated onto the diagonal and centred on the gap. Full
+     strength around the fingertips, then a long, gentle falloff that only
+     reaches the bare wall at the painting's own edges. */
+  .lost-fresco {
+    position: absolute; left: var(--mx); top: var(--my);
+    width: calc(hypot(100cqw, 100cqh) * 1.15); aspect-ratio: 2200 / 844;
+    transform: translate(-50%, -50%) rotate(calc(-1 * atan2(100cqh, 100cqw)));
+    --fade: radial-gradient(ellipse 50% 50% at 50% 50%,
+      #000 0 18%, rgb(0 0 0 / .9) 32%, rgb(0 0 0 / .7) 48%,
+      rgb(0 0 0 / .45) 66%, rgb(0 0 0 / .2) 84%, transparent 100%);
+    -webkit-mask-image: var(--fade);
+    mask-image: var(--fade);
+  }
+
+  .lost-fresco img { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+
+  /* At night the bright plaster reads as a spotlight on the dark wall, so
+     the fresco is dimmed and warmed, as if seen by candlelight, and its
+     falloff starts closer to the hands so the plaster melts into the wall. */
+  :global(:root[data-theme="dark"]) .lost-fresco {
+    filter: brightness(.5) saturate(.85) sepia(.2) contrast(1.08);
+    /* An eased (smoothstep-like) falloff: no visible knee where the
+       painting gives way to the wall. */
+    --fade: radial-gradient(ellipse 50% 50% at 50% 50%,
+      #000 0 6%, rgb(0 0 0 / .92) 14%, rgb(0 0 0 / .8) 23%,
+      rgb(0 0 0 / .67) 32%, rgb(0 0 0 / .54) 41%, rgb(0 0 0 / .42) 50%,
+      rgb(0 0 0 / .31) 59%, rgb(0 0 0 / .22) 68%, rgb(0 0 0 / .14) 77%,
+      rgb(0 0 0 / .075) 86%, rgb(0 0 0 / .025) 94%, transparent 100%);
+  }
+  /* A faint warm pool of light on the wall around the hands, so the
+     painting fades into lit wall rather than straight into the dark. */
+  :global(:root[data-theme="dark"]) .lost-art::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle max(70cqw, 70cqh) at var(--mx) var(--my),
+      rgb(150 112 78 / .18), rgb(150 112 78 / .11) 35%, rgb(150 112 78 / .05) 62%, rgb(150 112 78 / .015) 85%, transparent);
+  }
+  /* A very faint film grain over the wall and painting breaks up any
+     banding left in the long, dark fades. */
+  :global(:root[data-theme="dark"]) .lost-art::after {
+    content: ""; position: absolute; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: .07; mix-blend-mode: soft-light;
+  }
+  /* Cream text on the dark wall stays legible with a much fainter backing,
+     so the pool behind the text no longer draws a line across the fade. */
+  :global(:root[data-theme="dark"]) .lost-copy::before {
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--stone-wall) 55%, transparent) 40%, transparent);
+  }
+
+  /* One centred column beneath the hands, and the credit along the bottom.
+     A soft pool of wall colour behind the column keeps it legible. */
+  .lost-copy {
+    position: relative; z-index: 1;
+    margin-top: calc(var(--meet-y) + clamp(72px, 11cqh, 130px));
+    width: min(36rem, calc(100cqw - 32px));
+    text-align: center;
+  }
+  .lost-copy::before {
+    content: ""; position: absolute; inset: -8px -96px -72px; z-index: -1;
+    /* Reach past the column, but never past the screen edges. */
+    inset-inline: max(-96px, calc((100% - 100cqw) / 2));
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--stone-wall) 90%, transparent) 62%, transparent);
+    pointer-events: none;
+  }
+
+  .lost-eyebrow { font: 500 11px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0; }
+  .lost .lost-title { font: 400 clamp(40px, 6.5cqw, 88px)/1 var(--display); letter-spacing: -.02em; color: var(--ink); margin: 14px 0 0; }
+  .lost-lede { font: 400 clamp(17px, 1.6cqw, 20px)/1.5 var(--read); color: var(--ink-2); max-width: 34ch; margin: 18px auto 0; text-wrap: balance; }
+
+  .lost-ways { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 24px; margin-top: 28px; }
+  .lost-primary {
+    padding: 12px 20px; border-radius: 999px;
+    font: 500 15px/1.3 var(--sans); background: var(--accent); color: var(--accent-ink); text-decoration: none;
+  }
+  .lost-ways a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  .lost-credit {
+    position: relative; z-index: 1;
+    margin: auto 0 0; padding: 32px 16px clamp(16px, 4cqh, 40px);
+    width: min(60ch, 100cqw); text-align: center; text-wrap: balance;
+    font: 400 12px/1.45 var(--sans); color: var(--ink-3);
+  }
+
+  /* On wide screens the painting's diagonal leaves the lower-right wall
+     bare, so the text moves there as a left-aligned column and the hands
+     return to the middle of the page, with nothing laid over them. */
+  @container (min-width: 860px) {
+    .lost-art { --my: 44cqh; }
+    .lost-copy {
+      align-self: flex-end;
+      margin: auto clamp(32px, 7cqw, 120px) 0 0;
+      width: min(30rem, 38cqw);
+      text-align: right;
+    }
+    .lost .lost-title { font-size: clamp(44px, 5.2cqw, 76px); }
+    .lost-copy::before { left: -96px; right: calc(-1 * clamp(32px, 7cqw, 120px)); }
+    .lost-lede { margin-right: 0; }
+    .lost-ways { justify-content: flex-end; }
+    .lost-credit {
+      align-self: flex-end;
+      margin: 0 clamp(32px, 7cqw, 120px) 0 0; padding: 28px 0 clamp(20px, 5cqh, 48px);
+      width: min(30rem, 38cqw); text-align: right;
+    }
+  }
+
+  /* A tall, narrow screen would tip the diagonal so steeply that Adam's
+     face falls off the lower-left edge. Here the painting tilts at a gentler
+     angle and is scaled so both faces stay on screen, and the text drops a
+     little lower to clear Adam. */
+  @container (max-width: 859.98px) {
+    .lost-art { --mx: 58%; }
+    .lost-fresco {
+      width: 155cqw;
+      transform: translate(-50%, -50%) rotate(-30deg);
+    }
+    .lost-copy { margin-top: calc(var(--meet-y) + clamp(130px, 20cqh, 170px)); }
+  }
+</style>

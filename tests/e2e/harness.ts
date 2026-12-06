@@ -152,6 +152,10 @@ export async function launch(profile: Profile): Promise<Session> {
 
   const page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded");
+  // Pages, dialogs and menus animate in. Tests measure and screenshot them, so
+  // they run as a reader with Reduce motion would see them: already in place.
+  // tests/e2e/motion.spec.ts turns this back off to check the motion itself.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   // Leaflogue confirms through in-app dialogs (answered with
   // shared/library.confirmDialog). A native `window.confirm` would be a regression, and
   // Electron's message box for it cannot be driven from the test, so any call

@@ -1,14 +1,15 @@
-
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { CUSTOM_WIDGET_VERSION, WIDGET_CHARTS, WIDGET_COUNTS, WIDGET_LIMITS, type CustomWidget, type WidgetChart, type WidgetCount, type WidgetField, type WidgetFilter, type WidgetSort } from "@leaflogue/contracts";
 import { customWidgetIdFor, GROUPED_CHARTS, WIDGET_FIELD_INFO, widgetDefaults, widgetFieldsFor, type WidgetValue } from "@leaflogue/domain";
 import { Icon } from "@leaflogue/ui";
 import { InlineError } from "../shared";
+import { useModalDialog } from "../dismiss";
 import { CustomWidgetView, useWidgetResults } from "./custom";
+import { keepEscapeInside } from "./helpers";
 import styles from "./builder.module.css";
 
-const COUNT_LABELS: Readonly<Record<WidgetCount, string>> = { passages: "Passages", books: "Books on your shelf", notes: "Notes" };
+const COUNT_LABELS: Readonly<Record<WidgetCount, string>> = { passages: "Passages", books: "Books on your shelf", notes: "Reflections" };
 const CHART_LABELS: Readonly<Record<WidgetChart, string>> = {
   number: "A number",
   bars: "Columns",
@@ -117,11 +118,6 @@ function useFieldValues(fields: readonly WidgetField[]): ReadonlyMap<WidgetField
   }, [fields, results]);
 }
 
-/** Escape closes the builder, not the customising behind it. */
-function keepEscapeInside(event: KeyboardEvent) {
-  if (event.key === "Escape") event.stopPropagation();
-}
-
 export function WidgetBuilder({ initial, taken, onSave, onClose }: {
   /** The widget being edited; a new one when absent. */
   readonly initial?: CustomWidget;
@@ -130,18 +126,12 @@ export function WidgetBuilder({ initial, taken, onSave, onClose }: {
   readonly onSave: (widget: CustomWidget) => Promise<void>;
   readonly onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [draft, setDraft] = useState(() => draftOf(initial));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const titleInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (element && !element.open) element.showModal();
-    // A closed dialog refuses focus, so the title takes it only once the dialog is open.
-    titleInput.current?.focus();
-  }, []);
+  const modal = useModalDialog(true, onClose, { focus: titleInput });
 
   const change = (patch: Partial<Draft>) => setDraft((current) => tidy({ ...current, ...patch }));
   const fields = widgetFieldsFor(draft.count);
@@ -173,11 +163,10 @@ export function WidgetBuilder({ initial, taken, onSave, onClose }: {
   const field = (name: string) => `${id}-${name}`;
   return (
     <dialog
-      ref={dialog}
+      {...modal}
       className={`ll-dialog ${styles.dialog}`}
       aria-labelledby={field("heading")}
       onKeyDown={keepEscapeInside}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
     >
       <div className={styles.heading}>
         <h2 id={field("heading")}>{initial ? "Edit widget" : "New widget"}</h2>

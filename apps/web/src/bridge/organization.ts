@@ -16,13 +16,34 @@ import { BackendError } from "../transport/transport";
 import { newId, type LibraryClient } from "./client";
 import { passageNotes, toCollection, toTag, toThread, type WireCollection, type WirePassage, type WireShelfBook, type WireTag, type WireThread, type WireThreadDetails } from "./wire";
 
-export function createOrganization(client: LibraryClient): LeaflogueBridge["organization"] {
-  // The library page asks for every book's organization at once; requests
+/**
+ * Where a library's organization is read from: the shelf, and one entry
+ * read on its own. Books on a backend that holds only books; every work on
+ * one that serves them all (see `shelfReads`).
+ */
+export interface ShelfReads {
+  shelf(): Promise<readonly WireShelfBook[]>;
+  one(id: BookId): Promise<WireShelfBook | null>;
+}
+
+/** Every work's shelf reads when the backend serves every medium, else the book shelf's. */
+export function shelfReads(client: LibraryClient, everyMedium: boolean): ShelfReads {
+  return everyMedium ? {
+    shelf: () => client.query<WireShelfBook[]>("browse:works"),
+    one: (workId) => client.query<WireShelfBook | null>("browse:work", { workId }),
+  } : {
+    shelf: () => client.query<WireShelfBook[]>("browse:books"),
+    one: (bookId) => client.query<WireShelfBook | null>("browse:book", { bookId }),
+  };
+}
+
+export function createOrganization(client: LibraryClient, reads: ShelfReads = shelfReads(client, false)): LeaflogueBridge["organization"] {
+  // The library page asks for every work's organization at once; requests
   // made together share one read of the shelf instead of one each.
   let shelf: Promise<ReadonlyMap<string, WireShelfBook>> | undefined;
   function shelfBooks(): Promise<ReadonlyMap<string, WireShelfBook>> {
     if (shelf) return shelf;
-    const current = client.query<WireShelfBook[]>("browse:books").then((books) => new Map(books.map((book) => [book.id, book])));
+    const current = reads.shelf().then((books) => new Map(books.map((book) => [book.id, book])));
     shelf = current;
     const forget = () => { if (shelf === current) shelf = undefined; };
     current.then(forget, forget);
@@ -39,7 +60,7 @@ export function createOrganization(client: LibraryClient): LeaflogueBridge["orga
   }
 
   async function readBook(bookId: BookId): Promise<BookOrganization | undefined> {
-    const book = await client.query<WireShelfBook | null>("browse:book", { bookId });
+    const book = await reads.one(bookId);
     return book ? organizationOf(bookId, book) : undefined;
   }
 
@@ -112,7 +133,8 @@ export function createThreads(client: LibraryClient): LeaflogueBridge["threads"]
   };
 }
 
-export function createDaily(client: LibraryClient): LeaflogueBridge["daily"] {
+/** `everyMedium`: Convex picks from every medium the daily-media setting names, so the pick may be any work's quote. */
+export function createDaily(client: LibraryClient, everyMedium = false): LeaflogueBridge["daily"] {
   const ensure: LeaflogueBridge["daily"]["ensure"] = async ({ timezone, another }) => {
     const selection = await client.mutation<DailySelection>("dailyRuntime:ensureDailySelection", {
       id: newId<DailySelectionId>(),
@@ -120,7 +142,9 @@ export function createDaily(client: LibraryClient): LeaflogueBridge["daily"] {
       ...(another ? { another: true } : {}),
     });
     if (!selection.highlightId) return undefined;
-    const passage = await client.query<WirePassage | null>("browse:highlight", { highlightId: selection.highlightId });
+    const passage = await client.query<WirePassage | null>("browse:highlight", {
+      highlightId: selection.highlightId, ...(everyMedium ? { medium: "any" } : {}),
+    });
     if (!passage) return undefined;
     return {
       selection,
@@ -131,6 +155,8 @@ export function createDaily(client: LibraryClient): LeaflogueBridge["daily"] {
         authors: passage.bookAuthors,
         text: passage.text,
         ...(passage.sourceLocation !== undefined ? { sourceLocation: passage.sourceLocation } : {}),
+        ...(passage.medium !== undefined ? { medium: passage.medium } : {}),
+        ...(passage.location !== undefined ? { location: passage.location } : {}),
         ...(passage.colour !== undefined ? { colour: passage.colour } : {}),
         notes: passageNotes(passage),
       },

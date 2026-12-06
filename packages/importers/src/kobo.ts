@@ -6,6 +6,7 @@ import type {
   ImportWarning,
 } from "@leaflogue/contracts";
 import { assertUniqueImportIds, BOOK_METADATA_LIMITS, normalizeIsbn13 } from "@leaflogue/domain";
+import { clip, numeric } from "./common";
 
 export const MAX_KOBO_FILE_BYTES = 256 * 1024 * 1024;
 const MAX_RECORDS = 100_000;
@@ -219,17 +220,6 @@ function selectColumn(name: string): string {
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
-}
-
-/** Shorten an over-long field instead of rejecting the whole import. */
-function clip(value: string | undefined, max: number): string | undefined {
-  return value === undefined || value.length <= max ? value : value.slice(0, max);
-}
-
-function numeric(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "bigint" && Number.isSafeInteger(Number(value))) return Number(value);
-  return undefined;
 }
 
 function isHidden(value: unknown): boolean {

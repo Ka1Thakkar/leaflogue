@@ -1,0 +1,145 @@
+/* A work's page: the cover leads, its art washes the top of the page. */
+.page { --work-tint: var(--tint, var(--ui-mark)); position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 16px; }
+
+.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: end; padding: 16px 0 8px; }
+.heroCover { filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.45)); }
+.heroCover > * { max-width: none; }
+/* A shelf keeps every medium in the same 2:3 box so a row lines up; a page's
+   hero has no row, so a sleeve or a still hugs its own shape and the hero
+   starts at the same height for every medium instead of below an empty band. */
+.heroCover > [data-medium="album"] { aspect-ratio: 100 / 84; }
+.heroCover > [data-medium="episode"] { aspect-ratio: 16 / 10; }
+:root[data-appearance="light"] .heroCover { filter: drop-shadow(0 20px 28px rgb(40 30 20 / 0.25)); }
+.heroText { display: grid; gap: 12px; min-width: 0; padding-bottom: 4px; }
+.eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--work-tint) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--work-tint) 35%, transparent);
+  color: var(--ui-text);
+  font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
+  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+}
+.title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.byline { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.panelHead > :global(.ui-tabs) { border: 0; }
+.byline b { color: var(--ui-text); font-weight: 500; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Where the pinned quote sits: beside the title, under it on narrow windows. */
+.pull { min-width: 0; margin-bottom: 4px; overflow-wrap: anywhere; }
+
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.main, .side { display: grid; gap: 16px; min-width: 0; }
+.panel { display: grid; gap: 12px; padding: 14px 16px 16px; }
+.panel h2 { margin: 0; }
+.panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.panelHead > h2 { white-space: nowrap; }
+/* An empty part of a work that has writing: a line, not a section. Beside the
+   other part (the All tab) it is a single quiet line that never wraps. */
+.emptyPart { margin: 0; padding: 4px 2px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.emptyPart[data-compact] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A show's episodes: number, title, running time, one row each. */
+.season { display: grid; gap: 6px; }
+.season h3 { margin: 4px 0 0; }
+.episodes { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.episodes a { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 8px; border-radius: 6px; color: inherit; text-decoration: none; }
+.episodes a:hover, .episodes a:focus-visible { background: var(--ui-raised); }
+.episodes b { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.episodes small { color: var(--ui-dim); font-size: var(--ui-text-xs); }
+/* An album's tracks: the row is the link; its two actions sit at its end and show on hover or focus. */
+.tracks li { position: relative; display: flex; align-items: center; gap: 4px; border-radius: 6px; }
+.tracks li > a { flex: 1; min-width: 0; }
+.tracks li:hover, .tracks li:focus-within { background: var(--ui-raised); }
+.tracks li > a:hover, .tracks li > a:focus-visible { background: none; }
+.trackActions { display: flex; gap: 2px; padding-right: 4px; opacity: 0; transition: opacity 120ms ease; }
+.tracks li:hover .trackActions, .tracks li:focus-within .trackActions, .trackActions:has(dialog[open]) { opacity: 1; }
+@media (hover: none) { .trackActions { opacity: 1; } }
+/* On the show's page each episode has its watched box before the link. */
+.watchable li { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; }
+.watchBox { margin: 0 0 0 8px; accent-color: var(--work-tint, var(--ui-accent)); }
+.watchable li[data-watched] b { color: var(--ui-dim); }
+.panelActions { display: flex; gap: 6px; margin-left: auto; }
+.episodeNumber { color: var(--ui-dim); font: 600 var(--ui-text-sm) var(--ui-font-condensed); font-variant-numeric: tabular-nums; text-align: right; }
+
+/* A rare action at the foot of a panel: present, never loud. */
+.quietAction {
+  display: flex; align-items: center; gap: 0.4rem; justify-self: stretch; width: 100%;
+  min-height: 32px; margin-top: 0.5rem; padding: 0.5rem 0 0; border: 0; border-top: 1px solid var(--ui-line);
+  background: none; color: inherit; font: inherit; font-size: var(--text-sm); font-weight: 600; text-align: start; cursor: pointer;
+}
+.quietAction:hover { color: var(--ui-accent); }
+.quietAction:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
+.details { display: grid; gap: 4px; margin: 0; font-size: var(--ui-text-sm); }
+.details dt { margin-top: 10px; font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
+.details dt:first-child { margin-top: 0; }
+.details dd { margin: 0; }
+.disclosure { margin-top: 12px; }
+.description { margin: 8px 0 0; white-space: pre-line; font-size: var(--ui-text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+
+.credits { display: grid; gap: 14px; margin: 0; }
+.credits > div { display: grid; gap: 6px; }
+.credits dt { font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-dim); }
+.credits dd { display: flex; align-items: center; gap: 10px; margin: 0; min-width: 0; }
+.avatar {
+  flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: color-mix(in srgb, var(--work-tint) 20%, var(--ui-raised));
+  color: var(--ui-text); font: 600 11px/1 var(--ui-font-condensed); letter-spacing: 0.04em;
+}
+.credits dd > span:last-child { display: grid; min-width: 0; }
+.credits b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.credits small { color: var(--ui-dim); font-size: var(--ui-text-xs); }
+
+.related { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.related a { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: center; padding: 6px; border-radius: 6px; color: inherit; text-decoration: none; }
+.related a:hover { background: var(--ui-raised); }
+.related a > span:last-child { display: grid; min-width: 0; }
+.related small { color: var(--work-tint); font: 600 10px/1.2 var(--ui-font-condensed); letter-spacing: 0.08em; text-transform: uppercase; }
+.related b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.related a > span:last-child > span { color: var(--ui-dim); font-size: var(--ui-text-xs); }
+.related :global(.ll-book-placeholder) > * { display: none; }
+
+.matches { display: grid; gap: 6px; max-height: 18rem; overflow-y: auto; min-width: 0; padding: 0; border: 0; margin: 0; }
+.matches label { display: flex; gap: 10px; align-items: start; padding: 10px; border: 1px solid var(--ui-line); border-radius: 6px; cursor: pointer; }
+.matches label:has(input:checked) { background: var(--ui-selected); }
+.matches label > span { display: grid; gap: 2px; min-width: 0; }
+.matches b { font-weight: 500; overflow-wrap: anywhere; }
+.matches small { color: var(--ui-dim); }
+.matches input { margin-top: 3px; accent-color: var(--ui-text); }
+
+/* The reader and side rail can narrow the workspace without resizing the window. */
+@container workspace (max-width: 1000px) {
+  .hero { grid-template-columns: 148px minmax(0, 1fr); gap: 20px 24px; align-items: start; }
+  .title { font-size: clamp(36px, 5.5cqi, 56px); }
+  .hero > .pull { grid-column: 1 / -1; }
+}
+@container workspace (max-width: 880px) {
+  .body { grid-template-columns: minmax(0, 1fr); }
+  /* One column: the details (status and facts) come before the quotes so they don't scroll away
+     below a long list; credits and related works stay after them. */
+  .side { display: contents; }
+  .side > [data-details] { order: -1; }
+}
+@container workspace (max-width: 640px) {
+  /* On a phone the cover leads as a centred poster, and everything about the work is centred under it. */
+  .page { gap: 12px; }
+  .hero { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 16px; padding: 8px 0 4px; text-align: center; }
+  .heroCover { width: 152px; }
+  .heroCover:has(> [data-medium="album"]) { width: 200px; }
+  .heroCover:has(> [data-medium="episode"]) { width: min(100%, 300px); }
+  .heroText { justify-items: center; gap: 10px; padding-bottom: 0; }
+  .eyebrow, .byline, .actions { justify-content: center; }
+  .title { font-size: 30px; line-height: 1.05; }
+  /* The leading action takes its own full-width row; the rest share the one under it. */
+  .actions { width: 100%; margin-top: 4px; }
+  .actions > :global(.ll-button) { flex: 1 0 100%; justify-content: center; }
+}
+
+/* A reflection gathered from an episode or song onto its show's or album's page, under its place. */
+.containedEntry { display: grid; gap: 4px; }
+.containedPlace { justify-self: start; color: var(--ui-dim); font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.04em; text-decoration: none; }
+.containedPlace:hover, .containedPlace:focus-visible { color: var(--ui-text); text-decoration: underline; }
+.watchAll { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-dim); font-size: var(--text-sm); cursor: pointer; }
+.watchAll input { accent-color: var(--ui-text); }
+.listSearch { width: 100%; max-width: 22rem; }

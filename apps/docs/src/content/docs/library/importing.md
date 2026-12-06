@@ -1,6 +1,6 @@
 ---
 title: Import highlights
-description: Bring highlights and notes in from a Kobo, Kindle, KOReader, PocketBook, Tolino, or Boox reader, from Goodreads, or from another Leaflogue library.
+description: Bring highlights and reflections in from a Kobo, Kindle, KOReader, PocketBook, Tolino, or Boox reader, from Goodreads or Letterboxd, or from another Leaflogue library.
 ---
 
 Leaflogue reads your reader's own highlights file. It only reads the file you
@@ -15,6 +15,7 @@ choose: it never writes to your e-reader, and nothing is uploaded anywhere.
 | Tolino | `notes.txt` |
 | Boox | The `.txt` file NeoReader exports for a book |
 | Goodreads | The library export `.csv` from Goodreads |
+| Letterboxd | The data export `.zip` from Letterboxd |
 | Leaflogue | A JSON export (**Export your library**, then **JSON**) |
 
 In the [web app](/web/overview/), choose the file itself: a browser can't
@@ -31,7 +32,7 @@ In Leaflogue, choose **Import → Choose file** and select that CSV. Review the
 book matches and source name before importing, as with an e-reader export.
 
 Titles, primary authors, valid ISBN-13 values and reviews are supported. A review
-becomes a book note without a quotation. Books without reviews can be imported too.
+becomes a reflection on the book, without a quotation. Books without reviews can be imported too.
 For new books, **read**, **currently-reading** and **to-read** map to **Finished**,
 **Reading** and **Unread**. Existing linked books keep their local metadata/status.
 Use the same import source when importing an updated export: unchanged reviews
@@ -42,6 +43,44 @@ not imported in this first version; the preview warns when those fields contain
 data. Reviews larger than the supported 24 KiB note limit are rejected explicitly,
 not shortened. No Goodreads login or account connection is needed in Leaflogue.
 StoryGraph CSVs are not supported yet.
+
+## Letterboxd films and reviews
+
+On letterboxd.com, open **Settings → Data** and choose **Export your data**.
+In Leaflogue, choose **Import → Choose file** and select the `.zip` you
+downloaded. You can also choose one of the CSV files inside it, such as
+`reviews.csv` or `watchlist.csv`.
+
+- **Films you reviewed** are imported. Each review becomes a reflection on the
+  film. Your rating is kept as stars at the top of it, such as ★★★★½.
+- **Rewatches** add another reflection to the same film, never a second copy.
+  The last day you watched a film becomes its **Watched** date.
+- **Your watchlist** comes in as **Want to watch**.
+- **Films you logged or marked watched without a review** are left out unless
+  you tick **Also import … you logged or watched without a review** in the
+  review. A rating you gave one of them comes in as its reflection.
+
+Before anything is saved, the review shows each film. When a film with the
+same title and year is already in your library, Leaflogue picks it for you.
+When only the title matches, you choose: keep the existing film or add a
+separate one. Likes, Letterboxd tags, lists and comments are not imported, and
+the review says which of them your export has. Importing the same export again
+adds nothing new, and an edited review updates its reflection.
+
+## Another Leaflogue library
+
+Choose the JSON file from **Export your library**. Everything comes across:
+books, films, shows, episodes, albums, songs and games with their details and
+credits, which episodes belong to which show and the track order of albums,
+related works, quotes with where they come from, every reflection, statuses
+and their dates, collections, tags, and threads. Exports from older versions
+of Leaflogue, which hold books only, import too.
+
+The import adds to this library rather than replacing it. Anything already
+here is recognised and kept as it is, so importing the same file twice adds
+nothing. A collection, tag, or thread with the same name as one you have is
+reused. Something you deleted here stays deleted. To replace a library
+exactly as it was, restore a [backup](/library/backups/) instead.
 
 ## The easy way: plug in your reader
 
@@ -95,13 +134,13 @@ On a Mac, copy the files to your computer first.
    button on the library page). The page lists each reader and the file to
    choose for it.
 2. Choose the file (or the folder, for KOReader or Boox). Leaflogue reads it on
-   this computer and shows how many books, passages, and notes it found, with
+   this computer and shows how many books, passages, and reflections it found, with
    each book's counts. Nothing is saved yet.
 3. Choose an **import source**: the device or account the file came from, such
    as "My Kobo Clara". The first time, create one and give it a name. Using the
    same source each time is how Leaflogue recognises passages it has already
    imported.
-4. Choose **Import highlights and notes**. Everything is saved in one step, so
+4. Choose **Import highlights and reflections**. Everything is saved in one step, so
    if anything goes wrong the import is rolled back and your library is
    unchanged. Afterwards the page shows what was added, what was updated, and
    anything that needs your review.
@@ -135,15 +174,15 @@ again.
 
 Import-source profiles and their record mappings currently stay on the computer
 that performed the import. A second computer can have synced books, highlights,
-and notes without that local import history.
+and reflections without that local import history.
 
-Starting in **0.1.1-beta.4**, the desktop adds a review of matching books before a desktop import.
+Before a desktop import, Leaflogue shows which books already match.
 Under **Import into**, choose **Keep existing** to reuse a book already in your
 library, or **Create a separate book** when you intend another copy. A unique
 source quotation/date match, ISBN, or title/author candidate is suggested; when several copies match, choose
 one explicitly before importing. Existing source links take precedence.
 
-Keeping an existing book preserves its metadata, notes, and identity. Exact,
+Keeping an existing book preserves its metadata, reflections, and identity. Exact,
 unique source highlight matches are linked back to the local import history;
 new annotations are added. Ambiguous or edited passages are not guessed.
 Later imports from the same source reconcile normally. When multiple source

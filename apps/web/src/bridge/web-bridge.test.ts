@@ -52,6 +52,15 @@ afterEach(() => {
 });
 
 describe("listHighlights", () => {
+  it("holds no film, song or game quotes until the server carries other works, and books for every medium", async () => {
+    const reads: unknown[] = [];
+    transport.on("browse:highlights", (args) => { reads.push(args); return { page: [passage(1)], isDone: true, continueCursor: "end" }; });
+    const library = bridge().library;
+    expect(await library.listHighlights({ medium: "film" })).toEqual({ entries: [], hasMore: false });
+    expect(reads).toEqual([]);
+    expect((await library.listHighlights({ medium: "any" })).entries).toHaveLength(1);
+  });
+
   it("walks cursors to reach an offset and continues where the last read stopped", async () => {
     const pages: Record<string, { page: WirePassage[]; isDone: boolean; continueCursor: string }> = {
       start: { page: [passage(1, { tags: [{ id: TAG, name: "Revisit" }], notes: [{ id: "n1" as NoteId, markdown: "Mine", origin: "reader", revision: 1, createdAt: 5, updatedAt: 5 }] })], isDone: false, continueCursor: "a" },
@@ -198,6 +207,11 @@ describe("library", () => {
     expect(statistics.recent.map(({ text }) => text)).toEqual(["One"]);
     expect(statistics.onThisDay).toEqual([]);
     expect(statistics.inProgress).toEqual([]);
+    // Every medium's statistics too, saying what the backend can't provide yet.
+    expect(statistics.media.media).toEqual(["book"]);
+    expect(statistics.media.gaps).toEqual(["work-links"]);
+    expect(statistics.media.scopes.all?.all.quotes).toBe(1);
+    expect(transport.called("browse:exportPage").some(({ args }) => args.table === "threadHighlights")).toBe(true);
   });
 });
 
@@ -289,13 +303,20 @@ describe("ai", () => {
     const ai = bridge().ai;
     const summary = await ai.describe();
     expect(summary.enabled).toBe(true);
-    expect(summary.selectedProvider).toBe("anthropic");
-    expect(summary.providers.map(({ id, credential, selectedModel }) => ({ id, credential, selectedModel }))).toEqual([
-      { id: "anthropic", credential: "environment", selectedModel: "claude-b" },
-      { id: "gemini", credential: "missing", selectedModel: "gemini-x" },
+    expect(summary.selectedConnection).toBe("anthropic");
+    expect(summary.connections.map(({ id, label, credential, selectedModel, removable }) => ({ id, label, credential, selectedModel, removable }))).toEqual([
+      { id: "anthropic", label: "Anthropic", credential: "environment", selectedModel: "claude-b", removable: false },
+      { id: "gemini", label: "Google Gemini", credential: "missing", selectedModel: "gemini-x", removable: false },
     ]);
-    expect((await ai.acceptTerms("anthropic")).providers[0]?.consented).toBe(true);
-    expect((await ai.describe()).providers[0]?.consented).toBe(true);
+    expect((await ai.acceptTerms("anthropic")).connections[0]?.consented).toBe(true);
+    expect((await ai.describe()).connections[0]?.consented).toBe(true);
+    await expect(ai.removeConnection("anthropic")).rejects.toThrow("sets up its AI providers");
+  });
+
+  it("answers only through the library's chosen provider and model", async () => {
+    const ai = bridge().ai;
+    await expect(ai.describeExplainTask(BOOK, "h1" as HighlightId, false, { connectionId: "gemini", model: "gemini-x" })).rejects.toThrow("desktop app");
+    await expect(ai.describeExplainTask(BOOK, "h1" as HighlightId, false, { connectionId: "anthropic", model: "claude-b" })).resolves.toMatchObject({ connectionId: "anthropic", connectionLabel: "Anthropic" });
   });
 
   it("discloses the passage, book, and notes, then explains it through the companion", async () => {
@@ -331,11 +352,23 @@ describe("ai", () => {
   it("turns AI off in this browser and saves the model when turned on", async () => {
     transport.on("aiRuntime:setSettings", () => null);
     const ai = bridge().ai;
-    expect((await ai.save({ enabled: false, selectedProvider: "anthropic", selectedModel: "claude-a" })).enabled).toBe(false);
+    expect((await ai.save({ enabled: false, selectedConnection: "anthropic" })).enabled).toBe(false);
     expect(transport.called("aiRuntime:setSettings")).toHaveLength(0);
     await expect(ai.describeExplainTask(BOOK, "h1" as HighlightId, false)).rejects.toThrow("turned off");
-    expect((await ai.save({ enabled: true, selectedProvider: "anthropic", selectedModel: "claude-a", apiKey: "ignored" })).enabled).toBe(true);
+    expect((await ai.saveConnection({ id: "anthropic", provider: "anthropic", label: "ignored", model: "claude-a", apiKey: "ignored" })).connectionId).toBe("anthropic");
     expect(transport.called("aiRuntime:setSettings")[0]).toMatchObject({ kind: "mutation", args: { libraryId: LIBRARY, provider: "anthropic", model: "claude-a" } });
+    expect((await ai.save({ enabled: true, selectedConnection: "anthropic" })).enabled).toBe(true);
+  });
+});
+
+describe("works on the web", () => {
+  it("lists the library's books as works and leaves other media to the desktop", async () => {
+    transport.on("browse:books", () => [shelfBook]);
+    const works = bridge().works;
+    const page = await works.list();
+    expect(page.items.map(({ id, medium, title }) => ({ id, medium, title }))).toEqual([{ id: shelfBook.id, medium: "book", title: shelfBook.title }]);
+    expect(await works.list({ medium: "film" })).toEqual({ items: [], hasMore: false });
+    await expect(works.create({ medium: "film", title: "Arrival" })).rejects.toThrow("desktop");
   });
 });
 
@@ -350,7 +383,8 @@ describe("desktop-only features", () => {
     await expect(web.exports.create()).rejects.toThrow("needs the desktop app");
     await expect(web.imports.chooseFolder()).rejects.toThrow("needs the desktop app");
     expect(await web.imports.listReaders()).toEqual([]);
-    expect(await web.updates.describe()).toEqual({ automaticCheck: false });
+    expect(await web.updates.describe()).toEqual({ automaticCheck: false, channel: "stable", buildChannel: "stable" });
+    await expect(web.updates.setChannel("beta")).rejects.toThrow("needs the desktop app");
     expect(transport.calls).toEqual([]);
   });
 

@@ -209,8 +209,12 @@ describe("the widget dataset", () => {
     const note = (id: string, origin: "reader" | "import", createdAt: number, highlightId?: string) => ({ id: id as NoteId, bookId: "b" as BookId, markdown: id, origin, createdAt, updatedAt: createdAt, revision: 1, ...(highlightId ? { highlightId: highlightId as HighlightId } : {}) });
     const result = widgetDataset({
       format: "leaflogue-library",
-      formatVersion: 4,
+      formatVersion: 5,
       exportedAt: "",
+      works: [],
+      workLinks: [],
+      noteMemberships: [],
+      dailyMedia: { media: ["book"] },
       books: [
         {
           book: book("b", "finished", { publisher: " Faber ", series: "  " }),

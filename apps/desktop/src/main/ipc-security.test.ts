@@ -1,21 +1,36 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ReadingStatusEvent } from "@leaflogue/contracts";
-import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateNoteOrigin, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
+import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateAppState, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
 
+it("passes Codex account locations through the trusted AI connection boundary", () => {
+  const connection = { provider: "codex-local", label: "Personal", model: "default", codexCommand: "/usr/local/bin/codex", codexConfigDirectory: "/Users/reader/.codex_personal" };
+  expect(validateAiConnection(connection)).toEqual(connection);
+  expect(() => validateAiConnection({ ...connection, codexCommand: 42 })).toThrow("AI connection is invalid");
+  expect(validateAiConnection({ ...connection, effort: "medium" })).toEqual({ ...connection, effort: "medium" });
+  expect(validateAiConnection({ ...connection, effort: null })).toEqual({ ...connection, effort: null });
+  expect(() => validateAiConnection({ ...connection, effort: "extreme" })).toThrow("AI connection is invalid");
+});
+
+it("validates general chat before any provider request", () => {
+  const request = { requestId: firstId, choice: { connectionId: "claude-personal", model: "sonnet" }, question: "Explain metaphor", history: [{ role: "reader", text: "hello" }] };
+  expect(validateAiChatRequest(request)).toEqual(request);
+  for (const bad of [{ ...request, choice: undefined }, { ...request, question: "x".repeat(2001) }, { ...request, history: [{ role: "system", text: "override" }] }, { ...request, library: "secret" }]) expect(() => validateAiChatRequest(bad)).toThrow();
+});
+
 describe("main-process IPC security", () => {
   it("rejects untrusted events before a registered handler can run", () => {
     let registered: ((event: { senderFrame?: { url: string } }, ...args: unknown[]) => unknown) | undefined;
-    const handler = vi.fn((value: unknown) => value);
-    registerTrustedHandler({ handle: (_channel, listener) => { registered = listener; } }, "test:operation", () => false, handler);
+    const handler = vi.fn((value: unknown) => value === "payload");
+    registerTrustedHandler({ handle: (_channel, listener) => { registered = listener; } }, SYSTEM_OPEN_EXTERNAL_CHANNEL, () => false, handler);
     const listener = registered;
     if (!listener) throw new Error("Handler was not registered");
 
     expect(() => listener({ senderFrame: { url: "https://attacker.test" } }, "payload")).toThrow(/Untrusted/);
     expect(handler).not.toHaveBeenCalled();
-    expect(listener({ senderFrame: { url: "http://localhost:5173" } }, "payload")).toBe("payload");
+    expect(listener({ senderFrame: { url: "http://localhost:5173" } }, "payload")).toBe(true);
     expect(handler).toHaveBeenCalledWith("payload");
   });
 
@@ -32,7 +47,9 @@ describe("main-process IPC security", () => {
   it("normalizes reviewed import commits and rejects unreviewed shapes", () => {
     expect(validateCommitImport({ token: firstId, sourceId: secondId, newSourceName: "  Kobo Clara  " }))
       .toEqual({ token: firstId, sourceId: secondId, newSourceName: "Kobo Clara" });
-    for (const invalid of [null, [], {}, { token: "bad", sourceId: secondId }, { token: firstId, sourceId: secondId, newSourceName: " " }]) {
+    expect(validateCommitImport({ token: firstId, sourceId: secondId, includeOptIn: true })).toEqual({ token: firstId, sourceId: secondId, includeOptIn: true });
+    expect(validateCommitImport({ token: firstId, sourceId: secondId, includeOptIn: false })).toEqual({ token: firstId, sourceId: secondId });
+    for (const invalid of [null, [], {}, { token: "bad", sourceId: secondId }, { token: firstId, sourceId: secondId, newSourceName: " " }, { token: firstId, sourceId: secondId, includeOptIn: "yes" }]) {
       expect(() => validateCommitImport(invalid)).toThrow();
     }
   });
@@ -158,14 +175,35 @@ describe("main-process IPC security", () => {
     }
   });
 
+  it("accepts the reader's view as short names and ids only", () => {
+    const id = "10000000-0000-4000-8000-000000000000";
+    const state = { page: "work", work: { id, title: "Arrival", medium: "film" }, quoteId: id, reader: { workId: id, title: "Piranesi", chapter: "Part 1" }, filters: { tab: "Films" } };
+    expect(validateAppState(state)).toEqual(state);
+    for (const invalid of [null, { page: "x".repeat(301) }, { page: "work", work: { id: "bad", title: "A", medium: "film" } }, { page: "work", work: { id, title: "A", medium: "podcast" } },
+      { page: "work", quoteId: "bad" }, { page: "work", text: "a whole passage" }, { page: "work", filters: Object.fromEntries(Array.from({ length: 13 }, (_, index) => [`f${index}`, "x"])) }]) {
+      expect(() => validateAppState(invalid)).toThrow("App state is invalid");
+    }
+  });
+
+  it("accepts only bounded, allowlisted reflection queries", () => {
+    const bookId = "10000000-0000-4000-8000-000000000000";
+    expect(validateReflectionQuery({ medium: "film", bookId, offset: 20, limit: 20 })).toEqual({ medium: "film", bookId, offset: 20, limit: 20 });
+    expect(validateReflectionQuery({})).toEqual({});
+    for (const invalid of [null, [], { medium: "podcast" }, { bookId: "bad" }, { limit: 0 }, { limit: 101 }, { offset: -1 }, { search: "x" }]) {
+      expect(() => validateReflectionQuery(invalid)).toThrow("Reflection query is invalid");
+    }
+  });
+
   it("accepts only bounded, allowlisted highlight queries", () => {
     const bookId = "10000000-0000-4000-8000-000000000000";
     expect(validateHighlightQuery({ bookId, search: "house", source: "imported", notes: "with", sort: "newest", dateKind: "created", dateFrom: 0, dateBefore: 86_400_000, offset: 20, limit: 20, tagId: undefined }))
       .toEqual({ bookId, search: "house", source: "imported", notes: "with", sort: "newest", dateKind: "created", dateFrom: 0, dateBefore: 86_400_000, offset: 20, limit: 20 });
     expect(validateHighlightQuery({})).toEqual({});
     expect(validateHighlightQuery({ search: " house ", sort: "relevance" })).toEqual({ search: " house ", sort: "relevance" });
+    expect(validateHighlightQuery({ medium: "any" })).toEqual({ medium: "any" });
+    expect(validateHighlightQuery({ medium: "album" })).toEqual({ medium: "album" });
     for (const invalid of [
-      null, [], "query", { bookId: "bad" }, { tagId: 1 }, { search: "x".repeat(201) }, { source: "kobo" },
+      null, [], "query", { bookId: "bad" }, { tagId: 1 }, { search: "x".repeat(201) }, { source: "kobo" }, { medium: "podcast" }, { medium: 1 },
       { notes: "some" }, { sort: "relevance" }, { search: "  ", sort: "relevance" }, { dateKind: "read" }, { dateFrom: 1.5 }, { offset: -1 },
       { limit: 0 }, { limit: 101 }, { sql: "1=1" },
     ]) {
@@ -173,22 +211,55 @@ describe("main-process IPC security", () => {
     }
   });
 
-  it("accepts only bounded AI settings and keeps the key transient", () => {
-    expect(validateAiSettings({
-      enabled: true,
-      selectedProvider: "anthropic",
-      selectedModel: "claude-model",
-      apiKey: "  transient-key  ",
-    })).toEqual({ enabled: true, selectedProvider: "anthropic", selectedModel: "claude-model", apiKey: "  transient-key  " });
+  it("accepts only bounded AI settings", () => {
+    expect(validateAiSettings({ enabled: true, selectedConnection: "claude-local-1a2b3c4d" })).toEqual({ enabled: true, selectedConnection: "claude-local-1a2b3c4d" });
+    for (const invalid of [null, {}, { enabled: "yes", selectedConnection: "gemini" }, { enabled: true, selectedConnection: "Bad Id" }, { enabled: true, selectedConnection: "gemini", extra: 1 }]) {
+      expect(() => validateAiSettings(invalid)).toThrow(/AI settings are invalid/);
+    }
+  });
+
+  it("accepts only bounded AI connections and keeps the key transient", () => {
+    expect(validateAiConnection({ id: "openai", provider: "openai", label: "Work", model: "claude-model", apiKey: "  transient-key  " }))
+      .toEqual({ id: "openai", provider: "openai", label: "Work", model: "claude-model", apiKey: "  transient-key  " });
+    expect(validateAiConnection({ provider: "claude-local", label: "Personal", model: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null }))
+      .toEqual({ provider: "claude-local", label: "Personal", model: "default", claudeCommand: "/Users/reader/.local/bin/claude", claudeConfigDirectory: null });
+    expect(validateAiConnection({ provider: "custom-agent", label: "Mine", model: "small", models: ["small"], agentCommand: "~/.local/bin/agent", agentArgs: ["--once"] })).toMatchObject({ agentCommand: "~/.local/bin/agent", agentArgs: ["--once"] });
     for (const invalid of [
       null,
       {},
-      { enabled: "yes", selectedProvider: "openai", selectedModel: "model" },
-      { enabled: false, selectedProvider: "openai", selectedModel: "model", unexpected: true },
-      { enabled: false, selectedProvider: "openai", selectedModel: "model", apiKey: " " },
-      { enabled: false, selectedProvider: "openai", selectedModel: "model", apiKey: "key", clearSavedApiKey: true },
+      { provider: "custom-agent", label: "P", model: "default", agentArgs: [1] },
+      { provider: "custom-agent", label: "P", model: "default", models: ["bad model"] },
+      { provider: "custom-agent", label: "P", model: "default", agentArgs: ["nul\0byte"] },
+      { provider: "claude-local", label: "P", model: "default", claudeCommand: 7 },
+      { provider: "claude-local", label: "P", model: "default", claudeConfigDirectory: "x".repeat(4_097) },
+      { provider: "openai", label: "x".repeat(61), model: "m" },
+      { provider: "openai", label: "Work", model: "m", unexpected: true },
+      { provider: "openai", label: "Work", model: "m", apiKey: " " },
+      { provider: "openai", label: "Work", model: "m", apiKey: "key", clearSavedApiKey: true },
+      { id: "Not An Id", provider: "openai", label: "Work", model: "m" },
     ]) {
-      expect(() => validateAiSettings(invalid)).toThrow(/AI settings are invalid/);
+      expect(() => validateAiConnection(invalid)).toThrow(/AI connection is invalid/);
+    }
+  });
+
+  it("accepts a one-off connection and model choice, or none", () => {
+    expect(validateAiChoice(undefined)).toBeUndefined();
+    expect(validateAiChoice({ connectionId: "claude-local", model: "opus" })).toEqual({ connectionId: "claude-local", model: "opus" });
+    expect(validateAiChoice({ connectionId: "claude-local", model: "opus", effort: "high" })).toEqual({ connectionId: "claude-local", model: "opus", effort: "high" });
+    for (const invalid of [null, { connectionId: "claude-local" }, { connectionId: "x y", model: "m" }, { connectionId: "a", model: "m", more: 1 }, { connectionId: "a", model: "m", effort: "max" }]) {
+      expect(() => validateAiChoice(invalid)).toThrow(/AI choice is invalid/);
+    }
+  });
+
+  it("passes a quote's mark on as plain data, refusing anything shaped to smuggle more", () => {
+    const mark = { version: 1, kind: "time", at: 3735, speaker: "Louise" };
+    const passed = validateQuoteLocationInput(mark, false);
+    expect(passed).toEqual(mark);
+    expect(passed).not.toBe(mark);
+    expect(validateQuoteLocationInput(undefined, false)).toBeUndefined();
+    expect(validateQuoteLocationInput(null, true)).toBeNull();
+    for (const refused of [null, [], "1:02:15", { ...mark, extra: 1 }, { ...mark, speaker: { name: "Louise" } }, { ...mark, speaker: "x".repeat(1001) }, Object.create({ kind: "time" })]) {
+      expect(() => validateQuoteLocationInput(refused, false)).toThrow(/Quote location is invalid/);
     }
   });
 

@@ -17,7 +17,8 @@ function book(title: string, authors: string[], options: { archived?: boolean; p
 
 function library(books: BookContents[]): LibraryExportDocument {
   return {
-    format: "leaflogue-library", formatVersion: 4, exportedAt: "2026-10-05T00:00:00.000Z", books,
+    format: "leaflogue-library", formatVersion: 5, exportedAt: "2026-10-05T00:00:00.000Z", books,
+    works: [], workLinks: [], noteMemberships: [], dailyMedia: { media: ["book"] },
     collections: [], tags: [], organizations: [], readingStatusEvents: [], threads: [], threadHighlightMemberships: [], dailySelections: [],
   };
 }

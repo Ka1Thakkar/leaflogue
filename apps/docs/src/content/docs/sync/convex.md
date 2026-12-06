@@ -78,7 +78,7 @@ refused.
 3. Choose **Check connection**. It confirms the deployment runs a Leaflogue
    version this computer supports.
 4. Choose **Sync now**. The first sync creates your library on the deployment
-   and uploads this computer's books, passages, and notes.
+   and uploads this computer's books, passages, and reflections.
 
 ## Add another computer
 
@@ -182,11 +182,16 @@ Do not create a replacement project, change the sync key, or reset your library.
 
 ### Matching desktop and backend versions
 
-The desktop requires Convex schema 17 and mutation contract 24. Install the
-current desktop and deploy its matching backend bundle before syncing.
+The desktop requires Convex schema 19 and mutation contract 26. Install the
+current desktop and deploy its matching backend bundle before syncing. This
+version is the one that syncs films, shows, music and games with their credits
+and pinned quotes, episodes, tracks and related works, the tags and threads of
+reflections, and which media the daily quote comes from. Update every desktop
+that uses the deployment at the same time: an older desktop stops syncing,
+keeping its edits, until it is updated.
 Settings displays the installed and required versions and explains which needs
 an update. No data is exchanged with an incompatible backend.
 
-Unsent edits, including highlight colours, remain in the local database.
-SQLite migration 21 moves any previously deferred colour intent into the normal
-sync queue. Fixing versions does not require re-importing your books.
+Unsent edits, including highlight colours, remain in the local database and
+are sent once the versions match. Fixing versions does not require
+re-importing your books.

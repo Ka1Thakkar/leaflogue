@@ -1,25 +1,35 @@
-import { useContextWorkspace } from "./ContextPanel";
+import { useContextActions } from "./ContextPanel";
 
-import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Archive, ArchiveRestore, Trash2, GitMerge, MoreHorizontal, Pencil, RotateCcw, StickyNote } from "../components/icons";
-import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, CollectionId, HighlightId, LibraryBookStatistics, LibraryStatistics, ReadingStatus, ReadingStatusEvent, Tag, TagId } from "@leaflogue/contracts";
-import { Bars, Panel, StatTile } from "@leaflogue/ui";
+import { GitMerge, Pencil, RotateCcw, Shapes, StickyNote } from "../components/icons";
+import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, Work } from "@leaflogue/contracts";
+import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
+import { useEditsEveryMedium } from "../host";
 import { href, navigate } from "../router";
+import { useAppStateContribution } from "../app-state";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { NoteCard, NoteForm } from "./PassageForms";
+import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
-import { authorsLabel, Cover, Dialog, InlineError, Loading, SearchableMultiSelect, statusLabel, useCrumb } from "./shared";
+import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions } from "./work-shelf";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
-import { formatDay } from "./reading-summary";
+import { formatDay } from "./local-days";
 import styles from "./knowledge.module.css";
+import { WorkSkeleton } from "./skeletons";
 import sheet from "./book.module.css";
+import layout from "./work.module.css";
+import { RelatedWorks, WritingPanel } from "./WorkPage";
+import { ChangeMedium } from "./ChangeMedium";
 import { useAction } from "./useAction";
 import { useCommands } from "../palette/commands";
 import { MetadataForm, ResetMetadata, resettableFields } from "./BookForms";
+import { onAnnotationsChanged } from "./annotations-changed";
+
+const NO_HIGHLIGHTS: readonly Highlight[] = [];
 
 function formatDate(value: number | string): string {
   const date = typeof value === "string" ? new Date(`${value}T00:00:00`) : new Date(value);
@@ -32,12 +42,6 @@ function historySource(event: ReadingStatusEvent): string {
       : event.source === "kobo" ? "From Kobo"
         : event.source === "kindle" ? "From Kindle"
           : "From an import";
-}
-
-/** " · Quiet wonders": which of these the book is already in, visible while collapsed. */
-function memberNames(options: readonly { readonly id: string; readonly name: string }[], ids: readonly string[] = []) {
-  const names = options.filter((option) => ids.includes(option.id)).map((option) => option.name);
-  return names.length > 0 ? <span className="ll-muted"> · {names.join(", ")}</span> : null;
 }
 
 /** Open a picker's disclosure, bring it into view, and put the cursor in its search. */
@@ -58,8 +62,8 @@ function auxiliaryProblem(failed: ReadonlySet<AuxiliaryPart>): string {
   return `Leaflogue couldn't load ${parts.join(" or ")} just now.`;
 }
 
-export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly bookId: BookId; readonly focusHighlightId?: HighlightId; readonly mergeWith?: BookId }) {
-  const contextWorkspace = useContextWorkspace();
+export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: { readonly bookId: BookId; readonly focusHighlightId?: HighlightId; readonly focusNoteId?: NoteId; readonly mergeWith?: BookId }) {
+  const contextWorkspace = useContextActions();
   const [confirm, confirmDialog] = useConfirm();
   const [contents, setContents] = useState<BookContents | null>();
   const [organization, setOrganization] = useState<BookOrganization>();
@@ -69,7 +73,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const [historyTruncated, setHistoryTruncated] = useState(false);
   const [candidates, setCandidates] = useState<readonly Book[]>([]);
   const [statusPending, setStatusPending] = useState(false);
-  const { pending, error, setError, run } = useAction();
+  const { error, setError } = useAction();
   const [mergePending, setMergePending] = useState(false);
   const [mergeCandidateId, setMergeCandidateId] = useState<BookId | "">(mergeWith ?? "");
   const [repeats, setRepeats] = useState<readonly (readonly HighlightId[])[]>([]);
@@ -85,7 +89,9 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const [mergeSearch, setMergeSearch] = useState("");
   const [passagesVersion, setPassagesVersion] = useState(0);
   const [metadataSource, setMetadataSource] = useState<BookMetadataSource>();
-  const [bookAccent, setBookAccent] = useState<string>();
+  const [art, setArt] = useState<ResolvedCoverImage>();
+  const showArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
+  const bookAccent = art?.accent;
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   useEffect(() => {
     let active = true;
@@ -116,8 +122,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
 
   useEffect(() => {
     const changed = () => { setPassagesVersion((value) => value + 1); void refreshBook(); };
-    window.addEventListener("leaflogue:annotations-changed", changed);
-    return () => window.removeEventListener("leaflogue:annotations-changed", changed);
+    return onAnnotationsChanged(changed);
   }, [refreshBook]);
 
   const refreshHistory = useCallback(async () => {
@@ -174,7 +179,10 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   }, [bookId, loadAttempt, loadAuxiliary, refreshHistory, setError]);
 
   const book = contents?.book;
+  const shelf = useShelfActions(book && { ...book, medium: "book" }, { noun: "book", onRestored: refreshBook, onError: setError });
+  const { setShelf } = shelf;
   useCrumb(book?.title);
+  useAppStateContribution(book ? { work: { id: book.id, title: book.title, medium: "book" } } : undefined);
   const addHighlightTrigger = useRef<HTMLButtonElement>(null);
   const addNoteTrigger = useRef<HTMLButtonElement>(null);
   const metadataTrigger = useRef<HTMLButtonElement>(null);
@@ -189,8 +197,8 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
       icon: "check" as const,
       run: () => void setStatus(status),
     })),
-    { id: "book.add-highlight", title: "Add a highlight", keywords: "passage quote keep", icon: "plus", run: () => addHighlightTrigger.current?.click() },
-    { id: "book.add-note", title: "Write a book note", keywords: "note thoughts reflection whole book", icon: "note-paper", run: () => addNoteTrigger.current?.click() },
+    { id: "book.add-highlight", title: "Add a quote", keywords: "passage highlight keep", icon: "plus", run: () => addHighlightTrigger.current?.click() },
+    { id: "book.add-note", title: "Write a reflection", keywords: "note thoughts whole book", icon: "note-paper", run: () => addNoteTrigger.current?.click() },
     { id: "book.edit-metadata", title: "Edit book details", keywords: "metadata title author series isbn publisher", icon: "edit", run: () => metadataTrigger.current?.click() },
     ...(collections.length > 0 && !auxiliaryFailed.has("organization") ? [{ id: "book.collections", title: "Add to a collection", icon: "folder" as const, run: () => openPicker(collectionsDetails.current) }] : []),
     ...(tags.length > 0 && !auxiliaryFailed.has("organization") ? [{ id: "book.tags", title: "Tag this book", icon: "tag" as const, run: () => openPicker(tagsDetails.current) }] : []),
@@ -200,6 +208,21 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
     { id: "book.restore", title: "Restore this book to the library", icon: "restore", run: () => void setShelf(false) },
   ] : []);
   const highlights = contents?.highlights;
+  // The pin lives on the book's work record; without it the page simply doesn't offer pinning.
+  const [bookWork, setBookWork] = useState<Work>();
+  useEffect(() => {
+    let active = true;
+    setBookWork(undefined);
+    Promise.resolve().then(() => window.leaflogue.works.get(bookId)).then(
+      (work) => { if (active) setBookWork(work); },
+      () => undefined,
+    );
+    return () => { active = false; };
+  }, [bookId]);
+  // Pins, medium changes and links live on the work record, which only the desktop app changes for now;
+  // elsewhere the pinned passage and related works show without ways to change them.
+  const worksEditable = useEditsEveryMedium();
+  const pins = useWorkPins(book && !book.archived ? bookWork : undefined, highlights ?? NO_HIGHLIGHTS, setBookWork);
   const timeline = useMemo(() => highlights ? bookTimeline(highlights) : undefined, [highlights]);
   const positions = useMemo(() => highlights ? bookPositions(highlights) : undefined, [highlights]);
   const needle = mergeSearch.trim().toLocaleLowerCase();
@@ -207,7 +230,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
   const chosenCandidate = mergeCandidates.find((candidate) => candidate.id === mergeCandidateId) ?? mergeCandidates[0];
 
   if (contents === undefined) {
-    if (!loadFailed && !refreshFailed) return <Loading>Opening your book…</Loading>;
+    if (!loadFailed && !refreshFailed) return <WorkSkeleton label="Opening your book…" />;
     return (
       <div className="ll-empty">
         <h1 className="ll-title">This book couldn't be opened</h1>
@@ -262,107 +285,49 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
     }
   }
 
-  async function setShelf(archived: boolean) {
+  async function updateMembership(kind: "collection" | "tag", next: readonly string[]) {
     if (!book) return;
-    if (archived && !await confirm({
-      title: "Archive this book?",
-      message: `“${book.title}” and its passages and notes will be hidden from your active library until you restore it.`,
-      confirmLabel: "Archive book",
-    })) return;
-    await run(async () => {
-      await window.leaflogue.library.setBookArchived({ id: book.id, archived, expectedRevision: book.revision });
-      if (archived) navigate(href.library());
-      else await refreshBook();
-    }, "This book changed before it could be moved. Reload it and try again.");
-  }
-
-  async function deleteArchived() {
-    if (!book?.archived || !await confirm({
-      title: "Delete from your library?",
-      message: `“${book.title}” and its passages and notes will be removed from your library. This cannot be undone in Leaflogue. Original book files are not deleted.`,
-      confirmLabel: "Delete permanently",
-      destructive: true,
-    })) return;
-    await run(async () => {
-      await window.leaflogue.library.deleteBook({ id: book.id, expectedRevision: book.revision });
-      contextWorkspace?.close();
-      navigate(href.library());
-    }, "This item changed before it could be deleted. Reload it and try again.");
-  }
-
-  async function changeMembership(kind: "collection" | "tag", next: readonly string[]) {
-    if (!book) return;
-    const current = new Set<string>(kind === "collection" ? organization?.collectionIds ?? [] : organization?.tagIds ?? []);
-    const wanted = new Set(next);
-    const options = kind === "collection" ? collections : tags;
-    for (const option of options) {
-      if (current.has(option.id) === wanted.has(option.id)) continue;
-      setOrganization(kind === "collection"
-        ? await window.leaflogue.organization.setBookCollection({ bookId: book.id, collectionId: option.id as CollectionId, included: wanted.has(option.id) })
-        : await window.leaflogue.organization.setBookTag({ bookId: book.id, tagId: option.id as TagId, included: wanted.has(option.id) }));
-    }
+    setOrganization(await changeMembership(book.id, kind, organization, kind === "collection" ? collections : tags, next));
     await refreshBook();
   }
 
   const readOnly = book.archived;
   const applyBook = (updated: Book) => setContents((current) => current ? { ...current, book: updated } : current);
   const standaloneNotes = contents.standaloneNotes;
+  const series = book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : undefined;
   return (
+    <QuotePinsProvider value={worksEditable ? pins : undefined}>
     <div
-      className={`${styles.knowledgePage} ${styles.bookWorkspace} ${sheet.page}`}
-      style={bookAccent ? { "--book-accent": bookAccent } as CSSProperties : undefined}
+      className={`${styles.knowledgePage} ${styles.bookWorkspace} ${layout.page}`}
+      data-book-page
+      style={{ ...artStyle(art), ...(bookAccent ? { "--book-accent": bookAccent } : {}) } as CSSProperties}
     >
-      <section className={`ui-panel ${sheet.hero}`} aria-label="About this book">
-        <div className={sheet.heroCover}><Cover book={book} onAccent={setBookAccent} /></div>
-        <div className={sheet.heroText}>
-          <span className="ui-label" data-tone={book.status === "finished" && !book.archived ? "good" : undefined}>{book.archived ? "Archived" : statusLabel(book.status)}{book.status === "finished" && book.completedOn ? ` · ${formatDate(book.completedOn)}` : ""}</span>
-          <h1 className={sheet.title}>{book.title}</h1>
-          <p className={sheet.authors}>{authorsLabel(book.authors)}{book.series ? ` · ${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : ""}</p>
-          <div className={styles.actions}>
-            {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
+      <ArtStage art={art} />
+      {/* The same page a film gets: the cover leads, the title stands over its art. */}
+      <section className={layout.hero} aria-label="About this book">
+        <div className={layout.heroCover}><Cover book={book} onArt={showArt} /></div>
+        <div className={layout.heroText}>
+          <p className={layout.eyebrow} data-eyebrow>
+            <span className={layout.chip}>{book.archived ? "Archived" : statusLabel(book.status)}</span>
+            {series && <span>{series}</span>}
+          </p>
+          <h1 className={`font-reader ${layout.title}`}>{book.title}</h1>
+          {book.authors.length > 0 && <p className={layout.byline}><span>by <b>{authorsLabel(book.authors)}</b></span></p>}
+          <div className={layout.actions}>
             {!readOnly && (
               <>
                 {/* Saving announces leaflogue:annotations-changed, which refreshes this page once. */}
                 <AddHighlight bookId={book.id} triggerRef={addHighlightTrigger} onSaved={() => undefined} />
-                <Dialog label="Write a book note" title="Write a book note" icon={StickyNote} secondary triggerRef={addNoteTrigger}>
+                <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} triggerClassName="ll-button-secondary ll-button-square" iconOnly triggerRef={addNoteTrigger}>
                   {(close) => <NoteForm bookId={book.id} onClose={close} onSaved={() => undefined} />}
                 </Dialog>
               </>
             )}
-            {!readOnly && (
-              <Dialog label="Edit metadata" title="Edit book metadata" icon={Pencil} secondary triggerRef={metadataTrigger}>
-                {(close) => <MetadataForm book={book} onClose={close} onSaved={applyBook} />}
-              </Dialog>
-            )}
-            {!readOnly && metadataSource && resettableFields(book, metadataSource).length > 0 && (
-              <Dialog label="Reset metadata field" title="Reset metadata" icon={RotateCcw} iconOnly>
-                {(close) => <ResetMetadata book={book} source={metadataSource} onClose={close} onSaved={applyBook} />}
-              </Dialog>
-            )}
-            <Menu trigger={<button type="button" className="ll-icon-button" aria-label="More book actions" title="More book actions"><MoreHorizontal size={18} aria-hidden="true" /></button>}>
-
-
-                {book.archived ? (
-                  <>
-                  <MenuItem asChild disabled={pending} onSelect={() => void setShelf(false)}><button type="button" className={styles.menuAction} disabled={pending}>
-                    <ArchiveRestore size={16} aria-hidden="true" />Restore to library
-                  </button></MenuItem>
-                  <MenuItem asChild disabled={pending} onSelect={() => void deleteArchived()}><button type="button" className={`${styles.menuAction} ${styles.danger}`} disabled={pending}>
-                    <Trash2 size={16} aria-hidden="true" />Delete permanently
-                  </button></MenuItem>
-                  </>
-                ) : (
-                  <MenuItem asChild disabled={pending} onSelect={() => void setShelf(true)}><button type="button" className={`${styles.menuAction} ${styles.danger}`} disabled={pending}>
-                    <Archive size={16} aria-hidden="true" />Archive book
-                  </button></MenuItem>
-                )}
-
-            </Menu>
+            {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
+            <ShelfMenu archived={book.archived} actions={shelf} />
           </div>
         </div>
-        <div className={sheet.heroTiles}>
-          <BookTiles book={book} contents={contents} statistics={statistics} activeDays={timeline?.activeDays} firstDay={timeline?.firstDay} lastDay={timeline?.lastDay} />
-        </div>
+        {pins && <PinnedQuote className={layout.pull} pins={pins} />}
       </section>
 
       {refreshFailed && (
@@ -372,46 +337,51 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
         </p>
       )}
 
-      {timeline && (
-        <div className={sheet.charts} data-columns={positions ? 3 : 2}>
-          <Panel title="When you highlighted" actions={<span className="ui-sub">passages per {timeline.unit}</span>} padded>
-            <Bars title={`Passages per ${timeline.unit}`} bars={timeline.bars} height={110} showValues={timeline.bars.length <= 16} unit="passage" />
-          </Panel>
-          {positions && (
-            <Panel title="Where in the book" actions={<span className="ui-sub">{positions.placed === contents.highlights.length ? "by position" : `${positions.placed} of ${contents.highlights.length} placed`}</span>} padded>
-              <Bars title="Passages by position in the book" bars={positions.bars} height={110} showValues={false} unit="passage" share />
-            </Panel>
-          )}
-          <Revisit contents={contents} />
-        </div>
-      )}
-      <div className={sheet.body}>
-        <section aria-label="Book highlights" className={sheet.passages}>
+      <div className={layout.body}>
+        <section aria-label="Book highlights" className={`ui-panel ${layout.panel} ${sheet.passages}`}>
           {readOnly && (
-            <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its passages and notes.</p>
+            <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its quotes and reflections.</p>
           )}
-          {(!readOnly || standaloneNotes.length > 0) && (
-            <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
-              <h2 id="book-notes-title">Book notes</h2>
-              {standaloneNotes.length === 0 ? (
-                <div className={sheet.bookNotesEmpty}>
-                  <p>Thoughts about the whole book belong here: what stayed with you, what you'd tell a friend, or how it changed your mind. They don't need a passage.</p>
-                  <button type="button" className="ll-text-button" onClick={() => addNoteTrigger.current?.click()}>
-                    <StickyNote size={16} aria-hidden="true" />Write your first book note
-                  </button>
-                </div>
-              ) : standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} />)}
-            </section>
-          )}
-          <HighlightBrowser
-            bookId={book.id}
-            focusHighlightId={focusHighlightId}
-            readOnly={readOnly}
-            version={passagesVersion}
+          <WritingPanel
+            quoteCount={contents.highlights.length}
+            noteCount={standaloneNotes.length}
+            notes={(
+              <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
+                <h2 id="book-notes-title">Reflections</h2>
+                {standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
+              </section>
+            )}
+            quotes={(
+              <HighlightBrowser
+                bookId={book.id}
+                focusHighlightId={focusHighlightId}
+                readOnly={readOnly}
+                version={passagesVersion}
+              />
+            )}
+            empty={(
+              <Empty title="No quotes yet" level="h3">
+                <p className="ll-muted">Keep a line from {book.title} with Add quote, or bring your highlights in from your reader.</p>
+                {!readOnly && <ImportTrigger className="ll-text-button">Import highlights</ImportTrigger>}
+              </Empty>
+            )}
           />
         </section>
-        <aside className={`ui-panel ${sheet.details}`} aria-label="Book details">
-          <div className="ui-panel-head"><h2 className="ui-label">Details</h2></div>
+        <div className={layout.side} data-side>
+        <aside className={`ui-panel ${sheet.details}`} aria-label="Book details" data-details>
+          <div className="ui-panel-head">
+            <h2 className="ui-label">Details</h2>
+            {!readOnly && metadataSource && resettableFields(book, metadataSource).length > 0 && (
+              <Dialog label="Reset metadata field" title="Reset metadata" icon={RotateCcw} iconOnly>
+                {(close) => <ResetMetadata book={book} source={metadataSource} onClose={close} onSaved={applyBook} />}
+              </Dialog>
+            )}
+            {!readOnly && (
+              <Dialog label="Edit metadata" title="Edit book metadata" icon={Pencil} iconOnly triggerRef={metadataTrigger}>
+                {(close) => <MetadataForm book={book} onClose={close} onSaved={applyBook} />}
+              </Dialog>
+            )}
+          </div>
           <div className={sheet.detailsBody}>
           <dl>
             <dt>Reading status</dt>
@@ -469,32 +439,9 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
               <button type="button" className="ll-text-button" onClick={() => void loadAuxiliary()}>Try again</button>
             </p>
           )}
-          {collections.length > 0 && (
-            <details ref={collectionsDetails} className={`ll-disclosure ${styles.descriptionDetails}`}>
-              <summary>Collections{memberNames(collections, organization?.collectionIds)}</summary>
-              <SearchableMultiSelect
-                inline
-                label="Collections"
-                disabled={readOnly || auxiliaryFailed.has("organization")}
-                options={collections.map((item) => ({ id: item.id, label: item.name }))}
-                selected={organization?.collectionIds ?? []}
-                onChange={(ids) => changeMembership("collection", ids)}
-              />
-            </details>
-          )}
-          {tags.length > 0 && (
-            <details ref={tagsDetails} className={`ll-disclosure ${styles.descriptionDetails}`}>
-              <summary>Tags{memberNames(tags, organization?.tagIds)}</summary>
-              <SearchableMultiSelect
-                inline
-                label="Tags"
-                disabled={readOnly || auxiliaryFailed.has("organization")}
-                options={tags.map((item) => ({ id: item.id, label: item.name }))}
-                selected={organization?.tagIds ?? []}
-                onChange={(ids) => changeMembership("tag", ids)}
-              />
-            </details>
-          )}
+          <OrganizationPickers className={styles.descriptionDetails} collections={collections} tags={tags} organization={organization}
+            disabled={readOnly || auxiliaryFailed.has("organization")} onChange={updateMembership}
+            collectionsRef={collectionsDetails} tagsRef={tagsDetails} />
           {book.description && (
             <details className={`ll-disclosure ${styles.descriptionDetails}`}>
               <summary>Book description</summary>
@@ -504,7 +451,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
           <InlineError>{error}</InlineError>
           {repeats.length > 0 && contents && (
             <div className={styles.repeats} role="note">
-              <p>Some passages appear more than once, perhaps from two imports. Open the extra copies to edit or delete them:</p>
+              <p>Some quotes appear more than once, perhaps from two imports. Open the extra copies to edit or delete them:</p>
               <ul>
                 {repeats.map((group) => {
                   const text = contents.highlights.find(({ id }) => id === group[0])?.text ?? "";
@@ -536,7 +483,7 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
                   const source = mergeTarget === "current" ? chosenCandidate : book;
                   if (!await confirm({
                     title: "Merge these books?",
-                    message: `Passages, notes, and import links move to “${target.title}”, and “${source.title}” moves to Archived.`,
+                    message: `Passages, reflections, and import links move to “${target.title}”, and “${source.title}” moves to Archived.`,
                     confirmLabel: "Merge books",
                   })) return;
                   setMergePending(true);
@@ -569,11 +516,21 @@ export function BookPage({ bookId, focusHighlightId, mergeWith }: { readonly boo
               )}
             </details>
           )}
+          {bookWork && !readOnly && worksEditable && (
+            <Dialog label="Change medium" title="Change what this is" icon={Shapes} triggerClassName={layout.quietAction}>
+              {(close) => <ChangeMedium work={bookWork} onClose={close} />}
+            </Dialog>
+          )}
           </div>
         </aside>
+        <ReadingStats book={book} contents={contents} statistics={statistics} timeline={timeline} positions={positions} />
+        {bookWork && <RelatedWorks work={bookWork} readOnly={!worksEditable} />}
+        </div>
       </div>
       {confirmDialog}
+      {shelf.confirmDialog}
     </div>
+    </QuotePinsProvider>
   );
 }
 
@@ -604,7 +561,7 @@ function BookTiles({ book, contents, statistics, activeDays, firstDay, lastDay }
   return (
     <>
       <StatTile label="Passages" value={passages.toLocaleString()} badge={rankOf(books, book.id, (entry) => entry.highlights)} size={26} />
-      <StatTile label="Notes" value={notes.toLocaleString()} badge={notes > 0 ? rankOf(books, book.id, (entry) => entry.notes) : undefined} size={26} />
+      <StatTile label="Reflections" value={notes.toLocaleString()} badge={notes > 0 ? rankOf(books, book.id, (entry) => entry.notes) : undefined} size={26} />
       <StatTile label="Avg length" value={averageLength.toLocaleString()} badge={passages ? rankOf(books, book.id, (entry) => entry.averageLength) : undefined} size={26} />
       {activeDays !== undefined && firstDay && lastDay && (
         <StatTile label="Highlighted over" value={`${activeDays.toLocaleString()} ${activeDays === 1 ? "day" : "days"}`} badge={firstDay === lastDay ? formatDay(firstDay) : `${formatDay(firstDay)} – ${formatDay(lastDay)}`} badgeTone="quiet" size={26} />
@@ -612,20 +569,50 @@ function BookTiles({ book, contents, statistics, activeDays, firstDay, lastDay }
       {activeDays !== undefined && activeDays > 0 && (
         <StatTile label="Per active day" value={perDay.toLocaleString()} badge={rankOf(books, book.id, (entry) => entry.activeDays ? entry.highlights / entry.activeDays : 0)} size={26} />
       )}
-      <StatTile label="Note rate" value={passages ? percent((withNotes / passages) * 100) : "–"} badge={libraryRate === undefined ? undefined : `Library ${percent(libraryRate)}`} badgeTone="quiet" size={26} />
+      <StatTile label="Reflection rate" value={passages ? percent((withNotes / passages) * 100) : "–"} badge={libraryRate === undefined ? undefined : `Library ${percent(libraryRate)}`} badgeTone="quiet" size={26} />
     </>
   );
 }
 
-/** The first passage kept from this book, as a way back in. */
-function Revisit({ contents }: { readonly contents: BookContents }) {
+/**
+ * How this book stands in the library, folded away in the side: rankings, when
+ * and where the passages came from, and the first one kept, as a way back in.
+ */
+function ReadingStats({ book, contents, statistics, timeline, positions }: {
+  readonly book: Book;
+  readonly contents: BookContents;
+  readonly statistics?: LibraryStatistics;
+  readonly timeline?: ReturnType<typeof bookTimeline>;
+  readonly positions?: ReturnType<typeof bookPositions>;
+}) {
   const first = [...contents.highlights].sort((a, b) => (a.sourceCreatedAt ?? a.createdAt) - (b.sourceCreatedAt ?? b.createdAt))[0];
-  if (!first) return null;
-  const at = first.sourceCreatedAt ?? first.createdAt;
   return (
-    <Panel title="Revisit" padded>
-      <blockquote className={sheet.revisit}>{first.text.length > 280 ? `${first.text.slice(0, 280).trimEnd()}…` : first.text}</blockquote>
-      <a className="ui-sub" href={href.book(contents.book.id, first.id)}>{formatDate(at)} · the first passage you kept</a>
-    </Panel>
+    <details className={`ui-panel ${sheet.stats}`} aria-label="Reading stats">
+      <summary className="ui-label">Reading stats</summary>
+      <div className={sheet.statsBody}>
+        <div className={sheet.statTiles}>
+          <BookTiles book={book} contents={contents} statistics={statistics} activeDays={timeline?.activeDays} firstDay={timeline?.firstDay} lastDay={timeline?.lastDay} />
+        </div>
+        {timeline && (
+          <section aria-label="When you highlighted">
+            <h3 className="ui-label">When you highlighted <span className="ui-sub">per {timeline.unit}</span></h3>
+            <Bars title={`Passages per ${timeline.unit}`} bars={timeline.bars} height={90} showValues={timeline.bars.length <= 8} unit="passage" />
+          </section>
+        )}
+        {positions && (
+          <section aria-label="Where in the book">
+            <h3 className="ui-label">Where in the book <span className="ui-sub">{positions.placed === contents.highlights.length ? "by position" : `${positions.placed} of ${contents.highlights.length} placed`}</span></h3>
+            <Bars title="Passages by position in the book" bars={positions.bars} height={90} showValues={false} unit="passage" share />
+          </section>
+        )}
+        {first && (
+          <section aria-label="Revisit">
+            <h3 className="ui-label">Revisit</h3>
+            <blockquote className={sheet.revisit}>{first.text.length > 280 ? `${first.text.slice(0, 280).trimEnd()}…` : first.text}</blockquote>
+            <a className="ui-sub" href={href.book(contents.book.id, first.id)}>{formatDate(first.sourceCreatedAt ?? first.createdAt)} · the first passage you kept</a>
+          </section>
+        )}
+      </div>
+    </details>
   );
 }

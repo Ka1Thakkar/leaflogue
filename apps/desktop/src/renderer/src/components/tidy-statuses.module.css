@@ -1,0 +1,17 @@
+/* Suggested status changes: one row per work, grouped by why. */
+.tidy { display: grid; gap: 12px; min-width: min(560px, 100%); }
+.tidy > p { margin: 0; }
+.list { display: grid; margin: 0; padding: 0; list-style: none; max-height: min(56vh, 520px); overflow-y: auto; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; align-items: center; gap: 4px 12px; padding: 8px 12px; border-top: 1px solid var(--ui-line); }
+.row:first-child { border-top: 0; }
+.reason { grid-column: 1 / -1; margin: 6px 0 2px; color: var(--ui-dim); font-size: var(--ui-text-xs); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
+.row:not(:first-child):has(.reason) { border-top-width: 6px; border-top-color: color-mix(in srgb, var(--ui-text) 4%, transparent); }
+.pick { display: flex; align-items: center; gap: 10px; min-width: 0; cursor: pointer; }
+.pick input { flex: none; }
+.pick > span { display: grid; min-width: 0; }
+.pick strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.pick small { color: var(--ui-dim); font-size: var(--ui-text-xs); }
+.row[data-off] .pick > span { opacity: 0.55; }
+.status { width: 100%; }
+.actions { display: flex; justify-content: flex-end; }
+@media (max-width: 560px) { .row { grid-template-columns: minmax(0, 1fr); } }

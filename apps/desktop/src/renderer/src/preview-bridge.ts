@@ -1,7 +1,11 @@
+import { CONVEX_SCHEMA_VERSION, validateShortcutOverrides, type ShortcutOverrides } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
-import type { AiConfigurationSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata } from "@leaflogue/contracts";
+import { AiFailure, aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider, markAiFailure } from "@leaflogue/ai";
+import { chosenAiConnection } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AssistantProgress, AssistantStep, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, UpdateChannelName, Work, WorkMedium } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
+import { previewMediaStatistics } from "./preview-statistics";
 
 /**
  * An in-memory library for running the interface in a plain browser during
@@ -9,10 +13,15 @@ import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } fr
  */
 export function installPreviewBridge(): void {
   const now = Date.now();
+  // `?edge`: awkward content for layout tests — long titles, names, credits and a long pinned quote.
+  // `?edge=quote` makes only the pinned quote long, to test it on its own.
+  const edgeQuote = new URLSearchParams(window.location.search).has("edge");
+  const edge = edgeQuote && new URLSearchParams(window.location.search).get("edge") !== "quote";
+  const LONG_QUOTE = "You don't let go once. That's your first mistake. You say goodbye over a lifetime. You might not have thought about her for ten years, then you'll hear a song or you'll walk past somewhere you once went together, something will come to the surface that you'd totally forgotten about. And you say another goodbye. You have to be prepared to let go and let go and let go a thousand times.";
   let previewBook: Book = {
     id: "bd809783-25e1-4d95-80a0-d03442a57d5c" as never,
-    title: "Piranesi",
-    authors: ["Susanna Clarke"],
+    title: edge ? "Piranesi, or The House of Infinite Halls and Uncountable Statues, Its Tides and Its Clouds" : "Piranesi",
+    authors: edge ? ["Susanna Clarke", "Bartholomew Montgomery-Featherstonehaugh"] : ["Susanna Clarke"],
     description: "A house of infinite rooms, tides, statues, and one careful observer.",
     status: "reading",
     archived: false,
@@ -20,10 +29,36 @@ export function installPreviewBridge(): void {
     updatedAt: now,
     revision: 1,
     highlightCount: 1,
-    ...(new URLSearchParams(window.location.search).has("cover")
-      ? { coverUrl: "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg" }
-      : {}),
+    // ?cover shows a real cover; ?cover=bright a vivid one, to check text over a bright artwork wash.
+    ...(new URLSearchParams(window.location.search).get("cover") === "bright"
+      ? { coverUrl: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe14d"/><stop offset="0.5" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff4f9a"/></linearGradient></defs><rect width="400" height="600" fill="url(#g)"/></svg>')}` }
+      : new URLSearchParams(window.location.search).has("cover")
+        ? { coverUrl: "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg" }
+        : {}),
   };
+  // One work of each other medium, so the shelf shows its tabs, statuses and frames.
+  const previewWorks: readonly Work[] = Object.freeze([
+    edge
+      ? { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days in the Public Toilets of Shibuya, Tokyo, Told Slowly", authors: ["Wim Wenders", "Takuma Takasaki-Yamamoto"], releaseYear: 2023, status: "finished", highlightCount: 2,
+        pinnedHighlightId: "2f3e4d5c-6b7a-4899-8a7b-6c5d4e3f2a1b",
+        details: { durationSeconds: 7440, credits: [
+          { role: "Writer", name: "Takuma Takasaki" },
+          ...["Koji Yakusho", "Tokio Emoto", "Arisa Nakano", "Aoi Yamada", "Yumi Asō", "Sayuri Ishikawa"].map((name) => ({ role: "Cast", name })),
+        ] } }
+      : { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], releaseYear: 2023, status: "finished", details: {}, highlightCount: edgeQuote ? 2 : 1,
+        ...(edgeQuote ? { pinnedHighlightId: "2f3e4d5c-6b7a-4899-8a7b-6c5d4e3f2a1b" } : {}) },
+    { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], releaseYear: 2005, status: "reading", details: {} },
+    { id: "7e6d5c4b-3a29-4180-8f7e-6d5c4b3a2918", medium: "album", title: "In a Silent Way", authors: ["Miles Davis"], releaseYear: 1969, status: "finished", details: {} },
+    { id: "3c2b1a09-8f7e-4d6c-a5b4-c3d2e1f0a9b8", medium: "game", title: "Outer Wilds", authors: ["Mobius Digital"], releaseYear: 2019, status: "reading", details: {} },
+  ].map((work) => ({ archived: false, createdAt: now, updatedAt: now, revision: 1, highlightCount: 0, ...work }) as unknown as Work));
+  // One quote marked at the moment it is said, so the film's page shows a mark.
+  const previewWorkQuotes: readonly Highlight[] = Object.freeze([{
+    id: "1e2d3c4b-5a69-4788-9a6b-5c4d3e2f1a0b" as Highlight["id"], bookId: previewWorks[0]!.id, text: "Next time is next time. Now is now.",
+    location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: now, updatedAt: now, revision: 1, notes: [],
+  }, ...(edgeQuote ? [{
+    id: "2f3e4d5c-6b7a-4899-8a7b-6c5d4e3f2a1b" as Highlight["id"], bookId: previewWorks[0]!.id, text: LONG_QUOTE,
+    location: { version: 1, kind: "time", at: 5530, speaker: "Hirayama's sister, who has come to take her daughter home" }, createdAt: now, updatedAt: now, revision: 1, notes: [],
+  } satisfies Highlight] : [])]);
   let targetBook: Book = {
     id: "ad97b895-7fd8-46af-8de1-c12b1ca284af" as never,
     title: "Jonathan Strange & Mr Norrell",
@@ -90,18 +125,36 @@ export function installPreviewBridge(): void {
   }];
   let previewDashboards: DashboardLayouts = previewCustomDashboards(new URLSearchParams(window.location.search));
   let previewAutomaticUpdates = false;
+  let previewUpdateChannel: UpdateChannelName = "stable";
+  const previewConnection = (connection: Omit<AiConnectionSummary, "label" | "removable"> & Partial<Pick<AiConnectionSummary, "label" | "removable">>): AiConnectionSummary =>
+    ({ label: aiProviderName(connection.provider), removable: true, ...connection });
   let previewAiConfig: AiConfigurationSummary = {
     enabled: false,
-    selectedProvider: "anthropic",
-    providers: [
-      { id: "anthropic", models: ["claude-sonnet", "claude-haiku"], defaultModel: "claude-sonnet", selectedModel: "claude-sonnet", capabilities: ["chat"], credential: "saved", consented: true },
-      { id: "openai", models: ["gpt-standard", "gpt-mini"], defaultModel: "gpt-standard", selectedModel: "gpt-mini", capabilities: ["chat", "structured-output"], credential: "environment", consented: false },
-      { id: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash", selectedModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"], credential: "missing", consented: false },
-      { id: "openai-compatible", models: ["local-model"], defaultModel: "local-model", selectedModel: "local-model", endpoint: "http://127.0.0.1:11434/v1", capabilities: ["chat"], credential: "missing", consented: false },
+    selectedConnection: "anthropic",
+    connections: [
+      previewConnection({ id: "anthropic", provider: "anthropic", models: ["claude-sonnet", "claude-haiku"], defaultModel: "claude-sonnet", selectedModel: "claude-sonnet", capabilities: ["chat"], credential: "saved", consented: true }),
+      previewConnection({ id: "openai", provider: "openai", models: ["gpt-standard", "gpt-mini"], defaultModel: "gpt-standard", selectedModel: "gpt-mini", capabilities: ["chat", "structured-output"], credential: "environment", consented: false }),
+      previewConnection({ id: "gemini", provider: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash", selectedModel: "gemini-2.5-flash", capabilities: ["chat", "structured-output"], credential: "missing", consented: false, removable: false }),
+      previewConnection({ id: "claude-local", provider: "claude-local", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local", consented: false, removable: false }),
     ],
+    providers: [
+      { id: "anthropic", models: ["claude-sonnet", "claude-haiku"], defaultModel: "claude-sonnet" },
+      { id: "openai", models: ["gpt-standard", "gpt-mini"], defaultModel: "gpt-standard" },
+      { id: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash" },
+      { id: "claude-local", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default" },
+    ],
+    // ?ai-assistant=unasked: a reader who accepted terms before the Assistant could look things up.
+    ...(new URLSearchParams(window.location.search).get("ai-assistant") === "unasked"
+      ? { assistant: { library: false, appState: false, suggestions: false }, assistantUnasked: true }
+      : { assistant: { library: true, appState: true, suggestions: true } }),
+  };
+  const updatePreviewConnection = (id: string, change: (connection: AiConnectionSummary) => AiConnectionSummary) => {
+    previewAiConfig = { ...previewAiConfig, connections: previewAiConfig.connections.map((connection) => connection.id === id ? change(connection) : connection) };
   };
   // The browser preview can open in any theme: ?theme=nord&mode=light.
   const previewQuery = new URLSearchParams(window.location.search);
+/** Listeners for the preview Assistant's steps as it "works". */
+const chatProgress = new Set<(progress: AssistantProgress) => void>();
   let previewAppearance: AppearanceConfiguration = appearanceConfiguration({
     themeId: previewQuery.get("theme") ?? "rose-pine",
     mode: previewQuery.get("mode") === "light" ? "light" : "dark",
@@ -140,13 +193,23 @@ export function installPreviewBridge(): void {
     hasAlternatives: false,
   };
   let mcpEnabled = false;
+  let mcpSuggestions = false;
+  let previewShortcuts: ShortcutOverrides = {};
   const mcpClient = JSON.stringify({ mcpServers: { leaflogue: { command: "/opt/leaflogue/leaflogue", args: ["--mcp"] } } }, null, 2);
   Object.defineProperty(window, "leaflogue", {
     value: Object.freeze({
       ...(["epub", "article"].includes(new URLSearchParams(window.location.search).get("reader") ?? "") ? { reader: previewReader(new URLSearchParams(window.location.search).get("reader") === "article" ? "article" : "epub") } : {}),
       system: Object.freeze({
-        describeMcp: async () => ({ enabled: mcpEnabled, clientConfiguration: mcpClient }),
-        configureMcp: async (enabled: boolean) => { mcpEnabled = enabled; return { enabled, clientConfiguration: mcpClient }; },
+        lookupWord: async (word: string) => ({ word: word.toLocaleLowerCase(), definitions: word.toLocaleLowerCase() === "unknownword" ? [] : [{ partOfSpeech: "noun", definition: "A place that provides protection from danger or bad weather.", synonyms: ["refuge", "protection"] }, { partOfSpeech: "verb", definition: "To provide protection or a safe place.", synonyms: ["protect"] }] }),
+        describeMcp: async () => ({ enabled: mcpEnabled, suggestions: mcpSuggestions, clientConfiguration: mcpClient }),
+        configureMcp: async (enabled: boolean, suggestions?: boolean) => {
+          mcpEnabled = enabled; mcpSuggestions = enabled && (suggestions ?? mcpSuggestions);
+          return { enabled, suggestions: mcpSuggestions, clientConfiguration: mcpClient };
+        },
+        listAgentSuggestions: async () => [],
+        resolveAgentSuggestion: async () => undefined,
+        describeShortcuts: async () => previewShortcuts,
+        saveShortcuts: async (overrides: ShortcutOverrides) => { previewShortcuts = validateShortcutOverrides(overrides); return previewShortcuts; },
         getCapabilities: async () => ({
           appVersion: "0.0.0-dev",
           databaseSchemaVersion: 10,
@@ -212,16 +275,27 @@ export function installPreviewBridge(): void {
           : undefined,
         getBookContents: async (id: Book["id"]) => deletedBooks.has(id) ? undefined : id === previewBook.id ? previewContents : id === targetBook.id ? { book: targetBook, highlights: [], standaloneNotes: [] } : undefined,
         listHighlights: async (query: HighlightQuery) => {
+          const work = previewWorks.find(({ id }) => id === query.bookId);
+          if (work) {
+            const entries = previewWorkQuotes.filter(({ bookId }) => bookId === work.id)
+              .map((quote) => ({ ...quote, bookTitle: work.title, authors: work.authors, medium: work.medium, imported: false, tagIds: [] }));
+            return { entries, hasMore: false };
+          }
           const needle = query.search?.toLocaleLowerCase() ?? "";
+          const wanted = (medium: WorkMedium) => query.bookId !== undefined || query.medium === "any" || (query.medium ?? "book") === medium;
+          const workEntries: HighlightListEntry[] = previewWorks.filter((work) => !query.bookId && wanted(work.medium)).flatMap((work) =>
+            previewWorkQuotes.filter(({ bookId }) => bookId === work.id)
+              .map((quote) => ({ ...quote, bookTitle: work.title, authors: work.authors, medium: work.medium, imported: false, tagIds: [] })));
           const entries = [previewContents]
-            .filter(({ book }) => !book.archived && (!query.bookId || query.bookId === book.id))
-            .flatMap(({ book, highlights }) => highlights.map((highlight) => ({
+            .filter(({ book }) => !book.archived && (!query.bookId || query.bookId === book.id) && wanted("book"))
+            .flatMap(({ book, highlights }): HighlightListEntry[] => highlights.map((highlight) => ({
               ...highlight,
               bookTitle: book.title,
               authors: book.authors,
               imported: highlight.notes.some(({ origin }) => origin === "import"),
               tagIds: previewOrganization.highlightTags.find((entry) => entry.highlightId === highlight.id)?.tagIds ?? [],
             })))
+            .concat(workEntries)
             .filter((entry) => !needle || entry.text.toLocaleLowerCase().includes(needle) || entry.notes.some(({ markdown }) => markdown.toLocaleLowerCase().includes(needle)))
             .filter((entry) => !query.source || entry.imported === (query.source === "imported"))
             .filter((entry) => !query.notes || (entry.notes.length > 0) === (query.notes === "with"))
@@ -243,7 +317,7 @@ export function installPreviewBridge(): void {
           const limit = query.limit ?? 20;
           return { entries: entries.slice(offset, offset + limit), hasMore: entries.length > offset + limit };
         },
-        createHighlight: async (input: { bookId: Book["id"]; text: string; sourceLocation?: string; noteMarkdown?: string }) => {
+        createHighlight: async (input: { bookId: Book["id"]; text: string; colour?: Highlight["colour"]; sourceLocation?: string; noteMarkdown?: string }) => {
           const highlightId = crypto.randomUUID() as Highlight["id"];
           const note = input.noteMarkdown ? {
             id: crypto.randomUUID() as never,
@@ -259,6 +333,7 @@ export function installPreviewBridge(): void {
             id: highlightId,
             bookId: input.bookId,
             text: input.text.trim(),
+            ...(input.colour ? { colour: input.colour } : {}),
             ...(input.sourceLocation ? { sourceLocation: input.sourceLocation.trim() } : {}),
             createdAt: Date.now(),
             updatedAt: Date.now(),
@@ -420,7 +495,12 @@ export function installPreviewBridge(): void {
         list: async () => previewThreads,
         get: async (id: Thread["id"]) => {
           const thread = previewThreads.find((item) => item.id === id);
-          return thread ? { thread, passages: previewMembership.includes(id) ? [{ highlightId: previewContents.highlights[0]!.id, bookId: previewBook.id, bookTitle: previewBook.title, authors: previewBook.authors, text: previewContents.highlights[0]!.text, notes: previewContents.highlights[0]!.notes, addedAt: now }] : [] } : undefined;
+          const kept = previewMembership.includes(id) ? [{ highlightId: previewContents.highlights[0]!.id, bookId: previewBook.id, bookTitle: previewBook.title, authors: previewBook.authors, text: previewContents.highlights[0]!.text, notes: previewContents.highlights[0]!.notes, addedAt: now }] : [];
+          // ?thread-works=1: the thread also gathers quotes from a second book.
+          const more = previewQuery.get("thread-works") === "1" ? ["Can a magician kill a man by magic? Lord Wellington asked Strange.", "I would rather be a magician than anything."].map((text, index) => ({
+            highlightId: `7a0e9b3c-1d2f-4e5a-8b6c-9d0e1f2a3b5${index}` as never, bookId: "ad97b895-7fd8-46af-8de1-c12b1ca284af" as never, bookTitle: "Jonathan Strange & Mr Norrell", authors: ["Susanna Clarke"], text, notes: [], addedAt: now - index,
+          })) : [];
+          return thread ? { thread, passages: [...kept, ...more] } : undefined;
         },
         getHighlightMembership: async () => previewMembership,
         create: async (input: { name: string; description?: string }) => {
@@ -521,8 +601,8 @@ export function installPreviewBridge(): void {
         onStatus: () => () => undefined,
       }),
       exports: Object.freeze({
-        create: async () => ({ fileName: "Leaflogue-library-preview.json", booksExported: 2, highlightsExported: 1, notesExported: 1 }),
-        createMarkdown: async () => ({ folderName: "Leaflogue Markdown preview", booksExported: 2, highlightsExported: 1, notesExported: 1 }),
+        create: async () => ({ fileName: "Leaflogue-library-preview.json", booksExported: 2, worksExported: 1, highlightsExported: 1, notesExported: 1 }),
+        createMarkdown: async () => ({ folderName: "Leaflogue Markdown preview", booksExported: 2, worksExported: 1, highlightsExported: 1, notesExported: 1 }),
       }),
       backups: Object.freeze({
         create: async () => ({ fileName: "Leaflogue-backup.sqlite" }),
@@ -531,6 +611,35 @@ export function installPreviewBridge(): void {
           booksRestored: 1,
           databaseSchemaVersion: 3,
         }),
+      }),
+      // The preview's one book, beside one sample work of each other medium.
+      works: Object.freeze({
+        list: async (query?: { medium?: string }) => ({
+          items: [{ ...previewBook, medium: "book", details: {} }, ...previewWorks].filter((work) => !query?.medium || work.medium === query.medium),
+          hasMore: false,
+        }),
+        // `?edge` pins the book's quote too, so its page lays out a pinned quote beside the split reader.
+        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {}, ...(edgeQuote && previewContents.highlights[0] ? { pinnedHighlightId: previewContents.highlights[0].id } : {}) } : previewWorks.find((work) => work.id === id),
+        getContents: async (id: string) => {
+          if (id === previewBook.id) return { ...previewContents, work: { ...previewBook, medium: "book", details: {} } };
+          const work = previewWorks.find((candidate) => candidate.id === id);
+          return work ? { work, highlights: previewWorkQuotes.filter(({ bookId }) => bookId === work.id), standaloneNotes: [] } : undefined;
+        },
+        create: async () => { throw new Error("The preview cannot add works"); },
+        updateMetadata: async () => { throw new Error("The preview cannot edit works"); },
+        setStatus: async () => { throw new Error("The preview cannot change a status"); },
+        pinQuote: async () => { throw new Error("The preview cannot pin a quote"); },
+        previewMediumChange: async () => { throw new Error("The preview cannot change a medium"); },
+        changeMedium: async () => { throw new Error("The preview cannot change a medium"); },
+        listLinks: async () => ({ items: [], hasMore: false }),
+        listContained: async () => [],
+        createLink: async () => { throw new Error("The preview cannot link works"); },
+        createContained: async () => { throw new Error("The preview cannot add episodes"); },
+        updateLink: async () => { throw new Error("The preview cannot link works"); },
+        deleteLink: async () => { throw new Error("The preview cannot link works"); },
+        // Every medium, as a new library starts.
+        getDailyMedia: async () => ({ media: ["book", "film", "show", "episode", "album", "recording", "game"], revision: 0 }),
+        setDailyMedia: async () => { throw new Error("The preview cannot change daily media"); },
       }),
       remote: Object.freeze({
         describe: async () => previewRemoteConfig,
@@ -549,7 +658,7 @@ export function installPreviewBridge(): void {
           ...previewRemoteConfig,
           reachable: true,
           initialized: previewRemoteConfig.provider === "convex",
-          ...(previewRemoteConfig.provider === "convex" ? { schemaVersion: 17 } : {}),
+          ...(previewRemoteConfig.provider === "convex" ? { schemaVersion: CONVEX_SCHEMA_VERSION } : {}),
         }) : ({ configured: false, reachable: false, initialized: false, problem: "Save a connection before checking it." }),
         initialize: async () => ({
           ...previewRemoteConfig,
@@ -559,20 +668,63 @@ export function installPreviewBridge(): void {
         }),
       }),
       ai: Object.freeze({
-        describe: async () => previewAiConfig,
-        acceptTerms: async (providerId: string) => {
-          previewAiConfig = { ...previewAiConfig, providers: previewAiConfig.providers.map((provider) => provider.id === providerId ? { ...provider, consented: true } : provider) };
+        chat: async (request: { readonly requestId: string }) => {
+          // ?ai-steps=1: the Assistant looks things up first, step by step, as a library-reading answer does.
+          // ?ai-thoughts=1 adds the model's thoughts between its look-ups.
+          const thoughts = previewQuery.get("ai-thoughts") === "1";
+          const thought = (text: string): AssistantStep[] => thoughts ? [{ kind: "thought", text, at: Date.now() }] : [];
+          const steps: AssistantStep[] = previewQuery.get("ai-steps") === "1" || thoughts ? [
+            ...thought("**Finding the book**\n\nThe reader is asking about a quote about gods. I'll check what they have open, then find the book."),
+            { tool: "get_app_state", title: "Checked what you have open", at: Date.now() },
+            { tool: "list_works", title: "Searched your books for “the gate of the feral gods”", at: Date.now() },
+            ...thought("The Gate of the Feral Gods is in the library. Searching its saved quotes for “gods” should find the passage."),
+            { tool: "get_work", title: "Read about The Gate of the Feral Gods", at: Date.now() },
+            { tool: "search_passages", title: "Searched quotes in The Gate of the Feral Gods for “gods”", at: Date.now() },
+            ...thought("One quote matches closely. I'll quote it and link it to the reader."),
+          ] : [];
+          const pause = Number(previewQuery.get("ai-step-ms") ?? 350);
+          for (let index = 0; index < steps.length; index++) {
+            await new Promise(resolve => setTimeout(resolve, pause));
+            for (const listener of chatProgress) listener({ requestId: request.requestId, steps: steps.slice(0, index + 1) });
+          }
+          await new Promise(resolve => setTimeout(resolve, steps.length ? pause : 300));
+          if (steps.length) {
+            return { providerId: "anthropic", model: "preview", saveable: false, steps,
+              explanation: `> “The gods are not kind, but they are just; they keep the ledger we forget.”\n\n— [Matt Dinniman, The Gate of the Feral Gods](leaflogue://read/${previewBook.id}?highlight=98da45c8-a8ea-42fc-aaae-8d75ec12dc16)` };
+          }
+          // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
+          const proposals = previewQuery.get("ai-proposals") === "1" ? [
+            { id: "proposal-1", proposal: { kind: "keep_quote" as const, workId: previewBook.id, workTitle: previewBook.title, text: "The Beauty of the House is immeasurable; its Kindness infinite.", reflection: "You keep returning to how the House provides; this line is the plainest statement of that trust, and worth setting beside the tides passage." } },
+            { id: "proposal-2", proposal: { kind: "set_status" as const, workId: previewBook.id, workTitle: previewBook.title, medium: "book" as const, status: "finished" as const } },
+          ] : undefined;
+          return { providerId: "anthropic", model: "preview", explanation: proposals ? "Here are two things you could do with **Piranesi**." : "A **preview reply**. This conversation contains only your messages.", saveable: false, ...(proposals ? { proposals } : {}) };
+        },
+        onChatProgress: (listener: (progress: AssistantProgress) => void) => {
+          chatProgress.add(listener);
+          return () => { chatProgress.delete(listener); };
+        },
+        saveAssistantAccess: async (assistant: AiConfigurationSummary["assistant"]) => {
+          const next: { -readonly [K in keyof AiConfigurationSummary]: AiConfigurationSummary[K] } = { ...previewAiConfig, assistant };
+          delete next.assistantUnasked;
+          previewAiConfig = next;
           return previewAiConfig;
         },
-        describeExplainTask: async (_bookId: never, highlightId: never, includeNotes: boolean) => {
+        describe: async () => previewAiConfig,
+        acceptTerms: async (connectionId: string) => {
+          updatePreviewConnection(connectionId, (connection) => ({ ...connection, consented: true }));
+          return previewAiConfig;
+        },
+        describeExplainTask: async (_bookId: never, highlightId: never, includeNotes: boolean, choice?: AiChoice) => {
           const passage = previewContents.highlights.find(({ id }) => id === highlightId);
-          const provider = previewAiConfig.providers.find(({ id }) => id === previewAiConfig.selectedProvider)!;
+          const connection = chosenAiConnection(previewAiConfig, choice?.connectionId)!;
           return {
-            providerId: provider.id,
-            providerName: provider.id === "anthropic" ? "Anthropic" : provider.id,
-            model: provider.selectedModel,
-            trainsOnFreeTier: provider.id === "gemini",
-            consented: provider.consented,
+            connectionId: connection.id,
+            connectionLabel: connection.label,
+            providerId: connection.provider,
+            providerName: aiProviderName(connection.provider),
+            model: choice?.model ?? connection.selectedModel,
+            trainsOnFreeTier: aiTrainsOnFreeTier(connection.provider),
+            consented: connection.consented,
             bookTitle: previewBook.title,
             authors: previewBook.authors,
             ...(previewBook.description ? { description: previewBook.description } : {}),
@@ -582,6 +734,7 @@ export function installPreviewBridge(): void {
         },
         explainPassage: async () => {
           await new Promise((resolve) => setTimeout(resolve, 600));
+          if (previewQuery.get("ai-error") === "expired") throw markAiFailure(new AiFailure("signed-out", "Claude subscription could not answer: Failed to authenticate: this login reached its time limit and cannot be renewed."));
           return {
             providerId: "anthropic",
             model: "claude-sonnet",
@@ -590,22 +743,38 @@ export function installPreviewBridge(): void {
         },
         cancel: async () => undefined,
         save: async (input: AiSettingsInput) => {
+          previewAiConfig = { ...previewAiConfig, enabled: input.enabled, selectedConnection: input.selectedConnection };
+          return previewAiConfig;
+        },
+        saveConnection: async (input: AiConnectionInput) => {
+          const connectionId = input.id ?? `${input.provider}-${previewAiConfig.connections.length}`;
+          const option = previewAiConfig.providers.find(({ id }) => id === input.provider)!;
+          const existing = previewAiConfig.connections.find(({ id }) => id === connectionId);
+          const saved: { -readonly [K in keyof AiConnectionSummary]: AiConnectionSummary[K] } = {
+            ...(existing ?? previewConnection({ id: connectionId, provider: input.provider, models: option.models, defaultModel: option.defaultModel, selectedModel: input.model, capabilities: ["chat"], credential: isLocalAiProvider(input.provider) ? "local" : "missing", consented: false })),
+            label: input.label,
+            selectedModel: input.model,
+            ...(input.effort ? { selectedEffort: input.effort } : {}),
+            ...(input.apiKey ? { credential: "saved" as const } : input.clearSavedApiKey ? { credential: "missing" as const } : {}),
+          };
+          if (input.effort === null) delete saved.selectedEffort;
+          previewAiConfig = { ...previewAiConfig, connections: existing ? previewAiConfig.connections.map((connection) => connection.id === connectionId ? saved : connection) : [...previewAiConfig.connections, saved] };
+          return { connectionId, summary: previewAiConfig };
+        },
+        removeConnection: async (connectionId: string) => {
           previewAiConfig = {
-            enabled: input.enabled,
-            selectedProvider: input.selectedProvider,
-            providers: previewAiConfig.providers.map((provider) => provider.id === input.selectedProvider ? {
-              ...provider,
-              selectedModel: input.selectedModel,
-              credential: input.clearSavedApiKey ? "missing" : input.apiKey ? "saved" : provider.credential,
-            } : provider),
+            ...previewAiConfig,
+            ...(previewAiConfig.selectedConnection === connectionId ? { selectedConnection: undefined } : {}),
+            connections: previewAiConfig.connections.filter(({ id }) => id !== connectionId),
           };
           return previewAiConfig;
         },
+        localClaude: async () => ({ state: "ready" as const, command: "/Users/reader/.local/bin/claude", plan: "pro" }),
       }),
       appearance: Object.freeze({
         describe: async () => previewAppearance,
         save: async (input: AppearanceSettingsInput) => {
-          previewAppearance = appearanceConfiguration(input);
+          previewAppearance = appearanceConfiguration({ artwork: previewAppearance.artwork, ...(previewAppearance.accent ? { accent: previewAppearance.accent } : {}), frosted: previewAppearance.frosted, reduceMotion: previewAppearance.reduceMotion, ...input });
           return previewAppearance;
         },
         exportTheme: async (themeId: string) => ({ fileName: `${themeId}-custom.json`, themeName: `${previewAppearance.themes.find(({ id }) => id === themeId)?.name ?? themeId} custom` }),
@@ -649,6 +818,7 @@ export function installPreviewBridge(): void {
             { bookId: previewBook.id, title: previewBook.title, authors: previewBook.authors, status: "reading" as const, highlights: 292, lastDay: "2026-09-03", latest: { highlightId: "00000000-0000-4000-8000-0000000000a3" as never, bookId: previewBook.id, title: previewBook.title, text: "I am the Beloved Child of the House.", day: "2026-09-03" } },
             { bookId: targetBook.id, title: targetBook.title, authors: targetBook.authors, status: "paused" as const, highlights: 186, lastDay: "2026-08-02" },
           ],
+          media: previewMediaStatistics([previewBook, targetBook], previewWorks),
         }),
       }),
       dashboards: Object.freeze({
@@ -665,10 +835,17 @@ export function installPreviewBridge(): void {
       updates: Object.freeze({
         check: async () => ({ state: "unavailable" as const, reason: "development" as const, currentVersion: "0.0.0-preview" }),
         install: async () => undefined,
-        describe: async () => ({ automaticCheck: previewAutomaticUpdates }),
+        describe: async () => ({ automaticCheck: previewAutomaticUpdates, channel: previewUpdateChannel, buildChannel: "stable" as const }),
         setAutomaticCheck: async (enabled: boolean) => {
           previewAutomaticUpdates = enabled;
-          return { automaticCheck: enabled };
+          return { automaticCheck: enabled, channel: previewUpdateChannel, buildChannel: "stable" as const };
+        },
+        setChannel: async (channel: UpdateChannelName) => {
+          previewUpdateChannel = channel;
+          return {
+            settings: { automaticCheck: previewAutomaticUpdates, channel, buildChannel: "stable" as const },
+            status: { state: "unavailable" as const, reason: "development" as const, currentVersion: "0.0.0-preview" },
+          };
         },
         onAvailable: () => () => undefined,
       }),

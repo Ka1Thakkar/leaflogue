@@ -1,0 +1,93 @@
+import { expect, test } from "@playwright/test";
+
+test("empty chat keeps model controls and its composer visible through a conversation", async ({ page }) => {
+  await page.goto("/#/highlights");
+  await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Reading context" });
+  const draft = panel.getByRole("textbox", { name: "Message Assistant", exact: true });
+  await expect(draft).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Answer with: / })).toBeVisible();
+  // AI is switched on in one place, Settings; do what saving it there does.
+  await page.evaluate(async () => {
+    const ai = (window as unknown as { leaflogue: { ai: { describe(): Promise<{ selectedConnection?: string; connections: { id: string }[] }>; save(input: { enabled: boolean; selectedConnection: string }): Promise<unknown> } } }).leaflogue.ai;
+    const summary = await ai.describe();
+    await ai.save({ enabled: true, selectedConnection: summary.selectedConnection ?? summary.connections[0]!.id });
+    window.dispatchEvent(new Event("leaflogue:ai-saved"));
+  });
+  const consent = panel.getByRole("button", { name: /^Use / });
+  if (await consent.isVisible()) await consent.click();
+  for (let i = 0; i < 6; i++) {
+    await draft.fill(`Question ${i + 1}: discuss a memorable work.`);
+    await panel.getByRole("button", { name: "Send question", exact: true }).click();
+    await expect(panel.getByText("A preview reply.", { exact: false })).toHaveCount(i + 1);
+  }
+  const controls = panel.locator("[data-chat-controls]");
+  const panelBox = await panel.boundingBox();
+  const controlsBox = await controls.boundingBox();
+  expect(controlsBox!.y + controlsBox!.height).toBeLessThanOrEqual(panelBox!.y + panelBox!.height + 1);
+  expect(Math.abs(controlsBox!.y + controlsBox!.height - panelBox!.y - panelBox!.height)).toBeLessThanOrEqual(16);
+  const scroll = panel.locator("[data-chat-scroll]");
+  await scroll.evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
+  await expect(panel.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+  await expect(draft).toBeVisible();
+  await draft.fill("One more question");
+  await panel.getByRole("button", { name: "Send question", exact: true }).click();
+  await scroll.evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
+  await expect(panel.getByText("A preview reply.", { exact: false })).toHaveCount(7);
+  expect(await scroll.evaluate(element => element.scrollTop)).toBe(0);
+  await panel.getByRole("button", { name: "New chat", exact: true }).click();
+  await expect(panel.getByText("A preview reply.", { exact: false })).toHaveCount(0);
+  await expect(draft).toHaveValue("");
+});
+
+test("keeps quote context and expired-login errors compact", async ({ page }, testInfo) => {
+  page.on("dialog", dialog => dialog.accept());
+  await page.goto("/?ai-error=expired#/settings");
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Optional AI", exact: true }).click();
+  await page.getByRole("switch", { name: "Enable AI features" }).check();
+  await page.getByRole("button", { name: "Save AI settings" }).click();
+  await expect(page.getByText("AI preferences saved.", { exact: false })).toBeVisible();
+  await page.evaluate(() => { location.hash = "#/library/bd809783-25e1-4d95-80a0-d03442a57d5c"; });
+  await page.getByRole("heading", { name: "Piranesi", exact: true }).waitFor();
+  await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
+  await page.getByRole("button", { name: "Explain this passage" }).first().click();
+  const panel = page.getByRole("complementary", { name: "Reading context" });
+  await expect(panel.getByText("This connection needs you to sign in again", { exact: true })).toBeVisible();
+  const context = panel.locator("details").filter({ has: page.locator("summary", { hasText: "Context · Piranesi" }) });
+  await context.evaluate(element => {
+    const text = "A long saved passage should stay readable without taking over the conversation. ".repeat(80);
+    element.querySelector("summary span:last-child")!.textContent = text;
+    element.querySelector("blockquote")!.textContent = text;
+  });
+  expect((await context.boundingBox())!.height).toBeLessThan(110);
+  await context.locator("summary").click();
+  expect((await context.boundingBox())!.height).toBeLessThan(240);
+  await context.locator("summary").click();
+  await expect(panel.locator("pre")).toBeHidden();
+  await expect(panel.getByRole("textbox", { name: "Ask about this passage", exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("assistant-expired.png") });
+});
+
+
+test("sidebar keeps its tools as tabs and preserves dictionary results across them", async ({ page }, testInfo) => {
+  await page.goto("/#/library");
+  await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Reading context" });
+  // A page without a work has nothing to read, so the panel opens on the Assistant.
+  await expect(panel.getByRole("tab", { name: "Reader", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("tab", { name: "Assistant", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.screenshot({ path: testInfo.outputPath("sidebar-tabs.png") });
+  await panel.getByRole("tab", { name: "Dictionary", exact: true }).click();
+  const field = panel.getByRole("textbox", { name: "Word or phrase", exact: true });
+  await field.fill("haven"); await field.press("Enter");
+  await expect(panel.getByRole("heading", { name: "haven", exact: true })).toBeVisible();
+  await panel.getByRole("tab", { name: "Assistant", exact: true }).click();
+  await expect(panel.getByRole("textbox", { name: "Message Assistant", exact: true })).toBeVisible();
+  await expect(panel.locator("#context-dictionary")).toBeHidden();
+  await panel.getByRole("tab", { name: "Dictionary", exact: true }).click();
+  await expect(panel.getByRole("heading", { name: "haven", exact: true })).toBeVisible();
+  await expect(field).toHaveValue("haven");
+  await expect(panel.locator("#context-reader")).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("dictionary-sidebar.png") });
+});

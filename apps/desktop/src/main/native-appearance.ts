@@ -23,5 +23,5 @@ export function applyNativeAppearance(
 export function nativeAppearanceBackground(appearance: AppearanceConfiguration, systemDark: boolean): string {
   const theme = appearance.themes.find(({ id }) => id === appearance.themeId) ?? appearance.themes[0];
   const dark = appearance.mode === "dark" || (appearance.mode === "system" && systemDark);
-  return theme ? (dark ? theme.dark.paper : theme.light.paper) : "#fbf6ea";
+  return theme ? (dark ? theme.dark.paper : theme.light.paper) : "#f8f4ec";
 }

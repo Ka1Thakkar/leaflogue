@@ -1,11 +1,21 @@
+import { CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { readBoundedConvexResponse, validateConvexDeploymentUrl } from "./convex-http";
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
-const SUPPORTED_SCHEMA_VERSION = 17;
-export const CONVEX_MUTATION_CONTRACT_VERSION = 24;
+export { CONVEX_MUTATION_CONTRACT_VERSION } from "@leaflogue/contracts";
+
+/**
+ * The multimedia payloads Convex schema 18 / contract 25 stores: typed quote
+ * locations, work metadata (credits and pins included), work links,
+ * reflection membership and library settings. Valid only after
+ * `assertCompatibleConvexDeployment` confirmed those exact versions.
+ */
+export const CONVEX_SYNC_CAPABILITIES = Object.freeze({
+  typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true, librarySettings: true,
+} as const);
 
 interface ConvexDeploymentMetadata {
   readonly product: "leaflogue";
@@ -72,14 +82,14 @@ export async function checkConvex(
   }
   const versions = { schemaVersion: result.schemaVersion, mutationContractVersion: result.mutationContractVersion,
     backendUpdate: { installedContract: result.mutationContractVersion, installedSchema: result.schemaVersion,
-      requiredContract: CONVEX_MUTATION_CONTRACT_VERSION, requiredSchema: SUPPORTED_SCHEMA_VERSION,
-      updateDesktop: result.schemaVersion > SUPPORTED_SCHEMA_VERSION || result.mutationContractVersion > CONVEX_MUTATION_CONTRACT_VERSION } };
-  if (result.schemaVersion !== SUPPORTED_SCHEMA_VERSION) {
+      requiredContract: CONVEX_MUTATION_CONTRACT_VERSION, requiredSchema: CONVEX_SCHEMA_VERSION,
+      updateDesktop: result.schemaVersion > CONVEX_SCHEMA_VERSION || result.mutationContractVersion > CONVEX_MUTATION_CONTRACT_VERSION } };
+  if (result.schemaVersion !== CONVEX_SCHEMA_VERSION) {
     return {
       reachable: true,
       initialized: false,
       ...versions,
-      problem: `This desktop supports Convex schema ${SUPPORTED_SCHEMA_VERSION}; the deployment reports schema ${result.schemaVersion}.${upgradeInstruction(options.releaseVersion)}`,
+      problem: `This desktop supports Convex schema ${CONVEX_SCHEMA_VERSION}; the deployment reports schema ${result.schemaVersion}.${upgradeInstruction(options.releaseVersion)}`,
     };
   }
   if (result.mutationContractVersion !== CONVEX_MUTATION_CONTRACT_VERSION) {

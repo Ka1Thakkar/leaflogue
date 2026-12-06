@@ -4,7 +4,8 @@ const DISCLOSURE_LIFETIME_MS = 10 * 60 * 1000;
 const MAX_DISCLOSURES = 32;
 
 export interface BoundAiDisclosure<Material> {
-  readonly providerId: string;
+  /** The send goes through exactly this connection and model, whatever the default is by then. */
+  readonly connectionId: string;
   readonly model: string;
   readonly material: Material;
   readonly expiresAt: number;
@@ -39,14 +40,6 @@ export class AiDisclosureLedger<Material> {
     this.#prune();
     const disclosure = this.#entries.get(id);
     if (!disclosure) throw new Error("That AI disclosure expired or changed. Review it again before sending.");
-    return disclosure;
-  }
-
-  resolveFor(id: string, providerId: string, model: string): BoundAiDisclosure<Material> {
-    const disclosure = this.resolve(id);
-    if (disclosure.providerId !== providerId || disclosure.model !== model) {
-      throw new Error("The selected AI provider or model changed. Review the disclosure again before sending.");
-    }
     return disclosure;
   }
 

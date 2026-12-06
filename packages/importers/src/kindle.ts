@@ -1,5 +1,6 @@
 import type { ImportAnnotation, ImportBook, ImportPreview, ImportWarning } from "@leaflogue/contracts";
 import { assertUniqueImportIds, normalizeBookText } from "@leaflogue/domain";
+import { containsUnsupportedControlCharacter, sha256Hex } from "./common";
 
 const RECORD_SEPARATOR = /^={10}\s*$/m;
 const MAX_CLIPPINGS_BYTES = 16 * 1024 * 1024;
@@ -143,14 +144,6 @@ export async function parseKindleClippings(source: string): Promise<ImportPrevie
   const document = { formatVersion: 1 as const, books, annotations };
   assertUniqueImportIds(document);
   return { document, warnings };
-}
-
-function containsUnsupportedControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if ((code < 32 && code !== 9 && code !== 10 && code !== 13) || code === 127) return true;
-  }
-  return false;
 }
 
 function parseRecord(raw: string): ParsedClipping | undefined {
@@ -319,9 +312,4 @@ function parsedHighlightLocation(value: string | undefined): { start: number; en
   const match = value?.match(/^(\d+)(?:-(\d+))?$/);
   if (!match?.[1]) return undefined;
   return { start: Number(match[1]), end: Number(match[2] ?? match[1]) };
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }

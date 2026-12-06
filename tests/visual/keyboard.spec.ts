@@ -11,8 +11,11 @@ async function focusedName(page: Page): Promise<string> {
   return page.evaluate(() => {
     const active = document.activeElement;
     if (!active || active === document.body) return "";
+    // Leave out what assistive technology skips, such as a shortcut hint.
+    const copy = active.cloneNode(true) as Element;
+    for (const hidden of copy.querySelectorAll("[aria-hidden='true']")) hidden.remove();
     return (active.getAttribute("aria-label")
-      ?? active.textContent?.trim()
+      ?? copy.textContent?.trim()
       ?? active.getAttribute("placeholder")
       ?? "").replace(/\s+/gu, " ");
   });
@@ -39,8 +42,8 @@ test.describe("keyboard and screen-reader workflows", () => {
       reached.push(await focusedName(page));
     }
     expect(reached).toContain("Library");
-    expect(reached.indexOf("Highlights")).toBeGreaterThan(reached.indexOf("Library"));
-    expect(reached.indexOf("Threads")).toBeGreaterThan(reached.indexOf("Highlights"));
+    expect(reached.indexOf("Writing")).toBeGreaterThan(reached.indexOf("Library"));
+    expect(reached.indexOf("Threads")).toBeGreaterThan(reached.indexOf("Writing"));
 
     // Whatever holds focus must show it: an invisible focus ring strands a
     // keyboard reader with no idea where they are.

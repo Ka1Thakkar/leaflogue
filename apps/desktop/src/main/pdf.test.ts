@@ -16,6 +16,12 @@ describe("local PDF reading", () => {
     expect(scan.chapters[0]?.html).not.toContain("data-paragraph");
     await expect(parsePdf(Buffer.from("not a PDF"))).rejects.toThrow();
   });
+  it("lists the PDF's own bookmarks as its chapters, not every page", async () => {
+    expect((await parsePdf(readerPdf(false, undefined, false, true))).toc).toEqual([
+      { title: "Opening", chapter: 0, depth: 0 }, { title: "The Return", chapter: 1, depth: 0 },
+    ]);
+    expect((await parsePdf(readerPdf())).toc).toBeUndefined();
+  });
   it("keeps one linked file, verifies bytes, persists PDF positions and retains originals", async () => {
     const root = await mkdtemp(join(tmpdir(), "leaflogue-pdf-")); const id = "12345678-1234-4234-8234-123456789abc";
     try {

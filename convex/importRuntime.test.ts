@@ -54,6 +54,12 @@ async function setup() {
 describe("import in a web client", () => {
   beforeEach(() => { vi.stubEnv("LEAFLOGUE_SYNC_KEY", KEY); });
 
+  it("keeps a paused book paused, as every reading status imports", async () => {
+    const { owner, libraryId, sourceId, page } = await setup();
+    await owner.mutation(importBooks, { libraryId, sourceId, books: [{ ...book, providerRecordId: "paused-1", title: "On Hold", status: "paused" }] });
+    expect((await owner.query(listBooks, { libraryId, paginationOpts: page })).page).toMatchObject([{ title: "On Hold", status: "paused" }]);
+  });
+
   it("adds books, passages with their notes, and standalone notes, and desktops pull them", async () => {
     const { t, owner, libraryId, run, bookId, passages, page } = await setup();
     expect(await run([passage, standalone])).toMatchObject({ highlightsCreated: 1, notesCreated: 1, conflictsCreated: 0 });

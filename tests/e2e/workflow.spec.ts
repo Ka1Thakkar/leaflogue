@@ -15,7 +15,7 @@ import {
   writePortableExport,
 } from "./fixtures";
 import { createProfile, launch, removeProfile, type Profile } from "./harness";
-import { importFile, openBook, openImport, openRail, passage } from "./steps";
+import { importFile, openBook, openImport, openRail, openSettings, passage } from "./steps";
 import { chooseShelf, confirmDialog } from "../shared/library";
 
 /**
@@ -59,14 +59,14 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await form.getByLabel("Authors").fill("Nell Ashby");
     await form.getByRole("button", { name: "Add book" }).click();
     await expect(page.getByRole("heading", { level: 1, name: MANUAL_BOOK })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "No highlights yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No quotes yet" })).toBeVisible();
 
-    await page.getByRole("button", { name: "Add highlight" }).click();
-    const keep = page.getByRole("dialog", { name: "Keep a passage" });
+    await page.getByRole("button", { name: "Add quote" }).click();
+    const keep = page.getByRole("dialog", { name: "Keep a quote" });
     await keep.getByRole("textbox", { name: "Quote" }).fill(MANUAL_PASSAGE);
     await expect(keep.getByLabel("Location")).toHaveCount(0);
-    await keep.getByLabel("Note").fill(MANUAL_NOTE);
-    await keep.getByRole("button", { name: "Add highlight" }).click();
+    await keep.getByLabel("Reflection").fill(MANUAL_NOTE);
+    await keep.getByRole("button", { name: "Add quote" }).click();
     await expect(keep).toBeHidden();
     await expect(passage(page, MANUAL_PASSAGE)).toContainText(MANUAL_NOTE);
     const sourceLocation = await page.evaluate(async () => {
@@ -88,11 +88,11 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     });
     expect(kindle).toMatch(/1 new book/u);
     const portable = await importFile(session, writePortableExport(profile.files), {
-      fileLabel: /reading-export\.json \(Portable JSON\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["The Glass Orchard", "Notes on Tidewater"], separateCopies: ["The Glass Orchard"],
+      fileLabel: /reading-export\.json \(Leaflogue export\)/u, books: 2, annotations: 2, sourceName: "Reading export", titles: ["The Glass Orchard", "Notes on Tidewater"], separateCopies: ["The Glass Orchard"],
     });
     expect(portable).toMatch(/2 new books/u);
     await openRail(page, "Library");
-    await expect(page.getByText("5 books", { exact: true })).toBeVisible();
+    await expect(page.getByText("5 works", { exact: true })).toBeVisible();
   });
 
   await test.step("browse books, passages, and notes", async () => {
@@ -101,9 +101,9 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(passage(page, KOBO_PASSAGES[0])).toContainText(KOBO_NOTE);
     await expect(passage(page, KOBO_PASSAGES[1])).toBeVisible();
 
-    await openRail(page, "Highlights");
-    await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
-    await page.getByRole("searchbox", { name: "Search quotes and notes" }).fill("lighthouse");
+    await openRail(page, "Writing");
+    await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
+    await page.getByRole("searchbox", { name: "Search quotes and reflections" }).fill("lighthouse");
     const found = passage(page, KINDLE_PASSAGE);
     await expect(found).toContainText(KINDLE_NOTE);
     await expect(found.getByRole("link", { name: KINDLE_BOOK })).toBeVisible();
@@ -113,20 +113,23 @@ test("completes the v0.1.0 local workflow without network access", async () => {
   await test.step("create and revision-safely edit annotations", async () => {
     await openBook(page, MANUAL_BOOK);
     const record = passage(page, MANUAL_PASSAGE);
-    await record.getByRole("button", { name: "Add another note" }).click();
-    const note = page.getByRole("dialog", { name: "Add a note" });
-    await note.getByRole("textbox", { name: "Your note" }).fill("A second thought on walls.");
-    await note.getByRole("button", { name: "Add note" }).click();
+    // A passage's controls show while the pointer is over it, as a reader's would be.
+    await record.hover();
+    await record.getByRole("button", { name: "Add a reflection" }).click();
+    const note = page.getByRole("dialog", { name: "Add a reflection" });
+    await note.getByRole("textbox", { name: "Your reflection" }).fill("A second thought on walls.");
+    await note.getByRole("button", { name: "Add reflection" }).click();
     await expect(record).toContainText("A second thought on walls.");
 
-    await record.getByRole("complementary", { name: "Your note" }).filter({ hasText: MANUAL_NOTE }).getByRole("button", { name: "Edit note" }).click();
-    await record.getByRole("textbox", { name: "Your note" }).fill("First note, revised by hand.");
-    await record.getByRole("button", { name: "Save note" }).click();
+    await record.getByRole("complementary", { name: "Your reflection" }).filter({ hasText: MANUAL_NOTE }).getByRole("button", { name: "Edit reflection" }).click();
+    await record.getByRole("textbox", { name: "Your reflection" }).fill("First note, revised by hand.");
+    await record.getByRole("button", { name: "Save reflection" }).click();
     await expect(record).toContainText("First note, revised by hand.");
 
     // Open the editor, then let the same passage change underneath it through
     // the real IPC bridge, as a second window would. Saving the stale form must
     // be refused rather than overwrite the newer text.
+    await record.hover();
     await record.getByRole("button", { name: "Edit quote" }).click();
     await record.getByRole("textbox", { name: "Quote" }).fill("This stale edit must not win.");
     const concurrent = "A quiet room is a promise its walls keep.";
@@ -144,6 +147,8 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     const refreshed = passage(page, concurrent);
     await expect(refreshed).toBeVisible();
     await expect(page.getByText("This stale edit must not win.")).toHaveCount(0);
+    // The quote's tools show while the pointer is over it, as for the edits above.
+    await refreshed.hover();
     await refreshed.getByRole("button", { name: "Edit quote" }).click();
     await refreshed.getByRole("textbox", { name: "Quote" }).fill(MANUAL_PASSAGE);
     await refreshed.getByRole("button", { name: "Save changes" }).click();
@@ -154,19 +159,18 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await openBook(page, MANUAL_BOOK);
     await page.getByLabel("More book actions").click();
     await page.getByRole("menuitem", { name: "Archive book" }).click();
-    await confirmDialog(page, /^Archive this book\?$/u, "Archive book");
     await expect(page.getByRole("heading", { level: 1, name: "Your library" })).toBeVisible();
     await expect(page.getByRole("link", { name: `Open ${MANUAL_BOOK}` })).toHaveCount(0);
 
     await chooseShelf(page, "archived");
-    await expect(page.getByRole("heading", { level: 1, name: "Archived books" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Archived", exact: true })).toBeVisible();
     await page.getByRole("link", { name: `Open ${MANUAL_BOOK}` }).click();
     await expect(page.getByText("This book is archived.", { exact: false })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Add highlight" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add quote" })).toHaveCount(0);
     await expect(passage(page, MANUAL_PASSAGE).getByRole("button", { name: "Edit quote" })).toHaveCount(0);
     await page.getByLabel("More book actions").click();
     await page.getByRole("menuitem", { name: "Restore to library" }).click();
-    await expect(page.getByRole("button", { name: "Add highlight" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add quote" })).toBeVisible();
 
     await openRail(page, "Library");
     await expect(page.getByRole("link", { name: `Open ${MANUAL_BOOK}` })).toBeVisible();
@@ -182,10 +186,13 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await confirmDialog(page, /^Merge these books\?$/u, "Merge books");
     await expect(page.getByRole("button", { name: "Merging books..." })).toHaveCount(0);
     await expect(passage(page, PORTABLE_PASSAGES.orchard)).toBeVisible();
-    await expect(page.getByRole("region", { name: "About this book" }).locator(".ui-tile").filter({ has: page.locator(".ui-label", { hasText: /^Passages$/u }) }).locator(".ui-figure")).toHaveText("3");
+    // The writing tabs count the merged book's quotes.
+    await expect(page.getByRole("tab", { name: "Quotes 3", exact: true })).toBeVisible();
 
     await openRail(page, "Library");
-    await expect(page.getByText("4 books", { exact: true })).toBeVisible();
+    // The library remembers its search for the session; openBook left one behind.
+    await page.getByRole("searchbox", { name: "Search your library" }).fill("");
+    await expect(page.getByText("4 works", { exact: true })).toBeVisible();
     await chooseShelf(page, "archived");
     await expect(page.getByRole("link", { name: `Open ${KOBO_BOOK.title}` })).toHaveCount(1);
     await chooseShelf(page, "active");
@@ -208,7 +215,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     const source = dialog.getByLabel("Import source");
     await expect(source).toContainText("Reading export (suggested)");
     await expect(dialog.getByLabel("Name this source")).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Import highlights and notes" }).click();
+    await dialog.getByRole("button", { name: "Import library" }).click();
     await expect(dialog.getByRole("status")).toContainText("Import complete: 0 added, 0 updated, 2 existing books kept.");
     await dialog.getByRole("status").getByRole("link", { name: "1 conflicting version saved for review" }).click();
 
@@ -230,7 +237,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
   await test.step("refuse a backup that aliases the open library through a directory symlink", async () => {
     const alias = join(profile.files, "library-alias");
     symlinkSync(dirname(session.libraryFile), alias, "dir");
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.saveFileAs(join(alias, basename(session.libraryFile)));
     await page.getByRole("button", { name: "Create backup" }).click();
     await expect(page.getByRole("alert")).toContainText("could not");
@@ -244,7 +251,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
 
   const backup = join(profile.files, "leaflogue-backup.sqlite");
   await test.step("create a verified backup", async () => {
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.saveFileAs(backup);
     await page.getByRole("button", { name: "Create backup" }).click();
     await expect(page.getByText("Backup saved as leaflogue-backup.sqlite.")).toBeVisible();
@@ -259,24 +266,27 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await form.getByRole("button", { name: "Add book" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Added after the backup" })).toBeVisible();
 
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.chooseFile(writeInvalidBackup(profile.files));
     await page.getByRole("button", { name: "Restore backup" }).click();
     await confirmDialog(page, /^Restore this backup\?$/u, "Choose backup");
     await expect(page.getByRole("alert")).toHaveText("That backup could not be restored. Your current library was kept.");
     await openRail(page, "Library");
+    await page.getByRole("searchbox", { name: "Search your library" }).fill("");
     await expect(page.getByRole("link", { name: "Open Added after the backup" })).toBeVisible();
   });
 
   await test.step("restore the verified backup and keep every reviewed change", async () => {
-    await openRail(page, "Settings");
+    await openSettings(page, "Backups and your data");
     await session.chooseFile(backup);
     await page.getByRole("button", { name: "Restore backup" }).click();
     await confirmDialog(page, /^Restore this backup\?$/u, "Choose backup");
     await expect(page.getByText("Restored 5 books from leaflogue-backup.sqlite.")).toBeVisible();
 
     await openRail(page, "Library");
-    await expect(page.getByText("4 books", { exact: true })).toBeVisible();
+    // The library remembers its search for the session; openBook left one behind.
+    await page.getByRole("searchbox", { name: "Search your library" }).fill("");
+    await expect(page.getByText("4 works", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Added after the backup" })).toHaveCount(0);
     await openBook(page, KOBO_BOOK.title, 3);
     await expect(passage(page, PORTABLE_PASSAGES.orchard)).toBeVisible();

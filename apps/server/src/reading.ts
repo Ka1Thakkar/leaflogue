@@ -112,7 +112,7 @@ export async function listBooks(client: PostgresClient, libraryId: string, args:
   const { limit, after } = pageBounds(args.paginationOpts);
   const rows = await client.query<BookRow>(`
     SELECT ${BOOK_COLUMNS} FROM leaflogue.books AS books
-    WHERE books.library_id = $1 AND ($2::uuid IS NULL OR books.id > $2::uuid) AND ($3 OR books.archived = false)
+    WHERE books.library_id = $1 AND books.medium = 'book' AND ($2::uuid IS NULL OR books.id > $2::uuid) AND ($3 OR books.archived = false)
     ORDER BY books.id LIMIT $4
   `, [libraryId, after, args.includeArchived === true, limit + 1]);
   return paged(rows.rows, limit, after, mapBookRow);

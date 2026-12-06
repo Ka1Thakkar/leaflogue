@@ -1,3 +1,5 @@
+import { AiFailure } from "./failure";
+import { effectiveAiEffort, type AiEffort } from "./effort";
 export type AiProviderId = "openai" | "anthropic" | "gemini" | "mistral" | "xai" | "deepseek" | "openai-compatible";
 
 export interface AiRuntimeProvider {
@@ -5,6 +7,8 @@ export interface AiRuntimeProvider {
   readonly model: string;
   readonly apiKey: string;
   readonly endpoint?: string;
+  /** The reader's chosen effort for this connection; sent only to models that take one. */
+  readonly effort?: AiEffort;
 }
 
 export interface AiTextRequest {
@@ -13,6 +17,8 @@ export interface AiTextRequest {
   readonly maxOutputTokens?: number;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  /** Overrides the connection's effort for this request, such as a quick scope check. */
+  readonly effort?: AiEffort;
 }
 
 export interface AiTextResponse {
@@ -31,13 +37,13 @@ export type AiLimitScope = "minute" | "day" | "unknown";
  * meter per minute and per day, so the reader is told which one was reached and
  * when it is worth trying again instead of seeing a bare status code.
  */
-export class AiRateLimitError extends Error {
+export class AiRateLimitError extends AiFailure {
   readonly provider: AiProviderId;
   readonly scope: AiLimitScope;
   readonly retryAfterMs?: number;
 
   constructor(message: string, details: { provider: AiProviderId; scope: AiLimitScope; retryAfterMs?: number }) {
-    super(message);
+    super("rate-limit", message);
     this.name = "AiRateLimitError";
     this.provider = details.provider;
     this.scope = details.scope;
@@ -65,7 +71,24 @@ const ENDPOINTS: Readonly<Record<Exclude<AiProviderId, "openai-compatible">, str
 export async function generateAiText(provider: AiRuntimeProvider, request: AiTextRequest, fetchImplementation: Fetch = fetch): Promise<AiTextResponse> {
   validateRequest(provider, request);
   const maxOutputTokens = request.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
-  const serialized = serializeRequest(provider, request, maxOutputTokens);
+  const payload = await postProviderJson(provider, serializeRequest(provider, request, maxOutputTokens), request, fetchImplementation);
+  if (isTruncatedResponse(provider.id, payload)) throw new Error("The AI provider stopped before finishing the explanation. Try again or choose another model.");
+  const text = parseText(provider.id, payload).trim();
+  if (!text) throw new Error("The AI provider returned no text");
+  return { provider: provider.id, model: provider.model, text };
+}
+
+/**
+ * One request to a provider and its parsed JSON reply: bounded, timed, retried
+ * once on a short busy wait, with limits reported in plain words. Every call
+ * to a provider goes through here, a single answer or a step of a tool loop.
+ */
+export async function postProviderJson(
+  provider: AiRuntimeProvider,
+  serialized: { readonly url: string; readonly headers: Record<string, string>; readonly body: unknown },
+  request: Pick<AiTextRequest, "timeoutMs" | "signal">,
+  fetchImplementation: Fetch = fetch,
+): Promise<unknown> {
   const timeoutSignal = AbortSignal.timeout(request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal;
   if (request.signal?.aborted) throw new Error("The AI request was cancelled");
@@ -123,12 +146,24 @@ export async function generateAiText(provider: AiRuntimeProvider, request: AiTex
     throw new Error("The AI provider response could not be read");
     /* eslint-enable preserve-caught-error */
   }
-  let payload: unknown;
-  try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error("The AI provider returned invalid JSON"); }
-  if (isTruncatedResponse(provider.id, payload)) throw new Error("The AI provider stopped before finishing the explanation. Try again or choose another model.");
-  const text = parseText(provider.id, payload).trim();
-  if (!text) throw new Error("The AI provider returned no text");
-  return { provider: provider.id, model: provider.model, text };
+  try { return JSON.parse(new TextDecoder().decode(bytes)) as unknown; } catch { throw new Error("The AI provider returned invalid JSON"); }
+}
+
+/** Where a provider's requests go and how they are signed; the same for a single answer or a tool loop. */
+export function providerTarget(provider: AiRuntimeProvider): { readonly url: string; readonly headers: Record<string, string>; readonly family: "openai" | "anthropic" | "gemini" | "chat" } {
+  const commonHeaders = { "content-type": "application/json" };
+  if (provider.id === "openai") return { url: ENDPOINTS.openai, headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` }, family: "openai" };
+  if (provider.id === "anthropic") return { url: ENDPOINTS.anthropic, headers: { ...commonHeaders, "x-api-key": provider.apiKey, "anthropic-version": "2023-06-01" }, family: "anthropic" };
+  if (provider.id === "gemini") return { url: `${ENDPOINTS.gemini}/models/${encodeURIComponent(provider.model)}:generateContent`, headers: { ...commonHeaders, "x-goog-api-key": provider.apiKey }, family: "gemini" };
+  const url = provider.id === "openai-compatible" ? `${provider.endpoint!.replace(/\/$/u, "")}/chat/completions` : ENDPOINTS[provider.id];
+  return { url, headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` }, family: "chat" };
+}
+
+/** The checks every request passes before anything is sent. */
+export function validateAiRequest(provider: AiRuntimeProvider, request: AiTextRequest): void { validateRequest(provider, request); }
+/** The answer's text, and whether the provider cut it short, in each provider's own reply shape. */
+export function readAiText(provider: AiProviderId, payload: unknown): { readonly text: string; readonly truncated: boolean } {
+  return { text: parseText(provider, payload).trim(), truncated: isTruncatedResponse(provider, payload) };
 }
 
 function validateRequest(provider: AiRuntimeProvider, request: AiTextRequest): void {
@@ -140,31 +175,22 @@ function validateRequest(provider: AiRuntimeProvider, request: AiTextRequest): v
   else if (provider.endpoint !== undefined) throw new Error("Built-in AI provider endpoints cannot be overridden");
 }
 
+/** The provider's own words for how hard to think: OpenAI's reasoning effort, Anthropic's output effort. */
+export function effortFields(provider: AiRuntimeProvider, override?: AiEffort): Record<string, unknown> {
+  const effort = effectiveAiEffort(provider.id, provider.model, override, provider.effort);
+  if (!effort) return {};
+  if (provider.id === "openai") return { reasoning: { effort } };
+  if (provider.id === "anthropic") return { output_config: { effort } };
+  return {};
+}
+
 function serializeRequest(provider: AiRuntimeProvider, request: AiTextRequest, maxOutputTokens: number): { url: string; headers: Record<string, string>; body: unknown } {
-  const commonHeaders = { "content-type": "application/json" };
-  if (provider.id === "openai") return {
-    url: ENDPOINTS.openai,
-    headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` },
-    body: { model: provider.model, input: request.prompt, ...(request.system ? { instructions: request.system } : {}), max_output_tokens: maxOutputTokens },
-  };
-  if (provider.id === "anthropic") return {
-    url: ENDPOINTS.anthropic,
-    headers: { ...commonHeaders, "x-api-key": provider.apiKey, "anthropic-version": "2023-06-01" },
-    body: { model: provider.model, messages: [{ role: "user", content: request.prompt }], ...(request.system ? { system: request.system } : {}), max_tokens: maxOutputTokens },
-  };
-  if (provider.id === "gemini") return {
-    url: `${ENDPOINTS.gemini}/models/${encodeURIComponent(provider.model)}:generateContent`,
-    headers: { ...commonHeaders, "x-goog-api-key": provider.apiKey },
-    body: { contents: [{ role: "user", parts: [{ text: request.prompt }] }], ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}), generationConfig: { maxOutputTokens } },
-  };
-  const url = provider.id === "openai-compatible"
-    ? `${provider.endpoint!.replace(/\/$/u, "")}/chat/completions`
-    : ENDPOINTS[provider.id];
-  return {
-    url,
-    headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` },
-    body: { model: provider.model, messages: [...(request.system ? [{ role: "system", content: request.system }] : []), { role: "user", content: request.prompt }], max_tokens: maxOutputTokens },
-  };
+  const { url, headers, family } = providerTarget(provider);
+  const effort = effortFields(provider, request.effort);
+  if (family === "openai") return { url, headers, body: { model: provider.model, input: request.prompt, ...(request.system ? { instructions: request.system } : {}), max_output_tokens: maxOutputTokens, ...effort } };
+  if (family === "anthropic") return { url, headers, body: { model: provider.model, messages: [{ role: "user", content: request.prompt }], ...(request.system ? { system: request.system } : {}), max_tokens: maxOutputTokens, ...effort } };
+  if (family === "gemini") return { url, headers, body: { contents: [{ role: "user", parts: [{ text: request.prompt }] }], ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}), generationConfig: { maxOutputTokens } } };
+  return { url, headers, body: { model: provider.model, messages: [...(request.system ? [{ role: "system", content: request.system }] : []), { role: "user", content: request.prompt }], max_tokens: maxOutputTokens } };
 }
 
 function parseText(provider: AiProviderId, payload: unknown): string {
@@ -181,7 +207,8 @@ function parseText(provider: AiProviderId, payload: unknown): string {
   if (provider === "gemini") {
     if (!Array.isArray(payload.candidates)) return "";
     return payload.candidates.flatMap((candidate) => isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [])
-      .map((part) => isRecord(part) && typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n");
+      // A thinking model's thoughts are parts too, marked as such; they are never the answer.
+      .map((part) => isRecord(part) && typeof part.text === "string" && part.thought !== true ? part.text : "").filter(Boolean).join("\n");
   }
   const choice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
   if (!isRecord(choice) || !isRecord(choice.message)) return "";

@@ -23,12 +23,12 @@ export interface PageCommand {
   readonly secondary?: { readonly label: string; readonly run: () => void };
 }
 
-interface Registry {
-  readonly commands: readonly PageCommand[];
-  readonly set: (owner: symbol, commands: readonly PageCommand[] | undefined) => void;
-}
+type Register = (owner: symbol, commands: readonly PageCommand[] | undefined) => void;
 
-const RegistryContext = createContext<Registry | null>(null);
+// Two contexts, so registering commands never re-renders the pages that offer them:
+// only the palette reads the list.
+const RegisterContext = createContext<Register | null>(null);
+const CommandsContext = createContext<readonly PageCommand[]>([]);
 
 export function CommandRegistryProvider({ children }: { readonly children: ReactNode }) {
   const [owners, setOwners] = useState<ReadonlyMap<symbol, readonly PageCommand[]>>(new Map());
@@ -43,13 +43,13 @@ export function CommandRegistryProvider({ children }: { readonly children: React
       return next;
     });
   }, []);
-  const value = useMemo(() => ({ commands: [...owners.values()].flat(), set }), [owners, set]);
-  return <RegistryContext.Provider value={value}>{children}</RegistryContext.Provider>;
+  const commands = useMemo(() => [...owners.values()].flat(), [owners]);
+  return <RegisterContext.Provider value={set}><CommandsContext.Provider value={commands}>{children}</CommandsContext.Provider></RegisterContext.Provider>;
 }
 
 /** Every command the showing pages offer. */
 export function usePageCommands(): readonly PageCommand[] {
-  return useContext(RegistryContext)?.commands ?? [];
+  return useContext(CommandsContext);
 }
 
 /**
@@ -58,8 +58,7 @@ export function usePageCommands(): readonly PageCommand[] {
  * handlers, and the list is only re-registered when what it shows changes.
  */
 export function useCommands(commands: readonly PageCommand[]): void {
-  const registry = useContext(RegistryContext);
-  const set = registry?.set;
+  const set = useContext(RegisterContext);
   const latest = useRef(commands);
   useEffect(() => { latest.current = commands; });
   const [owner] = useState(() => Symbol("page commands"));

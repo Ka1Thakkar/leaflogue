@@ -72,11 +72,6 @@ export function remember(entry: Omit<RecentEntry, "at">, now = Date.now()): void
   writeMemory({ recent, uses: Object.fromEntries(uses) });
 }
 
-/** Forget everything the palette remembered. */
-export function forgetRecent(): void {
-  writeMemory({ recent: [], uses: {} });
-}
-
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Up to 15 extra points for something chosen often and lately. */

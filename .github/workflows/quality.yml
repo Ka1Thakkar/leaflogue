@@ -131,10 +131,10 @@ jobs:
         run: npm ci
 
       - name: Run full quality gate
-        # Typed ESLint loads the workspace projects; Node 22 defaults to a
-        # 2 GB heap on this runner, which is too small for the complete graph.
+        # Typed ESLint loads every workspace project at once. Node 22 defaults to
+        # a 2 GB heap here, and the graph has outgrown 4 GB; the runner has 16 GB.
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
         run: npm run check
 
       - name: Audit production dependencies
@@ -302,6 +302,16 @@ jobs:
         env:
           LEAFLOGUE_E2E_NO_SANDBOX: "1"
         run: xvfb-run -a npm run test:e2e
+
+      # A failure's page snapshot (error-context.md) is the only view of what the window showed.
+      - name: Keep the end-to-end failure snapshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-desktop-e2e-results
+          path: test-results/e2e
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Build and extract the verified x64 AppImage
         run: |
@@ -554,72 +564,5 @@ jobs:
             --notes "Automated candidate from $GITHUB_SHA. Checksums, architecture checks, and isolated x64 launch passed. Human Linux desktop and Orca checks remain required. This is not a signed stable update feed. Workflow: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             "${assets[@]}"
 
-  publish-tagged-release:
-    name: Publish tagged release assets
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    needs:
-      [
-        quality,
-        package-smoke,
-        visual-regression,
-        web-e2e,
-        desktop-e2e,
-        release-version,
-        native-beta,
-        security,
-      ]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    # The release environment is the only place the update-signing key exists
-    # (ADR 0007); protect it with required reviewers in the repository settings.
-    environment: release
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build and validate release files without Actions artifact storage
-        uses: ./.github/actions/build-release-files
-
-      # Signed update manifests let installed AppImages verify and install this
-      # release. The script refuses a key the app's update-keys.ts does not list.
-      - name: Sign the stable update manifests
-        env:
-          LEAFLOGUE_UPDATE_SIGNING_KEY: ${{ secrets.LEAFLOGUE_UPDATE_SIGNING_KEY }}
-        run: |
-          set -euo pipefail
-          released_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          for architecture in x64 arm64; do
-            node apps/desktop/scripts/update-manifest.mjs --architecture "$architecture" \
-              --directory "release-files/$architecture" --released-at "$released_at"
-          done
-
-      # Build provenance lets anyone confirm a download came from this workflow.
-      - name: Attest the desktop packages
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            release-files/*/Leaflogue-*.AppImage
-            release-files/*/Leaflogue-*.tar.gz
-
-      - name: Attach immutable release assets (new releases remain drafts)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          mapfile -t assets < <(find release-files -type f -print | sort)
-          test "${#assets[@]}" -gt 0
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            # Existing assets are immutable. A name collision fails the job;
-            # only a missing asset may be added by a tagged rerun.
-            gh release upload "$GITHUB_REF_NAME" "${assets[@]}"
-          else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
-              --title "Leaflogue $GITHUB_REF_NAME" "${assets[@]}"
-          fi
+  # Releases are built by release-build.yml, from the scheduled beta and
+  # stable promotion workflows, not from pushed tags.

@@ -12,9 +12,9 @@
 .connected li > span { flex: 1; min-width: 12rem; }
 .sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 0; padding: 14px; list-style: none; }
 .sources li { display: grid; gap: 6px; align-content: start; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-bg); }
-.sources li[data-current] { border-color: var(--ui-chart); box-shadow: inset 0 0 0 1px var(--ui-chart); }
+.sources li[data-current] { background: color-mix(in srgb, var(--ui-text) 11%, var(--ui-bg)); }
 .sources strong { font-weight: 600; }
-.sources code { justify-self: start; padding: 2px 6px; border-radius: 4px; background: var(--ui-raised); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.sources code { justify-self: start; padding: 2px 6px; border-radius: 4px; background: var(--ui-raised); font-family: inherit; font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
 .choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 14px 14px; }
 
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -25,6 +25,8 @@
 .table th:first-child { text-align: left; }
 .table tbody th { display: grid; gap: 2px; font-weight: 500; }
 .table tbody tr:hover { background: color-mix(in srgb, var(--ui-raised) 40%, transparent); }
+.optIn { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px 0; font-size: var(--text-sm); }
+.optIn span { display: grid; gap: 2px; }
 .warnings { margin: 0; padding: 10px 14px 0 32px; color: var(--ui-dim); font-size: var(--text-sm); list-style: disc; }
 .source { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border-bottom: 1px solid var(--ui-line); }
 .source > p { grid-column: 1 / -1; margin: 0; }

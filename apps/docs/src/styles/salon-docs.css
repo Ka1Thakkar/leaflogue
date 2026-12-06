@@ -1,5 +1,6 @@
 @import "@fontsource/gloock/latin-400.css";
 @import "@fontsource-variable/instrument-sans";
+@import "./accents.css";
 /* Leaflogue — Salon direction.
    The site is a walk through the rooms of a Salon: each section is a room
    with its own wall colour, taken from Panini's Modern Rome (1757) and the
@@ -13,8 +14,9 @@
   --sans: "Instrument Sans", system-ui, sans-serif;
 
   /* Light: distempered plaster, the rooms by daylight. */
-  --red-wall: #e7cfc3;      /* rose distemper */
-  --red-ink: #3b1510;
+  /* The accent wall: plaster tinted with the chosen accent (accents.css). */
+  --red-wall: color-mix(in oklab, var(--acc-pale) var(--acc-wall-mix), #e3dccf);
+  --red-ink: color-mix(in oklab, var(--acc-deep) 30%, #1d1410);
   --stone-wall: #ece6da;
   --green-wall: #d6ddd0;
   --blue-wall: #d3dae0;
@@ -24,10 +26,10 @@
   --label: #4a3529;
   --paper: #fbf7ef;
   --paper-ink: #24170f;
-  --dark-mount: #2c1712;
+  --dark-mount: color-mix(in oklab, var(--acc-night) 45%, #1a1210);
   --dark-mount-ink: #f2e6d6;
-  --accent: #9a2e1f;        /* Panini's drapery red */
-  --accent-ink: #fff6ec;
+  --accent: var(--acc-deep);
+  --accent-ink: #fff8f0;
   --verdigris: #3e6b55;
   --line: color-mix(in srgb, var(--ink) 16%, transparent);
   --shadow: 0 1px 1px rgb(60 25 15 / 0.08), 0 10px 24px -8px rgb(60 25 15 / 0.30), 0 30px 60px -30px rgb(60 25 15 / 0.35);
@@ -39,8 +41,8 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     /* Dark: the rooms by lamplight, saturated Salon walls. */
-    --red-wall: #4d1a14;
-    --red-ink: #f6e4d6;
+    --red-wall: color-mix(in oklab, var(--acc-night) 85%, #1a1410);
+    --red-ink: color-mix(in oklab, var(--acc-bright) 18%, #f6ece0);
     --stone-wall: #241b16;
     --green-wall: #1c2b23;
     --blue-wall: #18222c;
@@ -50,10 +52,10 @@
     --label: #e4cfbc;
     --paper: #f3eadb;
     --paper-ink: #22150e;
-    --dark-mount: #1d0d0a;
+    --dark-mount: color-mix(in oklab, var(--acc-night) 30%, #120b08);
     --dark-mount-ink: #f1e3d2;
-    --accent: #e0704f;
-    --accent-ink: #2a0c06;
+    --accent: var(--acc-bright);
+    --accent-ink: #1a1410;
     --verdigris: #8cc2a6;
     --line: color-mix(in srgb, var(--ink) 18%, transparent);
     --shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 12px 26px -8px rgb(0 0 0 / 0.55), 0 34px 70px -30px rgb(0 0 0 / 0.65);
@@ -63,9 +65,9 @@
   }
 }
 :root[data-theme="dark"] {
-  --red-wall: #4d1a14; --red-ink: #f6e4d6; --stone-wall: #241b16; --green-wall: #1c2b23; --blue-wall: #18222c;
+  --red-wall: color-mix(in oklab, var(--acc-night) 85%, #1a1410); --red-ink: color-mix(in oklab, var(--acc-bright) 18%, #f6ece0); --stone-wall: #241b16; --green-wall: #1c2b23; --blue-wall: #18222c;
   --ink: #f3e7d8; --ink-2: #d4c0ad; --ink-3: #ad9682; --label: #e4cfbc; --paper: #f3eadb; --paper-ink: #22150e;
-  --dark-mount: #1d0d0a; --dark-mount-ink: #f1e3d2; --accent: #e0704f; --accent-ink: #2a0c06; --verdigris: #8cc2a6;
+  --dark-mount: color-mix(in oklab, var(--acc-night) 30%, #120b08); --dark-mount-ink: #f1e3d2; --accent: var(--acc-bright); --accent-ink: #1a1410; --verdigris: #8cc2a6;
   --line: color-mix(in srgb, var(--ink) 18%, transparent);
   --shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 12px 26px -8px rgb(0 0 0 / 0.55), 0 34px 70px -30px rgb(0 0 0 / 0.65);
   --shadow-lift: 0 2px 2px rgb(0 0 0 / 0.25), 0 20px 36px -10px rgb(0 0 0 / 0.6), 0 48px 90px -30px rgb(0 0 0 / 0.7);
@@ -165,3 +167,10 @@ mobile-starlight-toc .dropdown a:focus-visible { outline:2px solid var(--accent)
 .salon-brand > svg { width:18px; height:18px; flex:none; }
 
 @media(max-width:600px) { .salon-masthead .salon-download { display:none; } }
+/* On the narrowest phones the brand, search, accent and theme buttons and
+   Starlight's menu button share 320px, so they draw a little closer. */
+@media(max-width:380px) {
+ .salon-masthead { gap:6px; }
+ .salon-masthead .salon-brand { font-size:20px; }
+ .salon-masthead .salon-theme-toggle, .salon-masthead .salon-accent-toggle { width:32px; height:32px; min-width:32px; min-height:32px; padding:6px; }
+}

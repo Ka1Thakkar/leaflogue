@@ -1,148 +1,122 @@
 ---
-title: 0.1.1-beta.6 release notes
-description: What the reader beta adds, its known limits, and where to get it.
+title: 1.0.0 release notes
+description: What Leaflogue 1.0.0 adds, its known limits, and where to get it.
 ---
 
-**Release status: experimental public beta, `0.1.1-beta.6`.** Automated
-source, native package, and MCP checks pass. Clean-desktop installation,
-manual updates/uninstall, and actual Orca, VoiceOver, and Narrator checks
-remain pending. The maintainer approved experimental publication with these
-limitations disclosed. Back up your library before testing.
-Download from the [Releases page](https://github.com/Ka1Thakkar/leaflogue/releases/tag/v0.1.1-beta.6).
-This prerelease is not a signed stable update feed.
+**Leaflogue 1.0.0** keeps the quotes and reflections from everything you
+read, watch, play and listen to. Books, films, shows, anime, albums, songs and
+games share one library, one Writing page, one search and the same sync.
 
-## Included
+**Release status:** betas of this release are published as `1.0.0-beta.N` on
+the [Releases page](https://github.com/Ka1Thakkar/leaflogue/releases). Stable
+`1.0.0` follows once clean-machine installation, updates and Orca on Linux
+are checked by hand. Windows builds pass automated checks but are not tested by
+a person. Back up
+your library before testing a beta.
 
-- A local SQLite library for books, passages, Markdown notes, tags,
-  collections, threads, and reading history.
-- Reviewed imports from Kobo, Kindle, KOReader, PocketBook/Vivlio, Tolino,
-  Boox, and Leaflogue JSON. Importing the same source again reconciles changes.
-- Library and book dashboards, reading statistics, today's highlight,
-  searchable passages, and the command palette.
-- An [offline English dictionary](/library/dictionary/) with definitions, parts of
-  speech, and synonyms, bundled with the desktop app.
-- Built-in light and dark themes, custom themes, and desktop custom widgets.
-- SQLite backups and restores, Markdown exports, and JSON exports that can
-  be imported into another library.
-- Optional Convex or PostgreSQL sync and optional provider-based AI explanations.
-- A self-hosted web client for either backend, with allowlisted sign-in and
-  browser file import. Desktop-only features are listed in the
-  [web guide](/web/overview/#what-is-different).
+## New
 
-## Local agent access
+### Films, shows, music and games
 
-**0.1.0:** an opt-in local MCP server for agents to search passages, inspect
-books and notes, and explore threads with source details for citations. The
-first version is read-only. Source and packaged-client automation passed on Mac, Windows, and Linux x64;
-the Linux ARM64 package also passed native ARM64 container checks. Read the [agent setup guide](/ai/mcp/). A connected cloud agent may receive the
-passages returned to it; local operation does not keep those responses on-device.
+- Add a film, show, anime, album, song or game. Lookup uses Wikidata, and
+  shows and anime list their episodes from TVmaze.
+- Every work has its own page, with its cover's colours, credits by role, a
+  pinned quote and your writing.
+- Mark where a quote comes from: a moment in a film, a scene or episode, or a
+  track.
+- Tick episodes as you watch them, or mark them all at once. An album
+  holds its tracks in order. Episodes and songs take their show's or album's
+  cover.
+- Keep lyrics, subtitles or a transcript beside a work. You can find timed
+  lyrics on LRCLIB and subtitles on OpenSubtitles.
+- Import films and reviews from a Letterboxd export, reviewed before anything
+  is saved.
+- Change a work's medium after seeing what the change clears.
 
-## New in 0.1.1-beta.6
+### Writing and the library
 
-- [Local PDF reading](/library/pdf/) and Calibre PDF selection alongside EPUB
-  and KEPUB. Text highlights and notes share library records; scanned PDFs
-  remain readable without OCR or text matching.
-- PDF zoom, keyboard page turns, dark mode and theme paper/ink colours.
-  Ordinary mixed pages preserve image colours, including cropped chapter
-  illustrations. The surrounding reader frame follows the selected paper.
-- Book text search, local bookmarks, explicit review of ambiguous highlight
-  locations, and optional reader AI actions after a confirmed selection.
-- Five [per-highlight colours](/library/epub/#highlight-colours) that sync
-  between desktop, Libredex and the self-hosted web UI. Dates, hover bars and
-  reader markings adapt to each device’s theme. SQLite backups and JSON
-  exports retain colours; old device-only choices migrate safely.
-- Contract-23 Convex backends continue ordinary data sync while colours wait
-  in a durable local queue. Colours replay with fresh revisions after the
-  backend upgrade. Settings shows installed/required versions and distinguishes
-  automatic local migrations from administrator-managed backend deployments.
-- Existing-series suggestions in metadata, with support for custom names and
-  clearing. Fixes for blank PDF pages, square font glyphs and page-turn cleanup.
-- A static self-hostable Convex web UI ZIP; PostgreSQL hosting uses the
-  repository’s server container. Book-file reading remains desktop-only.
+- **Writing** replaces Highlights. Quotes and reflections from every medium
+  appear as cards, and search marks the words it matched.
+- Reflections can be about a whole work, not only a passage.
+- The library opens on counts, today's quote and a shelf grouped by series,
+  show and album. Today's quote can come from any medium you choose.
+- An **Archived** tab, archiving with Undo, and status changes for many works
+  at once. Leaflogue can also suggest statuses from what you've written.
+- **Capture** (⇧⌘N) saves a quote or reflection from anywhere in the app.
+- Statistics count every medium, with a tab for each.
+- Exports, backups and restores carry every medium.
 
-Beta.5 was an unpublished candidate. All 46 release assets passed independent
-checksums/digest verification, five signed beta feed/payload checks, production
-dependency audits, build-source checks and scans of the extracted applications
-and web archive. See the [verification run](https://github.com/Ka1Thakkar/leaflogue/actions/runs/44096864031).
+### The Assistant
 
-## Previously added in 0.1.1-beta.4
+- Answers questions about your library using the tools you allow, on every API
+  provider, or with your own Claude Code or Codex subscription.
+- It shows its steps and thinking, links quotes to their place in the reader,
+  and can suggest changes for you to approve.
+- Outside agents connected through MCP can read every medium and, if you turn
+  it on, suggest changes that wait for you under the bell.
 
-Beta.4 added:
+### Look and feel
 
-- A paged [desktop EPUB reader](/library/epub/) with remembered position,
-  keyboard page turns, and an in-app right-click options overlay.
-- [Calibre library linking](/library/calibre/), with a choice of EPUB or KEPUB,
-  reading the original file without copies, conversion, or catalogue changes.
-- Confirmed highlight creation, notes with margin icons, clickable saved
-  highlights, and navigation between a library passage and its EPUB context.
-- A resizable right context panel with Reader and Assistant tabs, plus reader
-  light/dark mode and optional theme-colour mapping.
-- Google Books search as you type in Add book, with Open Library fallback
-  and manual entry.
-- Reviewed existing-book destinations when importing on a synced computer,
-  preventing duplicate books when that device lacks local import history.
-  Exact unique highlights and imported notes are reattached to the same records.
-- Live sync phases, sent/received counts, and queued edits in Settings.
-- Open EPUBs with Adobe page templates and IDPF/Adobe-obfuscated fonts;
-  reuse shared resources so repeated chapter links do not inflate the size limit.
-- Metadata saves ignore ISBNs held by deleted book tombstones. Live ISBN
-  conflicts still need review; validation errors identify the affected field.
+- A new paper-and-ink **Leaflogue** theme with five accents and a matching
+  highlight family. The earlier look is kept as **Leaflogue Legacy**.
+- An **Artwork** setting chooses how strongly a cover colours its page.
+- Frosted header and sidebar, a floating tab bar at phone width, and Settings
+  that open over the page you were on.
+- Gentle motion for pages, dialogs and menus. It stops when your system asks
+  for less motion, or when you turn on **Settings → Appearance → Reduce
+  motion**.
+- Keyboard shortcuts for everything, customisable in Settings. Hold ⌘ to see
+  them.
+- The reader lists a book's real chapters, from its PDF outline, EPUB
+  navigation or detected headings.
 
-The earlier 0.1.1-beta.1, 0.1.1-beta.2, and 0.1.1-beta.3 candidates were not published. This beta includes the
-cross-device Kobo import fix. Earlier duplicate copies remain for review;
-this release does not remove them automatically.
+### Updates
 
-EPUB files, local links, Calibre connections, and reading positions stay on
-this device. SQLite backups and library exports do not include them; back up
-your original files and reader sidecars separately. Library highlights and
-notes continue to use normal sync. See [the reader guide](/library/epub/).
+- Choose the stable or beta channel in **Settings → Updates**.
+- Organisations can set the channel with a
+  [managed policy file](/help/managed-updates/).
 
-Book-file sync, cross-device reading positions, DRM, full fixed-layout EPUB
-fidelity, audio/video, and Calibre write-back remain outside this release. Further scope is tracked in the
-[development roadmap](https://github.com/Ka1Thakkar/leaflogue/blob/main/docs/roadmap.md).
+Read more in [Films, shows, music and games](/library/films-shows-music-games/),
+[the reading companion](/ai/gemini/) and [agent access](/ai/mcp/).
 
 ## Downloads and compatibility
 
-Linux builds target x64 and arm64 as AppImage and tarball packages. Mac builds
+Linux builds target x64 and ARM64 as AppImage and tarball packages. Mac builds
 target Apple Silicon and Intel as DMG and ZIP; Windows builds target x64 as a
-per-user installer and ZIP.
-The release carries the matching Convex backend bundle, checksums, dependency
-audit, SBOM, and build metadata. Standard Mac app bundles, Windows installer builds, and Linux AppImages offer
-signed beta updates through **Settings → Updates → Install and restart**.
-Windows ZIP/Linux tarball copies remain manual. This is a beta feed, not a
-stable update channel.
+per-user installer and ZIP. Each release carries the matching Convex backend
+bundle, checksums, dependency audit, SBOM and build metadata. Mac app bundles,
+Windows installer builds and Linux AppImages install signed updates from
+**Settings → Updates**; Windows ZIP and Linux tarball copies update manually.
 
-This release uses local SQLite schema **21**, PostgreSQL schema **14**, and
-Convex schema **17**, mutation contract **24**. The desktop requires the current
-contract. Install the desktop and deploy its matching bundle before syncing;
-pending edits remain local until versions match. Follow the
+This release uses local SQLite schema **25**, PostgreSQL schema **20**, and
+Convex schema **19**, mutation contract **26**. The desktop requires the current
+contract. Install the desktop and deploy its matching Convex bundle before
+syncing; edits wait locally until the versions match. See the
 [backend upgrade guide](/sync/convex/#upgrading-an-existing-deployment).
-Back up your library before changing versions.
 
-## Validation still to complete
+An older Leaflogue can't open a library this version has upgraded. Keep a
+backup before changing versions.
 
-Clean-desktop installation, manual updates/uninstallation, and actual Orca,
-VoiceOver, and Narrator checks remain unperformed across the target matrix.
-Automated tests and container runs are separate evidence, not human acceptance.
-These checks remain required before stable publication.
+The web app shows films, shows, music and games when it syncs through Convex.
+You add and edit them on the desktop.
 
-Mac packages are ad-hoc signed without Apple notarization; Windows packages
-are unsigned. OS trust prompts may block installation and have not yet been
-recorded on clean machines. The maintainer approved this experimental beta
-with those limitations.
-Additional reader formats are tested against format fixtures; real-device
-coverage varies. If an import does not match your reader's output, report the
-format and error without posting your private library or credentials.
+## Known limits
+
+- Mac packages are ad-hoc signed without Apple notarization; Windows packages
+  are unsigned. OS trust prompts may block installation.
+- **Windows is not tested by a person.** Windows builds pass automated
+  checks on Windows runners, but nobody has yet installed, used, updated or
+  uninstalled one by hand, or tried it with Narrator. Report what you find.
+- VoiceOver on Mac has been checked by hand. Clean-machine installation and
+  Orca on Linux are still to be recorded before stable publication.
+- Book files, reading positions and Calibre links stay on each computer and are
+  not in backups or exports.
 
 ## Data and updates
 
-The desktop needs no account. Sync, AI, book lookups, cover downloads, and
-update checks use the network only for their documented purpose. Read
+The desktop needs no account. Sync, AI, lookups, cover downloads and update
+checks use the network only for their documented purpose. Read
 [Privacy](/help/privacy/) before enabling optional services.
 
-Existing development builds may need one manual AppImage download before
-signed updates are available. An older build may refuse a library written by
-a newer schema. Keep a [backup](/library/backups/) before changing versions.
-
-The public development changelog is in the
+Earlier releases, back to the 0.1.1 reader betas, are in the
 [changelog](https://github.com/Ka1Thakkar/leaflogue/blob/main/CHANGELOG.md).

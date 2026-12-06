@@ -54,6 +54,18 @@ whose mutations advance both the thread and highlight revisions atomically. A
 thread deletion removes only its joins and tombstones the container—the source
 passages and their notes remain in the library.
 
+### Side panel sources
+
+`work_sources` (schema 25) keeps one lyrics or transcript source per work: its
+kind, the format it came from (`lrc`, `srt`, `vtt` or `txt`), the file's base
+name, and its cues as a JSON array of `{ start?, end?, text, speaker? }` with
+times in seconds. A timed source lets a quote's time location find its cue; an
+untimed one is matched by the quote's words. `work_references` keeps a game's
+https reference links. Both are local to the device: they have no sync outbox
+triggers and are deleted with their work. A source whose kind no longer
+matches the work's medium (after a medium change) is kept but not shown, and
+returns if the medium changes back.
+
 ## Import provenance
 
 ```text
@@ -85,6 +97,16 @@ commits a merge. The reader may choose any compatible destination or create a
 new book. Merge transactions move highlights, notes, tags, collection membership,
 threads, source links, status history, and field overrides before archiving the
 source book.
+
+A Leaflogue library export is the exception: its records keep their
+Leaflogue ids as provider record ids, and the import recognises a work, quote,
+reflection, link, collection, tag, thread, or status event by id (containers
+also by name). A record already present, or deleted here, is left as it is;
+new records keep their exported ids where this library has never used them.
+Organisation and history are applied only to records the import added. Films,
+shows, music and games from any provider are created through the same work
+metadata rules as the editor, and opt-in records (such as Letterboxd films
+logged without a review) are written only when the reader includes them.
 
 An import is idempotent on `(source_id, provider_record_id)`. When a provider has
 no stable record ID, the adapter stores a versioned canonical fingerprint and an

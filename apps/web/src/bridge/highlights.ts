@@ -29,7 +29,11 @@ interface Translated {
   readonly keep: (passage: WirePassage) => boolean;
 }
 
-export function translateHighlightQuery(query: HighlightQuery): Translated {
+/**
+ * `everyMedium`: the backend reads quotes of every medium (Convex), so a
+ * medium other than books is passed on; otherwise only books are asked for.
+ */
+export function translateHighlightQuery(query: HighlightQuery, everyMedium = false): Translated {
   const search = query.search?.trim();
   const from = query.dateFrom ?? Number.NEGATIVE_INFINITY;
   const before = query.dateBefore ?? Number.POSITIVE_INFINITY;
@@ -39,6 +43,8 @@ export function translateHighlightQuery(query: HighlightQuery): Translated {
   // one local day: [its local midnight, the next local midnight).
   const base: Record<string, unknown> = {
     ...(query.bookId ? { bookId: query.bookId } : {}),
+    // Left out, the backend keeps to books, as the interface's query does.
+    ...(everyMedium && !query.bookId && query.medium !== undefined && query.medium !== "book" ? { medium: query.medium } : {}),
     ...(search ? { search } : {}),
     ...(query.tagId ? { tagId: query.tagId } : {}),
     ...(query.notes ? { notes: query.notes } : {}),
@@ -61,16 +67,20 @@ export function translateHighlightQuery(query: HighlightQuery): Translated {
 
 export class HighlightPages {
   readonly #client: LibraryClient;
+  readonly #everyMedium: boolean;
   readonly #streams = new Map<string, Stream>();
 
-  constructor(client: LibraryClient) {
+  constructor(client: LibraryClient, everyMedium = false) {
     this.#client = client;
+    this.#everyMedium = everyMedium;
   }
 
   async list(query: HighlightQuery): Promise<HighlightPage> {
+    // A backend that holds books only: every medium is its books and any other medium is empty.
+    if (!this.#everyMedium && !query.bookId && query.medium !== undefined && query.medium !== "any" && query.medium !== "book") return { entries: [], hasMore: false };
     const offset = Math.max(0, Math.trunc(query.offset ?? 0));
     const limit = Math.min(MAX_HIGHLIGHT_PAGE, Math.max(1, Math.trunc(query.limit ?? DEFAULT_LIMIT)));
-    const translated = translateHighlightQuery(query);
+    const translated = translateHighlightQuery(query, this.#everyMedium);
     const key = JSON.stringify(translated.args) + `|${query.dateFrom ?? ""}|${query.dateBefore ?? ""}`;
     let stream = this.#streams.get(key);
     if (!stream || offset === 0) {

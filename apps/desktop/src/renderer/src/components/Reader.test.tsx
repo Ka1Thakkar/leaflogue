@@ -43,7 +43,7 @@ beforeEach(() => {
   Object.defineProperty(window, "leaflogue", { configurable: true, value: {
     reader: epub,
     appearance: { describe: vi.fn().mockResolvedValue(undefined), onChanged: vi.fn().mockReturnValue(() => undefined) },
-    library: { getBookContents: vi.fn().mockImplementation(() => Promise.resolve({ book: { id: bookId, title: "Quiet Book", archived: false }, highlights })) },
+    library: { getBookContents: vi.fn().mockImplementation(() => Promise.resolve({ book: { id: bookId, title: "Quiet Book", archived: false, revision: 1 }, highlights, standaloneNotes: [] })) },
     sync: { onStatus: vi.fn().mockReturnValue(() => undefined) },
   } });
   container = document.createElement("div"); document.body.append(container);
@@ -173,6 +173,19 @@ describe("one chapter on the page at a time", () => {
     expect(shownChapters()).toEqual([0]);
     expect(progress().page).toBe(1);
   });
+  it("leaves keys pressed in the page beside it alone, turning only for keys pressed in the reader", async () => {
+    await renderPaged(long);
+    // Someone scrolling the Highlights page beside the reader with PageDown or Space.
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    for (const key of ["PageDown", " ", "ArrowRight", "End"]) {
+      await act(async () => { outside.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); await tick(); });
+    }
+    expect(progress().page).toBe(1);
+    outside.remove();
+    await press("ArrowRight");
+    expect(progress().page).toBe(2);
+  });
   it("moves the book-wide page forward one page at a time while the total settles", async () => {
     await renderPaged(long);
     const seen = [progress()];
@@ -266,7 +279,7 @@ describe("saved highlights from the keyboard", () => {
     expect(actions).not.toBeNull();
     expect(document.activeElement).toBe(actions);
     expect(document.querySelector('[role="dialog"][aria-label="Reader options"]')).toBeNull();
-    await click(button("Add note"));
+    await click(button("Add reflection"));
     const note = actions!.querySelector("textarea")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, "Keep this thought");

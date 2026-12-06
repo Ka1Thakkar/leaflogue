@@ -1,3 +1,4 @@
+import { isBookMedium } from "./workMetadata";
 import {
   AI_OPENAI_COMPATIBLE_ENDPOINT_VARIABLE,
   AI_PROVIDER_IDS,
@@ -132,7 +133,7 @@ export const companionContext = internalQuery({
       const highlight = await ctx.db.query("highlights").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", id)).unique();
       if (!highlight || highlight.deletedAt !== undefined || highlight.archived) throw failure("LEAFLOGUE_AI_INVALID", "That passage no longer exists");
       const book = await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", highlight.bookId)).unique();
-      if (!book || book.deletedAt !== undefined) throw failure("LEAFLOGUE_AI_INVALID", "That passage's book no longer exists");
+      if (!book || !isBookMedium(book.medium) || book.deletedAt !== undefined) throw failure("LEAFLOGUE_AI_INVALID", "That passage's book no longer exists");
       return {
         bookTitle: book.title, authors: [...book.authors], passage: highlight.text,
         ...(book.series ? { series: book.series } : {}),

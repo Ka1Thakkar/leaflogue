@@ -1,0 +1,262 @@
+import { z } from "zod";
+import {
+  MAX_ASSISTANT_PROPOSALS, MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH, WORK_MEDIA,
+  type AppStateSnapshot, type AssistantAccess, type AssistantProposal, type Book, type BookId, type HighlightId, type HighlightListEntry,
+  type LibraryRepository, type Note, type QuoteLocation, type ReadingStatus, type ThreadId, type Work, type WorkId, type WorkMedium,
+} from "@leaflogue/contracts";
+import { describeQuoteLocation, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
+import type { LocalLibrary } from "@leaflogue/storage";
+
+/**
+ * Every tool an agent can use on the library, defined once. The local MCP
+ * server and the in-app Assistant both run these, so they cannot drift apart.
+ * Read tools only read. Session tools exist only inside the app's own
+ * Assistant: one tells it what the reader is looking at, and the propose_*
+ * tools suggest a change the reader then confirms. None of them writes.
+ */
+export type ToolReader = Pick<LibraryRepository, "listBooks" | "getBook" | "listHighlights" | "listThreads" | "getThread" | "listTags">
+  & Pick<LocalLibrary, "listStandaloneNotes" | "listAllWorks" | "getWork" | "listWorkLinks" | "getQuote">;
+
+/** What an in-app Assistant turn carries beside the library: the reader's view, and a place for suggestions. */
+export interface ToolSession {
+  readonly appState?: AppStateSnapshot;
+  /** Records a suggestion for the reader to confirm; returns its id, or throws when there are too many. */
+  propose(proposal: AssistantProposal): string;
+  /** Notes a tool call for the reader's view of the answer's steps. */
+  step?(tool: string, title: string): void;
+  /** Whether a book has a file to open in the reader, so its quotes can link there. */
+  hasReaderFile?(bookId: string): boolean;
+}
+
+/** The link that opens a quote in the side reader, which the Assistant cites in its reply. */
+export const readerLink = (bookId: string, highlightId: string) => `leaflogue://read/${bookId}?highlight=${highlightId}`;
+
+/** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
+export type ToolKind = "read" | "state" | "suggest";
+/** The switch, of the reader's three, that allows each kind of tool. */
+/** The most quotes one thread suggestion carries. */
+const MAX_THREAD_SUGGESTION_QUOTES = 20;
+const SWITCH: Readonly<Record<ToolKind, keyof ToolPermissions>> = { read: "library", state: "appState", suggest: "suggestions" };
+
+export interface LibraryTool {
+  readonly name: string;
+  readonly description: string;
+  readonly input: z.ZodRawShape;
+  readonly kind: ToolKind;
+  /** Checks `args` against `input` (applying its defaults) before running; throws on arguments that do not fit. */
+  readonly run: (library: ToolReader, args: unknown, session: ToolSession | undefined) => unknown;
+}
+
+/** What the reader allows an agent, from their settings, in the Assistant's own words. Nothing beyond it is ever offered. */
+export type ToolPermissions = AssistantAccess;
+
+/** The tools these permissions allow, in the list's order. */
+export function allowedTools(permissions: ToolPermissions): readonly LibraryTool[] {
+  return LIBRARY_TOOLS.filter((tool) => permissions[SWITCH[tool.kind]]);
+}
+
+function tool<S extends z.ZodRawShape>(definition: {
+  readonly name: string; readonly description: string; readonly input: S; readonly kind?: ToolKind;
+  readonly run: (library: ToolReader, args: z.infer<z.ZodObject<S>>, session: ToolSession | undefined) => unknown;
+}): LibraryTool {
+  const schema = z.object(definition.input);
+  return { ...definition, kind: definition.kind ?? "read", run: (library, args, session) => definition.run(library, schema.parse(args ?? {}), session) };
+}
+
+const pagination = { limit: z.number().int().min(1).max(50).default(20), offset: z.number().int().min(0).max(100000).default(0) };
+const uuid = z.string().uuid();
+const search = z.string().trim().max(200).optional();
+const medium = z.enum(WORK_MEDIA);
+const clip = (value: string | undefined, limit = 8000) => value === undefined ? undefined : value.length <= limit ? value : `${value.slice(0, limit)}… [truncated]`;
+const excerptOf = (text: string) => text.length > 140 ? `${text.slice(0, 140).trimEnd()}…` : text;
+const notes = (items: readonly Note[]) => items.slice(0, 20).map(note => ({ id: note.id, origin: note.origin, markdown: clip(note.markdown) }));
+const book = (item: Book) => ({ id: item.id, title: clip(item.title, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), isbn13: item.isbn13, status: item.status, description: clip(item.description), publisher: clip(item.publisher, 1000) });
+/**
+ * An imported location only when a person can read it: a Kindle location
+ * ("Location 174-176"), a page or a chapter. A reader app's internal anchor
+ * (Kobo's `span#kobo.174.3`, an EPUB CFI, a file path or an edition anchor)
+ * means nothing to the reader, so the agent is never given one to quote.
+ */
+export function readableSourceLocation(value: string | undefined): string | undefined {
+  const location = value?.trim();
+  if (!location || location.length > 200) return undefined;
+  if (/^\d+(?:\s*[-–]\s*\d+)?$/u.test(location)) return `Location ${location}`;
+  if (/^(?:epub|article|epubcfi)[:(]|[#\\/!{}<>=]|\.x?html?\b|\bkobo\b|^[\da-f-]{24,}$/iu.test(location)) return undefined;
+  return location;
+}
+/**
+ * Where a quote is, as the reader can use it. A film's, song's or game's
+ * moment reads as it is. A book's imported position never travels: with a
+ * file attached the quote links to its place in the reader instead, and
+ * without one there is nothing to cite.
+ */
+function citedPlace(item: { readonly bookId: string; readonly id: string; readonly medium?: WorkMedium; readonly location?: QuoteLocation; readonly sourceLocation?: string }, session: ToolSession | undefined) {
+  const location = item.location ? describeQuoteLocation(item.location) : item.medium ? readableSourceLocation(item.sourceLocation) : undefined;
+  const linked = !item.medium && session?.hasReaderFile?.(item.bookId);
+  return { ...(location ? { location: clip(location, 1000) } : {}), ...(linked ? { openInReader: readerLink(item.bookId, item.id) } : {}) };
+}
+const passage = (item: HighlightListEntry, session?: ToolSession) => ({ id: item.id, bookId: item.bookId, medium: item.medium ?? "book", text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: {
+  title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)),
+  ...citedPlace(item, session),
+  bookId: item.bookId, passageId: item.id,
+  libraryRoute: `${item.medium ? "#/works" : "#/library"}/${item.bookId}?highlight=${item.id}`,
+} });
+/** A work as an agent needs it: what it is, who made it, and its own facts. */
+const work = (item: Work) => ({
+  id: item.id, medium: item.medium, kind: workLabel(item), title: clip(item.title, 1000),
+  [getWorkAdapter(item.medium).creatorLabel.toLocaleLowerCase()]: item.authors.slice(0, 20).map(author => clip(author, 500)),
+  ...(item.releaseYear ? { releaseYear: item.releaseYear } : {}),
+  ...(item.status ? { status: statusLabelFor(item.medium, item.status) ?? item.status } : {}),
+  description: clip(item.description), details: item.details, archived: item.archived,
+});
+/** A suggestion is only made inside the app, about something that is really there. */
+function suggest(session: ToolSession | undefined, proposal: AssistantProposal) {
+  if (!session) return { error: "Suggestions are only available inside Leaflogue." };
+  // A refused suggestion (switched off, too many waiting) is an answer for the agent, not a failure to read.
+  try { return { proposed: true, id: session.propose(proposal), note: "Shown to the reader to confirm. Nothing has changed yet; do not say it has." }; }
+  catch (error) { return { error: error instanceof Error ? error.message : "That suggestion could not be made." }; }
+}
+const requireWork = (library: ToolReader, id: string): Work | undefined => library.getWork(id as WorkId) ?? undefined;
+
+export const LIBRARY_TOOLS: readonly LibraryTool[] = [
+  tool({ name: "list_books", description: "List books in the local library; optionally filter title or author.", input: { ...pagination, query: search }, run: (library, { limit, offset, query }) => {
+    const matching = library.listBooks().filter(item => !query || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+    return { books: matching.slice(offset, offset + limit).map(book), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
+  } }),
+  tool({ name: "get_book", description: "Read a book's metadata and a bounded page of its standalone notes.", input: { bookId: uuid, ...pagination }, run: (library, { bookId, offset, limit }) => {
+    const item = library.getBook(bookId as BookId);
+    if (!item) return { notFound: true };
+    const size = Math.min(limit, 20);
+    const page = library.listStandaloneNotes(bookId as BookId, { limit: size + 1, offset });
+    return { book: book(item), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size };
+  } }),
+  tool({ name: "list_works", description: "List everything in the local library: books, films, shows, episodes, albums, songs and games. Optionally filter by medium or by title and makers.", input: { ...pagination, query: search, medium: medium.optional() }, run: (library, { limit, offset, query, medium: only }) => {
+    const needle = query?.toLocaleLowerCase();
+    const matching = library.listAllWorks(only ? { medium: only } : {}).filter(item => (!needle || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(needle)));
+    return { works: matching.slice(offset, offset + limit).map(work), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
+  } }),
+  tool({ name: "get_work", description: "Read any work's details and credits, a bounded page of its standalone notes, and what it contains (a show's episodes, an album's songs) or is part of.", input: { workId: uuid, ...pagination }, run: (library, { workId, offset, limit }) => {
+    const item = library.getWork(workId as WorkId);
+    if (!item) return { notFound: true };
+    const size = Math.min(limit, 20);
+    const page = library.listStandaloneNotes(workId as BookId, { limit: size + 1, offset });
+    const links = library.listWorkLinks(workId as WorkId, { limit: 50, offset: 0 }).items.filter(link => link.kind === "contains");
+    const named = (id: WorkId) => library.getWork(id)?.title;
+    return {
+      work: work(item), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size,
+      contains: links.filter(link => link.fromWorkId === item.id).map(link => ({ workId: link.toWorkId, title: clip(named(link.toWorkId), 1000), season: link.season, number: link.number, disc: link.disc, position: link.position })),
+      partOf: links.filter(link => link.toWorkId === item.id).map(link => ({ workId: link.fromWorkId, title: clip(named(link.fromWorkId), 1000) })),
+    };
+  } }),
+  tool({ name: "search_passages", description: "Search saved quotes and notes from every medium (or one). Returns source quotations, separate annotations, and citation details. Omit query to browse.", input: { query: search, bookId: uuid.optional(), medium: medium.optional(), ...pagination }, run: (library, { query, bookId, medium: only, offset, limit }, session) => {
+    const page = library.listHighlights({ ...(query ? { search: query, sort: "relevance" as const } : {}), ...(bookId ? { bookId: bookId as BookId } : { medium: only ?? "any" }), offset, limit });
+    return { passages: page.entries.map((entry) => passage(entry, session)), hasMore: page.hasMore, nextOffset: offset + limit };
+  } }),
+  tool({ name: "list_threads", description: "List thematic threads connecting saved passages.", input: pagination, run: (library, { offset, limit }) => {
+    const threads = library.listThreads();
+    return { threads: threads.slice(offset, offset + limit).map(item => ({ id: item.id, name: clip(item.name, 1000), description: clip(item.description), passageCount: item.passageCount })), hasMore: threads.length > offset + limit, nextOffset: offset + limit };
+  } }),
+  tool({ name: "get_thread", description: "Read a bounded page of passages in a thematic thread with source citations and separate notes.", input: { threadId: uuid, ...pagination }, run: (library, { threadId, offset, limit }, session) => {
+    const detail = library.getThread(threadId as ThreadId);
+    return detail ? { thread: { id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), ...citedPlace({ bookId: item.bookId, id: item.highlightId, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
+  } }),
+
+  // The app's own Assistant only.
+  tool({ name: "get_app_state", kind: "state", description: "What the reader is looking at right now: the page, the work open on it, the quote in hand, the reader's place in a book, and the page's filters. Ids only; read details with the other tools.", input: {}, run: (_library, _args, session) =>
+    session?.appState ?? { page: "unknown" } }),
+  tool({ name: "propose_keep_quote", kind: "suggest", description: "Suggest keeping a quote from a work, optionally with the reader's reflection. Use only for words the reader asked to keep. The reader confirms before anything is saved.", input: { workId: uuid, text: z.string().trim().min(1).max(20_000), reflection: z.string().trim().max(20_000).optional() }, run: (library, { workId, text, reflection }, session) => {
+    const target = requireWork(library, workId);
+    if (!target || target.archived) return { notFound: true };
+    return suggest(session, { kind: "keep_quote", workId: target.id, workTitle: target.title, text, ...(reflection ? { reflection } : {}) });
+  } }),
+  tool({ name: "propose_add_to_thread", kind: "suggest", description: "Suggest adding saved quotes to a thematic thread, an existing one by id or a new one by name. Put every quote you suggest for the thread in one call, so the reader confirms them together. The reader confirms first.", input: { highlightIds: z.array(uuid).min(1).max(MAX_THREAD_SUGGESTION_QUOTES), threadId: uuid.optional(), threadName: z.string().trim().min(1).max(MAX_THREAD_NAME_LENGTH) }, run: (library, { highlightIds, threadId, threadName }, session) => {
+    const quotes = [...new Set(highlightIds)].flatMap(id => { const quote = library.getQuote(id as HighlightId); return quote ? [{ bookId: quote.bookId, highlightId: quote.id, highlightRevision: quote.revision, excerpt: excerptOf(quote.text) }] : []; });
+    const [first, ...also] = quotes;
+    if (!first) return { notFound: true };
+    const existing = threadId ? library.listThreads().find(item => item.id === threadId) : library.listThreads().find(item => item.name.toLocaleLowerCase() === threadName.toLocaleLowerCase());
+    return suggest(session, { kind: "add_to_thread", ...first, ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }), ...(also.length ? { also } : {}) });
+  } }),
+  tool({ name: "propose_tag_quote", kind: "suggest", description: "Suggest tagging a saved quote, with an existing tag or a new one. The reader confirms first.", input: { highlightId: uuid, tagName: z.string().trim().min(1).max(MAX_TAG_NAME_LENGTH) }, run: (library, { highlightId, tagName }, session) => {
+    const quote = library.getQuote(highlightId as HighlightId);
+    if (!quote) return { notFound: true };
+    const existing = library.listTags().find(item => item.name.toLocaleLowerCase() === tagName.toLocaleLowerCase());
+    return suggest(session, { kind: "tag_quote", bookId: quote.bookId, highlightId: quote.id, highlightRevision: quote.revision, excerpt: excerptOf(quote.text), tagName: existing?.name ?? tagName });
+  } }),
+  tool({ name: "propose_set_status", kind: "suggest", description: "Suggest changing a work's status, such as reading, finished or unread (watched, played, listened in the work's own words). The reader confirms first.", input: { workId: uuid, status: z.enum(["unread", "reading", "finished", "paused"]) }, run: (library, { workId, status }, session) => {
+    const target = requireWork(library, workId);
+    if (!target || target.archived) return { notFound: true };
+    if (!getWorkAdapter(target.medium).statuses.some(option => option.value === status)) return { error: `A ${workLabel(target).toLocaleLowerCase()} has no such status.` };
+    return suggest(session, { kind: "set_status", workId: target.id, workTitle: target.title, medium: target.medium, status: status as ReadingStatus });
+  } }),
+  tool({ name: "propose_open", kind: "suggest", description: "Suggest opening a work's page, optionally at one of its quotes, for the reader to choose.", input: { workId: uuid, highlightId: uuid.optional() }, run: (library, { workId, highlightId }, session) => {
+    const target = requireWork(library, workId);
+    if (!target) return { notFound: true };
+    const quote = highlightId ? library.getQuote(highlightId as HighlightId) : undefined;
+    return suggest(session, { kind: "open", workId: target.id, workTitle: target.title, medium: target.medium, ...(quote && quote.bookId === target.id ? { highlightId: quote.id } : {}) });
+  } }),
+];
+
+/** Collects one turn's suggestions, at most a handful. */
+export function proposalCollector(appState?: AppStateSnapshot): ToolSession & { readonly cards: () => readonly { readonly id: string; readonly proposal: AssistantProposal }[] } {
+  const cards: { id: string; proposal: AssistantProposal }[] = [];
+  return {
+    ...(appState ? { appState } : {}),
+    propose(proposal) {
+      if (cards.length >= MAX_ASSISTANT_PROPOSALS) throw new Error("Too many suggestions in one answer");
+      const id = `proposal-${cards.length + 1}`;
+      cards.push({ id, proposal });
+      return id;
+    },
+    cards: () => cards,
+  };
+}
+
+const quoted = (value: unknown) => typeof value === "string" && value.trim() ? `“${value.trim().length > 60 ? `${value.trim().slice(0, 60).trimEnd()}…` : value.trim()}”` : undefined;
+const titleOf = (library: ToolReader | undefined, id: unknown): string | undefined => {
+  if (!library || typeof id !== "string") return undefined;
+  try { return library.getWork(id as WorkId)?.title; } catch { return undefined; }
+};
+const pluralOf = (medium: unknown) => {
+  try { return typeof medium === "string" ? getWorkAdapter(medium).plural.toLocaleLowerCase() : undefined; } catch { return undefined; }
+};
+
+/**
+ * One tool call as the reader reads it in the Assistant's steps: what it
+ * looked for and in what, by name where the library knows it. Never the
+ * tool's raw arguments, which hold ids.
+ */
+export function describeToolCall(library: ToolReader | undefined, name: string, args: unknown): string {
+  const input = typeof args === "object" && args !== null ? args as Record<string, unknown> : {};
+  const query = quoted(input.query);
+  const work = titleOf(library, input.workId ?? input.bookId);
+  switch (name) {
+    case "list_books": return query ? `Searched your books for ${query}` : "Listed your books";
+    case "list_works": {
+      const kind = pluralOf(input.medium) ?? "library";
+      return query ? `Searched your ${kind} for ${query}` : `Listed your ${kind}`;
+    }
+    case "get_book":
+    case "get_work": return work ? `Read about ${work}` : "Read a work's details";
+    case "search_passages": {
+      const where = work ? ` in ${work}` : pluralOf(input.medium) ? ` from your ${pluralOf(input.medium)}` : "";
+      return query ? `Searched quotes${where} for ${query}` : `Browsed quotes${where}`;
+    }
+    case "list_threads": return "Listed your threads";
+    case "get_thread": {
+      let thread: string | undefined;
+      try { thread = typeof input.threadId === "string" ? library?.getThread(input.threadId as ThreadId)?.thread.name : undefined; } catch { thread = undefined; }
+      return thread ? `Read the thread ${quoted(thread)}` : "Read a thread";
+    }
+    case "get_app_state": return "Checked what you have open";
+    case "propose_keep_quote": return work ? `Suggested keeping a quote from ${work}` : "Suggested keeping a quote";
+    case "propose_add_to_thread": {
+      const count = Array.isArray(input.highlightIds) ? new Set(input.highlightIds).size : 1;
+      const what = count > 1 ? `${count} quotes` : "a quote";
+      return quoted(input.threadName) ? `Suggested adding ${what} to ${quoted(input.threadName)}` : `Suggested adding ${what} to a thread`;
+    }
+    case "propose_tag_quote": return quoted(input.tagName) ? `Suggested tagging a quote ${quoted(input.tagName)}` : "Suggested a tag";
+    case "propose_set_status": return work ? `Suggested a new status for ${work}` : "Suggested a new status";
+    case "propose_open": return work ? `Suggested opening ${work}` : "Suggested opening a work";
+    default: return "Used a library tool";
+  }
+}

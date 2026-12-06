@@ -26,9 +26,13 @@ const unread = book("Unread", [], "unread");
 
 const document: LibraryExportDocument = {
   format: "leaflogue-library",
-  formatVersion: 4,
+  formatVersion: 5,
   exportedAt: now.toISOString(),
   books: [orchard, harbour, archived, marked, unread],
+  works: [],
+  workLinks: [],
+  noteMemberships: [],
+  dailyMedia: { media: ["book"] },
   collections: [],
   tags: [],
   organizations: [],

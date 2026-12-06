@@ -19,6 +19,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "../packages/contracts/src/convex-version.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MANIFEST = "leaflogue-backend.json";
@@ -78,12 +79,11 @@ export function exportConvexHost({ hostProject, packagesDirectory = "vendor/leaf
   // The shared interface: a web host draws the same header, rail, panels, and charts as the desktop.
   copyPackage("ui", packages);
 
-  const versions = readContractVersions(join(root, "convex/setup.ts"));
   const manifest = {
     format: "leaflogue-convex-host",
     version: JSON.parse(readFileSync(join(root, "apps/desktop/package.json"), "utf8")).version,
-    schemaVersion: versions.schemaVersion,
-    mutationContractVersion: versions.mutationContractVersion,
+    schemaVersion: CONVEX_SCHEMA_VERSION,
+    mutationContractVersion: CONVEX_MUTATION_CONTRACT_VERSION,
     files: copied,
     hostOverrides,
     packages: {
@@ -127,16 +127,6 @@ function copyPackage(name, packages, dependencies) {
   delete packageJson.devDependencies;
   if (dependencies) packageJson.dependencies = dependencies;
   writeFileSync(join(target, "package.json"), `${JSON.stringify(packageJson, null, 2)}\n`);
-}
-
-function readContractVersions(path) {
-  const source = readFileSync(path, "utf8");
-  const schemaVersion = Number(/schemaVersion: (\d+)/u.exec(source)?.[1]);
-  const mutationContractVersion = Number(/mutationContractVersion: (\d+)/u.exec(source)?.[1]);
-  if (!Number.isSafeInteger(schemaVersion) || !Number.isSafeInteger(mutationContractVersion)) {
-    throw new Error("Could not read the backend's schema and mutation contract versions from convex/setup.ts");
-  }
-  return { schemaVersion, mutationContractVersion };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

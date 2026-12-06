@@ -1,14 +1,18 @@
+import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
+import { UndoToasts } from "./components/undo";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
+import { CaptureButton } from "./components/Capture";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Leaf, RefreshCw } from "./components/icons";
-import type { SyncStatus, SystemCapabilities } from "@leaflogue/contracts";
-import { AppHeader, Icon, NavRail, RAIL_WIDTH, Status, type Crumb, type IconName } from "@leaflogue/ui";
+import { Leaf } from "./components/icons";
+import { openSetting } from "./palette/settings-index";
+import { formatChord, type AssistantProposalCard, type ShortcutId, type SyncStatus, type SystemCapabilities } from "@leaflogue/contracts";
+import { AppHeader, Icon, KeyHint, NavRail, RAIL_WIDTH, RailToggle, type Crumb, type IconName } from "@leaflogue/ui";
 import { activateAppearance } from "./appearance";
 import { describeSyncStatus, useSyncStatus, type SyncTone } from "./sync-status";
 import { HostContext, hostOf } from "./host";
 import { HighlightsPage } from "./components/Highlights";
 import { ConflictsPage, ImportNotifications, ImportTool, type ImportRecord } from "./components/Imports";
-import { BookPage } from "./components/BookPage";
+import { WorkRoute } from "./components/WorkRoute";
 import { LibraryPage } from "./components/Library";
 import { SettingsPage } from "./components/Settings";
 import { SyncConflictsPage } from "./components/SyncConflicts";
@@ -20,21 +24,26 @@ import { href, navigate, parseRoute, useHash, type Route } from "./router";
 import { Dictionary } from "./components/Dictionary";
 import { CommandPalette } from "./palette/CommandPalette";
 import { CommandRegistryProvider } from "./palette/commands";
+import { ShortcutProvider, useShortcutKeys, useShortcuts } from "./shortcuts/ShortcutProvider";
+import { useKeyHints } from "./shortcuts/key-hints";
+import { useAppShortcuts } from "./shortcuts/app-shortcuts";
+import { HelpSheet } from "./shortcuts/HelpSheet";
 
 
 const links = [
-  { href: href.library(), label: "Library", icon: "library" as IconName, matches: (route: Route) => route.name === "library" || route.name === "book" },
-  { href: href.highlights(), label: "Highlights", icon: "passages" as IconName, matches: (route: Route) => route.name === "highlights" },
-  { href: href.threads(), label: "Threads", icon: "threads" as IconName, matches: (route: Route) => route.name === "threads" || route.name === "thread" },
-  { href: href.statistics(), label: "Statistics", icon: "statistics" as IconName, matches: (route: Route) => route.name === "statistics" },
+  { href: href.library(), label: "Library", icon: "library" as IconName, shortcut: "go.library" as const, matches: (route: Route) => route.name === "library" || route.name === "book" || route.name === "work" },
+  { href: href.highlights(), label: "Writing", icon: "passages" as IconName, shortcut: "go.writing" as const, matches: (route: Route) => route.name === "highlights" },
+  { href: href.threads(), label: "Threads", icon: "threads" as IconName, shortcut: "go.threads" as const, matches: (route: Route) => route.name === "threads" || route.name === "thread" },
+  { href: href.statistics(), label: "Statistics", icon: "statistics" as IconName, shortcut: "go.statistics" as const, matches: (route: Route) => route.name === "statistics" },
 ] as const;
 
 /** Where the header's breadcrumb starts for each page; a page may add its own last step. */
 function baseCrumbs(route: Route): Crumb[] {
   switch (route.name) {
     case "library": return [{ label: "Library" }];
-    case "book": return [{ label: "Library", href: href.library() }];
-    case "highlights": return [{ label: "Highlights" }];
+    case "book":
+    case "work": return [{ label: "Library", href: href.library() }];
+    case "highlights": return [{ label: "Writing" }];
     case "threads": return [{ label: "Threads" }];
     case "thread": return [{ label: "Threads", href: href.threads() }];
     case "statistics": return [{ label: "Statistics" }];
@@ -48,7 +57,8 @@ function baseCrumbs(route: Route): Crumb[] {
 const titles: Readonly<Record<Route["name"], string>> = {
   library: "Library",
   book: "Book",
-  highlights: "Highlights",
+  work: "Library",
+  highlights: "Writing",
   threads: "Threads",
   thread: "Thread",
   statistics: "Statistics",
@@ -66,51 +76,62 @@ function useSidebar() {
     try {
       const saved = JSON.parse(localStorage.getItem(RAIL_KEY) ?? "null") as { expanded?: unknown; width?: unknown } | null;
       return {
-        expanded: saved?.expanded === true,
+        expanded: saved?.expanded !== false,
         width: typeof saved?.width === "number" && Number.isFinite(saved.width) ? saved.width : RAIL_WIDTH.default,
       };
     } catch {
-      return { expanded: false, width: RAIL_WIDTH.default };
+      return { expanded: true, width: RAIL_WIDTH.default };
     }
   });
   useEffect(() => {
     try { localStorage.setItem(RAIL_KEY, JSON.stringify(state)); } catch { /* storage unavailable: the choice lasts this session */ }
   }, [state]);
-  // ⌘B (Ctrl B) folds or opens the sidebar from anywhere.
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key.toLowerCase() !== "b" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      setState((current) => ({ ...current, expanded: !current.expanded }));
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-  return {
-    ...state,
-    setExpanded: (expanded: boolean) => setState((current) => ({ ...current, expanded })),
-    toggle: () => setState((current) => ({ ...current, expanded: !current.expanded })),
-    setWidth: (width: number) => setState((current) => ({ ...current, width })),
-  };
+  const setExpanded = useCallback((expanded: boolean) => setState((current) => ({ ...current, expanded })), []);
+  const toggle = useCallback(() => setState((current) => ({ ...current, expanded: !current.expanded })), []);
+  const setWidth = useCallback((width: number) => setState((current) => ({ ...current, width })), []);
+  return { ...state, setExpanded, toggle, setWidth };
 }
 
 export function App() {
-  return <ContextWorkspaceProvider><Application /></ContextWorkspaceProvider>;
+  return <ShortcutProvider><ContextWorkspaceProvider><Application /></ContextWorkspaceProvider></ShortcutProvider>;
+}
+
+/**
+ * Settings opens over a page rather than in place of one: while its address
+ * is showing, the page beneath is the last one opened before it. Closing it
+ * goes back there.
+ */
+function usePageBeneathSettings(hash: string) {
+  const settings = parseRoute(hash).name === "settings";
+  const [seen, setSeen] = useState(() => ({ hash, lastPage: settings ? href.library() : hash, fromPage: false }));
+  // Follow the address as it changes: remember the last page, and whether Settings was opened from one.
+  if (seen.hash !== hash) {
+    const wasSettings = parseRoute(seen.hash).name === "settings";
+    setSeen({ hash, lastPage: settings ? seen.lastPage : hash, fromPage: settings && (wasSettings ? seen.fromPage : true) });
+  }
+  const { lastPage, fromPage } = seen;
+  const close = useCallback(() => {
+    if (fromPage) window.history.back();
+    else navigate(lastPage);
+  }, [fromPage, lastPage]);
+  return { pageHash: settings ? lastPage : hash, settings, close };
 }
 
 function Application() {
   const sidebar = useSidebar();
   const hash = useHash();
-  const route = parseRoute(hash);
+  const { pageHash, settings: settingsOpen, close: closeSettings } = usePageBeneathSettings(hash);
+  const shownRoute = parseRoute(hash);
+  const route = parseRoute(pageHash);
   const [capabilities, setCapabilities] = useState<SystemCapabilities>();
   const [failed, setFailed] = useState(false);
-  const [crumb, setCrumb] = useState<string>();
+  const [crumb, setCrumb] = useState<readonly Crumb[]>();
   const [importHistory, setImportHistory] = useState<readonly ImportRecord[]>([]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [libraryVersion, setLibraryVersion] = useState(0);
   const [syncConflicts, setSyncConflicts] = useState(0);
   const [updateVersion, setUpdateVersion] = useState<string>();
-  const previousHash = useRef(hash);
+  const previousHash = useRef(pageHash);
 
   // Import is a page; anything that offers it goes there.
   const openImport = useCallback(() => navigate(href.import()), []);
@@ -145,13 +166,13 @@ function Application() {
   }, []);
 
   useEffect(() => {
-    if (previousHash.current !== hash) {
-      if (route.name !== "book" || !route.highlightId) window.scrollTo?.({ top: 0 });
+    if (previousHash.current !== pageHash) {
+      if (!((route.name === "book" || route.name === "work") && (route.highlightId || route.noteId))) window.scrollTo?.({ top: 0 });
     }
-    previousHash.current = hash;
-    document.querySelectorAll("details[open]").forEach((details) => details.removeAttribute("open"));
-    document.title = `${titles[route.name]} | Leaflogue`;
-  }, [hash, route.name]); // eslint-disable-line react-hooks/exhaustive-deps
+    previousHash.current = pageHash;
+    document.querySelectorAll("details[open]").forEach((details) => { if (!details.closest("[data-settings-overlay]")) details.removeAttribute("open"); });
+    document.title = `${titles[shownRoute.name]} | Leaflogue`;
+  }, [hash, shownRoute.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const countSyncConflicts = useCallback(() => {
     window.leaflogue.sync.listConflicts().then(
@@ -178,9 +199,26 @@ function Application() {
     if (record.receipt) setLibraryVersion((current) => current + 1);
   }, []);
   const notifications = importHistory.filter((record) => !dismissed.has(record.id));
-  // Settings and Import keep their state while the library changes under them.
+  // Changes outside agents suggested: looked for when the window comes back and when the bell opens.
+  const [agentSuggestions, setAgentSuggestions] = useState<readonly AssistantProposalCard[]>([]);
+  const refreshAgentSuggestions = useCallback(() => {
+    const list = window.leaflogue.system.listAgentSuggestions;
+    if (!list) return;
+    void list().then(setAgentSuggestions, () => undefined);
+  }, []);
+  useEffect(() => {
+    refreshAgentSuggestions();
+    window.addEventListener("focus", refreshAgentSuggestions);
+    return () => window.removeEventListener("focus", refreshAgentSuggestions);
+  }, [refreshAgentSuggestions]);
+  // A card leaves the bell only once its suggestion is cleared, so it never comes back to be done twice.
+  const settleAgentSuggestion = useCallback(async (id: string) => {
+    await window.leaflogue.system.resolveAgentSuggestion?.(id);
+    setAgentSuggestions((current) => current.filter((card) => card.id !== id));
+  }, []);
+  // Import keeps its state while the library changes under it.
   // Threads keep their list while a different thread is opened beside it.
-  const pageKey = route.name === "settings" || route.name === "import"
+  const pageKey = route.name === "import"
     ? route.name
     : route.name === "threads" || route.name === "thread"
     ? `threads:${libraryVersion}`
@@ -188,16 +226,30 @@ function Application() {
     ? `highlights:${route.search ?? ""}:${route.tagId ?? ""}:${route.bookId ?? ""}:${libraryVersion}`
     : route.name === "library"
     ? `library:${route.collectionId ?? ""}:${route.tagId ?? ""}:${libraryVersion}`
-    : `${route.name}:${"bookId" in route ? route.bookId : ""}:${libraryVersion}`;
+    : `${route.name}:${"bookId" in route ? route.bookId : "workId" in route ? route.workId : ""}:${libraryVersion}`;
 
-  const crumbs = [...baseCrumbs(route), ...(crumb ? [{ label: crumb }] : [])];
+  const crumbs = [...baseCrumbs(route), ...(crumb ?? [])];
   const { expanded: sidebarExpanded, toggle: toggleSidebar } = sidebar;
   const syncOn = sync !== undefined && sync.state !== "off";
 
 
+  const [helpOpen, setHelpOpen] = useState(false);
+  const toggleHelp = useCallback(() => setHelpOpen((current) => !current), []);
+  const showHelp = useCallback(() => setHelpOpen(true), []);
+  useAppShortcuts({ toggleSidebar, syncOn, toggleHelp });
+  useKeyHints();
+  const sidebarKeys = useShortcutKeys("sidebar.toggle");
+  const { bindings, mac: macKeys } = useShortcuts();
+  const keysFor = (id: ShortcutId): { shortcut?: string } => {
+    const chord = bindings[id];
+    return chord ? { shortcut: formatChord(chord, macKeys) } : {};
+  };
+
   const host = hostOf(capabilities?.host);
-  const paletteShell = useMemo(() => ({ host, sidebarExpanded, toggleSidebar, syncOn }), [host, sidebarExpanded, toggleSidebar, syncOn]);
+  const paletteShell = useMemo(() => ({ host, sidebarExpanded, toggleSidebar, syncOn, showShortcuts: showHelp }), [host, sidebarExpanded, toggleSidebar, syncOn, showHelp]);
   const mac = document.documentElement.dataset.platform === "darwin";
+  // Hidden, the sidebar's toggle moves to the header at the top of whatever is showing.
+  const showSidebar = sidebar.expanded ? undefined : <RailToggle expanded={false} onExpandedChange={sidebar.setExpanded} {...(sidebarKeys ? { shortcut: sidebarKeys.label, ariaShortcut: sidebarKeys.aria } : {})} />;
 
   return (
     <HostContext.Provider value={host}>
@@ -205,53 +257,69 @@ function Application() {
     <CrumbProvider value={setCrumb}>
     <CommandRegistryProvider>
       <a href="#content" className="ll-skip" onClick={(event) => { event.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
-      <AppHeader brand="Leaflogue" brandHref={href.library()} brandIcon={<Leaf size={16} strokeWidth={1.8} aria-hidden="true" />} crumbs={crumbs} {...(mac ? { inset: "traffic-lights" as const } : {})}>
-        <Dictionary />
-        <CommandPalette shell={paletteShell} />
-        <LocalState capabilities={capabilities} failed={failed} sync={sync} />
-        <ImportNotifications
-          history={notifications}
-          syncConflicts={syncConflicts}
-          updateVersion={updateVersion}
-          onOpenImport={openImport}
-          onDismiss={(id) => setDismissed((current) => new Set([...current, ...(id ? [id] : notifications.map((record) => record.id))]))}
-        />
-        <ContextPanelToggle />
-      </AppHeader>
+      <Dictionary />
+      <UndoToasts />
       <div className="ui-frame">
+        {/* The artwork spans the whole window, so the sidebar frosts over it as the header does. */}
+        <ArtworkWorkspace>
         <NavRail
           label="Main navigation"
+          brand={{ label: "Leaflogue", href: href.library(), icon: <Leaf size={18} strokeWidth={1.8} aria-hidden="true" /> }}
+          {...(mac ? { inset: "traffic-lights" as const } : {})}
           expanded={sidebar.expanded}
           width={sidebar.width}
           onExpandedChange={sidebar.setExpanded}
           onWidthChange={sidebar.setWidth}
-          toggleShortcut={document.documentElement.dataset.platform === "darwin" ? "⌘B" : "Ctrl+B"}
+          {...(sidebarKeys ? { toggleShortcut: sidebarKeys.label, toggleAriaShortcut: sidebarKeys.aria } : {})}
           items={[
-            ...links.map(({ href: target, label, icon, matches }) => ({ href: target, label, icon: <Icon name={icon} />, current: matches(route) })),
-            { href: href.import(), label: "Import", icon: <Icon name="import" />, current: route.name === "import" || route.name === "conflicts", placement: "gap" as const, hideOnPhone: true },
-            { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: route.name === "settings" || route.name === "sync-conflicts", placement: "end" as const },
+            ...links.map(({ href: target, label, icon, shortcut, matches }) => ({ href: target, label, icon: <Icon name={icon} />, current: !settingsOpen && matches(route), ...keysFor(shortcut) })),
+            { href: href.import(), label: "Import", icon: <Icon name="import" />, current: !settingsOpen && (route.name === "import" || route.name === "conflicts"), placement: "gap" as const, hideOnPhone: true },
+            { href: href.settings(), label: "Settings", icon: <Icon name="settings" />, current: settingsOpen || route.name === "sync-conflicts", placement: "end" as const, ...keysFor("go.settings") },
           ]}
         />
-        <div id="content" tabIndex={-1} className="ui-main">
-          <Page key={pageKey}>
-            {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
-            {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
-            {route.name === "book" && <BookPage key={route.bookId} bookId={route.bookId} focusHighlightId={route.highlightId} mergeWith={route.mergeWith} />}
-            {route.name === "highlights" && <HighlightsPage {...(route.search ? { initialSearch: route.search } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} {...(route.bookId ? { initialBookId: route.bookId } : {})} />}
-            {(route.name === "threads" || route.name === "thread") && <ThreadsPage {...(route.name === "thread" ? { selectedId: route.threadId } : {})} />}
-            {route.name === "statistics" && <StatisticsPage />}
-            {route.name === "settings" && <SettingsPage
-              capabilities={capabilities}
-              onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
-              onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
-            />}
-            {route.name === "import" && <ImportTool history={importHistory} onImported={recordImport} />}
-            {route.name === "conflicts" && <ConflictsPage />}
-            {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
-          </Page>
-        </div>
-        <ContextPanel />
+          {/* The page column: its header and the page. Expanding the context panel hides the whole column. */}
+          <div className="ll-center">
+          <AppHeader crumbs={crumbs} titleBar={mac} start={showSidebar}>
+            <CommandPalette shell={paletteShell} />
+            <CaptureButton />
+            <LocalState capabilities={capabilities} failed={failed} sync={sync} />
+            <ImportNotifications
+              history={notifications}
+              syncConflicts={syncConflicts}
+              updateVersion={updateVersion}
+              agentSuggestions={agentSuggestions}
+              onAgentSuggestionSettled={settleAgentSuggestion}
+              onOpen={refreshAgentSuggestions}
+              onOpenImport={openImport}
+              onDismiss={(id) => setDismissed((current) => new Set([...current, ...(id ? [id] : notifications.map((record) => record.id))]))}
+            />
+            <ContextPanelToggle />
+          </AppHeader>
+          <div id="content" tabIndex={-1} className="ui-main">
+            <Page key={pageKey}>
+              {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
+              {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
+              {route.name === "book" && <WorkRoute key={route.bookId} id={route.bookId} expected="book" focusHighlightId={route.highlightId} focusNoteId={route.noteId} mergeWith={route.mergeWith} />}
+              {route.name === "work" && <WorkRoute key={route.workId} id={route.workId} expected="work" focusHighlightId={route.highlightId} focusNoteId={route.noteId} />}
+              {route.name === "highlights" && <HighlightsPage {...(route.search ? { initialSearch: route.search } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} {...(route.bookId ? { initialBookId: route.bookId } : {})} />}
+              {(route.name === "threads" || route.name === "thread") && <ThreadsPage {...(route.name === "thread" ? { selectedId: route.threadId } : {})} />}
+              {route.name === "statistics" && <StatisticsPage />}
+              {route.name === "import" && <ImportTool history={importHistory} onImported={recordImport} />}
+              {route.name === "conflicts" && <ConflictsPage />}
+              {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
+            </Page>
+          </div>
+          </div>
+          <ContextPanel sidebarToggle={showSidebar} />
+        </ArtworkWorkspace>
       </div>
+      {settingsOpen && <SettingsPage
+        capabilities={capabilities}
+        onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
+        onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
+        onClose={closeSettings}
+      />}
+      <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
       {capabilities?.setupRequired && (
         <FirstRunSetup capabilities={capabilities} onComplete={completeSetup} />
       )}
@@ -262,47 +330,67 @@ function Application() {
   );
 }
 
-const syncTones: Record<SyncTone, "good" | "busy" | "bad" | undefined> = {
-  ready: undefined,
-  syncing: "busy",
-  synced: "good",
-  attention: "busy",
-  failed: "bad",
+/** The sync icon for each state, and its colour when it needs to stand out. */
+const syncLooks: Record<SyncTone, { readonly icon: IconName; readonly tone?: "busy" | "bad" }> = {
+  ready: { icon: "cloud" },
+  syncing: { icon: "sync" },
+  synced: { icon: "cloud-check" },
+  attention: { icon: "alert-triangle", tone: "busy" },
+  failed: { icon: "cloud-off", tone: "bad" },
 };
 
-/** Where the library lives: on this computer, and once sync is set up, how it stands with the others. */
+/**
+ * Where the library lives, as one icon: on this computer, and once sync is
+ * set up, how it stands with the others. Its tooltip tells the whole story;
+ * pressing it syncs now, or before sync is set up, opens its settings.
+ */
 function LocalState({ capabilities, failed, sync }: {
   readonly capabilities?: SystemCapabilities;
   readonly failed: boolean;
   readonly sync?: SyncStatus;
 }) {
+  const syncKeys = useShortcutKeys("sync.now");
   const available = capabilities?.persistenceAvailable === true;
+  let look: { readonly icon: IconName; readonly tone?: "busy" | "bad" };
+  let label: string;
+  let detail: string | undefined;
+  let action: (() => void) | undefined;
+  let busy = false;
   if (capabilities?.host?.kind === "web") {
-    return <Status tone="good" label="Saved online" {...(capabilities.host.account ? { detail: `Signed in as ${capabilities.host.account}` } : {})} />;
+    look = { icon: "cloud-check" };
+    label = "Saved online";
+    detail = capabilities.host.account ? `Signed in as ${capabilities.host.account}` : undefined;
+  } else if (!available || !sync || sync.state === "off") {
+    look = failed && !available ? { icon: "alert", tone: "bad" } : { icon: "computer" };
+    label = available ? "Saved locally" : failed ? "Storage unavailable" : "Opening library…";
+    detail = available ? "Sync is off. Open Settings to sync this library with your other devices." : undefined;
+    if (available) action = () => openSetting({ id: "sync-provider" });
+  } else {
+    const described = describeSyncStatus(sync);
+    look = syncLooks[described.tone];
+    label = described.label;
+    detail = `${described.detail} Click to sync now.`;
+    busy = described.tone === "syncing";
+    action = () => { void window.leaflogue.sync.run().catch(() => undefined); };
   }
-  if (!available || !sync || sync.state === "off") {
-    return (
-      <Status
-        tone={available ? "good" : failed ? "bad" : undefined}
-        label={available ? "Saved locally" : failed ? "Storage unavailable" : "Opening library…"}
-        {...(available ? { detail: `Local database schema ${capabilities.databaseSchemaVersion}` } : {})}
-      />
-    );
-  }
-  const { label, tone, detail } = describeSyncStatus(sync);
+  const tooltip = `${label}${detail ? `. ${detail}` : ""}${action && syncKeys && sync?.state !== "off" && available ? ` (${syncKeys.label})` : ""}`;
   return (
-    <span className="ll-sync-state">
-      <Status tone={syncTones[tone]} label={label} detail={detail} href={href.settings()} />
+    <>
       <button
         type="button"
-        className="ui-icon-btn ll-sync-button"
-        aria-label="Sync now"
-        title="Sync now"
-        aria-busy={tone === "syncing"}
-        onClick={() => { void window.leaflogue.sync.run().catch(() => undefined); }}
+        className="ll-icon-button ll-sync-button"
+        data-tone={look.tone}
+        aria-label={label}
+        aria-description={detail}
+        aria-busy={busy}
+        title={tooltip}
+        disabled={!action}
+        onClick={action}
       >
-        <RefreshCw size={15} strokeWidth={1.7} aria-hidden="true" />
+        <Icon name={look.icon} size={17} />
+        {sync && sync.state !== "off" && <KeyHint keys={syncKeys?.label} />}
       </button>
-    </span>
+      <span className="sr-only" role="status">{label}</span>
+    </>
   );
 }

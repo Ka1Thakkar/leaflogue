@@ -1,0 +1,93 @@
+.spot {
+  --spot-tint: var(--tint, var(--ui-mark));
+  position: relative;
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: 24px;
+  align-items: center;
+  padding: 16px 20px 16px 24px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ui-panel) 60%, transparent);
+  overflow: hidden;
+  isolation: isolate;
+}
+/* The cover's art, blurred behind the band and darkened toward the text. */
+.spot::before {
+  content: ""; position: absolute; inset: -60px; z-index: -2;
+  background: var(--art, none) center / cover;
+  filter: blur(50px) saturate(1.3);
+  opacity: var(--art-strength);
+  transition: opacity 0.4s;
+}
+.spot::after {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ui-bg) 25%, transparent), color-mix(in srgb, var(--ui-bg) 65%, transparent));
+}
+/* Without transparency, a flat band of the cover's colour stands in for the wash. */
+@media (prefers-reduced-transparency: reduce) {
+  .spot::before { background: color-mix(in srgb, var(--spot-tint) 16%, var(--ui-panel)); filter: none; opacity: 1; inset: 0; }
+  .spot::after { display: none; }
+}
+.cover { display: block; color: inherit; filter: drop-shadow(0 14px 24px rgb(0 0 0 / 0.35)); transition: transform 0.25s; }
+.cover:hover, .cover:focus-visible { transform: translateY(-3px); }
+.body { display: grid; gap: 10px; min-width: 0; }
+.eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--spot-tint) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spot-tint) 35%, transparent);
+  color: var(--ui-text);
+  font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
+  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+}
+.quote {
+  margin: 0;
+  max-width: 46ch;
+  padding-left: 18px;
+  border-left: 3px solid var(--spot-tint);
+  font-size: var(--quote-size);
+  line-height: 1.35;
+  text-wrap: balance;
+  /* Three lines at most; the rest scrolls, like the pinned quote on a work's page. */
+  max-height: calc(3 * 1.35em);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* More below: the last line fades, until the end is reached. */
+.quote[data-scrolls=""] { mask-image: linear-gradient(180deg, #000 calc(100% - 1.6em), transparent); }
+.quote[data-scrolls] { scrollbar-width: thin; }
+.quote[data-scrolls]:focus-visible { outline: var(--ui-focus-ring); outline-offset: 4px; }
+.cite { margin: 0; padding-left: 21px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+/* Room for the longest quote and its source, whatever today's is, so switching media never moves the shelf. */
+.figure {
+  --quote-size: clamp(17px, 1.6vw, 21px);
+  display: grid; gap: 8px; margin: 0; align-content: center;
+  min-height: calc(3 * 1.35 * var(--quote-size) + 8px + 1.5 * var(--ui-text-sm));
+}
+.actions { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 21px; }
+/* The other media's covers, to switch to: three to a column, a new column for each three more media. */
+.recent { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 40px; gap: 8px; align-self: center; align-content: center; }
+.recent button { width: 40px; padding: 0; border: 0; border-radius: 3px; background: none; opacity: 0.6; cursor: pointer; transition: opacity 0.2s, transform 0.2s; }
+.recent button:hover, .recent button:focus-visible { opacity: 1; transform: translateY(-2px); }
+.recent button:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
+/* A thumbnail is too small for a placeholder's lettering. */
+.recent :global(.ll-book-placeholder) > * { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .cover, .recent button { transition: none; } }
+
+/* Narrow: a centred poster. Today's cover leads, the other media's sit in a row under it
+   (scrolling sideways when there are many), and the words are centred beneath. */
+@media (max-width: 720px) {
+  .spot { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; padding: 16px; text-align: center; }
+  .cover { width: 132px; order: -2; }
+  .recent { order: -1; margin-top: -4px; display: flex; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 4px 2px 0; }
+  .recent button { flex: none; width: 32px; }
+  .body { justify-items: center; gap: 10px; }
+  .eyebrow, .actions { justify-content: center; }
+  .figure { min-height: 0; gap: 8px; }
+  .quote { max-width: none; padding-left: 0; border-left: 0; }
+  .cite, .actions { padding-left: 0; }
+  .actions { width: 100%; margin-top: 4px; }
+  .actions > :global(.ll-button):first-child { flex: 1 0 100%; justify-content: center; }
+}

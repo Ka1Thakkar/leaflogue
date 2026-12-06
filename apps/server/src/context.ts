@@ -38,7 +38,7 @@ export async function livePassage(client: PostgresClient, libraryId: string, hig
     SELECT highlights.id::text AS id, highlights.book_id::text AS book_id, highlights.text, highlights.revision,
       books.title, books.authors, books.metadata
     FROM leaflogue.highlights AS highlights
-    JOIN leaflogue.books AS books ON books.library_id = highlights.library_id AND books.id = highlights.book_id
+    JOIN leaflogue.books AS books ON books.library_id = highlights.library_id AND books.id = highlights.book_id AND books.medium = 'book'
     WHERE highlights.library_id = $1 AND highlights.id = $2
       AND highlights.deleted_at IS NULL AND highlights.archived = false AND books.deleted_at IS NULL
   `, [libraryId, highlightId]);
