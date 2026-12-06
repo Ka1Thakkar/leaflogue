@@ -32,7 +32,9 @@ type Requester = typeof request;
 function open(url: string, userAgent: string, signal: AbortSignal | undefined, requester: Requester, mirror: string | undefined, redirects = 0): Promise<IncomingMessage> {
   if (!isAllowedUpdateUrl(url, mirror)) return Promise.reject(new Error("Update address is not allowed"));
   return new Promise((resolve, reject) => {
-    const outgoing = requester(url, { method: "GET", headers: { "user-agent": userAgent, accept: "application/octet-stream" }, signal, timeout: REQUEST_TIMEOUT_MS }, (response) => {
+    // GitHub's API refuses the octet-stream Accept (415) that release assets need.
+    const accept = url === BETA_RELEASES_API ? "application/vnd.github+json" : "application/octet-stream";
+    const outgoing = requester(url, { method: "GET", headers: { "user-agent": userAgent, accept }, signal, timeout: REQUEST_TIMEOUT_MS }, (response) => {
       const status = response.statusCode ?? 0;
       if ([301, 302, 303, 307, 308].includes(status)) {
         response.resume();
