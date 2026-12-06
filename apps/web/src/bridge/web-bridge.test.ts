@@ -383,7 +383,8 @@ describe("desktop-only features", () => {
     await expect(web.exports.create()).rejects.toThrow("needs the desktop app");
     await expect(web.imports.chooseFolder()).rejects.toThrow("needs the desktop app");
     expect(await web.imports.listReaders()).toEqual([]);
-    expect(await web.updates.describe()).toEqual({ automaticCheck: false });
+    expect(await web.updates.describe()).toEqual({ automaticCheck: false, channel: "stable", buildChannel: "stable" });
+    await expect(web.updates.setChannel("beta")).rejects.toThrow("needs the desktop app");
     expect(transport.calls).toEqual([]);
   });
 
