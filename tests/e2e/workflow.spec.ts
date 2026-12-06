@@ -159,7 +159,6 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await openBook(page, MANUAL_BOOK);
     await page.getByLabel("More book actions").click();
     await page.getByRole("menuitem", { name: "Archive book" }).click();
-    await confirmDialog(page, /^Archive this book\?$/u, "Archive book");
     await expect(page.getByRole("heading", { level: 1, name: "Your library" })).toBeVisible();
     await expect(page.getByRole("link", { name: `Open ${MANUAL_BOOK}` })).toHaveCount(0);
 

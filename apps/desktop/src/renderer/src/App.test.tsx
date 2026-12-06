@@ -266,7 +266,17 @@ beforeEach(() => {
     key: (index: number) => [...stored.keys()][index] ?? null,
     get length() { return stored.size; },
   } satisfies Storage });
-  describeRemote = vi.fn().mockResolvedValue({ configured: false });
+  // Each test starts a fresh session: nothing remembered from the one before.
+  const session = new Map<string, string>();
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+    clear: () => session.clear(),
+    getItem: (key: string) => session.get(key) ?? null,
+    setItem: (key: string, value: string) => session.set(key, value),
+    removeItem: (key: string) => session.delete(key),
+    key: (index: number) => [...session.keys()][index] ?? null,
+    get length() { return session.size; },
+  } satisfies Storage });
+  describeRemote =vi.fn().mockResolvedValue({ configured: false });
   checkRemote = vi.fn().mockResolvedValue({ configured: false, reachable: false, initialized: false });
   createExport = vi.fn().mockResolvedValue({ fileName: "Leaflogue-library.json", booksExported: 2, worksExported: 5, highlightsExported: 3, notesExported: 4 });
   describeAppearance = vi.fn().mockResolvedValue(appearanceConfiguration());
@@ -498,6 +508,22 @@ describe("application shell", () => {
     await type(document.querySelector<HTMLInputElement>('input[placeholder="Find a word you kept…"]'), "house");
     await act(async () => { await tick(); await tick(); });
     expect(document.querySelector("article[aria-label='Reflection on Arrival']")).toBeNull();
+  });
+
+  it("keeps Writing's tab when the reader comes back to it", async () => {
+    const film = { id: "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId, medium: "film" as const, title: "Arrival", authors: [], status: "watched", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 3 };
+    const listHighlights = vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false });
+    override({
+      library: { listHighlights },
+      works: { list: vi.fn().mockResolvedValue({ items: [{ ...film, id: firstBookId, medium: "book" as const, title: "Piranesi", highlightCount: 2 }, film], hasMore: false }) },
+    });
+    await render("#/highlights");
+    const tab = (name: string) => Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']")).find((candidate) => candidate.textContent?.startsWith(name));
+    await click(tab("Films"));
+    await visit("#/library");
+    await visit("#/highlights");
+    expect(tab("Films")?.getAttribute("aria-selected")).toBe("true");
+    expect(listHighlights).toHaveBeenLastCalledWith(expect.objectContaining({ medium: "film" }));
   });
 
   it("gathers every quote on Writing, newest first, with a tab for each medium", async () => {
@@ -1243,6 +1269,33 @@ describe("library", () => {
     expect(Array.from(document.querySelectorAll("[aria-label='Library counts'] dt")).map((term) => term.textContent)).toEqual(["Works", "Quote", "Threads"]);
     expect(button("Customise")).toBeUndefined();
     expect(document.querySelector("main")?.textContent).not.toContain("Today's highlight");
+  });
+
+  it("keeps the shelf's tab, search and sort when the reader comes back from a work", async () => {
+    installLibrary();
+    await render();
+    await choose(labelledSelect("Sort by"), "recent");
+    await type(document.querySelector<HTMLInputElement>("input[data-page-search]"), "Piranesi");
+    await visit(`#/library/${firstBookId}`);
+    await visit("#/library");
+    expect(document.querySelector<HTMLInputElement>("input[data-page-search]")?.value).toBe("Piranesi");
+    expect(Array.from(document.querySelectorAll("a[aria-label^='Open '] h2")).map((heading) => heading.textContent)).toEqual(["Piranesi"]);
+    expect(labelledSelect("Sort by")?.textContent).toContain("Recent");
+  });
+
+  it("reaches the archived shelf from the tab row, when anything is archived", async () => {
+    installLibrary();
+    const archived = { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "film", title: "Arrival", authors: [], status: "watched", details: {}, archived: true, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 0 } as const;
+    override({ works: { list: vi.fn().mockImplementation(async (query?: { includeArchived?: boolean }) => ({ items: [...books.map((book) => ({ ...book, medium: "book" as const, details: {} })), ...(query?.includeArchived ? [archived] : [])], hasMore: false })) } });
+    await render();
+    const toggle = () => button("Archived 1");
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+    await click(toggle());
+    expect(document.querySelector("h1")?.textContent).toBe("Archived");
+    expect(document.querySelector("a[aria-label='Open Arrival']")).not.toBeNull();
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("true");
+    await click(toggle());
+    expect(document.querySelector("h1")?.textContent).toBe("Your library");
   });
 
   it("leaves out who made a film when nobody is named, rather than saying the author is unknown", async () => {
@@ -2263,10 +2316,13 @@ describe("work page", () => {
 
     await click(button("More film actions"));
     await click(button("Archive film"));
-    expect(confirmation()?.textContent).toContain("will be hidden from your active library");
-    await click(button("Archive film", confirmation()));
+    // Archiving is undone as easily as it is done: no question first, an Undo after.
+    expect(confirmation()).toBeUndefined();
     expect(setBookArchived).toHaveBeenCalledWith({ id: filmId, archived: true, expectedRevision: work.revision });
     expect(window.location.hash).toBe("#/library");
+    expect(document.body.textContent).toContain("Archived “Perfect Days”");
+    await click(button("Undo"));
+    expect(setBookArchived).toHaveBeenLastCalledWith({ id: filmId, archived: false, expectedRevision: work.revision + 1 });
 
     // Archived: kept, not worked on, and deletable for good.
     installWork({ ...work, archived: true, revision: 2 } as Work);

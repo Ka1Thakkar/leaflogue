@@ -6,6 +6,7 @@ import { useConfirm } from "./Confirm";
 import { useContextWorkspace } from "./ContextPanel";
 import { Archive, ArchiveRestore, MoreHorizontal, Trash2 } from "./icons";
 import { SearchableMultiSelect } from "./shared";
+import { offerUndo } from "./undo";
 import styles from "./knowledge.module.css";
 
 /** What the shelf actions need to know about a work. */
@@ -40,17 +41,18 @@ export function useShelfActions(work: ShelvedWork | undefined, { noun, onRestore
   const extra = work?.medium === "show" ? ", its episodes," : "";
   const files = work?.medium === "book" ? " Original book files are not deleted." : "";
 
+  // Archiving hides, never removes, so it asks nothing first and offers Undo after.
   async function setShelf(archived: boolean) {
     if (!work) return;
-    if (archived && !await confirm({
-      title: `Archive this ${noun}?`,
-      message: `“${work.title}”${extra} and its quotes and reflections will be hidden from your active library until you restore it.`,
-      confirmLabel: `Archive ${noun}`,
-    })) return;
     await run(async () => {
-      await window.leaflogue.library.setBookArchived({ id: work.id, archived, expectedRevision: work.revision });
-      if (archived) navigate(href.library());
-      else await onRestored();
+      const change = await window.leaflogue.library.setBookArchived({ id: work.id, archived, expectedRevision: work.revision });
+      if (!archived) { await onRestored(); return; }
+      navigate(href.library());
+      offerUndo({
+        message: `Archived “${work.title}”`,
+        undo: async () => { await window.leaflogue.library.setBookArchived({ id: work.id, archived: false, expectedRevision: change.revision }); },
+        failed: `“${work.title}” couldn't be restored. Find it under Archived in your library.`,
+      });
     }, `This ${noun} changed before it could be moved. Reload it and try again.`);
   }
 

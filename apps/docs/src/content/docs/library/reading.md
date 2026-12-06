@@ -11,10 +11,18 @@ changing the type keeps each draft until you close the dialog. The type selector
 is disabled while a save or article retrieval is running. The web app currently
 supports adding books; file imports remain in **Import**.
 
-## Remove an archived item
+## Archive, restore and remove
 
-Open **Filters → Shelf → Archived**, open the book or saved article, then choose
-**More book actions → Delete permanently**. Confirm the title before deleting.
+To put something away, open its **⋯** menu and choose **Archive**. It leaves your
+shelf at once; choose **Undo** in the message that appears if you change your mind.
+
+Whenever anything is archived, **Archived** appears at the end of the tabs above
+your shelf, with how many items it holds. Choose it to see them, and again to go
+back. Open an archived item and choose **Restore** from its **⋯** menu to bring it
+back.
+
+To remove an item for good, open it from **Archived**, then choose
+**⋯ → Delete permanently**. Confirm the title before deleting.
 Cancel leaves the item archived. Only archived items can be deleted; restore an
 item instead if you want to keep working on it.
 

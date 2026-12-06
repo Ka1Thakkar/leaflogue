@@ -12,6 +12,7 @@ import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, typ
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
+import { useRestoredScroll, useSessionState } from "./session-state";
 import { useSearchMarks } from "./search-marks";
 import { href, navigate } from "../router";
 import { aiAvailable } from "../palette/actions";
@@ -234,6 +235,17 @@ export interface HighlightFilters {
 
 /** One work's quotes read in order, as they come in the work. */
 const DEFAULT_FILTERS: HighlightFilters = { search: "", dateKind: "created", sort: "oldest", density: "compact" };
+/** Remembered filters are read back only when they still have the shape the page expects. */
+function isHighlightFilters(value: unknown): value is HighlightFilters {
+  if (typeof value !== "object" || value === null) return false;
+  const filters = value as Record<string, unknown>;
+  return typeof filters.search === "string" && filters.search.length <= 200 &&
+    ["oldest", "newest", "updated"].includes(filters.sort as string) &&
+    ["comfortable", "compact"].includes(filters.density as string) &&
+    ["created", "imported"].includes(filters.dateKind as string) &&
+    (filters.medium === undefined || filters.medium === "any" || (WORK_MEDIA as readonly unknown[]).includes(filters.medium));
+}
+
 /** Writing gathers every medium, newest first. */
 const WRITING_FILTERS: HighlightFilters = { ...DEFAULT_FILTERS, sort: "newest", medium: "any" };
 
@@ -542,13 +554,17 @@ export function HighlightBrowser({
   readonly version?: number;
 }) {
   const defaults = fixedBookId ? DEFAULT_FILTERS : WRITING_FILTERS;
-  const [filters, setFilters] = useState<HighlightFilters>(() => ({
+  // Writing, opened plainly, is where the reader left it. A link's own search, tag or work wins.
+  const remembered = !fixedBookId && !initialSearch && !initialTagId && !initialBookId ? "writing" : undefined;
+  const [filters, setFilters] = useSessionState<HighlightFilters>(remembered && `${remembered}.filters`, () => ({
     ...defaults,
     ...(initialSearch ? { search: initialSearch } : {}),
     ...(initialTagId ? { tagId: initialTagId } : {}),
     ...(initialBookId && !fixedBookId ? { bookId: initialBookId } : {}),
-  }));
+  }), isHighlightFilters);
   const [books, setBooks] = useState<readonly Work[]>();
+  // Back from a work, Writing opens where the reader was, once its works are known.
+  useRestoredScroll(remembered, books !== undefined);
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [aiEnabled, setAiEnabled] = useState(false);
   useEffect(() => {

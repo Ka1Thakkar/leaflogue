@@ -32,7 +32,8 @@ test("one Add flow preserves both drafts and archived deletion keeps the origina
     await page.getByLabel("More book actions").click();
     await expect(page.getByRole("menuitem", { name: "Delete permanently" })).toHaveCount(0);
     await page.getByRole("menuitem", { name: "Archive book" }).click();
-    await confirmDialog(page, /^Archive this book\?$/u, "Archive book");
+    // No question first; an Undo follows.
+    await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
     await chooseShelf(page, "archived");
     await page.getByRole("link", { name: "Open A kept draft", exact: true }).click();
     await page.getByLabel("More book actions").click();

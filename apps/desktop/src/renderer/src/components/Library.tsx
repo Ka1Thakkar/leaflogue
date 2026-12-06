@@ -1,7 +1,7 @@
 
 import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Sparkles, Tags } from "../components/icons";
+import { Archive, ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Sparkles, Tags } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter, statusLabelFor, suggestStatusChanges, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
@@ -16,6 +16,7 @@ import sheet from "./library.module.css";
 import { AddToLibrary } from "./AddToLibrary";
 import { DailyQuote } from "./DailyQuote";
 import { listAllWorks } from "./works-list";
+import { isString, oneOf, useRestoredScroll, useSessionState } from "./session-state";
 import { listAllWorkLinks } from "./work-links";
 import { useContainedDisplay } from "./library-display";
 import { orderShelf, shelfPlacements, type ShelfPlacement, type ShelfSort } from "./shelf-order";
@@ -57,13 +58,15 @@ function workCaption(work: Work): string {
 
 
 export function LibraryPage({ initialCollectionId, initialTagId }: { readonly initialCollectionId?: CollectionId; readonly initialTagId?: TagId } = {}) {
-  const [shelf, setShelf] = useState<"active" | "archived">("active");
+  // Where the reader left the shelf is where they find it on coming back from a work.
+  const [shelf, setShelf] = useSessionState<"active" | "archived">("library.shelf", "active", oneOf(["active", "archived"] as const));
+  const [archivedCount, setArchivedCount] = useState(0);
   const [books, setBooks] = useState<readonly Work[]>();
   const [collections, setCollections] = useState<readonly Collection[]>([]);
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [organizations, setOrganizations] = useState<ReadonlyMap<BookId, BookOrganization>>(new Map());
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<ShelfSort>("grouped");
+  const [search, setSearch] = useSessionState("library.search", "", isString);
+  const [sort, setSort] = useSessionState<ShelfSort>("library.sort", "grouped", oneOf(["grouped", "recent", "title", "creator", "quotes"] as const));
   const [placements, setPlacements] = useState<ReadonlyMap<BookId, ShelfPlacement>>(new Map());
   const display = useContainedDisplay();
   const [collection, setCollection] = useState<CollectionId | "">(initialCollectionId ?? "");
@@ -73,9 +76,11 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const refresh = useCallback(() => setVersion((current) => current + 1), []);
   const [duplicates, setDuplicates] = useState<LibraryDuplicates["books"]>([]);
   const [statistics, setStatistics] = useState<LibraryStatistics>();
-  const [statusTab, setStatusTab] = useState<StatusTab>("all");
-  const [mediumTab, setMediumTab] = useState<MediumTab>("all");
+  const [statusTab, setStatusTab] = useSessionState<StatusTab>("library.status", "all", (value): value is StatusTab => isString(value));
+  const [mediumTab, setMediumTab] = useSessionState<MediumTab>("library.medium", "all", oneOf(["all", ...WORK_MEDIA] as const));
   const [layout, setLayout] = useShelfLayout();
+  // Back from a work, the shelf opens where the reader was, once its covers are there.
+  useRestoredScroll(`library.${shelf}`, books !== undefined);
   // Archived items can be chosen together, to restore or delete them at once.
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<BookId>>(new Set());
@@ -106,13 +111,15 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     void (async () => {
       try {
         const [result, nextCollections, nextTags] = await Promise.all([
-          listAllWorks(shelf === "archived"),
+          // Archived works come too, to count them for the tab row's Archived switch.
+          listAllWorks(true),
           window.leaflogue.organization.listCollections(),
           window.leaflogue.organization.listTags(),
         ]);
         // Episodes and songs on an album live on their show's or album's page, unless the reader lists them too.
         const separate = display === "separate";
         const listed = result.filter((book) => book.archived === (shelf === "archived") && (separate || book.medium !== "episode"));
+        setArchivedCount(result.filter((book) => book.archived && (separate || book.medium !== "episode")).length);
         // Songs (and listed episodes) group under their album or show. Only those are asked; a failure just leaves them ungrouped.
         const parents = listed.filter(({ medium }) => medium === "album" || (separate && medium === "show"));
         const bridge = window.leaflogue.works;
@@ -316,6 +323,13 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
               </button>
             ))}
           </div>
+        )}
+        {/* The archived shelf, one press away whenever anything is on it. */}
+        {(archivedCount > 0 || shelf === "archived") && (
+          <button type="button" className={`ui-tab ${sheet.archivedToggle}`} aria-pressed={shelf === "archived"}
+            onClick={() => { setBooks(undefined); setShelf(shelf === "archived" ? "active" : "archived"); chooseMedium("all"); }}>
+            <Archive size={14} aria-hidden="true" />Archived {archivedCount.toLocaleString()}
+          </button>
         )}
         {showMediumTabs && (
           <Select className={`ll-field ${sheet.statusSelect}`} aria-label="Status" value={statusTab} onValueChange={(value) => setStatusTab(value as StatusTab)}>
