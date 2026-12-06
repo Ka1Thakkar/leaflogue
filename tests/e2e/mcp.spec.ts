@@ -55,7 +55,9 @@ test(`${packaged ? "packaged" : "source"} MCP returns citations and revokes acce
     const answer = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });
     expect(answer.isError).not.toBe(true);
     const text = JSON.stringify(answer);
-    expect(text).toContain("Chapter 2"); expect(text).toContain("Test Author"); expect(text).toContain(ids.passageId);
+    expect(text).toContain("Test Author"); expect(text).toContain(ids.passageId);
+    // A book's imported position never travels: with no file attached there is no place to cite.
+    expect(text).not.toContain("Chapter 2");
     await toggle.uncheck();
     await expect(session.page.getByRole("status").filter({ hasText: "Agent access is disabled." })).toBeVisible();
     const denied = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });

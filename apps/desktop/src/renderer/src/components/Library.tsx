@@ -63,6 +63,8 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   // Where the reader left the shelf is where they find it on coming back from a work.
   const [shelf, setShelf] = useSessionState<"active" | "archived">("library.shelf", "active", oneOf(["active", "archived"] as const));
   const [archivedCount, setArchivedCount] = useState(0);
+  // Whether this visit has loaded the shelf yet (see the archived fallback below).
+  const loadedOnce = useRef(false);
   const [books, setBooks] = useState<readonly Work[]>();
   const [collections, setCollections] = useState<readonly Collection[]>([]);
   const [tags, setTags] = useState<readonly Tag[]>([]);
@@ -124,7 +126,14 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         // Episodes and songs on an album live on their show's or album's page, unless the reader lists them too.
         const separate = display === "separate";
         const listed = result.filter((book) => book.archived === (shelf === "archived") && (separate || book.medium !== "episode"));
-        setArchivedCount(result.filter((book) => book.archived && (separate || book.medium !== "episode")).length);
+        const archivedTotal = result.filter((book) => book.archived && (separate || book.medium !== "episode")).length;
+        setArchivedCount(archivedTotal);
+        // The Archived shelf is remembered for the session, but coming back to
+        // the library once everything has been restored or deleted opens the
+        // shelf itself rather than an empty Archived view.
+        const firstLoad = !loadedOnce.current;
+        loadedOnce.current = true;
+        if (firstLoad && shelf === "archived" && archivedTotal === 0) { if (active) setShelf("active"); return; }
         // Songs (and listed episodes) group under their album or show. Only those are asked; a failure just leaves them ungrouped.
         const parents = listed.filter(({ medium }) => medium === "album" || (separate && medium === "show"));
         const bridge = window.leaflogue.works;
@@ -154,7 +163,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       }
     })();
     return () => { active = false; };
-  }, [shelf, version, display]);
+  }, [shelf, setShelf, version, display]);
 
   function toggle(id: BookId) {
     setSelected((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });

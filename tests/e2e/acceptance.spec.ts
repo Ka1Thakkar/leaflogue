@@ -227,10 +227,12 @@ test("imports and edits in a compact window and switches light and dark", async 
   await test.step("the 390px window keeps navigation, import, and editing usable", async () => {
     await session.resize(390, 844);
     await expectNoHorizontalOverflow(page, "empty library");
-    // At phone width the rail becomes a labelled tab bar along the bottom.
+    // At phone width the rail becomes a labelled tab bar floating, centred, just above the bottom edge.
     const tabs = page.getByRole("navigation", { name: "Main navigation" });
     const tabBox = await tabs.boundingBox();
-    expect(tabBox && tabBox.y + tabBox.height >= 844 - 1 && tabBox.width >= 389, "tab bar spans the bottom edge").toBe(true);
+    const bottomGap = tabBox ? 844 - (tabBox.y + tabBox.height) : Infinity;
+    const centreOffset = tabBox ? Math.abs(tabBox.x + tabBox.width / 2 - 195) : Infinity;
+    expect(bottomGap >= 0 && bottomGap <= 32 && centreOffset <= 1, "tab bar floats centred at the bottom").toBe(true);
     await tabs.getByRole("link", { name: "Writing" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
 

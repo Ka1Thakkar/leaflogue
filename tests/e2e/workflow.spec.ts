@@ -190,6 +190,8 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(page.getByRole("tab", { name: "Quotes 3", exact: true })).toBeVisible();
 
     await openRail(page, "Library");
+    // The library remembers its search for the session; openBook left one behind.
+    await page.getByRole("searchbox", { name: "Search your library" }).fill("");
     await expect(page.getByText("4 works", { exact: true })).toBeVisible();
     await chooseShelf(page, "archived");
     await expect(page.getByRole("link", { name: `Open ${KOBO_BOOK.title}` })).toHaveCount(1);
@@ -270,6 +272,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await confirmDialog(page, /^Restore this backup\?$/u, "Choose backup");
     await expect(page.getByRole("alert")).toHaveText("That backup could not be restored. Your current library was kept.");
     await openRail(page, "Library");
+    await page.getByRole("searchbox", { name: "Search your library" }).fill("");
     await expect(page.getByRole("link", { name: "Open Added after the backup" })).toBeVisible();
   });
 
@@ -281,6 +284,8 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await expect(page.getByText("Restored 5 books from leaflogue-backup.sqlite.")).toBeVisible();
 
     await openRail(page, "Library");
+    // The library remembers its search for the session; openBook left one behind.
+    await page.getByRole("searchbox", { name: "Search your library" }).fill("");
     await expect(page.getByText("4 works", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Added after the backup" })).toHaveCount(0);
     await openBook(page, KOBO_BOOK.title, 3);

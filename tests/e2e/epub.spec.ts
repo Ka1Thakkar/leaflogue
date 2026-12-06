@@ -348,7 +348,7 @@ test("confirms saving a reader selection before opening the existing AI disclosu
   try {
     const session = await launch(profile); const { page, app } = session;
     await app.evaluate(({ ipcMain }) => {
-      ipcMain.removeHandler("ai:describe"); ipcMain.handle("ai:describe", () => ({ enabled: true, selectedConnection: "test", providers: [], connections: [{
+      ipcMain.removeHandler("ai:describe"); ipcMain.handle("ai:describe", () => ({ enabled: true, selectedConnection: "test", providers: [], assistant: { library: false, appState: false, suggestions: false }, connections: [{
         id: "test", label: "Test provider", provider: "test", credential: "saved", consented: false,
         models: ["test"], defaultModel: "test", selectedModel: "test", capabilities: ["explain"], removable: false,
       }] }));
