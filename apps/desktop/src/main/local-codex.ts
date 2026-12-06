@@ -18,6 +18,8 @@ export function codexMcpArguments(request: LocalCliRequest): string[] {
     "-c", `mcp_servers.leaflogue.args=[${mcp.args.map(toml).join(",")}]`,
     ...(mcp.env ? ["-c", `mcp_servers.leaflogue.env={${Object.entries(mcp.env).map(([key, value]) => `${key}=${toml(value)}`).join(",")}}`] : []),
     "-c", `mcp_servers.leaflogue.enabled_tools=[${mcp.tools.map(toml).join(",")}]`,
+    // Without this, "never" refuses every call: Codex asks before each MCP tool by default.
+    "-c", "mcp_servers.leaflogue.default_tools_approval_mode=\"approve\"",
     "-c", "approval_policy=\"never\"",
   ];
 }
@@ -28,10 +30,11 @@ export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCl
   if (!command) throw new AiFailure("not-found", "Codex was not found. Choose its executable in AI connections.");
   const environment = baseCliEnvironment();
   if (runtime.configDirectory) environment.CODEX_HOME = runtime.configDirectory;
+  // Code mode, the model writing code, stays off. Its host stays on: Codex runs every tool through it, MCP included.
   const args = [
     "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--json",
     "-c", 'forced_login_method="chatgpt"', "-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false",
-    "-c", "features.code_mode_host=false", "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "features.browser_use=false",
+    "-c", "features.code_mode=false", "-c", "features.code_mode_only=false", "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "features.browser_use=false",
     "-c", "features.computer_use=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
     "-c", "web_search=\"disabled\"", ...codexMcpArguments(request), "-c", `model_reasoning_effort=${toml(request.effort ?? "low")}`,
     ...(runtime.model === "default" ? [] : ["--model", runtime.model]), "-",

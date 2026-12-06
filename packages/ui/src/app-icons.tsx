@@ -32,6 +32,7 @@ export const Search = make("search");
 export const Plus = make("plus");
 export const Network = make("threads");
 export const Check = make("check");
+export const Copy = make("copy");
 export const CheckCheck = make("check-all");
 export const Tags = make("tag");
 export const Sparkles = make("explain");

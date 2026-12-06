@@ -2924,6 +2924,16 @@ describe("explaining a passage with AI", () => {
     expect(document.querySelector("#context-assistant")?.textContent).toContain("Offline");
     await click(button("Try again"));
     expect(document.querySelector("#context-assistant")?.textContent).toContain("An answer");
+    // Under each reply: who answered, when, how long it took, and a way to copy it.
+    const details = [...document.querySelectorAll("#context-assistant footer")].at(-1)!;
+    expect(details.textContent).toContain("model-b");
+    expect(details.querySelector("time")?.getAttribute("datetime")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(details.textContent).toMatch(/\d+(\.\d)?s/);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    await click(button("Copy message", details));
+    expect(writeText).toHaveBeenCalledWith("An answer");
+    expect(details.querySelector("[aria-label='Copied']")).not.toBeNull();
     await click(button("New chat"));
     expect(document.querySelector("#context-assistant")?.textContent).not.toContain("An answer");
     expect(aiPicker()?.textContent).toContain("model-b");

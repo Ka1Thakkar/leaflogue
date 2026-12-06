@@ -32,7 +32,7 @@ describe.skipIf(process.platform === "win32")("Codex subscription adapter", () =
     const record = JSON.parse(await readFile(cli.record, "utf8")) as { args: string[]; codexHome?: string; key?: string };
     expect(record).toMatchObject({ home: userInfo().homedir, codexHome: "/personal/.codex", stdin: "Explain\n\nPassage", entries: [] });
     expect(record.key).toBeUndefined();
-    expect(record.args).toEqual(expect.arrayContaining(["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "read-only", "--json", "features.shell_tool=false", "features.apps=false", "features.code_mode_host=false", "project_doc_max_bytes=0"]));
+    expect(record.args).toEqual(expect.arrayContaining(["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "read-only", "--json", "features.shell_tool=false", "features.apps=false", "features.code_mode=false", "project_doc_max_bytes=0"]));
     expect(record.args).not.toContain("--model");
     expect(record.args).toContain('model_reasoning_effort="low"');
   });
@@ -45,8 +45,11 @@ describe.skipIf(process.platform === "win32")("Codex subscription adapter", () =
       'mcp_servers.leaflogue.command="/opt/Leaflogue"',
       'mcp_servers.leaflogue.args=["--mcp","--assistant-session=session-a1B2c3"]',
       'mcp_servers.leaflogue.enabled_tools=["search_passages"]',
+      'mcp_servers.leaflogue.default_tools_approval_mode="approve"',
     ]));
     expect(args).not.toContain("mcp_servers={}");
+    // Codex runs every tool, MCP included, through its code-mode host; turning that off leaves the Assistant without tools.
+    expect(args).not.toContain("features.code_mode_host=false");
     expect(args).toEqual(expect.arrayContaining(["features.shell_tool=false", "read-only"]));
   });
 

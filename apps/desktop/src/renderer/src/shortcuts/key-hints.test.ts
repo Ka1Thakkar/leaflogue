@@ -44,21 +44,26 @@ describe("shortcut hints", () => {
     expect(shown()).toBe(false);
   });
 
-  it("switch to the shortcuts with Shift while the modifier and Shift are held, whichever comes first", () => {
+  it("list every modifier held, whichever order and whichever starts", () => {
     const mode = () => document.documentElement.dataset.keyHints;
     key("keydown", "Control");
     vi.advanceTimersByTime(400);
-    expect(mode()).toBe("");
+    expect(mode()).toBe("ctrl");
     key("keydown", "Shift");
-    expect(mode()).toBe("shift");
-    key("keyup", "Shift");
-    expect(mode()).toBe("");
+    expect(mode()).toBe("ctrl shift");
+    key("keydown", "Alt");
+    expect(mode()).toBe("alt ctrl shift");
     key("keyup", "Control");
+    expect(mode()).toBe("alt shift");
+    key("keyup", "Alt");
+    key("keyup", "Shift");
     expect(shown()).toBe(false);
+    // Shift alone shows the shortcuts with ⇧ too.
     key("keydown", "Shift");
-    key("keydown", "Control");
     vi.advanceTimersByTime(400);
     expect(mode()).toBe("shift");
+    key("keydown", "Meta");
+    expect(mode()).toBe("meta shift");
   });
 
   it("hide when another key is pressed or the window loses focus", () => {

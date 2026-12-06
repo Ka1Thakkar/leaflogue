@@ -29,6 +29,12 @@ function accountInitial(connection: AiConnectionSummary): string {
 
 const EFFORT_NAMES: Readonly<Record<AiEffort, string>> = { low: "Low", medium: "Medium", high: "High" };
 
+/** Which model answered, in the reader's words, "Haiku 5.5 · High effort", and through which account. */
+export function aiChoiceDescription(connection: AiConnectionSummary, model: string, effort: AiEffort | undefined = connection.selectedEffort): { readonly model: string; readonly account: string } {
+  const sent = aiEffortLevels(connection.provider, model).includes(effort as AiEffort) ? effort : undefined;
+  return { model: [aiModelName(model), ...(sent ? [`${EFFORT_NAMES[sent]} effort`] : [])].join(" · "), account: aiConnectionName(connection) };
+}
+
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 interface Row { readonly connection: AiConnectionSummary; readonly model: string }

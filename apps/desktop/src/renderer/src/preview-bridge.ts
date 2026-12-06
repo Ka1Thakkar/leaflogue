@@ -29,9 +29,12 @@ export function installPreviewBridge(): void {
     updatedAt: now,
     revision: 1,
     highlightCount: 1,
-    ...(new URLSearchParams(window.location.search).has("cover")
-      ? { coverUrl: "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg" }
-      : {}),
+    // ?cover shows a real cover; ?cover=bright a vivid one, to check text over a bright artwork wash.
+    ...(new URLSearchParams(window.location.search).get("cover") === "bright"
+      ? { coverUrl: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe14d"/><stop offset="0.5" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff4f9a"/></linearGradient></defs><rect width="400" height="600" fill="url(#g)"/></svg>')}` }
+      : new URLSearchParams(window.location.search).has("cover")
+        ? { coverUrl: "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg" }
+        : {}),
   };
   // One work of each other medium, so the shelf shows its tabs, statuses and frames.
   const previewWorks: readonly Work[] = Object.freeze([

@@ -5,7 +5,8 @@ import { useDesktop } from "../host";
 import { ChatError } from "./ChatError";
 import chatStyles from "./chat-frame.module.css";
 import { ChatFrame } from "./ChatFrame";
-import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
+import { AiChoicePicker, aiChoiceDescription, aiConnectionName } from "./AiChoicePicker";
+import { aiModelName } from "@leaflogue/ai";
 import { Check, StickyNote } from "./icons";
 import { ChatComposer, ChatTranscript, useChatSession, type ChatMessage } from "./chat-session";
 import { href } from "../router";
@@ -164,7 +165,12 @@ export function ExplainPassage({ highlight, connections, choice, onChoiceChange 
       disclosureId: current.disclosureId,
       ...(history.length ? { followUp: { question, history: history.map(({ role, text }) => ({ role, text })) } } : {}),
     });
-    return { text: answer.explanation, saveable: answer.saveable !== false };
+    const model = answer.model || current.model;
+    const connection = connections.find(({ id }) => id === current.connectionId);
+    const by = connection
+      ? aiChoiceDescription(connection, model, choice?.connectionId === connection.id ? choice.effort ?? connection.selectedEffort : connection.selectedEffort)
+      : { model: aiModelName(model), account: aiConnectionName({ label: current.connectionLabel, provider: current.providerId }) };
+    return { text: answer.explanation, saveable: answer.saveable !== false, by };
   });
 
   useEffect(() => {

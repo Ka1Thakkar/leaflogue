@@ -88,8 +88,15 @@ export interface RailItem {
  * someone reaches for them and out of the way otherwise.
  */
 export function KeyHint({ keys }: { readonly keys?: string | undefined }) {
-  // Shortcuts with Shift show while Shift is held too; the others while it is not.
-  return keys ? <kbd className="ui-key-hint" aria-hidden="true" {...(/⇧|shift/iu.test(keys) ? { "data-shift": "" } : {})}>{keys}</kbd> : null;
+  // Which modifiers it uses, so holding any of them shows it and holding more narrows to the shortcuts that use them all.
+  if (!keys) return null;
+  const adds = {
+    ...(/⌘|cmd|meta/iu.test(keys) ? { "data-meta": "" } : {}),
+    ...(/⌃|ctrl|control/iu.test(keys) ? { "data-ctrl": "" } : {}),
+    ...(/⇧|shift/iu.test(keys) ? { "data-shift": "" } : {}),
+    ...(/⌥|alt|option/iu.test(keys) ? { "data-alt": "" } : {}),
+  };
+  return <kbd className="ui-key-hint" aria-hidden="true" {...adds}>{keys}</kbd>;
 }
 
 /** The icon rail on the left; on phones it becomes a labelled tab bar along the bottom. */

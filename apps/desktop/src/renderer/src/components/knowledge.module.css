@@ -631,8 +631,20 @@
 .explain { display: grid; align-content: start; gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
 
 /* Shared reply and composer treatments; ChatFrame owns layout and scrolling. */
-.conversation { flex: 1; display: grid; align-content: start; gap: 12px; min-width: 0; }
-.companionQuestion { min-width: 0; padding: 12px 14px; background: var(--ui-raised); border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
+.conversation { flex: 1; display: grid; align-content: start; gap: 10px; min-width: 0; }
+/* One message and the details under it; the details show on hover or focus, and always without a pointer that hovers. */
+.message { display: grid; gap: 2px; min-width: 0; }
+/* Your words: a bubble on the right. */
+.question { justify-self: end; max-width: 85%; min-width: 0; padding: 10px 14px; background: var(--ui-raised); border: 1px solid var(--ui-line-strong); border-radius: 12px; }
+/* A reply: plain text across the panel. */
+.reply { min-width: 0; padding: 4px 2px; }
+.messageDetails { display: flex; align-items: center; gap: 8px; min-height: 26px; color: var(--ui-dim); font: var(--ui-text-xs)/1.3 var(--ui-font); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 120ms ease; }
+.message[data-role="reader"] .messageDetails { flex-direction: row-reverse; }
+.message:hover .messageDetails, .message:focus-within .messageDetails { opacity: 1; }
+@media (hover: none) { .messageDetails { opacity: 1; } }
+.messageBy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messageDetails :global(.ll-icon-button) { width: 24px; height: 24px; margin-left: -4px; }
+.message[data-role="reader"] .messageDetails :global(.ll-icon-button) { margin: 0 -4px 0 0; }
 .companionSave { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-text); font: 600 var(--ui-text-sm)/1.4 var(--ui-font); cursor: pointer; }
 .companionSave:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .companionSave:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }

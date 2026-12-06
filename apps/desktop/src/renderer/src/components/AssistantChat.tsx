@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { aiTrainsOnFreeTier } from "@leaflogue/ai";
 import type { AiChoice, AiConfigurationSummary } from "@leaflogue/contracts";
-import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
+import { AiChoicePicker, aiChoiceDescription, aiConnectionName } from "./AiChoicePicker";
 import { ChatError } from "./ChatError";
 import { ChatFrame } from "./ChatFrame";
 import { ChatComposer, ChatTranscript, useChatSession } from "./chat-session";
@@ -36,7 +36,8 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
     // The reader's view goes only when they let the Assistant see it.
     const appState = summary?.assistant.appState ? currentAppState() : undefined;
     const answer = await window.leaflogue.ai.chat({ requestId, choice, question, history: history.map(({ role, text }) => ({ role, text })), ...(appState ? { appState } : {}) });
-    return { text: answer.explanation, saveable: false, ...(answer.proposals ? { proposals: answer.proposals } : {}) };
+    const by = connection && aiChoiceDescription(connection, answer.model || choice.model, choice.effort ?? connection.selectedEffort);
+    return { text: answer.explanation, saveable: false, ...(by ? { by } : {}), ...(answer.proposals ? { proposals: answer.proposals } : {}) };
   });
 
   const empty = <div><h2>What stayed with you?</h2><p className="ll-muted">Ask a question, or choose Explain on a quote to talk it through here.</p></div>;
