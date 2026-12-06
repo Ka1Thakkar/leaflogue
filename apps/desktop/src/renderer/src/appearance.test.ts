@@ -101,7 +101,7 @@ describe("medium colours", () => {
 
   it("sets them on the page with the theme", () => {
     applyAppearance(appearanceConfiguration({ themeId: "leaflogue", mode: "light" }), false);
-    expect(document.documentElement.style.getPropertyValue("--medium-book")).toBe("#27508c");
-    expect(document.documentElement.style.getPropertyValue("--medium-film")).toBe("#bf453a");
+    expect(document.documentElement.style.getPropertyValue("--medium-book")).toBe("#23518c");
+    expect(document.documentElement.style.getPropertyValue("--medium-film")).toBe("#a3362c");
   });
 });

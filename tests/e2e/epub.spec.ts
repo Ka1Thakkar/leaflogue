@@ -441,8 +441,8 @@ test("persists a per-highlight colour across passage and reader views", async ()
     const dateBefore = await card.locator("time").evaluate((node) => getComputedStyle(node).color);
     await card.hover();
     await expect(card.getByRole("radiogroup", { name: "Highlight colour", exact: true }).getByRole("radio")).toHaveCount(5);
-    await expect(card.getByRole("radio", { name: "green", exact: true })).toBeVisible();
-    await card.getByRole("radio", { name: "green", exact: true }).check();
+    await expect(card.getByRole("radio", { name: "Green", exact: true })).toBeVisible();
+    await card.getByRole("radio", { name: "Green", exact: true }).check();
     await expect.poll(async () => card.locator("time").evaluate((node) => getComputedStyle(node).color)).not.toBe(dateBefore);
     // The date carries the colour; a hovered passage is tinted, never edged.
     await expect(card).toHaveCSS("box-shadow", "none");
@@ -459,7 +459,7 @@ test("persists a per-highlight colour across passage and reader views", async ()
     await expect.poll(painted).toBe(1);
     await session.close(); session = await launch(profile); page = session.page;
     await page.evaluate((id) => { location.hash = `#/library/${id}`; }, saved.bookId);
-    await expect(page.locator(`#highlight-${saved.id}`).getByRole("radio", { name: "green", exact: true })).toBeChecked();
+    await expect(page.locator(`#highlight-${saved.id}`).getByRole("radio", { name: "Green", exact: true })).toBeChecked();
     await page.getByRole("button", { name: "Read", exact: true }).click();
     await expect.poll(painted).toBe(1);
     expect((await page.evaluate(async (id) => window.leaflogue.library.getBookContents(id), saved.bookId))!.highlights).toEqual([coloured]);

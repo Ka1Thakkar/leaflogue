@@ -4,7 +4,7 @@ import { accentedTokens, appearanceConfiguration, applyThemeOverrides, BUILT_IN_
 describe("appearance domain", () => {
   it("ships complete light and dark token sets with readable body text", () => {
     expect(BUILT_IN_THEMES.map(({ id }) => id)).toEqual([
-      "leaflogue", "everforest", "catppuccin", "rose-pine", "tokyo-night", "nord",
+      "leaflogue", "leaflogue-legacy", "everforest", "catppuccin", "rose-pine", "tokyo-night", "nord",
     ]);
     for (const theme of BUILT_IN_THEMES) {
       expect(themeContrastProblems(theme), theme.id).toEqual([]);
@@ -52,21 +52,21 @@ describe("appearance domain", () => {
   });
 
   it("uses red as the accent for every theme but Leaflogue, and keeps a chosen accent across themes that offer it", () => {
-    expect(BUILT_IN_THEMES.map((theme) => theme.accents?.[0]?.id)).toEqual(["blue", "red", "red", "red", "red", "red"]);
+    expect(BUILT_IN_THEMES.map((theme) => theme.accents?.[0]?.id)).toEqual(["blue", "blue", "red", "red", "red", "red", "red"]);
     const rosePine = BUILT_IN_THEMES.find(({ id }) => id === "rose-pine")!;
     expect(accentedTokens(rosePine, "dark").pen).toBe("#eb6f92");
     expect(accentedTokens(rosePine, "dark", "blue").pen).toBe("#9ccfd8");
     expect(accentedTokens(rosePine, "dark", "pink").pen).toBe("#eb6f92");
     const leaflogue = BUILT_IN_THEMES[0]!;
-    expect(accentedTokens(leaflogue, "light", "red")).toMatchObject({ pen: "#a5432f", chart: "#a5432f" });
+    expect(accentedTokens(leaflogue, "light", "red")).toMatchObject({ pen: "#9c3d2a", chart: "#9c3d2a" });
     expect(appearanceConfiguration({ themeId: "nord", mode: "dark", accent: "default" }).accent).toBeUndefined();
     expect(appearanceConfiguration({ themeId: "nord", mode: "dark", accent: "green" }).accent).toBe("green");
     expect(validateAppearanceSettings({ themeId: "nord", mode: "dark", accent: "green" })).toEqual({ themeId: "nord", mode: "dark", accent: "green" });
     expect(() => validateAppearanceSettings({ themeId: "nord", mode: "dark", accent: "chartreuse" })).toThrow(/Accent/u);
   });
 
-  it("preserves every established Leaflogue semantic token", () => {
-    expect(BUILT_IN_THEMES[0]).toMatchObject({
+  it("keeps the original Leaflogue palette as Leaflogue Legacy", () => {
+    expect(BUILT_IN_THEMES.find(({ id }) => id === "leaflogue-legacy")).toMatchObject({
       light: {
         paper: "#fbf6ea", dot: "#e7dfcf", ink: "#2a2521", pencil: "#6d6459", pen: "#27508c",
         highlighter: "#ffd84d", highlighterWash: "#ffd84d", ruled: "#fdfbf4", ruledLine: "#e9e3d5",
@@ -80,6 +80,28 @@ describe("appearance domain", () => {
         edge: "#ece5d61c", drop: "#000000b8", muted: "#2b251d", border: "#3d3529",
       },
     });
+  });
+
+  it("keeps the default Leaflogue palette readable on every surface", () => {
+    const channel = (value: number) => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((at) => channel(Number.parseInt(hex.slice(at, at + 2), 16)));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi! + 0.05) / (lo! + 0.05); };
+    const leaflogue = BUILT_IN_THEMES.find(({ id }) => id === "leaflogue")!;
+    expect(BUILT_IN_THEMES[0]).toBe(leaflogue);
+    for (const mode of ["light", "dark"] as const) {
+      const tokens = leaflogue[mode];
+      for (const surface of [tokens.paper, tokens.ruled, tokens.muted]) {
+        expect(contrast(tokens.ink, surface)).toBeGreaterThanOrEqual(11);
+        expect(contrast(tokens.pencil, surface)).toBeGreaterThanOrEqual(6);
+        expect(contrast(tokens.stamp, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(tokens.controlBorder, surface)).toBeGreaterThanOrEqual(3);
+        for (const accent of leaflogue.accents ?? []) expect(contrast(accent[mode], surface)).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(tokens.kraftInk, tokens.kraft)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("applies config-only overrides through the manifest grammar", () => {

@@ -21,15 +21,15 @@
   --ui-font-condensed: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
   --ui-font-reading: "Newsreader Variable", Georgia, serif;
 
-  --ui-bg: var(--paper, #fbf6ea);
-  --ui-panel: var(--ruled, #fdfbf4);
-  --ui-raised: var(--muted, #f1ead9);
-  --ui-text: var(--ink, #2a2521);
-  --ui-dim: var(--pencil, #6d6459);
-  --ui-accent: var(--pen, #27508c);
+  --ui-bg: var(--paper, #f8f4ec);
+  --ui-panel: var(--ruled, #fffdf8);
+  --ui-raised: var(--muted, #efe8da);
+  --ui-text: var(--ink, #1d1a16);
+  --ui-dim: var(--pencil, #5a5148);
+  --ui-accent: var(--pen, #23518c);
   --ui-mark: var(--highlighter, #ffd84d);
-  --ui-danger: var(--stamp, #bf453a);
-  --ui-control: var(--control-border, #6d6459);
+  --ui-danger: var(--stamp, #a3362c);
+  --ui-control: var(--control-border, #8a7f70);
   /* A text field's or menu's resting edge: quieter than a checkbox's, since the
      field's own fill already sets it apart. It firms up on hover; focus shows
      as a tint of the fill and the caret, never a bright ring. */

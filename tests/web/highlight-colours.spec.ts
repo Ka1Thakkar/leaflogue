@@ -14,7 +14,7 @@ test("changes a passage colour in one click and keeps its date and hover bar aft
   const card = page.getByRole("article").filter({ hasText: "A colourful line kept for later." });
   await card.hover();
   const before = await card.locator("time").evaluate((node) => getComputedStyle(node).color);
-  await card.getByRole("radio", { name: "green", exact: true }).check();
+  await card.getByRole("radio", { name: "Green", exact: true }).check();
   await expect.poll(() => card.locator("time").evaluate((node) => getComputedStyle(node).color)).not.toBe(before);
   const ink = await card.locator("time").evaluate((node) => getComputedStyle(node).color);
   await expect(card.getByRole("radiogroup")).toHaveAttribute("aria-busy", "false");
@@ -24,13 +24,13 @@ test("changes a passage colour in one click and keeps its date and hover bar aft
     const second = await other.newPage();
     await second.goto(page.url());
     const secondCard = second.getByRole("article").filter({ hasText: "A colourful line kept for later." });
-    await expect(secondCard.getByRole("radio", { name: "green", exact: true })).toBeChecked();
+    await expect(secondCard.getByRole("radio", { name: "Green", exact: true })).toBeChecked();
     await secondCard.hover();
-    await secondCard.getByRole("radio", { name: "blue", exact: true }).check();
-    await expect(secondCard.getByRole("radio", { name: "blue", exact: true })).toBeChecked();
+    await secondCard.getByRole("radio", { name: "Blue", exact: true }).check();
+    await expect(secondCard.getByRole("radio", { name: "Blue", exact: true })).toBeChecked();
     await expect(secondCard.getByRole("radiogroup")).toHaveAttribute("aria-busy", "false");
   } finally { await other.close(); }
   await page.reload();
-  await expect(card.getByRole("radio", { name: "blue", exact: true })).toBeChecked();
+  await expect(card.getByRole("radio", { name: "Blue", exact: true })).toBeChecked();
   await expect(card.locator("time")).not.toHaveCSS("color", ink);
 });

@@ -1,4 +1,4 @@
-import type { AppearanceConfiguration, AppearanceMode, AppearanceSettingsInput, ArtworkStrength, ThemeAccent, ThemeDefinition, ThemeTokens } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, AppearanceMode, AppearanceSettingsInput, ArtworkStrength, HighlightColour, ThemeAccent, ThemeDefinition, ThemeHighlight, ThemeTokens } from "@leaflogue/contracts";
 
 /** Platform-neutral built-in theme catalog and appearance validation. */
 
@@ -53,7 +53,8 @@ function tokens(palette: Palette): ThemeTokens {
   };
 }
 
-type AccentRow = readonly [id: string, name: string, light: string, dark: string];
+/** An accent, optionally with the highlight slot it also fills and that highlight's light and dark fills. */
+type AccentRow = readonly [id: string, name: string, light: string, dark: string, highlight?: readonly [slot: HighlightColour, light: string, dark: string]];
 
 /**
  * A built-in theme. Its first accent is its pen; the rest are offered in
@@ -62,16 +63,45 @@ type AccentRow = readonly [id: string, name: string, light: string, dark: string
  */
 function theme(id: string, name: string, light: Omit<Palette, "accent">, dark: Omit<Palette, "accent">, accents: readonly AccentRow[]): ThemeDefinition {
   const [first] = accents;
+  // A theme whose accents carry all five highlight slots uses them as its own highlight colours.
+  const slots = accents.flatMap(([, accentName, lightColor, darkColor, highlight]) => highlight
+    ? [[highlight[0], Object.freeze({ name: accentName, light: Object.freeze({ ink: lightColor, fill: highlight[1] }), dark: Object.freeze({ ink: darkColor, fill: highlight[2] }) })] as const]
+    : []);
+  const highlights = slots.length === 5 ? Object.freeze(Object.fromEntries(slots) as Record<HighlightColour, ThemeHighlight>) : undefined;
   return Object.freeze({
     id, name,
     light: Object.freeze(tokens({ ...light, accent: first![2] })),
     dark: Object.freeze(tokens({ ...dark, accent: first![3] })),
     accents: Object.freeze(accents.map(([accentId, accentName, lightColor, darkColor]) => Object.freeze({ id: accentId, name: accentName, light: lightColor, dark: darkColor }))),
+    ...(highlights ? { highlights } : {}),
   });
 }
 
 export const BUILT_IN_THEMES: readonly ThemeDefinition[] = Object.freeze([
+  // Paper and ink, tuned for long reading: body text at least 11.9:1 and secondary text 6.4:1 on every
+  // surface, accents and danger at least 5.5:1, and panel edges firm enough to separate over a cover wash.
   theme("leaflogue", "Leaflogue", {
+    chart: "#23518c", background: "#f8f4ec", surface: "#fffdf8", elevated: "#efe8da", text: "#1d1a16",
+    subtle: "#5a5148", accentText: "#ffffff", bookCover: "#c4a77c",
+    bookCoverText: "#3f321c", highlight: "#ffd84d", highlighterWash: "#ffd84d", dot: "#e2d9c7",
+    selection: "#ffe58a", danger: "#a3362c", ruledLine: "#e6dece", hairline: "#1d1a1629",
+    edge: "#1d1a1624", border: "#bfb29a", controlBorder: "#8a7f70", shadow: "#1d1a16a0",
+  }, {
+    chart: "#9fc0f0", background: "#1a1917", surface: "#211f1c", elevated: "#2a2824", text: "#ece7dd",
+    subtle: "#b3aa99", accentText: "#10203a", bookCover: "#5e4c33",
+    bookCoverText: "#efe4cf", highlight: "#ffd84d", highlighterWash: "#ffd84d38", dot: "#35322d",
+    selection: "#6b5a24", danger: "#f08c7e", ruledLine: "#2c2a26", hairline: "#ece7dd29",
+    edge: "#ece7dd1f", border: "#4a453c", controlBorder: "#7d7566", shadow: "#000000b8",
+  }, [
+    // One family: each hue's deep tone is an accent (and a highlight's mark), its pale tone the highlight behind the text.
+    ["blue", "Blue", "#23518c", "#9fc0f0", ["blue", "#cfdff4", "#233a58"]],
+    ["red", "Red", "#9c3d2a", "#ec8c70", ["pink", "#f6cbbf", "#55291f"]],
+    ["gold", "Yellow", "#82590a", "#e6bb5a", ["yellow", "#ffe07a", "#574510"]],
+    ["green", "Green", "#356c4e", "#90cba5", ["green", "#cfe6c8", "#29452f"]],
+    ["purple", "Purple", "#634987", "#bea6e2", ["purple", "#e0d3f1", "#3b2e55"]],
+  ]),
+  // The original Leaflogue palette, kept for readers who prefer it.
+  theme("leaflogue-legacy", "Leaflogue Legacy", {
     chart: "#27508c", background: "#fbf6ea", surface: "#fdfbf4", elevated: "#f1ead9", text: "#2a2521",
     subtle: "#6d6459", accentText: "#ffffff", bookCover: "#c9a97d",
     bookCoverText: "#46381f", highlight: "#ffd84d", highlighterWash: "#ffd84d", dot: "#e7dfcf",

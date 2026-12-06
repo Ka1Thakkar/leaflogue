@@ -1,4 +1,4 @@
-import type { AppearanceConfiguration, ThemeTokens } from "@leaflogue/contracts";
+import { HIGHLIGHT_COLOURS, type AppearanceConfiguration, type ThemeTokens } from "@leaflogue/contracts";
 import { accentedTokens } from "@leaflogue/appearance";
 import { contrastRatio, toneProperties } from "@leaflogue/ui";
 
@@ -46,6 +46,14 @@ export function applyAppearance(configuration: AppearanceConfiguration, systemDa
   root.style.setProperty("--muted-foreground", values.pencil);
   root.style.setProperty("--accent", values.pen);
   root.style.setProperty("--destructive", values.stamp);
+  // The theme's own highlight colours; themes without them derive theirs from the page.
+  for (const colour of HIGHLIGHT_COLOURS) {
+    const own = definition.highlights?.[colour];
+    for (const [suffix, value] of [["ink", own?.[mode].ink], ["fill", own?.[mode].fill], ["name", own?.name]] as const) {
+      if (value) root.style.setProperty(`--highlight-${colour}-${suffix}`, value);
+      else root.style.removeProperty(`--highlight-${colour}-${suffix}`);
+    }
+  }
   root.style.colorScheme = mode;
   root.dataset.theme = definition.id;
   root.dataset.appearance = mode;

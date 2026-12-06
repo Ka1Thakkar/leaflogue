@@ -64,3 +64,26 @@ it("shares one theme watcher across passages and releases it after the last subs
   }
   expect(disconnect).toHaveBeenCalledTimes(1);
 });
+
+describe("a theme's own highlight colours", () => {
+  it("uses Leaflogue's accent family: each slot's mark is the accent, its fill readable with the page's ink", () => {
+    const leaflogue = BUILT_IN_THEMES.find(({ id }) => id === "leaflogue")!;
+    expect(leaflogue.highlights?.pink.name).toBe("Red");
+    for (const mode of ["light", "dark"] as const) {
+      const tokens = leaflogue[mode];
+      const own = Object.fromEntries(Object.entries(leaflogue.highlights!).map(([slot, value]) => [slot, { name: value.name, ...value[mode] }]));
+      const palette = highlightPalette(tokens, mode === "dark", own);
+      for (const [slot, colour] of Object.entries(palette)) {
+        expect(colour.fill).toBe(leaflogue.highlights![slot as keyof typeof palette][mode].fill);
+        expect(leaflogue.accents!.some((accent) => accent[mode] === colour.ink), `${mode} ${slot} is an accent`).toBe(true);
+        expect(contrastRatio(tokens.ink, colour.fill), `${mode} ${slot} text`).toBeGreaterThanOrEqual(7);
+        expect(contrastRatio(colour.ink, tokens.paper), `${mode} ${slot} mark`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+  it("falls back to derived colours for themes without their own", () => {
+    const legacy = BUILT_IN_THEMES.find(({ id }) => id === "leaflogue-legacy")!;
+    expect(legacy.highlights).toBeUndefined();
+    expect(highlightPalette(legacy.light, false).pink.name).toBe("Pink");
+  });
+});

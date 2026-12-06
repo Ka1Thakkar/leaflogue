@@ -2416,6 +2416,19 @@ export interface ThemeDefinition {
   readonly dark: ThemeTokens;
   /** Built-in themes only: the accents the reader may pick; the theme's own pen is the default. */
   readonly accents?: readonly ThemeAccent[];
+  /**
+   * Built-in themes only: the theme's own highlight colours, one per slot.
+   * Each slot shares its hue with one of the theme's accents. Themes without
+   * them derive highlight colours from their page.
+   */
+  readonly highlights?: Readonly<Record<HighlightColour, ThemeHighlight>>;
+}
+
+/** One highlight colour a theme defines for itself, per mode: the mark's ink and the fill behind highlighted text. */
+export interface ThemeHighlight {
+  readonly name: string;
+  readonly light: { readonly ink: string; readonly fill: string };
+  readonly dark: { readonly ink: string; readonly fill: string };
 }
 
 /** How much a work's cover or poster colours the page around it. */

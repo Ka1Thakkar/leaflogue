@@ -12,7 +12,7 @@ describe("reader colour mapping", () => {
   it("keeps a green green where the theme has no green of its own", () => {
     // Leaflogue's marks follow its blue pen, so a book's green text is shaded from its own hue instead.
     const theme = BUILT_IN_THEMES.find((theme) => theme.id === "leaflogue")!;
-    expect(readerColor("rgb(0, 128, 0)", "color", false, theme.light)).toBe("#248024");
+    expect(readerColor("rgb(0, 128, 0)", "color", false, theme.light)).toBe("#1e791e");
   });
   it("keeps mapped coloured text readable across light and dark themes", () => {
     for (const theme of BUILT_IN_THEMES) for (const mode of ["dark", "light"] as const) {

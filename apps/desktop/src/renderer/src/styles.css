@@ -26,24 +26,24 @@
   --shade: rgb(0 0 0 / 0.15);
   --shade-strong: rgb(0 0 0 / 0.2);
 
-  --paper: #fbf6ea;
-  --dot: #e7dfcf;
-  --ink: #2a2521;
-  --pencil: #6d6459;
-  --pen: #27508c;
+  --paper: #f8f4ec;
+  --dot: #e2d9c7;
+  --ink: #1d1a16;
+  --pencil: #5a5148;
+  --pen: #23518c;
   --highlighter: #ffd84d;
   --highlighter-wash: #ffd84d;
-  --ruled: #fdfbf4;
-  --ruled-line: #e9e3d5;
-  --kraft: #c9a97d;
-  --kraft-ink: #46381f;
-  --stamp: #bf453a;
-  --hairline: #2a252126;
-  --edge: #2a252121;
-  --drop: #2a2521a8;
-  --muted: #f1ead9;
-  --border: #d8cdb4;
-  --control-border: #6d6459;
+  --ruled: #fffdf8;
+  --ruled-line: #e6dece;
+  --kraft: #c4a77c;
+  --kraft-ink: #3f321c;
+  --stamp: #a3362c;
+  --hairline: #1d1a1629;
+  --edge: #1d1a1624;
+  --drop: #1d1a16a0;
+  --muted: #efe8da;
+  --border: #bfb29a;
+  --control-border: #8a7f70;
 
   --background: var(--paper);
   --foreground: var(--ink);
@@ -76,11 +76,11 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-appearance]) {
     color-scheme: dark;
-    --paper: #211d17; --dot: #393229; --ink: #ece5d6; --pencil: #a79c88;
-    --pen: #8fb6ea; --highlighter-wash: #ffd84d3d; --ruled: #241f19;
-    --ruled-line: #2e2922; --kraft: #6d5638; --kraft-ink: #f0e4cd;
-    --stamp: #d9695c; --hairline: #ece5d626; --edge: #ece5d61c;
-    --drop: #000000b8; --muted: #2b251d; --border: #3d3529; --control-border: #a79c88;
+    --paper: #1a1917; --dot: #35322d; --ink: #ece7dd; --pencil: #b3aa99;
+    --pen: #9fc0f0; --highlighter-wash: #ffd84d38; --ruled: #211f1c;
+    --ruled-line: #2c2a26; --kraft: #5e4c33; --kraft-ink: #efe4cf;
+    --stamp: #f08c7e; --hairline: #ece7dd29; --edge: #ece7dd1f;
+    --drop: #000000b8; --muted: #2a2824; --border: #4a453c; --control-border: #7d7566;
     --margin-red: color-mix(in srgb, var(--stamp) 60%, var(--paper));
     --washi: color-mix(in srgb, color-mix(in srgb, var(--highlighter) 38%, var(--paper)) 78%, transparent);
     --graph: color-mix(in srgb, var(--pen) 8%, var(--paper));
