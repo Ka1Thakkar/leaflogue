@@ -5,7 +5,7 @@ import { CaptureButton } from "./components/Capture";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Leaf } from "./components/icons";
 import { openSetting } from "./palette/settings-index";
-import { formatChord, type ShortcutId, type SyncStatus, type SystemCapabilities } from "@leaflogue/contracts";
+import { formatChord, type AssistantProposalCard, type ShortcutId, type SyncStatus, type SystemCapabilities } from "@leaflogue/contracts";
 import { AppHeader, Icon, KeyHint, NavRail, RAIL_WIDTH, RailToggle, type Crumb, type IconName } from "@leaflogue/ui";
 import { activateAppearance } from "./appearance";
 import { describeSyncStatus, useSyncStatus, type SyncTone } from "./sync-status";
@@ -199,6 +199,22 @@ function Application() {
     if (record.receipt) setLibraryVersion((current) => current + 1);
   }, []);
   const notifications = importHistory.filter((record) => !dismissed.has(record.id));
+  // Changes outside agents suggested: looked for when the window comes back and when the bell opens.
+  const [agentSuggestions, setAgentSuggestions] = useState<readonly AssistantProposalCard[]>([]);
+  const refreshAgentSuggestions = useCallback(() => {
+    const list = window.leaflogue.system.listAgentSuggestions;
+    if (!list) return;
+    void list().then(setAgentSuggestions, () => undefined);
+  }, []);
+  useEffect(() => {
+    refreshAgentSuggestions();
+    window.addEventListener("focus", refreshAgentSuggestions);
+    return () => window.removeEventListener("focus", refreshAgentSuggestions);
+  }, [refreshAgentSuggestions]);
+  const settleAgentSuggestion = useCallback((id: string) => {
+    setAgentSuggestions((current) => current.filter((card) => card.id !== id));
+    void window.leaflogue.system.resolveAgentSuggestion?.(id).catch(() => undefined);
+  }, []);
   // Import keeps its state while the library changes under it.
   // Threads keep their list while a different thread is opened beside it.
   const pageKey = route.name === "import"
@@ -270,6 +286,9 @@ function Application() {
               history={notifications}
               syncConflicts={syncConflicts}
               updateVersion={updateVersion}
+              agentSuggestions={agentSuggestions}
+              onAgentSuggestionSettled={settleAgentSuggestion}
+              onOpen={refreshAgentSuggestions}
               onOpenImport={openImport}
               onDismiss={(id) => setDismissed((current) => new Set([...current, ...(id ? [id] : notifications.map((record) => record.id))]))}
             />

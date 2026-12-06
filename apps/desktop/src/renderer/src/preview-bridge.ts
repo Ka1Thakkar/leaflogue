@@ -184,6 +184,7 @@ export function installPreviewBridge(): void {
     hasAlternatives: false,
   };
   let mcpEnabled = false;
+  let mcpSuggestions = false;
   let previewShortcuts: ShortcutOverrides = {};
   const mcpClient = JSON.stringify({ mcpServers: { leaflogue: { command: "/opt/leaflogue/leaflogue", args: ["--mcp"] } } }, null, 2);
   Object.defineProperty(window, "leaflogue", {
@@ -191,8 +192,13 @@ export function installPreviewBridge(): void {
       ...(["epub", "article"].includes(new URLSearchParams(window.location.search).get("reader") ?? "") ? { reader: previewReader(new URLSearchParams(window.location.search).get("reader") === "article" ? "article" : "epub") } : {}),
       system: Object.freeze({
         lookupWord: async (word: string) => ({ word: word.toLocaleLowerCase(), definitions: word.toLocaleLowerCase() === "unknownword" ? [] : [{ partOfSpeech: "noun", definition: "A place that provides protection from danger or bad weather.", synonyms: ["refuge", "protection"] }, { partOfSpeech: "verb", definition: "To provide protection or a safe place.", synonyms: ["protect"] }] }),
-        describeMcp: async () => ({ enabled: mcpEnabled, clientConfiguration: mcpClient }),
-        configureMcp: async (enabled: boolean) => { mcpEnabled = enabled; return { enabled, clientConfiguration: mcpClient }; },
+        describeMcp: async () => ({ enabled: mcpEnabled, suggestions: mcpSuggestions, clientConfiguration: mcpClient }),
+        configureMcp: async (enabled: boolean, suggestions?: boolean) => {
+          mcpEnabled = enabled; mcpSuggestions = enabled && (suggestions ?? mcpSuggestions);
+          return { enabled, suggestions: mcpSuggestions, clientConfiguration: mcpClient };
+        },
+        listAgentSuggestions: async () => [],
+        resolveAgentSuggestion: async () => undefined,
         describeShortcuts: async () => previewShortcuts,
         saveShortcuts: async (overrides: ShortcutOverrides) => { previewShortcuts = validateShortcutOverrides(overrides); return previewShortcuts; },
         getCapabilities: async () => ({

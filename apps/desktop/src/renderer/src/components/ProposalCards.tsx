@@ -9,9 +9,16 @@ type Outcome = { readonly state: "working" } | { readonly state: "done"; readonl
  * What the Assistant suggested, one card each. Nothing has changed yet: the
  * reader confirms a card to carry it out, or dismisses it.
  */
-export function ProposalCards({ cards }: { readonly cards: readonly AssistantProposalCard[] }) {
+export function ProposalCards({ cards, onSettled }: {
+  readonly cards: readonly AssistantProposalCard[];
+  /** Told once a card is confirmed and done, or dismissed, e.g. to take it off a waiting list. */
+  readonly onSettled?: (id: string) => void;
+}) {
   const [outcomes, setOutcomes] = useState<Readonly<Record<string, Outcome>>>({});
-  const set = (id: string, outcome: Outcome) => setOutcomes((current) => ({ ...current, [id]: outcome }));
+  const set = (id: string, outcome: Outcome) => {
+    setOutcomes((current) => ({ ...current, [id]: outcome }));
+    if (outcome.state === "done" || outcome.state === "dismissed") onSettled?.(id);
+  };
   return (
     <ul className={styles.proposals} aria-label="Suggested changes">
       {cards.map(({ id, proposal }) => {

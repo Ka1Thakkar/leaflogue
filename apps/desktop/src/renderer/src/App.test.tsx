@@ -293,8 +293,10 @@ beforeEach(() => {
   Object.defineProperty(window, "confirm", { configurable: true, value: vi.fn().mockReturnValue(true) });
   const value = {
     system: {
-      describeMcp: vi.fn().mockResolvedValue({ enabled: false, clientConfiguration: "{}" }),
-      configureMcp: vi.fn().mockImplementation(async (enabled: boolean) => ({ enabled, clientConfiguration: "{}" })),
+      describeMcp: vi.fn().mockResolvedValue({ enabled: false, suggestions: false, clientConfiguration: "{}" }),
+      configureMcp: vi.fn().mockImplementation(async (enabled: boolean, suggestions?: boolean) => ({ enabled, suggestions: enabled && Boolean(suggestions), clientConfiguration: "{}" })),
+      listAgentSuggestions: vi.fn().mockResolvedValue([]),
+      resolveAgentSuggestion: vi.fn().mockResolvedValue(undefined),
       getCapabilities: vi.fn().mockResolvedValue({
       appVersion: "test",
       databaseSchemaVersion: 12,
@@ -2961,6 +2963,30 @@ describe("explaining a passage with AI", () => {
     expect(cards().textContent).toContain("Marked Perfect Days as watched");
     await click(button("Dismiss", cards()));
     expect(cards().textContent).toContain("Dismissed.");
+  });
+
+  it("waits under the bell with an outside agent's suggestions until the reader confirms or dismisses each", async () => {
+    const setStatus = vi.fn().mockResolvedValue({ changed: true, work: { ...perfectDays, status: "finished", revision: 2 } });
+    const resolveAgentSuggestion = vi.fn().mockResolvedValue(undefined);
+    override({
+      system: { listAgentSuggestions: vi.fn().mockResolvedValue([
+        { id: "11111111-1111-4111-8111-111111111111", proposal: { kind: "set_status", workId: filmId, workTitle: "Perfect Days", medium: "film", status: "finished" } },
+        { id: "22222222-2222-4222-8222-222222222222", proposal: { kind: "tag_quote", bookId: filmId, highlightId: "33333333-3333-4333-8333-333333333333", excerpt: "Now is now.", tagName: "Time" } },
+      ]), resolveAgentSuggestion },
+      works: { get: vi.fn().mockResolvedValue(perfectDays), setStatus },
+    });
+    await render("#/library");
+    const bell = document.querySelector<HTMLElement>("summary[title='Notifications']");
+    expect(bell?.getAttribute("aria-label")).toContain("2 changes suggested by an agent");
+    const panel = () => document.querySelector<HTMLElement>("[aria-label='Suggested by an agent']")!;
+    expect(panel().textContent).toContain("Mark Perfect Days as watched");
+    expect(setStatus).not.toHaveBeenCalled();
+    await click(button("Confirm", panel()));
+    expect(setStatus).toHaveBeenCalledWith({ id: filmId, status: "finished", expectedRevision: 1 });
+    expect(resolveAgentSuggestion).toHaveBeenCalledWith("11111111-1111-4111-8111-111111111111");
+    await click(button("Dismiss", panel()));
+    expect(resolveAgentSuggestion).toHaveBeenCalledWith("22222222-2222-4222-8222-222222222222");
+    expect(document.querySelector("[aria-label='Suggested by an agent']")).toBeNull();
   });
 
   it("keeps the reader's view from the Assistant when they switch that off, and saves the switch", async () => {

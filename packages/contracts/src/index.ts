@@ -2588,8 +2588,13 @@ export const WINDOW_CLOSE_CHANNEL = "window:close";
 
 export interface McpConfiguration {
   readonly enabled: boolean;
+  /** Whether outside agents may suggest changes, which wait in the app for the reader to confirm. */
+  readonly suggestions: boolean;
   readonly clientConfiguration: string;
 }
+
+export const AGENT_SUGGESTIONS_LIST_CHANNEL = "agents:list-suggestions";
+export const AGENT_SUGGESTIONS_RESOLVE_CHANNEL = "agents:resolve-suggestion";
 
 export const CATALOG_SEARCH_CHANNEL = "catalog:search";
 export const CATALOG_SEARCH_WORKS_CHANNEL = "catalog:search-works";
@@ -2713,7 +2718,11 @@ export interface LeaflogueBridge {
     /** Bundled English dictionary, present on desktop; no network access. */
     lookupWord?(this: void, word: string): Promise<DictionaryResult>;
     describeMcp?(this: void): Promise<McpConfiguration>;
-    configureMcp?(this: void, enabled: boolean): Promise<McpConfiguration>;
+    configureMcp?(this: void, enabled: boolean, suggestions?: boolean): Promise<McpConfiguration>;
+    /** Changes outside agents suggested, waiting for the reader. */
+    listAgentSuggestions?(this: void): Promise<readonly import("./assistant").AssistantProposalCard[]>;
+    /** The reader confirmed or dismissed one; it leaves the list. */
+    resolveAgentSuggestion?(this: void, id: string): Promise<void>;
     /** Keyboard shortcuts changed from their defaults, kept in the desktop config file. */
     describeShortcuts?(this: void): Promise<ShortcutOverrides>;
     /** Replace every change from the defaults; returns what was saved. */
@@ -2959,6 +2968,7 @@ export const BRIDGE_CHANNELS = {
   },
   system: {
     describeMcp: MCP_DESCRIBE_CHANNEL, configureMcp: MCP_CONFIGURE_CHANNEL, lookupWord: DICTIONARY_LOOKUP_CHANNEL,
+    listAgentSuggestions: AGENT_SUGGESTIONS_LIST_CHANNEL, resolveAgentSuggestion: AGENT_SUGGESTIONS_RESOLVE_CHANNEL,
     describeShortcuts: SHORTCUTS_DESCRIBE_CHANNEL, saveShortcuts: SHORTCUTS_SAVE_CHANNEL, closeWindow: WINDOW_CLOSE_CHANNEL,
     getCapabilities: SYSTEM_CAPABILITIES_CHANNEL, completeSetup: SYSTEM_COMPLETE_SETUP_CHANNEL, openExternal: SYSTEM_OPEN_EXTERNAL_CHANNEL,
   },

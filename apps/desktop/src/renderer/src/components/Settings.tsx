@@ -1057,8 +1057,16 @@ function McpPanel() {
         setPending(true); setError("");
         void window.leaflogue.system.configureMcp!(enabled).then(setConfiguration, () => { setConfiguration(previous); setError("Could not save MCP settings."); }).finally(() => setPending(false));
       }} /> Enable local MCP access</label>
+      <label><input type="checkbox" role="switch" {...settingAnchor("mcp-suggestions")} aria-label="Let agents suggest changes" checked={configuration?.suggestions ?? false} disabled={pending || !configuration?.enabled} onChange={event => {
+        const suggestions = event.target.checked;
+        const previous = configuration;
+        setConfiguration(current => current ? { ...current, suggestions } : current);
+        setPending(true); setError("");
+        void window.leaflogue.system.configureMcp!(true, suggestions).then(setConfiguration, () => { setConfiguration(previous); setError("Could not save MCP settings."); }).finally(() => setPending(false));
+      }} /> Let agents suggest changes</label>
+      <p className="ll-muted">Off by default. When on, an agent can suggest keeping a quote, adding to a thread, tagging, or a status. Suggestions wait under the bell at the top of Leaflogue; nothing changes until you confirm one.</p>
       {configuration && <>
-        <p role="status">{pending ? "Saving MCP access…" : configuration.enabled ? "Read-only agent access is enabled." : "Agent access is disabled."}</p>
+        <p role="status">{pending ? "Saving MCP access…" : !configuration.enabled ? "Agent access is disabled." : configuration.suggestions ? "Agents can read and suggest changes for you to confirm." : "Read-only agent access is enabled."}</p>
         <label>Client configuration<textarea aria-label="MCP client configuration" readOnly rows={10} value={configuration.clientConfiguration} style={{ width: "100%", fontFamily: "var(--font-mono)", fontSize: 12 }} /></label>
         <p>Copy this entry into your client's MCP settings, then restart or reconnect the client. It launches this installation using stdio; no network listener or separate server is required.</p>
       </>}

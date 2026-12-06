@@ -5,7 +5,8 @@ import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Check, CheckCheck, CircleAlert, Download, FolderOpen, History, Usb, X } from "../components/icons";
 import { Panel, StatTile, TitleRow } from "@leaflogue/ui";
-import type { BookId, ConnectedReader, ImportAnnotation, ImportBook, ImportConflict, ImportReceipt, PendingImport } from "@leaflogue/contracts";
+import type { AssistantProposalCard, BookId, ConnectedReader, ImportAnnotation, ImportBook, ImportConflict, ImportReceipt, PendingImport } from "@leaflogue/contracts";
+import { ProposalCards } from "./ProposalCards";
 import { useDesktop } from "../host";
 import { href } from "../router";
 import { importRequests } from "../palette/actions";
@@ -359,28 +360,35 @@ export function ImportTool({ history, onImported }: {
   );
 }
 
-export function ImportNotifications({ history, syncConflicts = 0, updateVersion, onDismiss, onOpenImport }: {
+export function ImportNotifications({ history, syncConflicts = 0, updateVersion, agentSuggestions = [], onAgentSuggestionSettled, onOpen, onDismiss, onOpenImport }: {
   readonly history: readonly ImportRecord[];
   /** Preserved sync versions awaiting review; they stay listed until resolved. */
   readonly syncConflicts?: number;
   /** A verified newer version an automatic check found. */
   readonly updateVersion?: string;
+  /** Changes outside agents suggested, waiting for the reader to confirm or dismiss. */
+  readonly agentSuggestions?: readonly AssistantProposalCard[];
+  readonly onAgentSuggestionSettled?: (id: string) => void;
+  /** Opening the bell is a good moment to look for anything new. */
+  readonly onOpen?: () => void;
   readonly onDismiss: (id?: string) => void;
   readonly onOpenImport: () => void;
 }) {
   const popover = useRef<HTMLDetailsElement>(null);
   useDetailsDismiss(popover);
+  const suggested = agentSuggestions.length > 0 ? `${agentSuggestions.length.toLocaleString()} ${agentSuggestions.length === 1 ? "change" : "changes"} suggested by an agent` : "";
+  const waiting = syncConflicts + (updateVersion ? 1 : 0) + agentSuggestions.length;
   return (
-    <details ref={popover} className="ll-notifications">
+    <details ref={popover} className="ll-notifications" onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }}>
       <summary
         className="ll-icon-button"
-        aria-label={syncConflicts || updateVersion
-          ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : ""].filter(Boolean).join(", ")}`
+        aria-label={waiting > 0
+          ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : "", suggested].filter(Boolean).join(", ")}`
           : "Import notifications"}
         title="Notifications"
       >
         <Bell size={17} aria-hidden="true" />
-        {(syncConflicts > 0 || updateVersion) && <span className="ll-notification-count" aria-hidden="true">{syncConflicts + (updateVersion ? 1 : 0)}</span>}
+        {waiting > 0 && <span className="ll-notification-count" aria-hidden="true">{waiting}</span>}
       </summary>
       <section className="ll-popover" aria-label="Import notifications">
         <div className="ll-popover-heading">
@@ -402,8 +410,14 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
             <a className="ll-text-link" href={href.settings()}>Leaflogue {updateVersion} is available</a>
           </p>
         )}
+        {agentSuggestions.length > 0 && (
+          <div aria-label="Suggested by an agent">
+            <p className="ll-muted">{suggested}. Nothing changes until you confirm.</p>
+            <ProposalCards cards={agentSuggestions} {...(onAgentSuggestionSettled ? { onSettled: onAgentSuggestionSettled } : {})} />
+          </div>
+        )}
         {history.length === 0 ? (
-          syncConflicts === 0 && !updateVersion && <p className="ll-muted">All caught up.</p>
+          syncConflicts === 0 && !updateVersion && agentSuggestions.length === 0 && <p className="ll-muted">All caught up.</p>
         ) : (
           <ul>
             {history.slice(0, 10).map((record) => (

@@ -65,6 +65,19 @@ film or song, a scene or level for a game. Missing locations are not invented. R
 (default 20, maximum 50); long text is marked as truncated, and some reflection pages
 are capped at 20. Text search comes first; this is not semantic search.
 
+## Let an agent suggest changes
+
+Agents only read unless you choose otherwise. Turn on **Let agents suggest
+changes** under **Enable local MCP access** to let a connected agent suggest
+keeping a quote, adding one to a thread, tagging it, or setting a status. It
+starts off.
+
+An agent can't make these changes itself. Each suggestion waits under the bell
+at the top of Leaflogue, with **Confirm** and **Dismiss**; nothing in your
+library changes until you confirm one. Turning the switch off stops further
+suggestions at once, even from an agent that's still connected. Up to 50 can
+wait at a time.
+
 The server provides no editing, deletion, import, publishing, shell, SQL,
 credential, or arbitrary-file tools. It opens SQLite read-only and does not
 migrate the library. If a newer app upgraded your library, use its matching

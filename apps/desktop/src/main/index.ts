@@ -23,7 +23,8 @@ import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_L
 import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { ReaderStore } from "./reader-store";
-import { mcpAccessEnabled, mcpAccessFile, saveMcpAccess } from "./mcp-access";
+import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
+import { listOutsideSuggestions, outsideSuggestionsFile, removeOutsideSuggestion } from "./outside-suggestions";
 import { serveLocalMcp } from "./mcp-server";
 import type { LocalCliMcp } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
@@ -147,6 +148,8 @@ import {
   SHORTCUTS_SAVE_CHANNEL,
   WINDOW_CLOSE_CHANNEL,
   MCP_CONFIGURE_CHANNEL,
+  AGENT_SUGGESTIONS_LIST_CHANNEL,
+  AGENT_SUGGESTIONS_RESOLVE_CHANNEL,
   MAX_NOTE_BYTES,
   type NewBook,
   type NewHighlight,
@@ -576,7 +579,7 @@ void app.whenReady().then(async () => {
     } } : {}),
   });
   const describeMcp = () => ({
-    enabled: mcpAccessEnabled(mcpAccessFile(desktopPaths.configDirectory)),
+    ...readMcpAccess(mcpAccessFile(desktopPaths.configDirectory)),
     clientConfiguration: JSON.stringify({ mcpServers: { leaflogue: mcpCommand() } }, null, 2),
   });
   handle(CATALOG_SEARCH_CHANNEL, (query: unknown) => {
@@ -688,10 +691,17 @@ void app.whenReady().then(async () => {
   handle(READER_BOOKMARKS_CHANNEL, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
   handle(READER_POSITION_CHANNEL, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown) => readerStore().savePosition(readerBook(id), hash, chapter, paragraph, offset));
   handle(MCP_DESCRIBE_CHANNEL, describeMcp);
-  handle(MCP_CONFIGURE_CHANNEL, (enabled: unknown) => {
-    if (typeof enabled !== "boolean") throw new Error("MCP access must be enabled or disabled");
-    saveMcpAccess(mcpAccessFile(desktopPaths.configDirectory), enabled);
+  handle(MCP_CONFIGURE_CHANNEL, (enabled: unknown, suggestions: unknown) => {
+    if (typeof enabled !== "boolean" || (suggestions !== undefined && typeof suggestions !== "boolean")) throw new Error("MCP access must be enabled or disabled");
+    const file = mcpAccessFile(desktopPaths.configDirectory);
+    // Left out, the suggestions switch keeps what the reader chose before.
+    saveMcpAccess(file, enabled, suggestions ?? readMcpAccess(file).suggestions);
     return describeMcp();
+  });
+  handle(AGENT_SUGGESTIONS_LIST_CHANNEL, () => listOutsideSuggestions(outsideSuggestionsFile(mcpAccessFile(desktopPaths.configDirectory))).map(({ id, proposal }) => ({ id, proposal })));
+  handle(AGENT_SUGGESTIONS_RESOLVE_CHANNEL, (id: unknown) => {
+    if (typeof id !== "string" || !isUuid(id)) throw new Error("That suggestion is unknown");
+    removeOutsideSuggestion(outsideSuggestionsFile(mcpAccessFile(desktopPaths.configDirectory)), id);
   });
   handle(SHORTCUTS_DESCRIBE_CHANNEL, () => loadShortcutOverrides({ defaultConfigPath: remoteConfigPath() }));
   handle(SHORTCUTS_SAVE_CHANNEL, (overrides: unknown) => writeShortcutOverrides(activeConfigPath(), overrides));

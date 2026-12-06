@@ -54,6 +54,7 @@ export const SETTINGS = [
   { id: "sign-out", label: "Sign out", section: "settings-account", keywords: "account log out leave", host: "web" },
   { id: "change-deployment", label: "Use a different deployment", section: "settings-account", keywords: "account convex server switch", conditional: true, host: "web" },
   { id: "mcp-enabled", label: "Enable local MCP access", section: "settings-mcp", keywords: "agent assistant tools read only citations", conditional: true, host: "desktop" },
+  { id: "mcp-suggestions", label: "Let agents suggest changes", section: "settings-mcp", keywords: "agent mcp write access suggestions confirm changes permissions", conditional: true, host: "desktop" },
   { id: "ai-enabled", label: "Enable AI features", section: "settings-ai", keywords: "ai artificial intelligence explain passage companion", conditional: true },
   { id: "ai-provider", label: "AI connection and model", section: "settings-ai", keywords: "openai anthropic gemini mistral claude model provider default", conditional: true },
   { id: "assistant-library", label: "Let the Assistant look things up in your library", section: "settings-ai", keywords: "assistant agent tools library access read mcp", conditional: true, host: "desktop" },

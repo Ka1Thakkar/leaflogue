@@ -90,7 +90,9 @@ function allWorks(library: ToolReader): Work[] {
 /** A suggestion is only made inside the app, about something that is really there. */
 function suggest(session: ToolSession | undefined, proposal: AssistantProposal) {
   if (!session) return { error: "Suggestions are only available inside Leaflogue." };
-  return { proposed: true, id: session.propose(proposal), note: "Shown to the reader as a card to confirm. Nothing has changed yet; do not say it has." };
+  // A refused suggestion (switched off, too many waiting) is an answer for the agent, not a failure to read.
+  try { return { proposed: true, id: session.propose(proposal), note: "Shown to the reader to confirm. Nothing has changed yet; do not say it has." }; }
+  catch (error) { return { error: error instanceof Error ? error.message : "That suggestion could not be made." }; }
 }
 const requireWork = (library: ToolReader, id: string): Work | undefined => library.getWork(id as WorkId) ?? undefined;
 
