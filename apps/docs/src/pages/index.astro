@@ -10,9 +10,7 @@ import AppShot from "../components/AppShot.astro";
 <script is:inline>try { const theme = localStorage.getItem("starlight-theme"); if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; const accent = localStorage.getItem("leaflogue-accent"); if (["blue", "red", "gold", "green", "purple"].includes(accent)) document.documentElement.dataset.accent = accent; } catch {}</script>
 </head><body><div class="salon"><a class="skip" href="#main">Skip to content</a>
 
-<main id="main">
-<!-- ——— Room I: the red room. The hang. ——— -->
-<section class="room room-red hang" aria-labelledby="title">
+<div class="masthead room-red">
   <div class="wrap">
     <header class="top">
       <a class="mark" href="/"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -26,7 +24,11 @@ import AppShot from "../components/AppShot.astro";
       <ThemePicker client:load compact />
     </header>
   </div>
+</div>
 
+<main id="main">
+<!-- ——— Room I: the red room. The hang. ——— -->
+<section class="room room-red hang" aria-labelledby="title">
   <div class="wrap">
     <div class="wall" id="wall">
       <figure class="piece skied" data-a style="--area:a">
@@ -143,28 +145,24 @@ import AppShot from "../components/AppShot.astro";
       <figcaption><i>Exposition au Salon du Louvre en 1787</i>, Pietro Antonio Martini. Every painting in the room had a number in the Salon's printed catalogue, so visitors could find what they were looking at.</figcaption>
     </figure>
   <div class="livret">
-
-    <div>
-      <p class="kicker"><span>II</span> The catalogue</p>
-      <h2 id="cat-title">Everything you read, watched and played, numbered and easy to find.</h2>
-      <p class="intro">A crowded wall only works if you can find your way around it. Leaflogue keeps your lines in order: by work, by tag, by idea, by date, so the one you want is a search away.</p>
-    </div>
-    <div>
-      <ol class="entries">
-        <li><span class="n">1</span><div><h3>Import from your reader</h3><p>Plug it in and choose Import, or type in a passage from a paper book. Your reader is only read, never written to.</p><div class="readers"><span>Kobo</span><span>Kindle</span><span>PocketBook</span><span>Tolino</span><span>Boox</span><span>KOReader</span></div></div></li>
-        <li><span class="n">2</span><div><h3>Read in Leaflogue</h3><p>Open your own EPUB, Kobo and PDF files, or link your Calibre library. What you highlight lands beside the book.</p></div></li>
-        <li><span class="n">3</span><div><h3>Films, shows, albums and games</h3><p>Keep lines from what you watch, hear and play. A show's episodes and an album's songs can come with it.</p></div></li>
-        <li><span class="n">4</span><div><h3>Reflections beside the words</h3><p>Write in Markdown under any passage. Your thinking stays next to the line that started it.</p></div></li>
-        <li><span class="n">5</span><div><h3>Tags, collections and threads</h3><p>Label passages, group works together, and follow one idea through several of them.</p></div></li>
-        <li><span class="n">6</span><div><h3>Search everything</h3><p>Find a passage from a half-remembered phrase, in the passages and in your reflections.</p></div></li>
-        <li><span class="n">7</span><div><h3>Today's quote</h3><p>Something you once kept comes back each day, so good lines aren't forgotten.</p></div></li>
-        <li><span class="n">8</span><div><h3>Your reading, in numbers</h3><p>See the works and voices you return to, and your busy and quiet months, across every kind of media. No streaks to keep up.</p></div></li>
-        <li><span class="n">9</span><div><h3>The Assistant</h3><p>Off until you turn it on. Use your own key or your Claude plan to talk a passage through, and keep what helps as a reflection.</p></div></li>
-        <li><span class="n">10</span><div><h3>Make it yours</h3><p>Five accents, light and dark, and covers that colour the page around them. Try the accent button at the top of this page.</p></div></li>
-        <li><span class="n">11</span><div><h3>Open it in a browser</h3><p>Run the web app on your own server to reach the same library from anywhere.</p></div></li>
-        <li><span class="n">12</span><div><h3>Look up a word offline</h3><p>English definitions and synonyms, bundled with Leaflogue desktop. No internet, account, or AI key.</p></div></li>
-      </ol>
-    </div>
+    <header class="livret-head">
+      <div>
+        <p class="kicker"><span>II</span> The catalogue</p>
+        <h2 id="cat-title">Everything you read, watched and played, in one place.</h2>
+      </div>
+      <p class="intro">A crowded wall only works if you can find your way around it. Leaflogue keeps your lines in order, so the one you want is always a search away.</p>
+    </header>
+    <ol class="entries">
+      <li class="lead"><span class="n">1</span><h3>Import from your reader</h3><p>Plug it in and choose Import. Your highlights and notes come across, and your reader is only read, never written to.</p><div class="readers"><span>Kobo</span><span>Kindle</span><span>PocketBook</span><span>Tolino</span><span>Boox</span><span>KOReader</span></div></li>
+      <li class="lead"><span class="n">2</span><h3>Read in Leaflogue</h3><p>Open your own EPUB, Kobo and PDF files, or link your Calibre library. What you highlight lands beside the book.</p></li>
+      <li class="lead"><span class="n">3</span><h3>Films, shows, albums and games</h3><p>Keep the lines you loved from what you watch, hear and play. A show's episodes and an album's songs come with it.</p></li>
+      <li><span class="n">4</span><h3>Reflections and threads</h3><p>Write beside any passage, and follow one idea through several works.</p></li>
+      <li><span class="n">5</span><h3>Search everything</h3><p>Find a line from a half-remembered phrase, in passages and reflections alike.</p></li>
+      <li><span class="n">6</span><h3>Today's quote</h3><p>Something you once kept comes back each day, so good lines aren't forgotten.</p></li>
+      <li><span class="n">7</span><h3>Your year in numbers</h3><p>The works and voices you return to, across every kind of media. No streaks to keep up.</p></li>
+      <li><span class="n">8</span><h3>The Assistant</h3><p>Off until you turn it on. Talk a passage through with your own key or Claude plan.</p></li>
+      <li><span class="n">9</span><h3>Make it yours</h3><p>Five accents, light and dark, and covers that colour the page. Try the swatch at the top.</p></li>
+    </ol>
   </div>
   </div>
 </section>
@@ -175,49 +173,14 @@ import AppShot from "../components/AppShot.astro";
     <p class="kicker"><span>III</span> On the line</p>
     <h2 id="line-title">The passage, and what you made of it.</h2>
     <p class="intro">At the Salon, the best paintings were hung “on the line”, at eye level, where nobody could miss them. Leaflogue does the same for what you keep: the words first, with your reflections, tags and threads around them.</p>
-    <div class="line-hang">
-      <figure class="piece main">
-        <div class="mount shot"><AppShot name="work" width={1600} height={717} alt="The page for Piranesi by Susanna Clarke with Immersive artwork: the cover's deep blue fills the top of the window, above the book's quotes and details." /></div>
-        <figcaption class="cartel"><span class="no">No. 12</span><span><strong>A page for every work.</strong> With Immersive artwork, the cover colours the room it hangs in.</span></figcaption>
+    <div class="exhibits">
+      <figure class="exhibit">
+        <div class="piece"><div class="mount shot"><AppShot name="work" width={1600} height={717} alt="The page for Piranesi by Susanna Clarke with Immersive artwork: the cover's deep blue fills the top of the window, above the book's quotes and details." /></div></div>
+        <figcaption><span class="no">No. 12</span><h3>A room for every work.</h3><p>Each book, film, show, album and game gets its own page. With Immersive artwork, its cover colours the room it hangs in.</p></figcaption>
       </figure>
-      <div class="line-side">
-      <figure class="piece side1">
-        <div class="mount shot"><img src="/salon/thread-panel-light.webp" width="1436" height="768" alt="A thread called How to live, joining a passage from Walden and one from Meditations." loading="lazy"></div>
-        <figcaption class="cartel"><span class="no">No. 13</span><span><strong>Threads.</strong> One idea, followed through two very different books.</span></figcaption>
-      </figure>
-      <figure class="piece side2">
-        <div class="mount shot"><AppShot name="search" width={1600} height={821} alt="Searching Writing for the word stars, with matching passages from The Hitchhiker's Guide to the Galaxy, Piranesi, East of Eden and The Eye of the Bedlam Bride." /></div>
-        <figcaption class="cartel"><span class="no">No. 14</span><span><strong>Search.</strong> Type a word you remember and the passage comes back.</span></figcaption>
-      </figure>
-      <figure class="piece side3">
-        <div class="mount shot"><img src="/salon/import-kobo-light.webp" width="1656" height="354" alt="The Import page noticing that a Kobo is plugged in, with an Import from Kobo button." loading="lazy"></div>
-        <figcaption class="cartel"><span class="no">No. 15</span><span><strong>Import.</strong> Leaflogue notices your reader as soon as it's plugged in.</span></figcaption>
-      </figure>
-      </div>
-      <figure class="piece under1">
-        <div class="mount shot"><AppShot name="library" width={1600} height={1112} alt="The library: today's quote across the top, tabs for books, shows, albums and games, and a grid of covers including Brooklyn Nine-Nine, Dungeon Crawler Carl and East of Eden." /></div>
-        <figcaption class="cartel"><span class="no">No. 16</span><span><strong>Library.</strong> Books, shows, albums and games on the same shelves.</span></figcaption>
-      </figure>
-      <figure class="piece under2">
-        <div class="mount shot"><AppShot name="stats" width={1600} height={1006} alt="The Statistics page: totals for the year, a calendar of active days, quotes by month split by media, and the most quoted works." /></div>
-        <figcaption class="cartel"><span class="no">No. 17</span><span><strong>Statistics.</strong> Drawn only from what's already in your library.</span></figcaption>
-      </figure>
-    </div>
-
-    <div class="dictionary-feature" id="offline-dictionary">
-      <div class="dictionary-copy">
-        <p class="kicker">A word, without a detour</p>
-        <h3>Stay with the passage.<br><em>Find the meaning.</em></h3>
-        <p>Select a word and choose Define. English definitions, parts of speech, and synonyms are already on your computer, ready even when the internet is not.</p>
-        <p class="dictionary-detail">Included in Leaflogue desktop · No account, AI key, or separate download</p>
-        <a class="dictionary-guide" href="/library/dictionary/">Meet the offline dictionary ↗</a>
-      </div>
-      <figure>
-        <div class="mount shot dictionary-shot">
-          <img class="shot-light" src="/salon/dictionary-light.webp" width="1280" height="856" alt="The offline dictionary in Leaflogue desktop defining deliberately, with English meanings, parts of speech, and synonyms." loading="lazy">
-          <img class="shot-dark" src="/salon/dictionary-dark.webp" width="1280" height="856" alt="The same offline dictionary in Leaflogue desktop’s dark theme." loading="lazy">
-        </div>
-        <figcaption class="cartel"><span class="no">No. 18</span><span>A real lookup in Leaflogue desktop · WordNet 3.1</span></figcaption>
+      <figure class="exhibit">
+        <div class="piece"><div class="mount shot"><AppShot name="library" width={1600} height={1112} alt="The library: today's quote across the top, tabs for books, shows, albums and games, and a grid of covers including Brooklyn Nine-Nine, Dungeon Crawler Carl and East of Eden." /></div></div>
+        <figcaption><span class="no">No. 13</span><h3>One shelf for all of it.</h3><p>Books, shows, albums and games side by side, with a line you once kept waiting at the top each day.</p></figcaption>
       </figure>
     </div>
   </div>
@@ -287,4 +250,8 @@ import AppShot from "../components/AppShot.astro";
 import { initSalonWall } from "../scripts/salon-wall";
 const root = document.querySelector<HTMLElement>(".salon");
 if (root) initSalonWall(root);
+// The sticky masthead draws its hairline once the page moves beneath it.
+const markScrolled = () => document.documentElement.toggleAttribute("data-scrolled", scrollY > 8);
+addEventListener("scroll", markScrolled, { passive: true });
+markScrolled();
 </script></body></html>
