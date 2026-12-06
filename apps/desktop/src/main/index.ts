@@ -22,7 +22,7 @@ import { isTimedSource, textSourceKind } from "@leaflogue/domain";
 import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_LYRICS_CHANNEL, CATALOG_FIND_SUBTITLES_CHANNEL, CATALOG_SAVE_SUBTITLES_CHANNEL, SUBTITLES_DESCRIBE_CHANNEL, SUBTITLES_SAVE_SETTINGS_CHANNEL } from "@leaflogue/contracts";
 import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
-import { ReaderStore } from "./reader-store";
+import { readerFileAttached, ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
 import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
 import { serveLocalMcp } from "./mcp-server";
@@ -1303,6 +1303,7 @@ void app.whenReady().then(async () => {
       runtime: provider, access: describeAi().assistant, request, signal, library: reader,
       generate: (runtime, call) => generateText(runtime, call), mcp: mcpCommand, sessions: assistantSessionsRoot(desktopPaths.configDirectory),
       onSteps: (steps) => { mainWindow?.webContents.send(AI_CHAT_PROGRESS_CHANNEL, { requestId: request.requestId, steps }); },
+      ...(libraryPath ? { hasReaderFile: (bookId: string) => readerFileAttached(libraryPath!, bookId) } : {}),
     }));
   });
   handle(AI_SAVE_ASSISTANT_ACCESS_CHANNEL, (input: unknown) => {

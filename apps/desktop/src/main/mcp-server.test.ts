@@ -39,7 +39,8 @@ describe("read-only local MCP", () => {
       const before = readFileSync(file);
       const result = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });
       expect(result.isError).not.toBe(true);
-      expect(textOf(result)).toContain("Chapter 2");
+      // A book without an attached file gives no location: the raw place is often an anchor, not words.
+      expect(textOf(result)).not.toContain("Chapter 2");
       expect(textOf(result)).toContain("A Test Author");
       expect(textOf(result)).toContain(highlight.id);
       expect(textOf(result)).toContain("Reader reflection");

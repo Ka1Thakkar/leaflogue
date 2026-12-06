@@ -17,6 +17,7 @@ import { ExplainPassage, PassageContext } from "./PassageActions";
 import { LAYER, useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvider";
 import styles from "./context-panel.module.css";
 import { announceAnnotationsChanged } from "./annotations-changed";
+import { ReaderJump } from "./reader-jump";
 
 /** `source` is the open work's own view (Lyrics, Tracks, Transcript, Episodes or References); `reader` is a book's. */
 type Tab = "source" | "reader" | "assistant" | "dictionary";
@@ -62,6 +63,8 @@ interface Workspace {
   expanded: boolean;
   setExpanded: (value: boolean) => void;
   showReader: (id: BookId, title: string) => void;
+  /** Open a book in the side reader at one of its highlights. */
+  showReaderAt: (id: BookId, title: string, highlightId: HighlightId) => void;
   showAssistant: (selection: PassageSelection) => void;
   selectTab: (tab: Tab) => void;
   /** Open the panel on this tab. */
@@ -71,7 +74,7 @@ interface Workspace {
   newChat: () => void;
   chatId: number;
 }
-type WorkspaceActions = Pick<Workspace, "showDictionary" | "newChat" | "showPassage" | "showReader" | "showAssistant" | "selectTab" | "show" | "toggle" | "close" | "setExpanded">;
+type WorkspaceActions = Pick<Workspace, "showDictionary" | "newChat" | "showPassage" | "showReader" | "showReaderAt" | "showAssistant" | "selectTab" | "show" | "toggle" | "close" | "setExpanded">;
 const ContextWorkspace = createContext<Workspace | undefined>(undefined);
 // The actions alone, stable for the app's life: cards and pages that only open the panel
 // don't re-render each time it opens, closes or changes tab.
@@ -122,6 +125,7 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
       setOpen(true);
     },
     showReader: (id, title) => { setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
+    showReaderAt: (id, title, highlightId) => { setBook({ id, title }); setReaderTarget({ highlightId, requestId: ++readerRequest.current }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
     show: (next) => { setTab(next); setOpen(true); },
@@ -132,7 +136,7 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
   const workspace = useMemo<Workspace>(() => ({
     open, tab, book, passage, readerTarget, sourceTarget, expanded, chatId, dictionaryTarget, ...actions,
   }), [open, tab, book, passage, readerTarget, sourceTarget, expanded, chatId, dictionaryTarget, actions]);
-  return <ContextActions.Provider value={actions}><ContextWorkspace.Provider value={workspace}>{children}</ContextWorkspace.Provider></ContextActions.Provider>;
+  return <ContextActions.Provider value={actions}><ReaderJump.Provider value={actions.showReaderAt}><ContextWorkspace.Provider value={workspace}>{children}</ContextWorkspace.Provider></ReaderJump.Provider></ContextActions.Provider>;
 }
 
 export function ContextPanelToggle() {

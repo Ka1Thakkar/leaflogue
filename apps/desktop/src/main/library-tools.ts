@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   MAX_ASSISTANT_PROPOSALS, MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH, WORK_MEDIA,
   type AppStateSnapshot, type AssistantAccess, type AssistantProposal, type Book, type BookId, type HighlightId, type HighlightListEntry,
-  type LibraryRepository, type Note, type ReadingStatus, type ThreadId, type Work, type WorkId,
+  type LibraryRepository, type Note, type QuoteLocation, type ReadingStatus, type ThreadId, type Work, type WorkId, type WorkMedium,
 } from "@leaflogue/contracts";
 import { describeQuoteLocation, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
 import type { LocalLibrary } from "@leaflogue/storage";
@@ -24,7 +24,12 @@ export interface ToolSession {
   propose(proposal: AssistantProposal): string;
   /** Notes a tool call for the reader's view of the answer's steps. */
   step?(tool: string, title: string): void;
+  /** Whether a book has a file to open in the reader, so its quotes can link there. */
+  hasReaderFile?(bookId: string): boolean;
 }
+
+/** The link that opens a quote in the side reader, which the Assistant cites in its reply. */
+export const readerLink = (bookId: string, highlightId: string) => `leaflogue://read/${bookId}?highlight=${highlightId}`;
 
 /** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
 export type ToolKind = "read" | "state" | "suggest";
@@ -64,10 +69,33 @@ const clip = (value: string | undefined, limit = 8000) => value === undefined ? 
 const excerptOf = (text: string) => text.length > 140 ? `${text.slice(0, 140).trimEnd()}…` : text;
 const notes = (items: readonly Note[]) => items.slice(0, 20).map(note => ({ id: note.id, origin: note.origin, markdown: clip(note.markdown) }));
 const book = (item: Book) => ({ id: item.id, title: clip(item.title, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), isbn13: item.isbn13, status: item.status, description: clip(item.description), publisher: clip(item.publisher, 1000) });
-const passage = (item: HighlightListEntry) => ({ id: item.id, bookId: item.bookId, medium: item.medium ?? "book", text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: {
+/**
+ * An imported location only when a person can read it: a Kindle location
+ * ("Location 174-176"), a page or a chapter. A reader app's internal anchor
+ * (Kobo's `span#kobo.174.3`, an EPUB CFI, a file path or an edition anchor)
+ * means nothing to the reader, so the agent is never given one to quote.
+ */
+export function readableSourceLocation(value: string | undefined): string | undefined {
+  const location = value?.trim();
+  if (!location || location.length > 200) return undefined;
+  if (/^\d+(?:\s*[-–]\s*\d+)?$/u.test(location)) return `Location ${location}`;
+  if (/^(?:epub|article|epubcfi)[:(]|[#\\/!{}<>=]|\.x?html?\b|\bkobo\b|^[\da-f-]{24,}$/iu.test(location)) return undefined;
+  return location;
+}
+/**
+ * Where a quote is, as the reader can use it. A film's, song's or game's
+ * moment reads as it is. A book's imported position never travels: with a
+ * file attached the quote links to its place in the reader instead, and
+ * without one there is nothing to cite.
+ */
+function citedPlace(item: { readonly bookId: string; readonly id: string; readonly medium?: WorkMedium; readonly location?: QuoteLocation; readonly sourceLocation?: string }, session: ToolSession | undefined) {
+  const location = item.location ? describeQuoteLocation(item.location) : item.medium ? readableSourceLocation(item.sourceLocation) : undefined;
+  const linked = !item.medium && session?.hasReaderFile?.(item.bookId);
+  return { ...(location ? { location: clip(location, 1000) } : {}), ...(linked ? { openInReader: readerLink(item.bookId, item.id) } : {}) };
+}
+const passage = (item: HighlightListEntry, session?: ToolSession) => ({ id: item.id, bookId: item.bookId, medium: item.medium ?? "book", text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: {
   title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)),
-  // A book's imported location, or where in a film, song or game the line was: "01:52:10 · Louise Banks".
-  location: clip(item.location ? describeQuoteLocation(item.location) : item.sourceLocation, 1000),
+  ...citedPlace(item, session),
   bookId: item.bookId, passageId: item.id,
   libraryRoute: `${item.medium ? "#/works" : "#/library"}/${item.bookId}?highlight=${item.id}`,
 } });
@@ -118,17 +146,17 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
       partOf: links.filter(link => link.toWorkId === item.id).map(link => ({ workId: link.fromWorkId, title: clip(named(link.fromWorkId), 1000) })),
     };
   } }),
-  tool({ name: "search_passages", description: "Search saved quotes and notes from every medium (or one). Returns source quotations, separate annotations, and citation details. Omit query to browse.", input: { query: search, bookId: uuid.optional(), medium: medium.optional(), ...pagination }, run: (library, { query, bookId, medium: only, offset, limit }) => {
+  tool({ name: "search_passages", description: "Search saved quotes and notes from every medium (or one). Returns source quotations, separate annotations, and citation details. Omit query to browse.", input: { query: search, bookId: uuid.optional(), medium: medium.optional(), ...pagination }, run: (library, { query, bookId, medium: only, offset, limit }, session) => {
     const page = library.listHighlights({ ...(query ? { search: query, sort: "relevance" as const } : {}), ...(bookId ? { bookId: bookId as BookId } : { medium: only ?? "any" }), offset, limit });
-    return { passages: page.entries.map(passage), hasMore: page.hasMore, nextOffset: offset + limit };
+    return { passages: page.entries.map((entry) => passage(entry, session)), hasMore: page.hasMore, nextOffset: offset + limit };
   } }),
   tool({ name: "list_threads", description: "List thematic threads connecting saved passages.", input: pagination, run: (library, { offset, limit }) => {
     const threads = library.listThreads();
     return { threads: threads.slice(offset, offset + limit).map(item => ({ id: item.id, name: clip(item.name, 1000), description: clip(item.description), passageCount: item.passageCount })), hasMore: threads.length > offset + limit, nextOffset: offset + limit };
   } }),
-  tool({ name: "get_thread", description: "Read a bounded page of passages in a thematic thread with source citations and separate notes.", input: { threadId: uuid, ...pagination }, run: (library, { threadId, offset, limit }) => {
+  tool({ name: "get_thread", description: "Read a bounded page of passages in a thematic thread with source citations and separate notes.", input: { threadId: uuid, ...pagination }, run: (library, { threadId, offset, limit }, session) => {
     const detail = library.getThread(threadId as ThreadId);
-    return detail ? { thread: { id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), location: clip(item.sourceLocation, 1000), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
+    return detail ? { thread: { id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), ...citedPlace({ bookId: item.bookId, id: item.highlightId, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
   } }),
 
   // The app's own Assistant only.

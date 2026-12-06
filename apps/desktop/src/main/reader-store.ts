@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CalibreReference, ReaderBookmark, ReaderDocument, ReaderFailureKind } from "@leaflogue/contracts";
 import { readReaderSource } from "./reader-source";
@@ -18,6 +19,11 @@ const readBookFile = (path: string) => readReaderSource(path, MAX_FILE);
  * Opening failures carry a stable marker through IPC, so the reader can offer
  * the right recovery (locate, Calibre reconnect, unlink) without parsing prose.
  */
+/** Whether a book has a file attached for the reader, from the library file's path alone (the MCP server has nothing more). */
+export function readerFileAttached(libraryFile: string, bookId: string): boolean {
+  return /^[\da-f-]{36}$/iu.test(bookId) && existsSync(join(`${libraryFile}.epubs`, `${bookId}.attachment.json`));
+}
+
 export class BookFileError extends Error {
   constructor(readonly kind: ReaderFailureKind, message: string, calibre: boolean, options?: ErrorOptions) {
     super(`${message} [book-file:${kind}${calibre ? "+calibre" : ""}]`, options);

@@ -33,6 +33,8 @@ export async function answerWithAssistant(deps: {
   /** The app's own folder for subscription-CLI sessions. */
   readonly sessions: string;
   readonly fetch?: Fetch;
+  /** Whether a book has a file to open in the reader, so the reply can link a quote there. */
+  readonly hasReaderFile?: (bookId: string) => boolean;
   /** Told the answer's steps so far each time one is added, for the reader to watch. */
   readonly onSteps?: (steps: readonly AssistantStep[]) => void;
   /** How often a subscription CLI's steps are read while it works. */
@@ -60,7 +62,7 @@ export async function answerWithAssistant(deps: {
   const prompt = chatAgentRequest(request.question, request.history, chat, viewing);
   if (!isLocalAiProvider(runtime.id)) {
     const tools = allowedTools(permissions);
-    const collector = proposalCollector(permissions.appState ? request.appState : undefined);
+    const collector = { ...proposalCollector(permissions.appState ? request.appState : undefined), ...(deps.hasReaderFile ? { hasReaderFile: deps.hasReaderFile } : {}) };
     const offered: AiTool[] = tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: schemaOf(tool) }));
     const steps: AssistantStep[] = [];
     const answer = await runAiAgent(runtime as AiRuntimeProvider, { system: prompt.system, prompt: prompt.prompt, tools: offered, maxOutputTokens: 2_000, signal }, async ({ name, arguments: args }) => {

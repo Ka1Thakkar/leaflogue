@@ -678,7 +678,7 @@ const chatProgress = new Set<(progress: { readonly requestId: string; readonly s
           await new Promise(resolve => setTimeout(resolve, steps.length ? pause : 300));
           if (steps.length) {
             return { providerId: "anthropic", model: "preview", saveable: false, steps,
-              explanation: "> “The gods are not kind, but they are just; they keep the ledger we forget.”\n\nFrom **The Gate of the Feral Gods**, your highlight in chapter 12." };
+              explanation: `> “The gods are not kind, but they are just; they keep the ledger we forget.”\n\nFrom **The Gate of the Feral Gods**, chapter 12. [Open in reader](leaflogue://read/${previewBook.id}?highlight=98da45c8-a8ea-42fc-aaae-8d75ec12dc16)` };
           }
           // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
           const proposals = previewQuery.get("ai-proposals") === "1" ? [

@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { LocalLibrary } from "@leaflogue/storage";
-import { allowedTools, describeToolCall, LIBRARY_TOOLS, proposalCollector } from "./library-tools";
+import { allowedTools, describeToolCall, LIBRARY_TOOLS, proposalCollector, readableSourceLocation } from "./library-tools";
 import { createLocalMcpServer } from "./mcp-server";
 import { createAssistantSession, readAssistantSession } from "./assistant-session";
 
@@ -123,5 +123,34 @@ describe("tool calls as the reader reads them", () => {
     expect(describeToolCall(library, "get_thread", { threadId: thread.id })).toBe("Read the thread “Language”");
     expect(describeToolCall(library, "propose_tag_quote", { tagName: "Revisit" })).toBe("Suggested tagging a quote “Revisit”");
     expect(describeToolCall(undefined, "unknown_tool", {})).toBe("Used a library tool");
+  });
+});
+
+describe("locations the agent may quote", () => {
+  it.each([
+    ["span#kobo\\.174\\.3", undefined], ["OEBPS/chapter3.xhtml", undefined], ["epubcfi(/6/4!/4/2)", undefined],
+    ["epub:abc:0:1:2:1:9", undefined], ["174-176", "Location 174-176"], ["Page 12", "Page 12"], ["Chapter 3 · page 40", "Chapter 3 · page 40"],
+  ])("%s reads as %s", (raw, readable) => {
+    expect(readableSourceLocation(raw)).toBe(readable);
+  });
+});
+
+describe("where a quote is, as the Assistant cites it", () => {
+  it("links a book's quote to the reader when its file is attached, and gives no position otherwise", () => {
+    using library = new LocalLibrary(":memory:");
+    const book = library.createBook({ title: "Good Material" });
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const kept = library.createHighlight({ bookId: book.id, text: "The further away I get from the pain", sourceLocation: "span#kobo\\.174\\.3" });
+    library.createHighlight({ bookId: film.id, text: "Language is the foundation", location: { version: 1, kind: "time", at: 6730 } });
+    const search = LIBRARY_TOOLS.find(({ name }) => name === "search_passages")!;
+    const cite = (attached: boolean) => (search.run(library, { limit: 20, offset: 0 } as never, { propose: () => "", hasReaderFile: () => attached }) as { passages: { bookId: string; citation: Record<string, unknown> }[] }).passages;
+    const linked = cite(true).find(({ bookId }) => bookId === book.id)!.citation;
+    expect(linked.openInReader).toBe(`leaflogue://read/${book.id}?highlight=${kept.id}`);
+    expect(linked.location).toBeUndefined();
+    const unlinked = cite(false).find(({ bookId }) => bookId === book.id)!.citation;
+    expect(unlinked).not.toHaveProperty("openInReader");
+    expect(unlinked).not.toHaveProperty("location");
+    expect(JSON.stringify(cite(false))).not.toContain("kobo");
+    expect(cite(false).find(({ bookId }) => bookId === film.id)!.citation.location).toEqual(expect.any(String));
   });
 });

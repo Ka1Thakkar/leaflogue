@@ -19,7 +19,7 @@ const topics = (access?: ChatAccess) => access && (access.library || access.appS
 /** How to use what the reader allowed, in words the model follows. */
 function toolGuidance(access: ChatAccess): string {
   return [
-    access.library ? "You can look things up in the reader's library with the library tools. Use them instead of guessing about what they keep, and cite titles and locations as the tools return them." : "You cannot read the reader's library this time; do not claim to have.",
+    access.library ? "You can look things up in the reader's library with the library tools. Use them instead of guessing about what they keep, and cite titles and locations as the tools return them. When a quote's citation has openInReader, link to it in Markdown as [Open in reader](that link) beside the quote; never write out positions or anchors the tools did not give as a location." : "You cannot read the reader's library this time; do not claim to have.",
     access.appState ? "`viewing` in the data below is what the reader has open in Leaflogue right now (get_app_state returns the same); when they say \"this\" or \"here\" they mean it, so answer about it directly." : "",
     access.suggestions
       ? "To change anything (keep a quote, add to a thread, tag, set a status, open a page) call a propose_* tool. The reader sees each suggestion as a card and decides; never say a change was made, say you suggested it."

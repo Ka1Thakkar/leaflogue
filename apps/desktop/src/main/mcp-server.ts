@@ -8,6 +8,7 @@ import { LocalLibrary } from "@leaflogue/storage";
 import { mcpAccessEnabled, readMcpAccess } from "./mcp-access";
 import { outsideSuggestionSession, outsideSuggestionsFolder } from "./outside-suggestions";
 import { assistantSessionsRoot, readAssistantSession } from "./assistant-session";
+import { readerFileAttached } from "./reader-store";
 import { allowedTools, describeToolCall, type ToolPermissions, type ToolReader, type ToolSession } from "./library-tools";
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -65,7 +66,8 @@ export function createLocalMcpServer(libraryFile: string, accessFile: string, ve
     const library = new LocalLibrary(libraryFile, { readOnly: true });
     try { return fn(library); } finally { library.close(); }
   };
-  if (assistant) return createMcpServer(read, version, assistant.session, assistant.permissions);
+  // The app's own Assistant links a quote to its place in the reader when the book's file is attached.
+  if (assistant) return createMcpServer(read, version, { ...assistant.session, hasReaderFile: (bookId) => readerFileAttached(libraryFile, bookId) }, assistant.permissions);
   const [session, permissions] = outsideAgent(accessFile);
   return createMcpServer(read, version, session, permissions);
 }
