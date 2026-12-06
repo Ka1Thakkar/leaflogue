@@ -1,4 +1,4 @@
-import { isUuid, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
+import { isUuid, MAX_APP_STATE_FILTERS, MAX_APP_STATE_TEXT, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type AppStateSnapshot, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
 import type { AiChatRequest, AiChatTurn, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 import { plainObject, uuid } from "./ipc-guards";
@@ -318,13 +318,30 @@ export function validateChatHistory(value: unknown): AiChatTurn[] {
 }
 
 export function validateAiChatRequest(value: unknown): AiChatRequest {
-  if (!plainObject(value) || !onlyKeys(value, ["requestId", "choice", "question", "history"]) ||
+  if (!plainObject(value) || !onlyKeys(value, ["requestId", "choice", "question", "history", "appState"]) ||
       !uuid(value.requestId) || typeof value.question !== "string" || !Array.isArray(value.history) || value.history.length > MAX_COMPANION_HISTORY) throw new Error("AI request is invalid");
   const choice = validateAiChoice(value.choice);
   if (!choice) throw new Error("Choose an AI connection and model");
   const history = validateChatHistory(value.history);
   validateCompanionInput({ prompt: value.question, history });
-  return { requestId: value.requestId, choice, question: value.question, history };
+  const appState = value.appState === undefined ? undefined : validateAppState(value.appState);
+  return { requestId: value.requestId, choice, question: value.question, history, ...(appState ? { appState } : {}) };
+}
+
+/** The reader's view: short names and ids only, bounded, so it can never carry library text. */
+export function validateAppState(value: unknown): AppStateSnapshot {
+  const text = (item: unknown) => typeof item === "string" && item.length <= MAX_APP_STATE_TEXT;
+  const fail = () => { throw new Error("App state is invalid"); };
+  if (!plainObject(value) || !onlyKeys(value, ["page", "work", "quoteId", "reader", "filters"]) || !text(value.page)) fail();
+  const state = value as Record<string, unknown>;
+  const work = state.work;
+  if (work !== undefined && (!plainObject(work) || !onlyKeys(work, ["id", "title", "medium"]) || !uuid(work.id) || !text(work.title) || !(WORK_MEDIA as readonly unknown[]).includes(work.medium))) fail();
+  if (state.quoteId !== undefined && !uuid(state.quoteId)) fail();
+  const reader = state.reader;
+  if (reader !== undefined && (!plainObject(reader) || !onlyKeys(reader, ["workId", "title", "chapter"]) || !uuid(reader.workId) || !text(reader.title) || (reader.chapter !== undefined && !text(reader.chapter)))) fail();
+  const filters = state.filters;
+  if (filters !== undefined && (!plainObject(filters) || Object.keys(filters).length > MAX_APP_STATE_FILTERS || Object.entries(filters).some(([key, item]) => key.length > 40 || !text(item)))) fail();
+  return state as unknown as AppStateSnapshot;
 }
 
 export function validateAiChoice(value: unknown): AiChoice | undefined {

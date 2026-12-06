@@ -100,6 +100,8 @@ export function createAi(client: LibraryClient, everyMedium = false): LeaflogueB
       ...(selected ? { selectedConnection: selected.provider } : {}),
       connections,
       providers: connections.map(({ provider, models, defaultModel }) => ({ id: provider, models, defaultModel })),
+      // The web's Assistant cannot reach the library yet, so it is given nothing to switch.
+      assistant: { library: false, appState: false, suggestions: false },
     };
   }
 

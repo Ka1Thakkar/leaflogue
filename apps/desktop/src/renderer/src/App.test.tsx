@@ -2866,6 +2866,7 @@ describe("explaining a passage with AI", () => {
     selectedConnection: "gemini",
     connections: [{ id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: false, removable: false }],
     providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash" }],
+    assistant: { library: true, appState: true, suggestions: true },
   };
   const disclosure = {
     disclosureId: "dddddddd-0000-4000-8000-000000000000",
@@ -3754,6 +3755,7 @@ describe("command palette", () => {
     selectedConnection: "gemini",
     connections: [{ id: "gemini", provider: "gemini", label: "Google Gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash", selectedModel: "gemini-3.8-flash", capabilities: ["chat"], credential: "saved" as const, consented: true, removable: false }],
     providers: [{ id: "gemini", models: ["gemini-3.8-flash"], defaultModel: "gemini-3.8-flash" }],
+    assistant: { library: true, appState: true, suggestions: true },
   };
 
   function installPaletteLibrary(listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) => ({

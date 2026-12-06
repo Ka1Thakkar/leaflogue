@@ -1,5 +1,5 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, WORK_MEDIA, type RestoreReceipt } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, WORK_MEDIA, type RestoreReceipt } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
@@ -660,7 +660,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
   }, []);
   useEffect(() => {
     void window.leaflogue.ai.describe().then(apply, () => {
-      setConfig({ enabled: false, connections: [], providers: [] });
+      setConfig({ enabled: false, connections: [], providers: [], assistant: DEFAULT_ASSISTANT_ACCESS });
       setMessage("Leaflogue could not read the AI provider catalog.");
     });
   }, [apply]);

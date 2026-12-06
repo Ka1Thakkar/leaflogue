@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, ut
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, summarizeAiConfig, writeAiSettings } from "./ai-config";
+import { acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, summarizeAiConfig, writeAiSettings, writeAssistantAccess } from "./ai-config";
 
 const GEMINI = {
   id: "gemini",
@@ -119,9 +119,20 @@ describe("desktop AI connections", () => {
     });
   });
 
+  it("lets the reader decide what the Assistant may do, every switch on until they change it", () => {
+    withConfig({ version: 1 }, (path) => {
+      expect(summary(path, {}).assistant).toEqual({ library: true, appState: true, suggestions: true });
+      expect(writeAssistantAccess(path, { library: true, appState: false, suggestions: false }).assistant).toEqual({ library: true, appState: false, suggestions: false });
+      expect(summary(path, {}).assistant).toEqual({ library: true, appState: false, suggestions: false });
+      // Kept in the readable config file, beside the reader's connections.
+      expect((JSON.parse(readFileSync(path, "utf8")) as { ai: { assistant: unknown } }).ai.assistant).toEqual({ library: true, appState: false, suggestions: false });
+      expect(() => writeAssistantAccess(path, { library: "yes" } as never)).toThrow("Assistant access is invalid");
+    });
+  });
+
   it("is off by default, offering Gemini and the reader's own Claude Code", () => {
     expect(summarizeAiConfig({ defaultConfigPath: "/does/not/exist", environment: {}, platform: "linux" }))
-      .toEqual({ enabled: false, connections: [GEMINI, LOCAL_CLAUDE, LOCAL_CODEX], providers: OPTIONS });
+      .toEqual({ enabled: false, connections: [GEMINI, LOCAL_CLAUDE, LOCAL_CODEX], providers: OPTIONS, assistant: { library: true, appState: true, suggestions: true } });
     withConfig({ version: 1 }, (path) => {
       expect(summary(path, { GEMINI_API_KEY: "free-tier-key" }).connections).toEqual([{ ...GEMINI, credential: "environment" }, LOCAL_CLAUDE, LOCAL_CODEX]);
     });

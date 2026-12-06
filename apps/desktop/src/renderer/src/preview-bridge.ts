@@ -139,6 +139,7 @@ export function installPreviewBridge(): void {
       { id: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash" },
       { id: "claude-local", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default" },
     ],
+    assistant: { library: true, appState: true, suggestions: true },
   };
   const updatePreviewConnection = (id: string, change: (connection: AiConnectionSummary) => AiConnectionSummary) => {
     previewAiConfig = { ...previewAiConfig, connections: previewAiConfig.connections.map((connection) => connection.id === id ? change(connection) : connection) };

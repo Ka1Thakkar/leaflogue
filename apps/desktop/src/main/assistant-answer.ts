@@ -1,0 +1,81 @@
+import { z } from "zod";
+import {
+  CHAT_OUT_OF_SCOPE, chatAgentRequest, chatRequest, chatScopeRequest, companionInScope, CUSTOM_AGENT_PROVIDER_ID, isLocalAiProvider,
+  parseCompanionAnswer, runAiAgent, type AiRuntime, type AiRuntimeProvider, type AiTool, type ChatAccess,
+} from "@leaflogue/ai";
+import type { AiChatRequest, AssistantAccess, PassageExplanation } from "@leaflogue/contracts";
+import { createAssistantSession, type McpCommand } from "./assistant-session";
+import { allowedTools, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "./library-tools";
+import type { LocalCliMcp } from "./local-cli";
+
+type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+type Generate = (runtime: AiRuntime, request: { readonly system: string; readonly prompt: string; readonly maxOutputTokens?: number; readonly signal: AbortSignal; readonly mcp?: LocalCliMcp }) => Promise<{ readonly provider: string; readonly model: string; readonly text: string }>;
+
+/** Each tool's arguments as JSON Schema, for providers that take tools over their API. */
+const schemaOf = (tool: LibraryTool) => z.toJSONSchema(z.object(tool.input)) as Record<string, unknown>;
+
+/**
+ * One Assistant answer with what the reader allowed it. An API provider looks
+ * things up in a bounded loop; Claude Code and Codex reach the same tools
+ * through Leaflogue's MCP server for this one answer; a custom agent, which
+ * is any program, gets no tools and only the reader's view if allowed. With
+ * every switch off it is the plain chat. Suggestions come back as cards;
+ * nothing here writes to the library.
+ */
+export async function answerWithAssistant(deps: {
+  readonly runtime: AiRuntime;
+  readonly access: AssistantAccess;
+  readonly request: AiChatRequest;
+  readonly signal: AbortSignal;
+  readonly library: ToolReader;
+  readonly generate: Generate;
+  readonly mcp: () => McpCommand;
+  readonly fetch?: Fetch;
+}): Promise<PassageExplanation> {
+  const { runtime, access, request, signal } = deps;
+  const permissions: ToolPermissions = { read: access.library, state: access.appState && request.appState !== undefined, suggest: access.suggestions };
+  const chat: ChatAccess = { library: permissions.read, appState: permissions.state, suggestions: permissions.suggest };
+  const anything = permissions.read || permissions.state || permissions.suggest;
+
+  // A short classifier answers first, so an unrelated request never reaches the tools.
+  const scope = chatScopeRequest(request.question, request.history, anything ? chat : undefined);
+  const verdict = await deps.generate(runtime, { system: scope.system ?? "", prompt: scope.prompt, ...(scope.maxOutputTokens ? { maxOutputTokens: scope.maxOutputTokens } : {}), signal });
+  if (!companionInScope(verdict.text)) return { providerId: verdict.provider, model: verdict.model, explanation: CHAT_OUT_OF_SCOPE, saveable: false };
+
+  if (!anything) {
+    const plain = chatRequest(request.question, request.history);
+    const response = await deps.generate(runtime, { system: plain.system ?? "", prompt: plain.prompt, ...(plain.maxOutputTokens ? { maxOutputTokens: plain.maxOutputTokens } : {}), signal });
+    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false };
+  }
+
+  const prompt = chatAgentRequest(request.question, request.history, chat);
+  if (!isLocalAiProvider(runtime.id)) {
+    const tools = allowedTools(permissions);
+    const collector = proposalCollector(permissions.state ? request.appState : undefined);
+    const offered: AiTool[] = tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: schemaOf(tool) }));
+    const answer = await runAiAgent(runtime as AiRuntimeProvider, { system: prompt.system, prompt: prompt.prompt, tools: offered, maxOutputTokens: 2_000, signal }, async ({ name, arguments: args }) => {
+      const tool = tools.find((candidate) => candidate.name === name);
+      if (!tool) return JSON.stringify({ error: `There is no tool called ${name}.` });
+      const parsed = z.object(tool.input).safeParse(args);
+      if (!parsed.success) return JSON.stringify({ error: "Those arguments do not fit this tool.", issues: parsed.error.issues.slice(0, 5).map((issue) => issue.message) });
+      try { return JSON.stringify(tool.run(deps.library, parsed.data as never, collector)); }
+      catch (error) { return JSON.stringify({ error: error instanceof Error ? error.message : "The tool could not run." }); }
+    }, deps.fetch);
+    return { providerId: answer.provider, model: answer.model, explanation: parseCompanionAnswer(answer.text), saveable: false, proposals: collector.cards(), lookups: answer.toolCalls };
+  }
+
+  if (runtime.id === CUSTOM_AGENT_PROVIDER_ID) {
+    // Any program the reader set up: it gets no tools, only their view if they allow it.
+    const view = permissions.state ? `\n\nThe reader is looking at: ${JSON.stringify(request.appState)}` : "";
+    const response = await deps.generate(runtime, { system: chatAgentRequest(request.question, request.history, { library: false, appState: permissions.state, suggestions: false }).system, prompt: `${prompt.prompt}${view}`, signal });
+    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false };
+  }
+
+  const session = createAssistantSession({ ...(request.appState ? { appState: request.appState } : {}), permissions, mcp: deps.mcp() });
+  try {
+    const response = await deps.generate(runtime, { system: prompt.system, prompt: prompt.prompt, signal, mcp: session.mcp });
+    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false, proposals: session.proposals() };
+  } finally {
+    session.dispose();
+  }
+}

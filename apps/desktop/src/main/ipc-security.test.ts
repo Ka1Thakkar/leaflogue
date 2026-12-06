@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
-import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateAppState, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
@@ -169,6 +169,16 @@ describe("main-process IPC security", () => {
       "leaflogue://app/", "https://user:pass@example.test", `https://example.test/${"x".repeat(2_048)}`,
     ]) {
       expect(() => validateExternalUrl(invalid)).toThrow();
+    }
+  });
+
+  it("accepts the reader's view as short names and ids only", () => {
+    const id = "10000000-0000-4000-8000-000000000000";
+    const state = { page: "work", work: { id, title: "Arrival", medium: "film" }, quoteId: id, reader: { workId: id, title: "Piranesi", chapter: "Part 1" }, filters: { tab: "Films" } };
+    expect(validateAppState(state)).toEqual(state);
+    for (const invalid of [null, { page: "x".repeat(301) }, { page: "work", work: { id: "bad", title: "A", medium: "film" } }, { page: "work", work: { id, title: "A", medium: "podcast" } },
+      { page: "work", quoteId: "bad" }, { page: "work", text: "a whole passage" }, { page: "work", filters: Object.fromEntries(Array.from({ length: 13 }, (_, index) => [`f${index}`, "x"])) }]) {
+      expect(() => validateAppState(invalid)).toThrow("App state is invalid");
     }
   });
 

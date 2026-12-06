@@ -3,7 +3,7 @@ import { userInfo } from "node:os";
 import { statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { aiProvider, aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
-import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSaved, AiConnectionSummary, AiProviderOption, AiSettingsInput } from "@leaflogue/contracts";
+import { DEFAULT_ASSISTANT_ACCESS, type AiChoice, type AiConfigurationSummary, type AiConnectionInput, type AiConnectionSaved, type AiConnectionSummary, type AiProviderOption, type AiSettingsInput, type AssistantAccess } from "@leaflogue/contracts";
 import { activeConfigPath, ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, type ConfigFile } from "./config-file";
 
 /**
@@ -27,7 +27,20 @@ const PROVIDER_DEFAULTS: Readonly<Record<string, AiProviderDefaults>> = DEFAULT_
 /** Connections offered before the reader configures anything; they can be changed, not removed. */
 const BUILT_IN_CONNECTIONS: readonly string[] = [...Object.keys(PROVIDER_DEFAULTS), LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID];
 /** The `ai` keys this module writes; any others are kept as they are. */
-const OWNED_AI_KEYS = new Set(["enabled", "selectedConnection", "connections", "providers", "selectedProvider", "selectedModels"]);
+const OWNED_AI_KEYS = new Set(["enabled", "selectedConnection", "connections", "providers", "selectedProvider", "selectedModels", "assistant"]);
+
+/** What the Assistant may do, as stored: each switch the reader set, the default where they have not. */
+function parseAssistantAccess(value: unknown): AssistantAccess {
+  if (value === undefined) return DEFAULT_ASSISTANT_ACCESS;
+  const stored = record(value, "Assistant access is invalid");
+  const access = { ...DEFAULT_ASSISTANT_ACCESS };
+  for (const key of ["library", "appState", "suggestions"] as const) {
+    if (stored[key] === undefined) continue;
+    if (typeof stored[key] !== "boolean") throw new Error("Assistant access is invalid");
+    access[key] = stored[key];
+  }
+  return access;
+}
 
 interface Connection {
   readonly provider: string;
@@ -58,6 +71,9 @@ interface AiDocument {
   readonly raw: Readonly<Record<string, RawConnection>>;
   /** Everything else in the `ai` section, kept as it was. */
   readonly rest: Readonly<Record<string, unknown>>;
+  readonly assistant: AssistantAccess;
+  /** Whether the reader has set any switch, so an untouched file stays untouched. */
+  readonly assistantStored: boolean;
 }
 
 interface ConfigLocation {
@@ -222,7 +238,7 @@ function parseAiDocument(value: unknown): AiDocument {
   for (const id of BUILT_IN_CONNECTIONS) if (!connections.has(id)) connections.set(id, parseConnection(id, { provider: id }));
   if (selectedConnection !== undefined && (typeof selectedConnection !== "string" || !connections.has(selectedConnection))) throw new Error("Selected AI connection is unavailable");
   const rest = Object.fromEntries(Object.entries(ai).filter(([key]) => !OWNED_AI_KEYS.has(key)));
-  return { enabled: ai.enabled === true, ...(typeof selectedConnection === "string" ? { selectedConnection } : {}), connections, raw, rest };
+  return { enabled: ai.enabled === true, ...(typeof selectedConnection === "string" ? { selectedConnection } : {}), connections, raw, rest, assistant: parseAssistantAccess(ai.assistant), assistantStored: ai.assistant !== undefined };
 }
 
 function readAiDocument(path: string, platform: NodeJS.Platform): { document: ConfigFile; ai: AiDocument } {
@@ -291,7 +307,7 @@ function summarize(ai: AiDocument, environment: NodeJS.ProcessEnv): AiConfigurat
     ...(connection.claudeCommand ? { claudeCommand: connection.claudeCommand } : {}),
     ...(connection.claudeConfigDirectory ? { claudeConfigDirectory: connection.claudeConfigDirectory } : {}),
   }));
-  return { enabled: ai.enabled, ...(ai.selectedConnection ? { selectedConnection: ai.selectedConnection } : {}), connections, providers: providerOptions(ai) };
+  return { enabled: ai.enabled, ...(ai.selectedConnection ? { selectedConnection: ai.selectedConnection } : {}), connections, providers: providerOptions(ai), assistant: ai.assistant };
 }
 
 export function summarizeAiConfig(options: ConfigLocation): AiConfigurationSummary {
@@ -310,17 +326,19 @@ export function summarizeAiConfig(options: ConfigLocation): AiConfigurationSumma
 function update(
   path: string,
   environment: NodeJS.ProcessEnv,
-  change: (ai: AiDocument) => { readonly enabled?: boolean; readonly selectedConnection?: string | null; readonly raw: Record<string, RawConnection> },
+  change: (ai: AiDocument) => { readonly enabled?: boolean; readonly selectedConnection?: string | null; readonly raw: Record<string, RawConnection>; readonly assistant?: AssistantAccess },
 ): AiConfigurationSummary {
   cached = undefined;
   const { document, ai } = readAiDocument(path, process.platform);
   const next = change(ai);
   const selected = next.selectedConnection === undefined ? ai.selectedConnection : next.selectedConnection ?? undefined;
+  const assistant = next.assistant ?? (ai.assistantStored ? ai.assistant : undefined);
   const stored: Record<string, unknown> = {
     ...ai.rest,
     enabled: next.enabled ?? ai.enabled,
     ...(selected ? { selectedConnection: selected } : {}),
     connections: next.raw,
+    ...(assistant ? { assistant } : {}),
   };
   const parsed = parseAiDocument(stored);
   writeConfigDocument(path, { ...document, version: 1, ai: stored });
@@ -333,6 +351,15 @@ export function writeAiSettings(path: string, input: AiSettingsInput, environmen
     if (!ai.connections.has(input.selectedConnection)) throw new Error("Selected AI connection is unavailable");
     return { enabled: input.enabled, selectedConnection: input.selectedConnection, raw: { ...ai.raw } };
   });
+}
+
+/** The reader's choices for what the Assistant may do, each one theirs to make. */
+export function writeAssistantAccess(path: string, input: AssistantAccess, environment: NodeJS.ProcessEnv = process.env): AiConfigurationSummary {
+  if (typeof input !== "object" || input === null || Object.keys(input).some((key) => !["library", "appState", "suggestions"].includes(key)) ||
+      typeof input.library !== "boolean" || typeof input.appState !== "boolean" || typeof input.suggestions !== "boolean") {
+    throw new Error("Assistant access is invalid");
+  }
+  return update(path, environment, (ai) => ({ raw: { ...ai.raw }, assistant: { library: input.library, appState: input.appState, suggestions: input.suggestions } }));
 }
 
 /** A new connection's id: its provider and a short random suffix, so ids never collide or repeat. */

@@ -2223,7 +2223,21 @@ export interface AiConfigurationSummary {
   readonly selectedConnection?: string;
   readonly connections: readonly AiConnectionSummary[];
   readonly providers: readonly AiProviderOption[];
+  /** What the in-app Assistant may do; the reader decides, these are only defaults. */
+  readonly assistant: AssistantAccess;
 }
+
+/** What the reader lets the in-app Assistant do. */
+export interface AssistantAccess {
+  /** Look things up in the library. */
+  readonly library: boolean;
+  /** Know what the reader is looking at: the page, the open work, the quote in hand. */
+  readonly appState: boolean;
+  /** Suggest changes, each confirmed by the reader before anything is written. */
+  readonly suggestions: boolean;
+}
+
+export const DEFAULT_ASSISTANT_ACCESS: AssistantAccess = Object.freeze({ library: true, appState: true, suggestions: true });
 
 /** The connection a request uses: the one picked for it, else the default, else the first. */
 export function chosenAiConnection(summary: AiConfigurationSummary, connectionId?: string): AiConnectionSummary | undefined {
@@ -2275,6 +2289,8 @@ export interface AiChatRequest {
   readonly choice: AiChoice;
   readonly question: string;
   readonly history: readonly AiChatTurn[];
+  /** What the reader is looking at; sent only when they let the Assistant see it. */
+  readonly appState?: import("./assistant").AppStateSnapshot;
 }
 
 export interface ExplainPassageRequest {
@@ -2298,6 +2314,10 @@ export interface PassageExplanation {
   readonly explanation: string;
   /** False when the companion declined a question that was not about the passage. */
   readonly saveable?: boolean;
+  /** Changes the Assistant suggested, each waiting for the reader to confirm. */
+  readonly proposals?: readonly import("./assistant").AssistantProposalCard[];
+  /** How many times the Assistant looked something up in the library for this answer. */
+  readonly lookups?: number;
 }
 
 export interface AiSettingsInput {
@@ -2524,6 +2544,7 @@ export const SOURCES_LIST_REFERENCES_CHANNEL = "sources:list-references";
 export const SOURCES_ADD_REFERENCE_CHANNEL = "sources:add-reference";
 export const SOURCES_REMOVE_REFERENCE_CHANNEL = "sources:remove-reference";
 export const AI_SAVE_CHANNEL = "ai:save";
+export const AI_SAVE_ASSISTANT_ACCESS_CHANNEL = "ai:save-assistant-access";
 export const AI_SAVE_CONNECTION_CHANNEL = "ai:save-connection";
 export const AI_REMOVE_CONNECTION_CHANNEL = "ai:remove-connection";
 export const AI_ACCEPT_TERMS_CHANNEL = "ai:accept-terms";
@@ -2888,6 +2909,8 @@ export interface LeaflogueBridge {
   readonly ai: {
     describe(): Promise<AiConfigurationSummary>;
     save(input: AiSettingsInput): Promise<AiConfigurationSummary>;
+    /** What the Assistant may do; absent where it has no library to reach (the web). */
+    saveAssistantAccess?(input: AssistantAccess): Promise<AiConfigurationSummary>;
     saveConnection(input: AiConnectionInput): Promise<AiConnectionSaved>;
     removeConnection(connectionId: string): Promise<AiConfigurationSummary>;
     /** Record that the reader accepted what this connection receives. */
@@ -2992,7 +3015,7 @@ export const BRIDGE_CHANNELS = {
     listReferences: SOURCES_LIST_REFERENCES_CHANNEL, addReference: SOURCES_ADD_REFERENCE_CHANNEL, removeReference: SOURCES_REMOVE_REFERENCE_CHANNEL,
   },
   ai: {
-    describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
+    describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, saveAssistantAccess: AI_SAVE_ASSISTANT_ACCESS_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
     chat: AI_CHAT_CHANNEL, explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,
     saveConnection: AI_SAVE_CONNECTION_CHANNEL, removeConnection: AI_REMOVE_CONNECTION_CHANNEL,
   },

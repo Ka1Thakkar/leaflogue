@@ -1,6 +1,6 @@
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
-import { AiFailure, aiProviderName, aiTrainsOnFreeTier, CHAT_OUT_OF_SCOPE, chatRequest, chatScopeRequest, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
+import { AiFailure, aiProviderName, aiTrainsOnFreeTier, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
 import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
@@ -25,6 +25,9 @@ import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, REA
 import { ReaderStore } from "./reader-store";
 import { mcpAccessEnabled, mcpAccessFile, saveMcpAccess } from "./mcp-access";
 import { serveLocalMcp } from "./mcp-server";
+import type { LocalCliMcp } from "./local-cli";
+import { answerWithAssistant } from "./assistant-answer";
+import type { McpCommand } from "./assistant-session";
 import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -122,7 +125,7 @@ import {
   AI_SAVE_CHANNEL,
   AI_ACCEPT_TERMS_CHANNEL,
   AI_DESCRIBE_TASK_CHANNEL,
-  AI_EXPLAIN_CHANNEL, AI_CHAT_CHANNEL,
+  AI_EXPLAIN_CHANNEL, AI_CHAT_CHANNEL, AI_SAVE_ASSISTANT_ACCESS_CHANNEL,
   AI_CANCEL_CHANNEL,
   AI_LOCAL_CLAUDE_CHANNEL,
   AI_SAVE_CONNECTION_CHANNEL,
@@ -168,6 +171,7 @@ import {
   type RemoteDatabaseStatus,
   type AiChoice,
   type AiConfigurationSummary,
+  type AssistantAccess,
   type AiTaskDisclosure,
   type ExplainPassageRequest,
   type PassageExplanation,
@@ -229,7 +233,7 @@ import {
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
-import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
+import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
@@ -287,6 +291,8 @@ if (process.platform === "linux") {
   app.setAppLogsPath(desktopPaths.logsDirectory);
 }
 const mcpMode = process.argv.includes("--mcp");
+/** The session folder the app made for one Assistant answer, when a subscription CLI started this server. */
+const assistantSession = process.argv.find((arg) => arg.startsWith("--assistant-session="))?.slice("--assistant-session=".length);
 if (!mcpMode && !app.requestSingleInstanceLock()) app.quit();
 // A second launch hands over to the window already open instead of exiting unseen.
 app.on("second-instance", () => {
@@ -514,7 +520,7 @@ void app.whenReady().then(async () => {
   if (mcpMode) {
     app.dock?.hide();
     try {
-      await serveLocalMcp(desktopPaths.libraryFile, mcpAccessFile(desktopPaths.configDirectory), app.getVersion(), () => app.quit());
+      await serveLocalMcp(desktopPaths.libraryFile, mcpAccessFile(desktopPaths.configDirectory), app.getVersion(), () => app.quit(), assistantSession);
     } catch {
       console.error("Leaflogue MCP could not start. Enable MCP in Settings and open the library in the matching desktop app first.");
       app.exit(1);
@@ -558,18 +564,20 @@ void app.whenReady().then(async () => {
     console.error("Leaflogue could not open its local library.");
   }
 
+  /** How to start this Leaflogue as an MCP server: for an outside agent, and for the Assistant's own subscription answers. */
+  const mcpCommand = (): McpCommand => ({
+    command: app.isPackaged && process.platform === "linux" && process.env.APPIMAGE ? process.env.APPIMAGE : process.execPath,
+    args: [...(app.isPackaged ? [] : [join(applicationDirectory, "index.js")]), "--mcp", `--user-data-dir=${desktopPaths.legacyUserDataDirectory}`],
+    // Keep the client's stdio pipes instead of attaching to its console.
+    ...(process.platform === "win32" ? { env: { ELECTRON_NO_ATTACH_CONSOLE: "1" } } : {}),
+    ...(process.platform === "linux" ? { env: {
+      XDG_CONFIG_HOME: dirname(desktopPaths.configDirectory), XDG_DATA_HOME: dirname(desktopPaths.dataDirectory),
+      XDG_CACHE_HOME: dirname(desktopPaths.cacheDirectory), XDG_STATE_HOME: dirname(desktopPaths.stateDirectory),
+    } } : {}),
+  });
   const describeMcp = () => ({
     enabled: mcpAccessEnabled(mcpAccessFile(desktopPaths.configDirectory)),
-    clientConfiguration: JSON.stringify({ mcpServers: { leaflogue: {
-      command: app.isPackaged && process.platform === "linux" && process.env.APPIMAGE ? process.env.APPIMAGE : process.execPath,
-      args: [...(app.isPackaged ? [] : [join(applicationDirectory, "index.js")]), "--mcp", `--user-data-dir=${desktopPaths.legacyUserDataDirectory}`],
-      // Keep the client's stdio pipes instead of attaching to its console.
-      ...(process.platform === "win32" ? { env: { ELECTRON_NO_ATTACH_CONSOLE: "1" } } : {}),
-      ...(process.platform === "linux" ? { env: {
-        XDG_CONFIG_HOME: dirname(desktopPaths.configDirectory), XDG_DATA_HOME: dirname(desktopPaths.dataDirectory),
-        XDG_CACHE_HOME: dirname(desktopPaths.cacheDirectory), XDG_STATE_HOME: dirname(desktopPaths.stateDirectory),
-      } } : {}),
-    } } }, null, 2),
+    clientConfiguration: JSON.stringify({ mcpServers: { leaflogue: mcpCommand() } }, null, 2),
   });
   handle(CATALOG_SEARCH_CHANNEL, (query: unknown) => {
     if (typeof query !== "string") throw new Error("Enter a title, author, or ISBN.");
@@ -1266,12 +1274,16 @@ void app.whenReady().then(async () => {
   handle(AI_CHAT_CHANNEL, async (input: unknown) => {
     const request = validateAiChatRequest(input);
     const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, request.choice);
-    return withAiRequest(request.requestId, async signal => {
-      return answerInScope(provider, signal, {
-        scope: chatScopeRequest(request.question, request.history), outOfScope: CHAT_OUT_OF_SCOPE,
-        answer: chatRequest(request.question, request.history), saveable: false,
-      });
-    });
+    if (!library) throw new Error("Local library unavailable");
+    const reader = library;
+    // What the Assistant may do is the reader's call, from their settings, read fresh for every answer.
+    return withAiRequest(request.requestId, async signal => answerWithAssistant({
+      runtime: provider, access: describeAi().assistant, request, signal, library: reader,
+      generate: (runtime, call) => generateText(runtime, call), mcp: mcpCommand,
+    }));
+  });
+  handle(AI_SAVE_ASSISTANT_ACCESS_CHANNEL, (input: unknown) => {
+    return writeAssistantAccess(activeConfigPath(), input as AssistantAccess);
   });
   handle(AI_EXPLAIN_CHANNEL, async (input: unknown) => {
     return explainPassage(validateExplainRequest(input));
@@ -2180,7 +2192,7 @@ async function answerInScope(provider: AiRuntime, signal: AbortSignal, task: {
 }
 
 type LocalRuntime = Exclude<AiRuntime, AiRuntimeProvider>;
-type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal };
+type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal; readonly mcp?: LocalCliMcp };
 /** The program that answers for each provider that runs on this computer. */
 const LOCAL_RUNNERS: { readonly [R in LocalRuntime as R["id"]]: (runtime: R, request: LocalRequest) => Promise<string> } = {
   [CUSTOM_AGENT_PROVIDER_ID]: runCustomAgent,
@@ -2192,10 +2204,11 @@ const LOCAL_RUNNERS: { readonly [R in LocalRuntime as R["id"]]: (runtime: R, req
   },
 };
 
-async function generateText(provider: AiRuntime, request: AiTextRequest): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
+async function generateText(provider: AiRuntime, request: AiTextRequest & { readonly mcp?: LocalCliMcp }): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
   if (!isLocalRuntime(provider)) return generateAiText(provider, request);
-  // Every program on this computer gets the same request: instructions, prompt, and a way to stop.
-  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}) };
+  // Every program on this computer gets the same request: instructions, prompt, a way to stop,
+  // and, when the Assistant may use the library, Leaflogue's own MCP server for this answer.
+  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}), ...(request.mcp ? { mcp: request.mcp } : {}) };
   const run = LOCAL_RUNNERS[provider.id] as (runtime: LocalRuntime, request: LocalRequest) => Promise<string>;
   return { provider: provider.id, model: provider.model, text: await run(provider, local) };
 }

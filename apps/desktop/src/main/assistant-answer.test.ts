@@ -1,0 +1,81 @@
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { LocalLibrary } from "@leaflogue/storage";
+import type { AiChatRequest } from "@leaflogue/contracts";
+import { answerWithAssistant } from "./assistant-answer";
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+const allowed = { library: true, appState: true, suggestions: true };
+const mcp = () => ({ command: "/opt/Leaflogue", args: ["--mcp"] });
+const inScope = vi.fn(async () => ({ provider: "x", model: "m", text: "IN_SCOPE" }));
+
+describe("an Assistant answer", () => {
+  it("looks things up in the library over an API and suggests, without writing", async () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilisation." });
+    const request: AiChatRequest = { requestId: "1", choice: { connectionId: "anthropic", model: "m" }, question: "Mark the film I'm on as watched", history: [], appState: { page: "work", work: { id: film.id, title: "Arrival", medium: "film" } } };
+    const replies = [
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "a", name: "get_app_state", input: {} }] },
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "b", name: "propose_set_status", input: { workId: film.id, status: "finished" } }] },
+      { stop_reason: "end_turn", content: [{ type: "text", text: "I suggested marking Arrival as watched." }] },
+    ];
+    const sent: string[] = [];
+    const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => { sent.push(String(init?.body)); return json(replies.shift()); });
+    const answer = await answerWithAssistant({ runtime: { id: "anthropic", model: "m", apiKey: "k" }, access: allowed, request, signal: new AbortController().signal, library, generate: inScope, mcp, fetch });
+    expect(answer.explanation).toBe("I suggested marking Arrival as watched.");
+    expect(answer.lookups).toBe(2);
+    expect(answer.proposals).toEqual([{ id: "proposal-1", proposal: { kind: "set_status", workId: film.id, workTitle: "Arrival", medium: "film", status: "finished" } }]);
+    // The reader's view reached the model through the tool; the film is not yet changed.
+    expect(sent[1]).toContain("Arrival");
+    expect(library.getWork(film.id)?.status).toBe("unread");
+  });
+
+  it("offers only what the reader allowed, and nothing at all when every switch is off", async () => {
+    using library = new LocalLibrary(":memory:");
+    const request: AiChatRequest = { requestId: "1", choice: { connectionId: "anthropic", model: "m" }, question: "Recommend a film", history: [], appState: { page: "library" } };
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>); return json({ stop_reason: "end_turn", content: [{ type: "text", text: "Try Arrival." }] }); });
+    await answerWithAssistant({ runtime: { id: "anthropic", model: "m", apiKey: "k" }, access: { library: true, appState: false, suggestions: false }, request, signal: new AbortController().signal, library, generate: inScope, mcp, fetch });
+    const names = (bodies[0]!.tools as { name: string }[]).map(({ name }) => name);
+    expect(names).toContain("search_passages");
+    expect(names.some((name) => name === "get_app_state" || name.startsWith("propose_"))).toBe(false);
+
+    const generate = vi.fn(async (_runtime: unknown, call: { system: string }) => ({ provider: "x", model: "m", text: call.system.includes("Classify") ? "IN_SCOPE" : "Try Arrival." }));
+    const off = await answerWithAssistant({ runtime: { id: "anthropic", model: "m", apiKey: "k" }, access: { library: false, appState: false, suggestions: false }, request, signal: new AbortController().signal, library, generate, mcp });
+    expect(off).toMatchObject({ explanation: "Try Arrival." });
+    expect(off.proposals).toBeUndefined();
+    expect(generate.mock.calls.at(-1)![1].system).toContain("No library content has been attached");
+  });
+
+  it("gives a subscription CLI Leaflogue's MCP server for one answer and brings its suggestions back", async () => {
+    using library = new LocalLibrary(":memory:");
+    const request: AiChatRequest = { requestId: "1", choice: { connectionId: "claude-local", model: "default" }, question: "What am I looking at?", history: [], appState: { page: "writing" } };
+    let session: { args: readonly string[]; tools: readonly string[] } | undefined;
+    const generate = vi.fn(async (_runtime: unknown, call: { system: string; mcp?: { args: readonly string[]; tools: readonly string[] } }) => {
+      if (!call.mcp) return { provider: "claude-local", model: "default", text: "IN_SCOPE" };
+      session = call.mcp;
+      // The MCP server, run by the CLI, records a suggestion in the session folder.
+      const directory = call.mcp.args.find((arg) => arg.startsWith("--assistant-session="))!.split("=")[1]!;
+      appendFileSync(join(directory, "proposals.jsonl"), `${JSON.stringify({ id: "proposal-1", proposal: { kind: "open", workId: "w", workTitle: "Arrival", medium: "film" } })}\n`);
+      return { provider: "claude-local", model: "default", text: "You are on Writing." };
+    });
+    const answer = await answerWithAssistant({ runtime: { id: "claude-local", model: "default" } as never, access: allowed, request, signal: new AbortController().signal, library, generate: generate as never, mcp });
+    expect(answer.explanation).toBe("You are on Writing.");
+    expect(session?.args).toEqual(["--mcp", expect.stringMatching(/^--assistant-session=/u)]);
+    expect(session?.tools).toEqual(expect.arrayContaining(["get_app_state", "search_passages", "propose_open"]));
+    expect(answer.proposals).toEqual([{ id: "proposal-1", proposal: { kind: "open", workId: "w", workTitle: "Arrival", medium: "film" } }]);
+  });
+
+  it("gives a custom agent no tools, only the reader's view if allowed", async () => {
+    using library = new LocalLibrary(":memory:");
+    const request: AiChatRequest = { requestId: "1", choice: { connectionId: "custom-agent", model: "default" }, question: "What am I looking at?", history: [], appState: { page: "statistics" } };
+    const generate = vi.fn(async (_runtime: unknown, call: { system: string; prompt: string; mcp?: unknown }) => ({ provider: "custom-agent", model: "default", text: call.system.includes("Classify") ? "IN_SCOPE" : "Statistics." }));
+    await answerWithAssistant({ runtime: { id: "custom-agent", model: "default" } as never, access: allowed, request, signal: new AbortController().signal, library, generate: generate as never, mcp });
+    const last = generate.mock.calls.at(-1)![1];
+    expect(last.mcp).toBeUndefined();
+    expect(last.prompt).toContain("\"page\":\"statistics\"");
+    expect(last.system).toContain("You cannot read the reader's library");
+  });
+});
