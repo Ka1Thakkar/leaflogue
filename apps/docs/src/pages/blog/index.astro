@@ -12,7 +12,7 @@ const { posts } = await getBlog();
     description: "Stories about Leaflogue: why it exists, how it's made, and what's coming next.",
     pagefind: false,
     tableOfContents: false,
-    blog: { crumbs: [{ label: "Leaflogue", href: "/" }] },
+    opening: { crumbs: [{ label: "Leaflogue", href: "/" }] },
   }}
 >
   {posts.length === 0 ? <p class="blog-empty">Nothing here yet. The first post is on its way.</p> : (

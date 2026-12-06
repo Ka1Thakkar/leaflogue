@@ -25,7 +25,7 @@ const head = hero && Astro.site ? [{ tag: "meta" as const, attrs: { property: "o
     title: post.title,
     description: post.excerpt,
     head,
-    blog: {
+    opening: {
       crumbs: [{ label: "Blog", href: blogHref() }],
       facts: [post.date && formatPostDate(post.date), `${post.minutes} min read`, ...post.tags].filter((fact): fact is string => Boolean(fact)),
       hero,

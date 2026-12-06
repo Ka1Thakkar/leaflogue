@@ -32,6 +32,8 @@ export default defineConfig({
       editLink: { baseUrl: "https://github.com/Ka1Thakkar/leaflogue/edit/main/apps/docs/" },
       customCss: ["./src/styles/tokens.css", "./src/styles/docs.css", "./src/styles/salon-docs.css"],
       credits: false,
+      // src/pages/404.astro replaces Starlight's page-not-found route.
+      disable404Route: true,
       components: {
         SiteTitle: "./src/components/SiteTitle.astro",
         PageTitle: "./src/components/EmptyPageTitle.astro",

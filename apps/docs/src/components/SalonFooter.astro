@@ -4,13 +4,13 @@ import Default from "@astrojs/starlight/components/Footer.astro";
 import RelatedPages from "./RelatedPages.astro";
 import { relatedPages } from "../markdown/pages";
 
-// Related guides follow the sidebar's reading order. Blog posts list their own
-// related posts in the page, so this only runs for guides.
+// Related guides follow the sidebar's reading order. Pages with their own
+// opening (blog posts list their own related posts, the 404) skip this.
 const { entry, sidebar } = Astro.locals.starlightRoute;
 type Entry = (typeof sidebar)[number];
 const hrefs = (entries: Entry[]): string[] => entries.flatMap(item => (item.type === "link" ? [item.href] : hrefs(item.entries)));
 const rank = new Map(hrefs(sidebar).map((href, index) => [href, index]));
-const guides = entry.data.blog ? [] : (await getCollection("docs"))
+const guides = entry.data.opening ? [] : (await getCollection("docs"))
   .map(page => ({ id: page.id, href: `/${page.id}/`, title: page.data.title, tags: page.data.tags, group: page.id.split("/")[0] }))
   .filter(page => rank.has(page.href))
   .sort((a, b) => rank.get(a.href)! - rank.get(b.href)!);

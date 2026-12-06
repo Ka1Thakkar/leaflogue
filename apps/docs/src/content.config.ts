@@ -10,11 +10,13 @@ export const collections = {
     schema: docsSchema({ extend: z.object({
       // Guides sharing a tag are suggested under each other as related guides.
       tags: z.array(z.string()).default([]),
-      // Set by the blog pages (rendered with <StarlightPage>) for the banner.
-      blog: z.object({
-        crumbs: z.array(z.object({ label: z.string(), href: z.string().optional() })),
+      // The banner for pages rendered with <StarlightPage> (the blog, the 404):
+      // their own crumbs, facts and picture, or `hidden` for no banner at all.
+      opening: z.object({
+        crumbs: z.array(z.object({ label: z.string(), href: z.string().optional() })).default([]),
         facts: z.array(z.string()).default([]),
         hero: z.object({ src: z.string(), alt: z.string() }).optional(),
+        hidden: z.boolean().default(false),
       }).optional(),
     }) }),
   }),
