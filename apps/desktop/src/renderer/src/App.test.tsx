@@ -432,6 +432,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Undo toasts outlive a test's page; send whatever one left waiting so the next starts clean.
+  flushDeletes();
   if (root) act(() => root?.unmount());
   container?.remove();
   window.history.replaceState(null, "", "#");
@@ -1587,7 +1589,7 @@ describe("library", () => {
     await render("#/library");
     await click(button("Filters"));
     await choose(labelledSelect("Shelf"), "archived");
-    await click(button("Select…"));
+    await click(button("Select"));
     const card = (title: string) => document.querySelector<HTMLElement>(`[role='checkbox'][aria-label='Select ${title}']`)!;
     await click(card("Piranesi"));
     expect(card("Piranesi").getAttribute("aria-checked")).toBe("true");
@@ -1598,13 +1600,50 @@ describe("library", () => {
     expect(deleteBook).not.toHaveBeenCalled();
     await click(button("Undo"));
     expect(document.body.textContent).toContain("Piranesi");
-    await click(button("Select…"));
+    await click(button("Select"));
     await click(button("Select all 2"));
     await click(button("Delete permanently"));
     await act(async () => { flushDeletes(); await tick(); await tick(); });
     expect(deleteBook).toHaveBeenCalledWith({ id: firstBookId, expectedRevision: 4 });
     expect(deleteBook).toHaveBeenCalledWith({ id: secondBookId, expectedRevision: 4 });
     expect(setBookArchived).not.toHaveBeenCalled();
+  });
+
+  it("sets the status of several works at once, with one Undo", async () => {
+    const shelf = (id: BookId, title: string): Book => ({ id, title, authors: [], status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 4, highlightCount: 0 });
+    const setStatus = vi.fn().mockImplementation(async ({ id, status }: SetBookReadingStatus) => ({ changed: true, work: { ...shelf(id, "x"), medium: "book", details: {}, status, revision: 5 } }));
+    override({ library: { listBooks: vi.fn().mockResolvedValue([shelf(firstBookId, "Piranesi"), shelf(secondBookId, "Jonathan Strange")]) }, works: { setStatus } });
+    await render("#/library");
+    await click(button("Select"));
+    await click(button("Select all 2"));
+    await choose(labelledSelect("Set status"), "finished");
+    await act(async () => { await tick(); await tick(); });
+    expect(setStatus).toHaveBeenCalledWith({ id: firstBookId, status: "finished", expectedRevision: 4 });
+    expect(setStatus).toHaveBeenCalledWith({ id: secondBookId, status: "finished", expectedRevision: 4 });
+    await click(button("Undo"));
+    await act(async () => { await tick(); await tick(); });
+    expect(setStatus).toHaveBeenCalledWith({ id: firstBookId, status: "unread", expectedRevision: 5 });
+  });
+
+  it("offers to tidy statuses the library's writing disagrees with", async () => {
+    installLibrary();
+    const statistics = await window.leaflogue.statistics.get();
+    const unread: Book = { id: firstBookId, title: "Piranesi", authors: [], status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 4, highlightCount: 3 };
+    const setStatus = vi.fn().mockImplementation(async ({ status }: SetBookReadingStatus) => ({ changed: true, work: { ...unread, medium: "book", details: {}, status, revision: 5 } }));
+    override({
+      library: { listBooks: vi.fn().mockResolvedValue([unread]) },
+      statistics: { get: vi.fn().mockResolvedValue({ ...statistics, books: [{ bookId: firstBookId, title: "Piranesi", authors: [], status: "unread", highlights: 3, notes: 0, activeDays: 1, averageLength: 10, lastDay: "2026-12-01" }] }) },
+      works: { setStatus },
+    });
+    await render("#/library");
+    await act(async () => { await tick(); await tick(); });
+    await click(button("Tidy statuses (1)"));
+    const dialog = document.querySelector<HTMLElement>("dialog[open]")!;
+    expect(dialog.textContent).toContain("Has quotes or reflections, but is marked as not started");
+    expect(labelledSelect("New status for Piranesi")?.textContent).toContain("Reading");
+    await choose(labelledSelect("New status for Piranesi"), "finished");
+    await click(button("Change 1 status", dialog));
+    expect(setStatus).toHaveBeenCalledWith({ id: firstBookId, status: "finished", expectedRevision: 4 });
   });
 
   it("restores several archived items at once", async () => {
@@ -1614,7 +1653,7 @@ describe("library", () => {
     await render("#/library");
     await click(button("Filters"));
     await choose(labelledSelect("Shelf"), "archived");
-    await click(button("Select…"));
+    await click(button("Select"));
     await click(document.querySelector<HTMLElement>("[role='checkbox'][aria-label='Select Piranesi']")!);
     await click(button("Restore"));
     expect(setBookArchived).toHaveBeenCalledWith({ id: firstBookId, archived: false, expectedRevision: 4 });

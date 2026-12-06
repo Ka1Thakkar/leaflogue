@@ -94,3 +94,9 @@
 [data-selecting] > .poster:not([data-selected]) > div:first-child { opacity: 0.7; }
 [data-selecting] > .poster:hover > div:first-child { transform: none; }
 [data-selecting] > [data-selected] > div:first-child { outline: 2px solid var(--primary); outline-offset: 3px; opacity: 1; }
+.selectToggle { align-self: center; margin: 0 0 6px auto; padding: 3px 10px; border: 1px solid var(--ui-line); border-radius: 6px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
+.selectToggle:hover:not(:disabled) { color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 6%, transparent); }
+.selectToggle[aria-pressed="true"] { color: var(--ui-text); background: var(--ui-raised); }
+.selectToggle:disabled { opacity: 0.5; cursor: default; }
+.selectToggle + .layout { margin-left: 8px; }
+.bulkStatus { min-width: 10rem; }

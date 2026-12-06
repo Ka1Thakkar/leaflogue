@@ -1,9 +1,9 @@
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Tags } from "../components/icons";
+import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Sparkles, Tags } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
-import { getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
+import { getWorkAdapter, statusLabelFor, suggestStatusChanges, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
@@ -20,7 +20,8 @@ import { listAllWorkLinks } from "./work-links";
 import { useContainedDisplay } from "./library-display";
 import { orderShelf, shelfPlacements, type ShelfPlacement, type ShelfSort } from "./shelf-order";
 import { CollectionManager, TagManager } from "./Organization";
-import { scheduleDelete } from "./undo";
+import { offerUndo, scheduleDelete } from "./undo";
+import { applyStatusChanges, TidyStatuses } from "./TidyStatuses";
 
 type StatusTab = "all" | ReadingStatus;
 type MediumTab = "all" | WorkMedium;
@@ -143,6 +144,46 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     setSelected((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
   }
   const chosenWorks = () => (books ?? []).filter(({ id }) => selected.has(id));
+  const chosenNow = useMemo(() => (books ?? []).filter(({ id }) => selected.has(id)), [books, selected]);
+  const bulkStatuses = useMemo(() => {
+    const offered = new Set(chosenNow.flatMap(({ medium }) => getWorkAdapter(medium).statuses.map(({ value }) => value)));
+    return (["unread", "reading", "paused", "finished"] as const).filter((status) => offered.has(status));
+  }, [chosenNow]);
+  // One medium speaks its own words ("Watched"); a mix uses the shared ones.
+  const bulkMedia = new Set(chosenNow.map(({ medium }) => medium));
+  const bulkWord = (status: ReadingStatus) => bulkMedia.size === 1 ? statusWord(status, [...bulkMedia][0]!) : statusLabel(status);
+
+  async function setSelectedStatus(status: ReadingStatus) {
+    const changes = chosenWorks().filter(({ medium }) => getWorkAdapter(medium).statuses.some(({ value }) => value === status)).map((work) => ({ work, to: status }));
+    setBulkPending(true);
+    const failed = await applyStatusChanges(changes, refresh);
+    setBulkPending(false);
+    setSelected(new Set());
+    setSelecting(false);
+    setError(failed ? `${countOf(failed, "work")} changed elsewhere and kept ${failed === 1 ? "its" : "their"} status.` : "");
+  }
+
+  async function archiveSelected() {
+    const works = chosenWorks();
+    setBulkPending(true);
+    const archived: { id: BookId; revision: number }[] = [];
+    for (const work of works) {
+      try { const change = await window.leaflogue.library.setBookArchived({ id: work.id, archived: true, expectedRevision: work.revision }); archived.push({ id: work.id, revision: change.revision }); }
+      catch { /* changed elsewhere: left on the shelf */ }
+    }
+    setBulkPending(false);
+    setSelected(new Set());
+    setSelecting(false);
+    refresh();
+    if (archived.length) offerUndo({
+      message: `${countOf(archived.length, "item")} archived`,
+      undo: async () => {
+        for (const { id, revision } of archived) await window.leaflogue.library.setBookArchived({ id, archived: false, expectedRevision: revision });
+        refresh();
+      },
+      failed: "Some items changed before Undo, so they stayed archived.",
+    });
+  }
 
   async function restoreSelected() {
     const works = chosenWorks();
@@ -227,6 +268,10 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const shownSort: ShelfSort = !groupedLabel && sort === "grouped" ? "title" : sort;
   const chooseMedium = (medium: MediumTab) => { setMediumTab(medium); setStatusTab("all"); };
   const perBook = useMemo(() => new Map<BookId, LibraryBookStatistics>(statistics?.books.map((entry) => [entry.bookId, entry]) ?? []), [statistics]);
+  // Statuses the library's own writing disagrees with: imports often arrive all "not started".
+  const suggestions = useMemo(() => shelf !== "active" || !books || !statistics ? [] : suggestStatusChanges(books,
+    new Map(statistics.books.map((entry) => [entry.bookId, { writing: entry.highlights + entry.notes, ...(entry.lastDay ? { lastDay: entry.lastDay } : {}) }]))), [shelf, books, statistics]);
+  const worksById = useMemo(() => new Map((books ?? []).map((work) => [work.id as string, work])), [books]);
   const addTrigger = useRef<HTMLButtonElement>(null);
   const collectionsTrigger = useRef<HTMLButtonElement>(null);
   const tagsTrigger = useRef<HTMLButtonElement>(null);
@@ -279,6 +324,8 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             ))}
           </Select>
         )}
+        <button type="button" className={sheet.selectToggle} aria-pressed={selecting} disabled={!filtered?.length}
+          onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>{selecting ? "Done" : "Select"}</button>
         <div className={sheet.layout} role="group" aria-label="Layout">
           {(["covers", "cards"] as const).map((option) => (
             <button key={option} type="button" aria-pressed={layout === option} onClick={() => setLayout(option)}>
@@ -358,21 +405,24 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       ) : (
         <>
           <p className="ll-muted sr-only" role="status">{countOf(filtered?.length ?? 0, "work")}</p>
-          {shelf === "archived" && <div className={sheet.bulk} role="toolbar" aria-label="Archived items">
-            {selecting ? <>
-              <p role="status">{selected.size ? `${countOf(selected.size, "item")} selected` : "Choose items to restore or delete"}</p>
-              <button type="button" className="ll-text-button" onClick={() => setSelected(selected.size === filtered?.length ? new Set() : new Set(filtered?.map(({ id }) => id)))}>
-                {selected.size === filtered?.length ? "Select none" : `Select all ${filtered?.length.toLocaleString()}`}
-              </button>
-              <span className={sheet.bulkActions}>
+          {selecting && <div className={sheet.bulk} role="toolbar" aria-label={shelf === "archived" ? "Archived items" : "Selected works"}>
+            <p role="status">{selected.size ? `${countOf(selected.size, "item")} selected` : shelf === "archived" ? "Choose items to restore or delete" : "Choose works to change together"}</p>
+            <button type="button" className="ll-text-button" onClick={() => setSelected(selected.size === filtered?.length ? new Set() : new Set(filtered?.map(({ id }) => id)))}>
+              {selected.size === filtered?.length ? "Select none" : `Select all ${filtered?.length.toLocaleString()}`}
+            </button>
+            <span className={sheet.bulkActions}>
+              {shelf === "archived" ? <>
                 <button type="button" className="ll-button-secondary" disabled={!selected.size || bulkPending} onClick={() => void restoreSelected()}>Restore</button>
                 <button type="button" className="ll-button-secondary ll-danger" disabled={!selected.size || bulkPending} onClick={deleteSelected}>Delete permanently</button>
-                <button type="button" className="ll-button-secondary" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Done</button>
-              </span>
-            </> : <>
-              <p>Archived items keep their quotes and reflections until you delete them.</p>
-              <span className={sheet.bulkActions}><button type="button" className="ll-button-secondary" onClick={() => setSelecting(true)}>Select…</button></span>
-            </>}
+              </> : <>
+                {/* Only statuses some chosen work can take; each work takes it in its own words. */}
+                <Select className={`ll-field ${sheet.bulkStatus}`} aria-label="Set status" placeholder="Set status…" value="" disabled={!bulkStatuses.length || bulkPending}
+                  onValueChange={(value) => void setSelectedStatus(value as ReadingStatus)}>
+                  {bulkStatuses.map((status) => <SelectItem key={status} value={status}>{bulkWord(status)}</SelectItem>)}
+                </Select>
+                <button type="button" className="ll-button-secondary" disabled={!selected.size || bulkPending} onClick={() => void archiveSelected()}>Archive</button>
+              </>}
+            </span>
           </div>}
           <div className={layout === "covers" ? sheet.posters : sheet.books} data-selecting={selecting ? "" : undefined}>
             {visibleBooks?.map((book, index) => {
@@ -439,6 +489,9 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             <Dialog label="Add to library" title="Add to your library" icon={Plus} triggerRef={addTrigger}>
               {(close) => <AddToLibrary onClose={close} />}
             </Dialog>
+            {suggestions.length > 0 && <Dialog label={`Tidy statuses (${suggestions.length})`} title="Tidy statuses" icon={Sparkles} secondary>
+              {(close) => <TidyStatuses suggestions={suggestions} works={worksById} onDone={() => { refresh(); close(); }} />}
+            </Dialog>}
             <Dialog label="Collections" title="Manage collections" icon={Folder} secondary triggerRef={collectionsTrigger}>
               {() => <CollectionManager onChanged={refresh} />}
             </Dialog>
