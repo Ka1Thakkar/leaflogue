@@ -1,5 +1,6 @@
 ---
 import { readingTimeMinutes } from '../markdown/pages';
+import desktop from '../../../desktop/package.json';
 
 const { entry } = Astro.locals.starlightRoute;
 const blog = entry.data.blog;
@@ -14,7 +15,7 @@ const crumbs = blog?.crumbs ?? [{ label: 'Guides', href: '/start/install/' }, { 
     {entry.data.description && <p class="salon-dek">{entry.data.description}</p>}
     {blog
       ? blog.facts.length > 0 && <p class="salon-facts">{blog.facts.map(fact => <span>{fact}</span>)}</p>
-      : <p class="salon-facts"><span><b>{readingTimeMinutes(entry.body)} min</b> read</span><span>Leaflogue companion guide</span><span>Preview 0.1.0</span></p>}
+      : <p class="salon-facts"><span><b>{readingTimeMinutes(entry.body)} min</b> read</span><span>Leaflogue companion guide</span><span>Version {desktop.version}</span></p>}
   </div>
   {blog?.hero
     ? <figure><div class="salon-engraving"><img src={blog.hero.src} alt={blog.hero.alt} /></div></figure>
