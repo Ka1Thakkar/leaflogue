@@ -118,6 +118,7 @@ import {
   UPDATES_SET_CHANNEL_CHANNEL,
   type UpdateChannelSwitch,
   type UpdateSettings,
+  type UpdateStatus,
   DASHBOARDS_DESCRIBE_CHANNEL,
   DASHBOARDS_SAVE_CHANNEL,
   UPDATES_AVAILABLE_CHANNEL,
@@ -1224,15 +1225,15 @@ void app.whenReady().then(async () => {
       app.quit();
     },
   });
-  let availableVersion: string | undefined;
-  const checkForUpdates = async () => {
-    const status = await updater.check();
-    availableVersion = status.state === "available" ? status.version : undefined;
+  let available: UpdateSettings["available"];
+  const remember = (status: UpdateStatus) => {
+    available = status.state === "available" ? status : undefined;
     return status;
   };
+  const checkForUpdates = async () => remember(await updater.check());
   const automaticCheck = () => policy.automaticCheck(updatePreferences().automaticCheck);
   const describeUpdates = (): UpdateSettings => ({
-    automaticCheck: automaticCheck(), channel: updater.channel(), buildChannel, ...(availableVersion ? { availableVersion } : {}),
+    automaticCheck: automaticCheck(), channel: updater.channel(), buildChannel, ...(available ? { available } : {}),
     ...policy.settings,
     ...(updater.unavailableReason() === "flatpak" ? { channelLocked: "flatpak" as const } : {}),
   });
@@ -1255,10 +1256,9 @@ void app.whenReady().then(async () => {
     if (fileOperationInProgress) throw new Error("Wait for the library file operation to finish before switching channel");
     const status = await switchUpdateChannel(updater, channel, (saved) => {
       writeUpdatePreferences(activeConfigPath(), { channel: saved });
-      availableVersion = undefined;
+      available = undefined;
     });
-    availableVersion = status.state === "available" ? status.version : undefined;
-    return { settings: describeUpdates(), status };
+    return { settings: describeUpdates(), status: remember(status) };
   });
   handle(DASHBOARDS_DESCRIBE_CHANNEL, () => {
     return loadDashboardLayouts({ defaultConfigPath: remoteConfigPath() });

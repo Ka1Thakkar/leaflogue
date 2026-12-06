@@ -1592,8 +1592,8 @@ export type UpdateChannelName = "stable" | "beta";
 export interface UpdateSettings {
   /** Check once shortly after launch and then daily; off unless turned on. */
   readonly automaticCheck: boolean;
-  /** A verified newer version found by the last check, if any. */
-  readonly availableVersion?: string;
+  /** The verified release the last check offered, if any, so reopening Settings shows it as it was (a downgrade included). */
+  readonly available?: Extract<UpdateStatus, { state: "available" }>;
   /** The channel checks use: the saved choice, or the build's own. */
   readonly channel: UpdateChannelName;
   /** The channel this build came from, read from its version. */

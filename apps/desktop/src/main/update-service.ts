@@ -106,13 +106,15 @@ export class DesktopUpdater {
    * download never finishes for a channel the reader has just left; the last
    * verified update belonged to the old channel and is forgotten.
    */
-  setChannel(channel: UpdateChannel): void {
+  /** `persist` saves the choice after the checks pass and before anything changes, so a failed save leaves the old channel in use. */
+  setChannel(channel: UpdateChannel, persist?: (channel: UpdateChannel) => void): void {
     if (this.busy()) throw new UpdateInstallError("Wait for the update check or install to finish", "state");
     if (this.#options.flatpak) throw new UpdateInstallError("Your software centre keeps this copy up to date", "state");
     if (this.#options.disabledByPolicy) throw new UpdateInstallError("Updates are turned off on this computer", "state");
     if (this.#options.allowedChannels && !this.#options.allowedChannels.includes(channel)) {
       throw new UpdateInstallError(`The ${channel} channel is turned off on this computer`, "state");
     }
+    persist?.(channel);
     if (channel === this.#channel) return;
     this.#channel = channel;
     this.#verified = undefined;

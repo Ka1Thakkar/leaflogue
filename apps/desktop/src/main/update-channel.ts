@@ -9,7 +9,6 @@ import type { DesktopUpdater } from "./update-service";
  * moving from beta back to stable can install stable's current version.
  */
 export async function switchUpdateChannel(updater: DesktopUpdater, channel: UpdateChannel, save: (channel: UpdateChannel) => void): Promise<UpdateStatus> {
-  updater.setChannel(channel);
-  save(channel);
+  updater.setChannel(channel, save);
   return updater.check(undefined, { allowDowngrade: true });
 }

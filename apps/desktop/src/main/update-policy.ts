@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { win32 } from "node:path";
 import type { UpdateSettings } from "@leaflogue/contracts";
+import { plainObject } from "./ipc-guards";
 
 /**
  * A small policy file for packagers and workplace installs. It can turn
@@ -37,10 +38,6 @@ export function updatePolicyPath(platform: NodeJS.Platform, environment: NodeJS.
   return "/etc/leaflogue/policy.json";
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function feedUrl(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length > 2048) return undefined;
   let url: URL;
@@ -51,9 +48,9 @@ function feedUrl(value: unknown): string | undefined {
 
 function parse(text: string): UpdatePolicy {
   const value: unknown = JSON.parse(text);
-  if (!isRecord(value) || value.version !== 1 || Object.keys(value).some((key) => key !== "version" && key !== "updates")) return FAIL_CLOSED;
+  if (!plainObject(value) || value.version !== 1 || Object.keys(value).some((key) => key !== "version" && key !== "updates")) return FAIL_CLOSED;
   const updates = value.updates;
-  if (!isRecord(updates) || Object.keys(updates).some((key) => key !== "mode" && key !== "blockBeta" && key !== "feedUrl")) return FAIL_CLOSED;
+  if (!plainObject(updates) || Object.keys(updates).some((key) => key !== "mode" && key !== "blockBeta" && key !== "feedUrl")) return FAIL_CLOSED;
   if (updates.mode !== undefined && !MODES.includes(updates.mode as UpdatePolicyMode)) return FAIL_CLOSED;
   if (updates.blockBeta !== undefined && typeof updates.blockBeta !== "boolean") return FAIL_CLOSED;
   const feed = updates.feedUrl === undefined ? undefined : feedUrl(updates.feedUrl);
@@ -97,7 +94,14 @@ export function updatePolicyEffects(policy: UpdatePolicy): UpdatePolicyEffects {
 export function readUpdatePolicy(path: string): UpdatePolicy {
   let bytes: Buffer;
   try {
-    bytes = readFileSync(path);
+    // Check the size before reading, so an oversized file is refused without loading it.
+    const descriptor = openSync(path, "r");
+    try {
+      if (fstatSync(descriptor).size > MAX_POLICY_BYTES) return FAIL_CLOSED;
+      bytes = readFileSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
   } catch (error) {
     // Only a missing file means "no policy"; any other failure fails closed.
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? { managed: false } : FAIL_CLOSED;

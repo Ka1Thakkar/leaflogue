@@ -553,40 +553,36 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
   const [status, setStatus] = useState<UpdateStatus>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [automatic, setAutomatic] = useState<boolean>();
-  const [channel, setChannel] = useState<UpdateChannelName>();
-  const [buildChannel, setBuildChannel] = useState<UpdateChannelName>();
-  const [managed, setManaged] = useState<Pick<UpdateSettings, "policy" | "automaticCheckLocked">>({});
+  const [settings, setSettings] = useState<UpdateSettings>();
+  // The channel row and its mismatch note only show when the channel can change here.
+  const channel = settings && !settings.channelLocked ? settings.channel : undefined;
+  const buildChannel = channel && settings?.buildChannel;
   useEffect(() => {
     let active = true;
-    window.leaflogue.updates.describe().then((settings) => {
+    window.leaflogue.updates.describe().then((described) => {
       if (!active) return;
-      setAutomatic(settings.automaticCheck);
-      setManaged({ policy: settings.policy, automaticCheckLocked: settings.automaticCheckLocked });
-      if (!settings.channelLocked) { setChannel(settings.channel); setBuildChannel(settings.buildChannel); }
-      if (settings.availableVersion) {
-        setStatus({ state: "available", currentVersion, version: settings.availableVersion, releasedAt: "", notesUrl: `${RELEASES_URL}/tag/v${settings.availableVersion}` });
-      }
+      setSettings(described);
+      if (described.available) setStatus(described.available);
     }, () => undefined);
     return () => { active = false; };
-  }, [currentVersion]);
+  }, []);
   return (
     <section className={styles.panel}>
       <RefreshCw size={20} aria-hidden="true" />
       <div>
         <h2>Updates</h2>
         <p className={styles.status}>Version {currentVersion}</p>
-        {managed.policy && (
-          <p className={styles.status}>{managed.policy === "invalid"
+        {settings?.policy && (
+          <p className={styles.status}>{settings.policy === "invalid"
             ? "Updates are off because this computer's update policy couldn't be read."
             : "Updates on this computer are managed by your organisation or whoever installed Leaflogue."}</p>
         )}
-        {automatic !== undefined && (
+        {settings && (
           <label className={styles.checkRow}>
-            <input type="checkbox" {...settingAnchor("updates-automatic")} checked={automatic} disabled={managed.automaticCheckLocked} onChange={async (event) => {
+            <input type="checkbox" {...settingAnchor("updates-automatic")} checked={settings.automaticCheck} disabled={settings.automaticCheckLocked} onChange={async (event) => {
               const enabled = event.target.checked;
               setError("");
-              try { setAutomatic((await window.leaflogue.updates.setAutomaticCheck(enabled)).automaticCheck); }
+              try { setSettings(await window.leaflogue.updates.setAutomaticCheck(enabled)); }
               catch { setError("Leaflogue could not save that setting."); }
             }} />
             Check for updates automatically once a day
@@ -601,7 +597,7 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
                 setPending(true); setError("");
                 try {
                   const result = await window.leaflogue.updates.setChannel(next);
-                  setChannel(result.settings.channel);
+                  setSettings(result.settings);
                   setStatus(result.status);
                 } catch { setError("Leaflogue couldn't switch channel. Wait for any check or update to finish, then try again."); }
                 finally { setPending(false); }

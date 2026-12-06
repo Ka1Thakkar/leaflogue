@@ -55,6 +55,14 @@ function updater(currentVersion: string, channel: UpdateChannel, transport: Upda
 }
 
 describe("switching update channels", () => {
+  it("keeps the old channel when the choice can't be saved", async () => {
+    const { transport, requested } = github("1.0.0", "1.1.0-beta.1");
+    const instance = updater("1.0.0", "stable", transport);
+    await expect(switchUpdateChannel(instance, "beta", () => { throw new Error("EACCES"); })).rejects.toThrow("EACCES");
+    expect(instance.channel()).toBe("stable");
+    expect(requested).toEqual([]);
+  });
+
   it("saves the choice and checks the new channel's release straight away", async () => {
     const { transport, requested } = github("1.0.0", "1.1.0-beta.1");
     const instance = updater("1.0.0", "stable", transport);

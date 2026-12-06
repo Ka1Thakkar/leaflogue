@@ -755,6 +755,15 @@ describe("settings", () => {
     expect(install).not.toHaveBeenCalled();
   });
 
+  it("still warns about going back to an older version after Settings is reopened", async () => {
+    const available = { state: "available", currentVersion: "1.1.0-beta.1", version: "1.0.0", releasedAt: "2026-12-01T00:00:00.000Z", notesUrl: "https://github.com/Ka1Thakkar/leaflogue/releases/tag/v1.0.0", downgrade: true };
+    override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "beta", available }), install: vi.fn() } });
+    await render("#/settings");
+    expect(document.body.textContent).toContain("Leaflogue 1.0.0 is the current stable release. It is older than this version.");
+    await click(button("Install and restart"));
+    expect(confirmation()?.textContent).toContain("Go back to Leaflogue 1.0.0?");
+  });
+
   it("says when this build's channel differs from the saved one", async () => {
     override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "beta" }) } });
     await render("#/settings");

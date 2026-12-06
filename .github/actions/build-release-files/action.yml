@@ -25,10 +25,7 @@ runs:
       shell: bash
       env:
         RELEASE_VERSION: ${{ inputs.version }}
-      run: |
-        set -euo pipefail
-        npm version "$RELEASE_VERSION" --workspace @leaflogue/desktop --no-git-tag-version --allow-same-version --ignore-scripts
-        node scripts/verify-release-version.mjs "v$RELEASE_VERSION"
+      run: bash scripts/stamp-release-version.sh "$RELEASE_VERSION"
     - name: Build both architectures and retain their evidence
       shell: bash
       env:
