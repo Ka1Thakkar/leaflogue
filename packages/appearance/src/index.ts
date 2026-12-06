@@ -195,12 +195,14 @@ export function validateAppearanceSettings(value: unknown, availableThemeIds: Re
   if (input.artwork !== undefined && !ARTWORK_STRENGTHS.has(input.artwork as ArtworkStrength)) throw new Error("Artwork setting is invalid");
   if (input.accent !== undefined && (typeof input.accent !== "string" || !ACCENT_IDS.has(input.accent))) throw new Error("Accent setting is invalid");
   if (input.frosted !== undefined && typeof input.frosted !== "boolean") throw new Error("Frosted setting is invalid");
-  if (Object.keys(input).some((key) => !["themeId", "mode", "artwork", "accent", "frosted"].includes(key))) throw new Error("Appearance settings contain unknown fields");
+  if (input.reduceMotion !== undefined && typeof input.reduceMotion !== "boolean") throw new Error("Reduce motion setting is invalid");
+  if (Object.keys(input).some((key) => !["themeId", "mode", "artwork", "accent", "frosted", "reduceMotion"].includes(key))) throw new Error("Appearance settings contain unknown fields");
   return {
     themeId: input.themeId, mode: input.mode as AppearanceMode,
     ...(input.artwork !== undefined ? { artwork: input.artwork as ArtworkStrength } : {}),
     ...(input.accent !== undefined ? { accent: input.accent as string } : {}),
     ...(input.frosted !== undefined ? { frosted: input.frosted } : {}),
+    ...(input.reduceMotion !== undefined ? { reduceMotion: input.reduceMotion } : {}),
   };
 }
 
@@ -217,7 +219,8 @@ export function appearanceConfiguration(
   const artwork = settings?.artwork !== undefined && ARTWORK_STRENGTHS.has(settings.artwork) ? settings.artwork : DEFAULT_ARTWORK;
   const accent = typeof settings?.accent === "string" && settings.accent !== "default" && ACCENT_IDS.has(settings.accent) ? settings.accent : undefined;
   const frosted = settings?.frosted !== false;
-  return { themeId, mode, artwork, ...(accent ? { accent } : {}), frosted, themes, ...(problem ? { problem } : {}) };
+  const reduceMotion = settings?.reduceMotion === true;
+  return { themeId, mode, artwork, ...(accent ? { accent } : {}), frosted, reduceMotion, themes, ...(problem ? { problem } : {}) };
 }
 
 /**

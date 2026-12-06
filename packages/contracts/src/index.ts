@@ -2476,6 +2476,11 @@ export interface AppearanceConfiguration {
   readonly accent?: string;
   /** Whether the header and sidebar blur what is behind them (the default) or sit on solid colour. */
   readonly frosted: boolean;
+  /**
+   * Whether Leaflogue keeps its animations to a minimum even when the system
+   * allows them. Off (the default), it follows the system's Reduce motion.
+   */
+  readonly reduceMotion: boolean;
   readonly themes: readonly ThemeDefinition[];
   readonly problem?: string;
 }
@@ -2494,6 +2499,8 @@ export interface AppearanceSettingsInput {
   readonly accent?: string;
   /** Left out, the saved choice stays as it is (frosted when there is none). */
   readonly frosted?: boolean;
+  /** Left out, the saved choice stays as it is (follow the system when there is none). */
+  readonly reduceMotion?: boolean;
 }
 
 export const SYSTEM_CAPABILITIES_CHANNEL = "system:get-capabilities";

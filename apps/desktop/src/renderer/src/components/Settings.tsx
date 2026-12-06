@@ -312,7 +312,7 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
     return () => { active = false; stop(); window.removeEventListener(APPEARANCE_SAVED_EVENT, saved); };
   }, []);
 
-  async function save(themeId: string, mode: AppearanceMode, choice: { readonly artwork?: ArtworkStrength; readonly accent?: string; readonly frosted?: boolean } = {}) {
+  async function save(themeId: string, mode: AppearanceMode, choice: { readonly artwork?: ArtworkStrength; readonly accent?: string; readonly frosted?: boolean; readonly reduceMotion?: boolean } = {}) {
     setPending(true);
     setMessage("");
     try {
@@ -386,6 +386,10 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
           <div className={styles.row}>
             <div><label htmlFor="settings-frosted">Frosted bars</label><small className="ui-sub">The header and sidebar let the artwork and page show through, softly blurred. Off, they sit on the theme’s solid colours.</small></div>
             <span className={styles.rowSwitch}><input id="settings-frosted" type="checkbox" role="switch" {...settingAnchor("frosted")} checked={appearance.frosted} disabled={pending} onChange={(event) => void save(appearance.themeId, appearance.mode, { frosted: event.target.checked })} /></span>
+          </div>
+          <div className={styles.row}>
+            <div><label htmlFor="settings-reduce-motion">Reduce motion</label><small className="ui-sub">Pages, dialogs and menus appear without animating. Leaflogue already does this when your system asks for less motion.</small></div>
+            <span className={styles.rowSwitch}><input id="settings-reduce-motion" type="checkbox" role="switch" {...settingAnchor("reduce-motion")} checked={appearance.reduceMotion} disabled={pending} onChange={(event) => void save(appearance.themeId, appearance.mode, { reduceMotion: event.target.checked })} /></span>
           </div>
           <fieldset className={styles.artwork} disabled={pending} {...settingAnchor("artwork")}>
             <legend className="ui-label">Artwork <span className={styles.legendNote}>how much a cover or poster colours the page around it</span></legend>

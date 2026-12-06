@@ -602,12 +602,35 @@ textarea.ll-field {
   .ll-popover { position: fixed; top: calc(var(--header-height) + 0.5rem); right: 1rem; left: 1rem; width: auto; }
 }
 
+/* --- motion --------------------------------------------------------------
+   Small, quick arrivals, so a new page, a dialog or a menu reads as one
+   movement rather than a cut. Nothing moves far or for long; everything here
+   (and every other animation and transition) stops below when the system or
+   Leaflogue's own Reduce motion setting asks for less motion. */
+:root { --ll-ease-out: cubic-bezier(.2, .7, .2, 1); }
+.ll-page { animation: ll-page-in 220ms var(--ll-ease-out) both; }
+@keyframes ll-page-in { from { opacity: 0; translate: 0 6px; } }
+dialog[open] { animation: ll-dialog-in 200ms var(--ll-ease-out); }
+dialog[open]::backdrop { animation: ll-fade-in 200ms ease-out; }
+@keyframes ll-dialog-in { from { opacity: 0; scale: .97; } }
+@keyframes ll-fade-in { from { opacity: 0; } }
+.ui-popup {
+  transform-origin: var(--radix-popper-transform-origin, var(--radix-select-content-transform-origin, top center));
+  animation: ll-popup-in 140ms var(--ll-ease-out);
+}
+@keyframes ll-popup-in { from { opacity: 0; scale: .97; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after, :root[data-motion="reduced"] ::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
 }
 
 /* A setting the command palette jumped to, marked so the eye lands on it. */

@@ -155,6 +155,10 @@ describe("appearance domain", () => {
     expect(appearanceConfiguration({ themeId: "leaflogue", mode: "light", frosted: false }).frosted).toBe(false);
     expect(validateAppearanceSettings({ themeId: "leaflogue", mode: "light", frosted: false })).toEqual({ themeId: "leaflogue", mode: "light", frosted: false });
     expect(() => validateAppearanceSettings({ themeId: "leaflogue", mode: "light", frosted: "no" })).toThrow(/Frosted setting is invalid/);
+    expect(appearanceConfiguration({ themeId: "leaflogue", mode: "light" }).reduceMotion).toBe(false);
+    expect(appearanceConfiguration({ themeId: "leaflogue", mode: "light", reduceMotion: true }).reduceMotion).toBe(true);
+    expect(validateAppearanceSettings({ themeId: "leaflogue", mode: "light", reduceMotion: true })).toEqual({ themeId: "leaflogue", mode: "light", reduceMotion: true });
+    expect(() => validateAppearanceSettings({ themeId: "leaflogue", mode: "light", reduceMotion: "yes" })).toThrow(/Reduce motion setting is invalid/);
   });
 
   it("rejects unknown settings fields", () => {

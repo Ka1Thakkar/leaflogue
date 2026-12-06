@@ -774,7 +774,7 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
       appearance: Object.freeze({
         describe: async () => previewAppearance,
         save: async (input: AppearanceSettingsInput) => {
-          previewAppearance = appearanceConfiguration({ artwork: previewAppearance.artwork, ...(previewAppearance.accent ? { accent: previewAppearance.accent } : {}), frosted: previewAppearance.frosted, ...input });
+          previewAppearance = appearanceConfiguration({ artwork: previewAppearance.artwork, ...(previewAppearance.accent ? { accent: previewAppearance.accent } : {}), frosted: previewAppearance.frosted, reduceMotion: previewAppearance.reduceMotion, ...input });
           return previewAppearance;
         },
         exportTheme: async (themeId: string) => ({ fileName: `${themeId}-custom.json`, themeName: `${previewAppearance.themes.find(({ id }) => id === themeId)?.name ?? themeId} custom` }),

@@ -62,6 +62,9 @@ export function applyAppearance(configuration: AppearanceConfiguration, systemDa
   // Solid bars instead of frosted ones (styles key off this).
   if (configuration.frosted === false) root.dataset.frost = "off";
   else delete root.dataset.frost;
+  // Leaflogue's own Reduce motion, on top of the system's (styles key off this).
+  if (configuration.reduceMotion) root.dataset.motion = "reduced";
+  else delete root.dataset.motion;
   return mode;
 }
 
