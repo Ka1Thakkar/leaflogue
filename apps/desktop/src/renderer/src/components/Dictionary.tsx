@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen } from "./icons";
 import { useCommands } from "../palette/commands";
-import { useContextWorkspace } from "./ContextPanel";
+import { useContextActions } from "./ContextPanel";
 import { isDictionaryWord } from "./DictionaryPanel";
 import styles from "./dictionary.module.css";
 
 /** Local dictionary shared by every reading surface in the desktop renderer. */
 export function Dictionary() {
   const lookup = window.leaflogue.system.lookupWord;
-  const context = useContextWorkspace();
+  const context = useContextActions();
   const [selection, setSelection] = useState<{ word: string; left: number; top: number }>();
   const show = useCallback((word = "") => { setSelection(undefined); context?.showDictionary(word); }, [context]);
   useEffect(() => {

@@ -71,8 +71,13 @@ interface Workspace {
   newChat: () => void;
   chatId: number;
 }
+type WorkspaceActions = Pick<Workspace, "showDictionary" | "newChat" | "showPassage" | "showReader" | "showAssistant" | "selectTab" | "show" | "toggle" | "close" | "setExpanded">;
 const ContextWorkspace = createContext<Workspace | undefined>(undefined);
+// The actions alone, stable for the app's life: cards and pages that only open the panel
+// don't re-render each time it opens, closes or changes tab.
+const ContextActions = createContext<WorkspaceActions | undefined>(undefined);
 export function useContextWorkspace() { return useContext(ContextWorkspace); }
+export function useContextActions() { return useContext(ContextActions); }
 
 export function ContextWorkspaceProvider({ children }: { readonly children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -98,8 +103,10 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     }).catch(() => undefined);
     return () => { active = false; };
   }, [routeBookId]);
-  return <ContextWorkspace.Provider value={{
-    open, tab, book, passage, readerTarget, sourceTarget, expanded, setExpanded, chatId, dictionaryTarget,
+  const latest = useRef({ open, route: route.name });
+  useEffect(() => { latest.current = { open, route: route.name }; });
+  const actions = useMemo<WorkspaceActions>(() => ({
+    setExpanded,
     showDictionary: (word = "") => { setDictionaryTarget({ word, requestId: ++dictionaryRequest.current }); setTab("dictionary"); setOpen(true); },
     newChat: () => { setPassage(undefined); setChatId(value => value + 1); setTab("assistant"); },
     // A book's passage opens in the reader; any other work's quote, at its line in the work's own source.
@@ -119,9 +126,13 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     selectTab: setTab,
     show: (next) => { setTab(next); setOpen(true); },
     // A film, show, album, song or game page opens the panel on that work's own source.
-    toggle: () => { if (!open && route.name === "work") setTab("source"); setOpen((value) => !value); setExpanded(false); },
+    toggle: () => { if (!latest.current.open && latest.current.route === "work") setTab("source"); setOpen((value) => !value); setExpanded(false); },
     close: () => { setOpen(false); setExpanded(false); },
-  }}>{children}</ContextWorkspace.Provider>;
+  }), []);
+  const workspace = useMemo<Workspace>(() => ({
+    open, tab, book, passage, readerTarget, sourceTarget, expanded, chatId, dictionaryTarget, ...actions,
+  }), [open, tab, book, passage, readerTarget, sourceTarget, expanded, chatId, dictionaryTarget, actions]);
+  return <ContextActions.Provider value={actions}><ContextWorkspace.Provider value={workspace}>{children}</ContextWorkspace.Provider></ContextActions.Provider>;
 }
 
 export function ContextPanelToggle() {

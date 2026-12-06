@@ -3761,3 +3761,40 @@ describe("works for every medium (schema 22, ADR 0010)", () => {
     } finally { database.close(); }
   });
 });
+
+describe("thread overview", () => {
+  it("counts the list's figures as reading every thread would", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-thread-overview-"));
+    try {
+      const library = new LocalLibrary(join(directory, "library.sqlite"));
+      const piranesi = library.createBook({ title: "Piranesi" });
+      const jonathan = library.createBook({ title: "Jonathan Strange" });
+      const house = library.createHighlight({ bookId: piranesi.id, text: "The House" });
+      const tides = library.createHighlight({ bookId: piranesi.id, text: "The tides" });
+      const magic = library.createHighlight({ bookId: jonathan.id, text: "English magic" });
+      const architecture = library.createThread({ name: "Architecture" });
+      const water = library.createThread({ name: "Water" });
+      library.createThread({ name: "Empty" });
+      const join_ = (highlight: typeof house, threadIds: readonly (typeof architecture.id)[]) => library.setHighlightThreadMembership({
+        bookId: highlight.bookId, highlightId: highlight.id, threadIds, expectedHighlightRevision: library.getBookContents(highlight.bookId)!.highlights.find(({ id }) => id === highlight.id)!.revision,
+      });
+      join_(house, [architecture.id]);
+      join_(tides, [architecture.id, water.id]);
+      join_(magic, [architecture.id]);
+      const overview = library.getThreadOverview();
+      const expected = library.listThreads().map((thread) => {
+        const passages = library.getThread(thread.id)!.passages;
+        return { id: thread.id, works: new Set(passages.map(({ bookId }) => bookId)).size, last: passages.length ? Math.max(...passages.map(({ addedAt }) => addedAt)) : undefined };
+      }).filter(({ works }) => works > 0);
+      expect(overview.threads.map(({ id, works, lastAddedAt }) => ({ id, works, last: lastAddedAt })).sort((a, b) => a.id.localeCompare(b.id)))
+        .toEqual(expected.sort((a, b) => a.id.localeCompare(b.id)));
+      expect(overview.connectedWorks).toBe(2);
+      expect(overview.threadedPassages).toBe(3);
+      library.setBookArchived({ id: jonathan.id, archived: true, expectedRevision: library.getBook(jonathan.id)!.revision });
+      expect(library.getThreadOverview()).toMatchObject({ connectedWorks: 1, threadedPassages: 2 });
+      library.close();
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});

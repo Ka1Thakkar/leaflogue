@@ -448,6 +448,17 @@ export interface Thread {
   readonly revision: number;
 }
 
+/**
+ * The thread list's figures, counted in the library: per thread, the works
+ * its live passages come from and when one was last added; across threads,
+ * the works connected and the passages in any thread.
+ */
+export interface ThreadOverview {
+  readonly threads: readonly { readonly id: ThreadId; readonly works: number; readonly lastAddedAt?: number }[];
+  readonly connectedWorks: number;
+  readonly threadedPassages: number;
+}
+
 export interface NewThread {
   readonly name: string;
   readonly description?: string;
@@ -2489,6 +2500,7 @@ export const LIBRARY_MERGE_BOOKS_CHANNEL = "library:merge-books";
 export const ORGANIZATION_LIST_COLLECTIONS_CHANNEL = "organization:list-collections";
 export const ORGANIZATION_LIST_TAGS_CHANNEL = "organization:list-tags";
 export const ORGANIZATION_GET_BOOK_CHANNEL = "organization:get-book";
+export const ORGANIZATION_LIST_BOOKS_CHANNEL = "organization:list-books";
 export const ORGANIZATION_CREATE_COLLECTION_CHANNEL = "organization:create-collection";
 export const ORGANIZATION_UPDATE_COLLECTION_CHANNEL = "organization:update-collection";
 export const ORGANIZATION_DELETE_COLLECTION_CHANNEL = "organization:delete-collection";
@@ -2500,6 +2512,7 @@ export const ORGANIZATION_SET_BOOK_TAG_CHANNEL = "organization:set-book-tag";
 export const ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL = "organization:set-highlight-tag";
 export const THREAD_LIST_CHANNEL = "thread:list";
 export const THREAD_GET_CHANNEL = "thread:get";
+export const THREAD_OVERVIEW_CHANNEL = "thread:overview";
 export const THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL = "thread:get-highlight-membership";
 export const THREAD_CREATE_CHANNEL = "thread:create";
 export const THREAD_UPDATE_CHANNEL = "thread:update";
@@ -2795,6 +2808,8 @@ export interface LeaflogueBridge {
     listCollections(): Promise<readonly Collection[]>;
     listTags(): Promise<readonly Tag[]>;
     getBook(id: BookId): Promise<BookOrganization | undefined>;
+    /** Optional: every work's collections and tags in one call, archived works included, for the shelf. */
+    listBooks?(): Promise<readonly BookOrganization[]>;
     createCollection(input: NewCollection): Promise<Collection>;
     updateCollection(input: UpdateCollection): Promise<Collection>;
     deleteCollection(input: DeleteCollection): Promise<void>;
@@ -2808,6 +2823,8 @@ export interface LeaflogueBridge {
   readonly threads: {
     list(): Promise<readonly Thread[]>;
     get(id: ThreadId): Promise<ThreadDetails | undefined>;
+    /** Optional: the list's figures in one call, so the list needn't read every thread. */
+    overview?(): Promise<ThreadOverview>;
     getHighlightMembership(bookId: BookId, highlightId: HighlightId): Promise<readonly ThreadId[]>;
     create(input: NewThread): Promise<Thread>;
     update(input: UpdateThread): Promise<Thread>;
@@ -3017,14 +3034,14 @@ export const BRIDGE_CHANNELS = {
   covers: { resolve: COVER_RESOLVE_CHANNEL, cancel: COVER_CANCEL_CHANNEL },
   organization: {
     listCollections: ORGANIZATION_LIST_COLLECTIONS_CHANNEL, listTags: ORGANIZATION_LIST_TAGS_CHANNEL,
-    getBook: ORGANIZATION_GET_BOOK_CHANNEL, createCollection: ORGANIZATION_CREATE_COLLECTION_CHANNEL,
+    getBook: ORGANIZATION_GET_BOOK_CHANNEL, listBooks: ORGANIZATION_LIST_BOOKS_CHANNEL, createCollection: ORGANIZATION_CREATE_COLLECTION_CHANNEL,
     updateCollection: ORGANIZATION_UPDATE_COLLECTION_CHANNEL, deleteCollection: ORGANIZATION_DELETE_COLLECTION_CHANNEL,
     createTag: ORGANIZATION_CREATE_TAG_CHANNEL, updateTag: ORGANIZATION_UPDATE_TAG_CHANNEL, deleteTag: ORGANIZATION_DELETE_TAG_CHANNEL,
     setBookCollection: ORGANIZATION_SET_BOOK_COLLECTION_CHANNEL, setBookTag: ORGANIZATION_SET_BOOK_TAG_CHANNEL,
     setHighlightTag: ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL,
   },
   threads: {
-    list: THREAD_LIST_CHANNEL, get: THREAD_GET_CHANNEL, getHighlightMembership: THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
+    list: THREAD_LIST_CHANNEL, get: THREAD_GET_CHANNEL, overview: THREAD_OVERVIEW_CHANNEL, getHighlightMembership: THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
     create: THREAD_CREATE_CHANNEL, update: THREAD_UPDATE_CHANNEL, delete: THREAD_DELETE_CHANNEL,
     setHighlightMembership: THREAD_SET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
   },

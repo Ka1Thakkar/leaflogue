@@ -20,6 +20,23 @@ interface ThreadFigures {
   readonly lastAdded?: number;
 }
 
+/** The list's figures for every thread and across them. */
+interface ListFigures {
+  readonly threads: ReadonlyMap<ThreadId, ThreadFigures>;
+  readonly connected: number;
+  readonly threaded: number;
+}
+
+/** Without the library's own count, the figures worked out from every thread's passages. */
+function figuresFromDetails(found: readonly ThreadDetails[]): ListFigures {
+  const passages = found.flatMap(({ passages }) => passages);
+  return {
+    threads: new Map(found.map((entry) => [entry.thread.id, figuresOf(entry)])),
+    connected: new Set(passages.map(({ bookId }) => bookId)).size,
+    threaded: new Set(passages.map(({ highlightId }) => highlightId)).size,
+  };
+}
+
 function figuresOf(details: ThreadDetails | undefined): ThreadFigures {
   if (!details) return { books: 0 };
   const lastAdded = details.passages.reduce<number | undefined>((latest, { addedAt }) => latest === undefined || addedAt > latest ? addedAt : latest, undefined);
@@ -30,7 +47,7 @@ function figuresOf(details: ThreadDetails | undefined): ThreadFigures {
 export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } = {}) {
   const [confirm, confirmDialog] = useConfirm();
   const [threads, setThreads] = useState<readonly Thread[]>();
-  const [details, setDetails] = useState<ReadonlyMap<ThreadId, ThreadDetails>>(new Map());
+  const [listFigures, setListFigures] = useState<ListFigures>();
   const [books, setBooks] = useState<ReadonlyMap<BookId, Work>>(new Map());
   const [totalPassages, setTotalPassages] = useState<number>();
   const [creating, setCreating] = useState(false);
@@ -48,11 +65,23 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
     }
     // Everything below only adds detail; the list works without it.
     // Threads hold quotes from every medium, so every work counts.
-    const [found, shelf] = await Promise.all([
-      Promise.all(list.map((thread) => window.leaflogue.threads.get(thread.id).catch(() => undefined))),
-      listAllWorks().catch(() => undefined),
-    ]);
-    setDetails(new Map(found.filter((entry): entry is ThreadDetails => !!entry).map((entry) => [entry.thread.id, entry])));
+    // The library counts the figures in one call where it can, rather than every thread being read.
+    const bridge = window.leaflogue.threads;
+    const figures = async (): Promise<ListFigures | undefined> => {
+      if (bridge.overview) {
+        const overview = await bridge.overview().catch(() => undefined);
+        return overview && {
+          threads: new Map(overview.threads.map(({ id, works, lastAddedAt }) => [id, { books: works, ...(lastAddedAt !== undefined ? { lastAdded: lastAddedAt } : {}) }])),
+          connected: overview.connectedWorks,
+          threaded: overview.threadedPassages,
+        };
+      }
+      const found = await Promise.all(list.map((thread) => bridge.get(thread.id).catch(() => undefined)));
+      // Totals read as a dash until every thread's passages are in, rather than a 0 that changes.
+      return found.every(Boolean) ? figuresFromDetails(found as ThreadDetails[]) : undefined;
+    };
+    const [counted, shelf] = await Promise.all([figures(), listAllWorks().catch(() => undefined)]);
+    setListFigures(counted);
     setBooks(new Map((shelf ?? []).map((work) => [work.id, work])));
     setTotalPassages(shelf?.reduce((sum, work) => sum + work.highlightCount, 0));
   }, [setError]);
@@ -71,18 +100,16 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
     }, "That thread could not be saved. Its name must be unique and up to date.");
   }
 
-  const figures = new Map((threads ?? []).map((thread) => [thread.id, figuresOf(details.get(thread.id))]));
+  const figures = new Map((threads ?? []).map((thread) => [thread.id, listFigures?.threads.get(thread.id) ?? { books: 0 }]));
   // Most recently added to first; a thread nothing was added to yet goes by when it was made.
   const ordered = [...(threads ?? [])].sort((a, b) =>
     (figures.get(b.id)?.lastAdded ?? b.createdAt) - (figures.get(a.id)?.lastAdded ?? a.createdAt) || a.name.localeCompare(b.name));
   const selected = selectedId ?? ordered[0]?.id;
-  const allPassages = [...details.values()].flatMap(({ passages }) => passages);
-  const connected = new Set(allPassages.map(({ bookId }) => bookId)).size;
-  const threaded = new Set(allPassages.map(({ highlightId }) => highlightId)).size;
+  const connected = listFigures?.connected ?? 0;
+  const threaded = listFigures?.threaded ?? 0;
   const largest = ordered.reduce<Thread | undefined>((best, thread) => !best || thread.passageCount > best.passageCount ? thread : best, undefined);
   const share = totalPassages ? (threaded / totalPassages) * 100 : undefined;
-  // Totals drawn from every thread's passages read as a dash until all of them are in, rather than a 0 that changes.
-  const counted = (threads ?? []).every(({ id }) => details.has(id));
+  const counted = listFigures !== undefined;
 
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
   return (

@@ -74,6 +74,7 @@ import {
   ORGANIZATION_LIST_COLLECTIONS_CHANNEL,
   ORGANIZATION_LIST_TAGS_CHANNEL,
   ORGANIZATION_GET_BOOK_CHANNEL,
+  ORGANIZATION_LIST_BOOKS_CHANNEL,
   ORGANIZATION_CREATE_COLLECTION_CHANNEL,
   ORGANIZATION_UPDATE_COLLECTION_CHANNEL,
   ORGANIZATION_DELETE_COLLECTION_CHANNEL,
@@ -85,6 +86,7 @@ import {
   ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL,
   THREAD_LIST_CHANNEL,
   THREAD_GET_CHANNEL,
+  THREAD_OVERVIEW_CHANNEL,
   THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
   THREAD_CREATE_CHANNEL,
   THREAD_UPDATE_CHANNEL,
@@ -994,6 +996,12 @@ void app.whenReady().then(async () => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Book request is invalid");
     return library.getBookOrganization(id as BookId);
   });
+  // The shelf's filters read every work's organisation: one call, not one per work.
+  handle(ORGANIZATION_LIST_BOOKS_CHANNEL, () => {
+    if (!library) throw new Error("Local library unavailable");
+    const current = library;
+    return current.readSnapshot(() => current.listAllWorks({ includeArchived: true }).flatMap((work) => current.getBookOrganization(work.id as BookId) ?? []));
+  });
   handle(ORGANIZATION_CREATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
     return library.createCollection(validateCollection(input));
@@ -1037,6 +1045,10 @@ void app.whenReady().then(async () => {
   handle(THREAD_GET_CHANNEL, (id: unknown) => {
     if (!library || typeof id !== "string" || !isUuid(id)) throw new Error("Thread request is invalid");
     return library.getThread(id as ThreadId);
+  });
+  handle(THREAD_OVERVIEW_CHANNEL, () => {
+    if (!library) throw new Error("Local library unavailable");
+    return library.getThreadOverview();
   });
   handle(THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL, (value: unknown) => {
     if (!library) throw new Error("Local library unavailable");

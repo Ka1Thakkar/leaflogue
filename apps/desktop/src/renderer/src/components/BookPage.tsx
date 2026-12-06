@@ -1,4 +1,4 @@
-import { useContextWorkspace } from "./ContextPanel";
+import { useContextActions } from "./ContextPanel";
 
 
 import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
@@ -63,7 +63,7 @@ function auxiliaryProblem(failed: ReadonlySet<AuxiliaryPart>): string {
 }
 
 export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: { readonly bookId: BookId; readonly focusHighlightId?: HighlightId; readonly focusNoteId?: NoteId; readonly mergeWith?: BookId }) {
-  const contextWorkspace = useContextWorkspace();
+  const contextWorkspace = useContextActions();
   const [confirm, confirmDialog] = useConfirm();
   const [contents, setContents] = useState<BookContents | null>();
   const [organization, setOrganization] = useState<BookOrganization>();

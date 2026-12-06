@@ -37,6 +37,7 @@ import {
   ORGANIZATION_LIST_COLLECTIONS_CHANNEL,
   ORGANIZATION_LIST_TAGS_CHANNEL,
   ORGANIZATION_GET_BOOK_CHANNEL,
+  ORGANIZATION_LIST_BOOKS_CHANNEL,
   ORGANIZATION_CREATE_COLLECTION_CHANNEL,
   ORGANIZATION_UPDATE_COLLECTION_CHANNEL,
   ORGANIZATION_DELETE_COLLECTION_CHANNEL,
@@ -48,6 +49,7 @@ import {
   ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL,
   THREAD_LIST_CHANNEL,
   THREAD_GET_CHANNEL,
+  THREAD_OVERVIEW_CHANNEL,
   THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
   THREAD_CREATE_CHANNEL,
   THREAD_UPDATE_CHANNEL,
@@ -223,6 +225,7 @@ describe("preload IPC bridge", () => {
     await bridge.organization.listCollections();
     await bridge.organization.listTags();
     await bridge.organization.getBook(bookId);
+    await bridge.organization.listBooks!();
     await bridge.organization.createCollection({ name: "Favourites" });
     await bridge.organization.updateCollection({ id: collectionId, name: "Keepers", expectedRevision: 1 });
     await bridge.organization.deleteCollection({ id: collectionId, expectedRevision: 2 });
@@ -234,6 +237,7 @@ describe("preload IPC bridge", () => {
     await bridge.organization.setHighlightTag({ bookId, highlightId, tagId, included: true });
     await bridge.threads.list();
     await bridge.threads.get(threadId);
+    await bridge.threads.overview!();
     await bridge.threads.getHighlightMembership(bookId, highlightId);
     await bridge.threads.create({ name: "Home" });
     await bridge.threads.update({ id: threadId, name: "Homes", expectedRevision: 1 });
@@ -305,6 +309,7 @@ describe("preload IPC bridge", () => {
       [ORGANIZATION_LIST_COLLECTIONS_CHANNEL],
       [ORGANIZATION_LIST_TAGS_CHANNEL],
       [ORGANIZATION_GET_BOOK_CHANNEL, bookId],
+      [ORGANIZATION_LIST_BOOKS_CHANNEL],
       [ORGANIZATION_CREATE_COLLECTION_CHANNEL, { name: "Favourites" }],
       [ORGANIZATION_UPDATE_COLLECTION_CHANNEL, { id: collectionId, name: "Keepers", expectedRevision: 1 }],
       [ORGANIZATION_DELETE_COLLECTION_CHANNEL, { id: collectionId, expectedRevision: 2 }],
@@ -316,6 +321,7 @@ describe("preload IPC bridge", () => {
       [ORGANIZATION_SET_HIGHLIGHT_TAG_CHANNEL, { bookId, highlightId, tagId, included: true }],
       [THREAD_LIST_CHANNEL],
       [THREAD_GET_CHANNEL, threadId],
+      [THREAD_OVERVIEW_CHANNEL],
       [THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL, { bookId, highlightId }],
       [THREAD_CREATE_CHANNEL, { name: "Home" }],
       [THREAD_UPDATE_CHANNEL, { id: threadId, name: "Homes", expectedRevision: 1 }],

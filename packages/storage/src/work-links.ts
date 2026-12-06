@@ -97,6 +97,17 @@ export class LocalWorkLinks {
     return rows.map(mapLink);
   }
 
+  /** Every live link between live works, of any kind: the whole library's links in one read. */
+  listLiveWorkLinks(): WorkLink[] {
+    const rows = this.database.prepare(
+      `SELECT link.* FROM work_links AS link
+       JOIN books AS source ON source.id = link.from_work_id AND source.deleted_at IS NULL
+       JOIN books AS target ON target.id = link.to_work_id AND target.deleted_at IS NULL
+       WHERE link.deleted_at IS NULL ORDER BY link.id`,
+    ).all() as unknown as LinkRow[];
+    return rows.map(mapLink);
+  }
+
   deleteWorkLink(input: DeleteWorkLink): void {
     requireRevision(input.expectedRevision, "Work link");
     const now = Date.now();

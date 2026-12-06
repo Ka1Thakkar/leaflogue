@@ -20,8 +20,7 @@ export interface PassageContext {
   readonly readOnly: boolean;
   /** Passages offer no AI action at all while AI is switched off. */
   readonly aiEnabled: boolean;
-  /** The passage the reader last focused or a link opened: the palette's "this passage". */
-  readonly activeId?: HighlightId;
+  /** Marks the passage the reader focused as the palette's "this passage". */
   readonly setActiveId?: (id: HighlightId) => void;
 }
 

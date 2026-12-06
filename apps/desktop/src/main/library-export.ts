@@ -19,7 +19,7 @@ const PAGE = 200;
 type ExportRepository = Pick<LibraryRepository,
   "getBookContents" | "getBookOrganization" | "iterateReadingStatusHistory" | "listBooks" | "listCollections" |
   "listDailySelections" | "listTags" | "listThreadHighlightMemberships" | "listThreads" | "readSnapshot"
-> & Pick<WorkRepository, "getDailyMedia" | "getNoteMembership" | "getWorkContents" | "listWorkLinks" | "listWorks">;
+> & Pick<WorkRepository, "getDailyMedia" | "getNoteMembership" | "getWorkContents" | "listWorkLinks" | "listLiveWorkLinks" | "listWorks">;
 
 const CHANGED = "Library changed while it was being exported";
 
@@ -45,7 +45,9 @@ function workContents(repository: Pick<WorkRepository, "getWorkContents">, work:
 }
 
 /** Each link once, though both of its works list it. */
-function listAllWorkLinks(repository: Pick<WorkRepository, "listWorkLinks">, ids: readonly WorkId[]): WorkLink[] {
+function listAllWorkLinks(repository: Pick<WorkRepository, "listWorkLinks" | "listLiveWorkLinks">, ids: readonly WorkId[]): WorkLink[] {
+  // Every listed work is live, so the links between live works are exactly the ones they list, read once.
+  if (repository.listLiveWorkLinks) return [...repository.listLiveWorkLinks()];
   const links = new Map<string, WorkLink>();
   for (const id of ids) {
     for (const link of allPages((offset) => repository.listWorkLinks(id, { limit: PAGE, offset }))) links.set(link.id, link);

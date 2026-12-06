@@ -4,7 +4,7 @@ import { workLabel } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useEditsEveryMedium } from "../host";
 import { href, navigate } from "../router";
-import { useContextWorkspace } from "./ContextPanel";
+import { useContextActions } from "./ContextPanel";
 import { BookForm } from "./BookForms";
 import { ArticleForm } from "./ArticleForm";
 import type { EditableMedium } from "./WorkForm";
@@ -24,7 +24,7 @@ interface FormProps {
 
 /** One entry point; each source keeps its existing capture/import behavior. */
 export function AddToLibrary({ onClose }: { readonly onClose: () => void }) {
-  const context = useContextWorkspace();
+  const context = useContextActions();
   const [kind, setKind] = useState("book");
   const [visited, setVisited] = useState<readonly string[]>(["book"]);
   const [busy, setBusy] = useState(false);

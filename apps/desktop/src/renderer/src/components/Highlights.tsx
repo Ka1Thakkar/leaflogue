@@ -1,12 +1,12 @@
 import { HighlightColourPicker } from "./HighlightColourPicker";
 import { PinQuoteButton } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
-import { useContextWorkspace } from "./ContextPanel";
+import { useContextActions } from "./ContextPanel";
 
 import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
@@ -41,7 +41,7 @@ function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
  * reader, or the lyrics or transcript a song, film or episode keeps.
  * Undefined where there is none, such as a game or a web page without a reader.
  */
-function inContextLabel(passage: HighlightListEntry, workspace: ReturnType<typeof useContextWorkspace>): string | undefined {
+function inContextLabel(passage: HighlightListEntry, workspace: ReturnType<typeof useContextActions>): string | undefined {
   if (!workspace) return undefined;
   if (!passage.medium) return window.leaflogue.reader ? "Read in context" : undefined;
   return textSourceKind(passage.medium) && window.leaflogue.sources ? `Show in ${getWorkAdapter(passage.medium).source.label.toLocaleLowerCase()}` : undefined;
@@ -53,7 +53,7 @@ function inContextLabel(passage: HighlightListEntry, workspace: ReturnType<typeo
  * song, film or episode opens its lyrics or transcript at the quote's line
  * only when that line is there to find. Anything else leaves the panel shut.
  */
-async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType<typeof useContextWorkspace>): Promise<void> {
+async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType<typeof useContextActions>): Promise<void> {
   if (!workspace || !inContextLabel(passage, workspace)) return;
   if (passage.medium) {
     const source = await window.leaflogue.sources!.get(passage.bookId).catch(() => undefined);
@@ -74,8 +74,11 @@ async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType
  * change with `leaflogue:annotations-changed`, so announcing it again from the
  * list would make every listener (the book page, the reader) refresh twice.
  */
-function Annotation({ highlight, showBook, place, work, focused = false, refreshList }: {
+// Memoised: focusing one card, or loading the next page, leaves the others as they are.
+const Annotation = memo(function Annotation({ highlight, showBook, place, work, focused = false, active = false, refreshList }: {
   readonly highlight: HighlightListEntry;
+  /** The passage the reader last focused or a link opened: the palette's "this passage". */
+  readonly active?: boolean;
   readonly showBook: boolean;
   /** On a show's or album's page, the episode or song this quote is kept on ("S1·E2 · Title"). */
   readonly place?: string;
@@ -84,12 +87,12 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
   readonly focused?: boolean;
   readonly refreshList: () => Promise<void>;
 }) {
-  const contextWorkspace = useContextWorkspace();
+  const contextWorkspace = useContextActions();
   const palette = useHighlightPalette();
   const highlightInk = palette[highlightColour(highlight)].ink;
   // Where works are mixed, each card takes a wash of its own work's artwork.
   const [art, setArt] = useState<ResolvedCoverImage>();
-  const { tags, reload, readOnly, aiEnabled, activeId, setActiveId } = useContext(PassageContext);
+  const { tags, reload, readOnly, aiEnabled, setActiveId } = useContext(PassageContext);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [deleted, setDeleted] = useState(false);
@@ -97,7 +100,7 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
   const noteTrigger = useRef<HTMLButtonElement>(null);
   const excerpt = highlight.text.length > 70 ? `${highlight.text.slice(0, 70).trimEnd()}…` : highlight.text;
   // The passage in hand offers its actions in the palette.
-  useCommands(activeId === highlight.id && !readOnly && !deleted && !editing ? [
+  useCommands(active && !readOnly && !deleted && !editing ? [
     ...(aiEnabled ? [{ id: "passage.explain", title: "Explain this passage", subtitle: excerpt, icon: "explain" as const, keywords: "ai companion reading", ai: true, run: () => explainTrigger.current?.click() }] : []),
     { id: "passage.add-note", title: "Add a reflection to this passage", subtitle: excerpt, icon: "note-paper" as const, run: () => noteTrigger.current?.click() },
     { id: "passage.edit", title: "Edit this passage", subtitle: excerpt, icon: "edit" as const, run: () => setEditing(true) },
@@ -218,7 +221,7 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
       <InlineError>{error}</InlineError>
     </article>
   );
-}
+});
 
 export interface HighlightFilters {
   readonly search: string;
@@ -424,6 +427,7 @@ export function HighlightList({
     await refreshList();
     announceAnnotationsChanged();
   }, [refreshList]);
+  const passageContext = useMemo(() => ({ tags, reload, readOnly, aiEnabled, setActiveId }), [tags, reload, readOnly, aiEnabled]);
 
   // Appends the next page instead of re-reading everything already shown.
   const loadingMoreRef = useRef(false);
@@ -490,7 +494,7 @@ export function HighlightList({
   ];
   if (shownReflections.length > 0) items.sort((a, b) => newestFirst ? b.at - a.at : a.at - b.at);
   return (
-    <PassageContext.Provider value={{ tags, reload, readOnly, aiEnabled, activeId, setActiveId }}>
+    <PassageContext.Provider value={passageContext}>
       <div ref={listRef} className={filters.density === "compact" ? styles.compactHighlights : undefined} aria-busy={results === undefined || filters.search.trim() !== search}>
         {search && <p className="sr-only" role="status">Search results are sorted by relevance</p>}
         <InlineError>{error}</InlineError>
@@ -517,7 +521,7 @@ export function HighlightList({
               <div className={`ui-panel ${styles.passageList}`} data-passages="">
                 {items.map((item) => item.kind === "quote"
                   ? <Annotation key={item.quote.id} highlight={item.quote} showBook={!bookId}
-                    {...(bookId && item.quote.bookId !== bookId ? { place: contained?.get(item.quote.bookId) ?? item.quote.bookTitle } : {})} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} refreshList={refreshList} />
+                    {...(bookId && item.quote.bookId !== bookId ? { place: contained?.get(item.quote.bookId) ?? item.quote.bookTitle } : {})} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} active={item.quote.id === activeId} refreshList={refreshList} />
                   : <ReflectionCard key={item.reflection.id} reflection={item.reflection} {...(works?.get(item.reflection.bookId) ? { work: works.get(item.reflection.bookId)! } : {})} onSaved={loadReflections} />)}
               </div>
             )}

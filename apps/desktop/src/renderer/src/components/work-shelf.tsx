@@ -4,7 +4,7 @@ import type { BookOrganization, Collection, CollectionId, Tag, TagId, WorkId, Wo
 import { Menu, MenuItem } from "@leaflogue/ui";
 import { href, navigate } from "../router";
 import { useConfirm } from "./Confirm";
-import { useContextWorkspace } from "./ContextPanel";
+import { useContextActions } from "./ContextPanel";
 import { Archive, ArchiveRestore, MoreHorizontal, Trash2 } from "./icons";
 import { SearchableMultiSelect } from "./shared";
 import { offerUndo } from "./undo";
@@ -32,7 +32,7 @@ export function useShelfActions(work: ShelvedWork | undefined, { noun, onRestore
 }) {
   const [confirm, confirmDialog] = useConfirm();
   const [pending, setPending] = useState(false);
-  const contextWorkspace = useContextWorkspace();
+  const contextWorkspace = useContextActions();
   const run = async (action: () => Promise<void>, failure: string) => {
     setPending(true);
     onError("");

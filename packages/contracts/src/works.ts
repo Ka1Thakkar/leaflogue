@@ -230,6 +230,8 @@ export interface WorkRepository {
   getWorks(ids: readonly WorkId[]): readonly Work[];
   /** Every live "contains" link between live works. */
   listContainsLinks(): readonly WorkLink[];
+  /** Optional: every live link between live works at once, for reading the whole library. */
+  listLiveWorkLinks?(): readonly WorkLink[];
   createWorkLink(input: NewWorkLink): WorkLink;
   /** Create a work inside another (an episode in its show) in one transaction: both or neither. */
   createContainedWork(input: NewContainedWork): ContainedWork;

@@ -133,7 +133,11 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           : await Promise.all(parents.map(({ id }) => listAllWorkLinks(id))).then((pages) => pages.flat(), () => []);
         const placed = shelfPlacements(listed, links);
         const shelved = separate ? listed : listed.filter((work) => !(work.medium === "recording" && placed.has(work.id)));
-        const entries = await Promise.all(shelved.map(async (book) => [book.id, await window.leaflogue.organization.getBook(book.id)] as const));
+        // Every work's collections and tags in one call where the bridge offers it; otherwise one per work.
+        const organization = window.leaflogue.organization;
+        const entries = organization.listBooks
+          ? (await organization.listBooks()).map((entry) => [entry.bookId, entry] as const)
+          : await Promise.all(shelved.map(async (book) => [book.id, await organization.getBook(book.id)] as const));
         if (!active) return;
         setBooks(shelved);
         setPlacements(placed);

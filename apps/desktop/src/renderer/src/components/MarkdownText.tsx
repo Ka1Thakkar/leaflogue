@@ -1,4 +1,4 @@
-import { forwardRef, Fragment, type MouseEvent } from "react";
+import { forwardRef, Fragment, memo, type MouseEvent } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -25,18 +25,23 @@ const components: Components = {
   },
 };
 
-/** Reader-written Markdown with raw HTML dropped and links kept inside the app. */
-export const MarkdownText = forwardRef<HTMLDivElement, { readonly text: string; readonly className?: string; readonly id?: string }>(
+const plugins = [remarkGfm];
+
+/**
+ * Reader-written Markdown with raw HTML dropped and links kept inside the app.
+ * Memoised, so a growing conversation only parses the message that changed.
+ */
+export const MarkdownText = memo(forwardRef<HTMLDivElement, { readonly text: string; readonly className?: string; readonly id?: string }>(
   function MarkdownText({ text, className, id }, ref) {
     return (
       <div ref={ref} id={id} className={className}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={defaultUrlTransform} components={components}>
+        <ReactMarkdown remarkPlugins={plugins} skipHtml urlTransform={defaultUrlTransform} components={components}>
           {text}
         </ReactMarkdown>
       </div>
     );
   },
-);
+));
 
 /** Words from a book, shown as written: paragraphs and line breaks kept, nothing read as Markdown. */
 export const PlainText = forwardRef<HTMLDivElement, { readonly text: string; readonly className?: string; readonly id?: string }>(

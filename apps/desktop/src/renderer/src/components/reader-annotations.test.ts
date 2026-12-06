@@ -6,6 +6,14 @@ const book: ReaderDocument = { format: "epub", sha256: "edition-a", chapters: [{
 function highlight(text: string, sourceLocation?: string): Highlight { return { text, ...(sourceLocation ? { sourceLocation } : {}) } as Highlight; }
 function documentWith(body: string) { document.body.innerHTML = body; return document; }
 describe("reader annotation matching", () => {
+  it("remembers where a quote matched until the edition on the page changes", () => {
+    const doc = documentWith('<p data-chapter="0" data-paragraph="0">A quiet beginning.</p>');
+    const first = matchReaderLocation(doc, book, highlight("quiet"));
+    expect(first).toEqual({ chapter: 0, paragraph: 0, start: 2, endParagraph: 0, end: 7 });
+    expect(matchReaderLocation(doc, book, highlight("quiet"))).toBe(first);
+    documentWith('<p data-chapter="0" data-paragraph="0">Now quiet.</p>');
+    expect(matchReaderLocation(doc, book, highlight("quiet"))).toEqual({ chapter: 0, paragraph: 0, start: 4, endParagraph: 0, end: 9 });
+  });
   it("finds a unique imported quote across inline markup", () => {
     const doc = documentWith('<p data-chapter="0" data-paragraph="0">A <em>quiet</em> beginning.</p>');
     expect(matchReaderHighlight(doc, book, highlight("quiet"))?.toString()).toBe("quiet");
