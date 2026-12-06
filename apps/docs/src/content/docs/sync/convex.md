@@ -182,7 +182,7 @@ Do not create a replacement project, change the sync key, or reset your library.
 
 ### Matching desktop and backend versions
 
-The desktop requires Convex schema 18 and mutation contract 25. Install the
+The desktop requires Convex schema 19 and mutation contract 26. Install the
 current desktop and deploy its matching backend bundle before syncing. This
 version is the one that syncs films, shows, music and games with their credits
 and pinned quotes, episodes, tracks and related works, the tags and threads of
