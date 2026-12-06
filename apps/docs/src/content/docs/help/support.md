@@ -25,9 +25,11 @@ For sync, Leaflogue works with [Convex](/sync/convex/) and
 
 ## Updates
 
-Beta.3 and later offer in-app signed beta updates for Mac app bundles, Windows
-per-user installer builds, and Linux AppImages. Back up your library, then open
-**Settings → Updates** and choose **Install and restart** when offered.
+Mac app bundles, Windows per-user installer builds and Linux AppImages install
+signed updates in the app. Back up your library, then open
+**Settings → Backups and your data → Updates** and choose **Install and
+restart** when offered. If you're on 1.0.0-beta.1, install 1.0.0-beta.2 or
+later by hand once; beta.1 can't find newer betas by itself.
 Portable Windows ZIP/Linux tarball copies use manual downloads. See the
 [update instructions](/start/install/#updates) and release compatibility notes.
 
