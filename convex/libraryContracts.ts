@@ -249,52 +249,11 @@ export const applySyncedChangeArgs = {
 
 export const syncedChangeOutcomeValidator = v.union(v.literal("applied"), v.literal("superseded"));
 
-export const noteValidator = v.object({
-  id: v.string(),
-  bookId: v.string(),
-  highlightId: v.optional(v.string()),
-  markdown: v.string(),
-  origin: v.union(v.literal("reader"), v.literal("import"), v.literal("ai")),
-  createdAt: v.number(),
-  updatedAt: v.number(),
-  revision: v.number(),
-});
+export const noteValidator = syncedNoteValidator;
 
-export const bookValidator = v.object({
-  id: v.string(),
-  title: v.string(),
-  authors: v.array(v.string()),
-  description: v.optional(v.string()),
-  publisher: v.optional(v.string()),
-  series: v.optional(v.string()),
-  seriesNumber: v.optional(v.string()),
-  language: v.optional(v.string()),
-  isbn13: v.optional(v.string()),
-  coverUrl: v.optional(v.string()),
-  status: v.union(v.literal("unread"), v.literal("reading"), v.literal("finished"), v.literal("paused")),
-  completedOn: v.optional(v.string()),
-  archived: v.boolean(),
-  createdAt: v.number(),
-  updatedAt: v.number(),
-  revision: v.number(),
-  highlightCount: v.number(),
-});
+export const bookValidator = syncedBookValidator;
 
-export const readingStatusEventValidator = v.object({
-  id: v.string(),
-  bookId: v.string(),
-  status: v.union(v.literal("unread"), v.literal("reading"), v.literal("finished"), v.literal("paused")),
-  source: v.union(
-    v.literal("reader"),
-    v.literal("merge"),
-    v.literal("kindle"),
-    v.literal("kobo"),
-    v.literal("portable"),
-  ),
-  changedAt: v.number(),
-  completedOn: v.optional(v.string()),
-  bookRevision: v.number(),
-});
+export const readingStatusEventValidator = syncedStatusEventValidator;
 
 export const readingStatusChangeValidator = v.object({
   changed: v.boolean(),
@@ -302,18 +261,7 @@ export const readingStatusChangeValidator = v.object({
   event: v.optional(readingStatusEventValidator),
 });
 
-export const highlightValidator = v.object({
-  id: v.string(),
-  bookId: v.string(),
-  text: v.string(),
-  sourceLocation: v.optional(v.string()),
-  location: v.optional(quoteLocationValidator),
-  colour: v.optional(highlightColourValidator),
-  sourceCreatedAt: v.optional(v.number()),
-  createdAt: v.number(),
-  updatedAt: v.number(),
-  revision: v.number(),
-});
+export const highlightValidator = syncedHighlightValidator;
 
 export const annotationDeletionValidator = v.object({
   bookId: v.string(),

@@ -4,11 +4,6 @@ import type { Work, WorkLink } from "@leaflogue/contracts";
 /** A work inside another (an episode in its show, a song on its album) with the link that places it. */
 export type ContainedEntry = { readonly link: WorkLink; readonly work: Work };
 
-/** The works inside `parent`, of the medium its adapter holds, read in one call; the caller orders them. */
-export async function readContainedWorks(parent: Work): Promise<ContainedEntry[]> {
-  return [...await window.leaflogue.works.listContained(parent.id)];
-}
-
 /**
  * The works inside `parent`, read while `enabled` and re-read on `reload`.
  * `entries` stays undefined while loading, and when the medium holds none.
