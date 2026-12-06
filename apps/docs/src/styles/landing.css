@@ -1,5 +1,6 @@
 @import "@fontsource/gloock/latin-400.css";
 @import "@fontsource-variable/instrument-sans";
+@import "./accents.css";
 /* Leaflogue — Salon direction.
    The site is a walk through the rooms of a Salon: each section is a room
    with its own wall colour, taken from Panini's Modern Rome (1757) and the
@@ -13,8 +14,9 @@
   --sans: "Instrument Sans", system-ui, sans-serif;
 
   /* Light: distempered plaster, the rooms by daylight. */
-  --red-wall: #e7cfc3;      /* rose distemper */
-  --red-ink: #3b1510;
+  /* The accent wall: plaster tinted with the chosen accent (accents.css). */
+  --red-wall: color-mix(in oklab, var(--acc-pale) var(--acc-wall-mix), #e3dccf);
+  --red-ink: color-mix(in oklab, var(--acc-deep) 30%, #1d1410);
   --stone-wall: #ece6da;
   --green-wall: #d6ddd0;
   --blue-wall: #d3dae0;
@@ -24,10 +26,10 @@
   --label: #4a3529;
   --paper: #fbf7ef;
   --paper-ink: #24170f;
-  --dark-mount: #2c1712;
+  --dark-mount: color-mix(in oklab, var(--acc-night) 45%, #1a1210);
   --dark-mount-ink: #f2e6d6;
-  --accent: #9a2e1f;        /* Panini's drapery red */
-  --accent-ink: #fff6ec;
+  --accent: var(--acc-deep);
+  --accent-ink: #fff8f0;
   --verdigris: #3e6b55;
   --line: color-mix(in srgb, var(--ink) 16%, transparent);
   --shadow: 0 1px 1px rgb(60 25 15 / 0.08), 0 10px 24px -8px rgb(60 25 15 / 0.30), 0 30px 60px -30px rgb(60 25 15 / 0.35);
@@ -39,8 +41,8 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not(.light) .salon {
     /* Dark: the rooms by lamplight, saturated Salon walls. */
-    --red-wall: #4d1a14;
-    --red-ink: #f6e4d6;
+    --red-wall: color-mix(in oklab, var(--acc-night) 85%, #1a1410);
+    --red-ink: color-mix(in oklab, var(--acc-bright) 18%, #f6ece0);
     --stone-wall: #241b16;
     --green-wall: #1c2b23;
     --blue-wall: #18222c;
@@ -50,10 +52,10 @@
     --label: #e4cfbc;
     --paper: #f3eadb;
     --paper-ink: #22150e;
-    --dark-mount: #1d0d0a;
+    --dark-mount: color-mix(in oklab, var(--acc-night) 30%, #120b08);
     --dark-mount-ink: #f1e3d2;
-    --accent: #e0704f;
-    --accent-ink: #2a0c06;
+    --accent: var(--acc-bright);
+    --accent-ink: #1a1410;
     --verdigris: #8cc2a6;
     --line: color-mix(in srgb, var(--ink) 18%, transparent);
     --shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 12px 26px -8px rgb(0 0 0 / 0.55), 0 34px 70px -30px rgb(0 0 0 / 0.65);
@@ -63,9 +65,9 @@
   }
 }
 :root[data-theme="dark"] .salon, :root.dark .salon {
-  --red-wall: #4d1a14; --red-ink: #f6e4d6; --stone-wall: #241b16; --green-wall: #1c2b23; --blue-wall: #18222c;
+  --red-wall: color-mix(in oklab, var(--acc-night) 85%, #1a1410); --red-ink: color-mix(in oklab, var(--acc-bright) 18%, #f6ece0); --stone-wall: #241b16; --green-wall: #1c2b23; --blue-wall: #18222c;
   --ink: #f3e7d8; --ink-2: #d4c0ad; --ink-3: #ad9682; --label: #e4cfbc; --paper: #f3eadb; --paper-ink: #22150e;
-  --dark-mount: #1d0d0a; --dark-mount-ink: #f1e3d2; --accent: #e0704f; --accent-ink: #2a0c06; --verdigris: #8cc2a6;
+  --dark-mount: color-mix(in oklab, var(--acc-night) 30%, #120b08); --dark-mount-ink: #f1e3d2; --accent: var(--acc-bright); --accent-ink: #1a1410; --verdigris: #8cc2a6;
   --line: color-mix(in srgb, var(--ink) 18%, transparent);
   --shadow: 0 1px 1px rgb(0 0 0 / 0.25), 0 12px 26px -8px rgb(0 0 0 / 0.55), 0 34px 70px -30px rgb(0 0 0 / 0.65);
   --shadow-lift: 0 2px 2px rgb(0 0 0 / 0.25), 0 20px 36px -10px rgb(0 0 0 / 0.6), 0 48px 90px -30px rgb(0 0 0 / 0.7);
@@ -206,10 +208,11 @@ h2 { margin: 0; max-width: 18ch; font: 400 clamp(38px, 4.2vw, 64px)/1.02 var(--d
 .line-hang { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 22px; margin-top: 56px; align-items: start; }
 .line-hang .main { grid-column: 1 / 9; }
 .line-side { grid-column: 9 / 13; display: flex; flex-direction: column; gap: 20px; }
-.line-hang .under2 { grid-column: 1 / -1; }
+.line-hang .under1 { grid-column: 1 / 7; }
+.line-hang .under2 { grid-column: 7 / 13; }
 .room-green .cartel { color: var(--ink-2); }
 .cartel strong { font-weight: 700; color: var(--ink); }
-.shot-dark, .phone-shot { display: none; }
+.shot-dark { display: none; }
 
 /* Pillars: three cartels in the blue room. */
 .pillars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; margin-top: 56px; }
@@ -266,7 +269,7 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
     "h h h h h h" "a a a d d d" "j j j j j j" "e e e f f f" "b b b b c c" "i i i k k k"; }
   .skied .mount, .skied:hover .mount { transform: none; }
   .livret { grid-template-columns: 1fr; gap: 40px; } .livret > div:first-child { position: static; }
-  .line-hang .main, .line-side, .line-hang .under2 { grid-column: 1 / -1; }
+  .line-hang .main, .line-side, .line-hang .under1, .line-hang .under2 { grid-column: 1 / -1; }
   .pillars { grid-template-columns: 1fr; }
   .close-grid { grid-template-columns: 1fr; } .close figure { justify-self: start; }
 }
@@ -280,9 +283,6 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
   .wall { gap: 14px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas:
     "h h" "a d" "j j" "e e" "f f" "i i" "c c" "k k"; }
   .desk-only { display: none; }
-  .line-hang .main .shot-light, .line-hang .main .shot-dark { display: none !important; }
-  .line-hang .main .phone-shot { display: block; aspect-ratio: 780 / 1240; object-fit: cover; object-position: top; }
-  .line-hang .main { width: 78%; justify-self: center; }
   .stat dl { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .stack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; align-items: start; }
   .stack > .wide { grid-column: 1 / -1; }
@@ -354,3 +354,26 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
 .salon .dictionary-shot { padding:0; overflow:hidden; }
 .salon .dictionary-shot img { width:100%; height:auto; }
 @media(max-width:720px) { .salon .dictionary-feature { grid-template-columns:minmax(0,1fr); gap:28px; margin-top:44px; padding-top:34px; } }
+
+/* App screenshots that follow the chosen accent and light/dark mode
+   (components/AppShot.astro): only the matching capture is displayed. */
+.salon .app-shot { display: none; }
+:root:is(:not([data-accent]), [data-accent="red"]) .salon .app-shot[data-shot-accent="red"][data-shot-mode="light"],
+:root[data-accent="blue"] .salon .app-shot[data-shot-accent="blue"][data-shot-mode="light"],
+:root[data-accent="gold"] .salon .app-shot[data-shot-accent="gold"][data-shot-mode="light"],
+:root[data-accent="green"] .salon .app-shot[data-shot-accent="green"][data-shot-mode="light"],
+:root[data-accent="purple"] .salon .app-shot[data-shot-accent="purple"][data-shot-mode="light"] { display: block; }
+@media (prefers-color-scheme: dark) {
+:root:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-mode="light"] { display: none !important; }
+:root:is(:not([data-accent]), [data-accent="red"]):not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="red"][data-shot-mode="dark"],
+:root[data-accent="blue"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="blue"][data-shot-mode="dark"],
+:root[data-accent="gold"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="gold"][data-shot-mode="dark"],
+:root[data-accent="green"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="green"][data-shot-mode="dark"],
+:root[data-accent="purple"]:not([data-theme="light"]):not(.light) .salon .app-shot[data-shot-accent="purple"][data-shot-mode="dark"] { display: block; }
+}
+:root:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-mode="light"] { display: none !important; }
+:root:is(:not([data-accent]), [data-accent="red"]):is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="red"][data-shot-mode="dark"],
+:root[data-accent="blue"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="blue"][data-shot-mode="dark"],
+:root[data-accent="gold"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="gold"][data-shot-mode="dark"],
+:root[data-accent="green"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="green"][data-shot-mode="dark"],
+:root[data-accent="purple"]:is([data-theme="dark"], .dark) .salon .app-shot[data-shot-accent="purple"][data-shot-mode="dark"] { display: block; }

@@ -32,6 +32,8 @@ export default defineConfig({
       editLink: { baseUrl: "https://github.com/Ka1Thakkar/leaflogue/edit/main/apps/docs/" },
       customCss: ["./src/styles/tokens.css", "./src/styles/docs.css", "./src/styles/salon-docs.css"],
       credits: false,
+      // Apply the reader's chosen accent before the first paint (see AccentPicker).
+      head: [{ tag: "script", content: 'try { const accent = localStorage.getItem("leaflogue-accent"); if (["blue", "red", "gold", "green", "purple"].includes(accent)) document.documentElement.dataset.accent = accent; } catch {}' }],
       // src/pages/404.astro replaces Starlight's page-not-found route.
       disable404Route: true,
       components: {

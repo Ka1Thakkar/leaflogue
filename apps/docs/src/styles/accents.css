@@ -1,0 +1,52 @@
+/* Leaflogue's five accents, as the app defines them for its Leaflogue theme
+   (packages/appearance/src/index.ts; tests/docs/accents.spec.ts keeps the two
+   in step). Each hue has a deep tone for light pages, a bright one for dark
+   pages, and the pale and night fills its highlight uses behind text.
+
+   The site's accent wall (the header and the first and last rooms) is
+   tinted from the chosen hue, and buttons, numbers and links take the hue
+   itself, so choosing an accent recolours every page. With nothing chosen,
+   the site uses red, the Salon's own drapery colour. */
+:root, :root[data-accent="red"], [data-accent-option="red"] {
+  --acc-deep: #9c3d2a; --acc-bright: #ec8c70; --acc-pale: #f6cbbf; --acc-night: #55291f;
+}
+:root[data-accent="blue"], [data-accent-option="blue"] {
+  --acc-deep: #23518c; --acc-bright: #9fc0f0; --acc-pale: #cfdff4; --acc-night: #233a58;
+}
+:root[data-accent="gold"], [data-accent-option="gold"] {
+  --acc-deep: #82590a; --acc-bright: #e6bb5a; --acc-pale: #ffe07a; --acc-night: #574510;
+  --acc-wall-mix: 36%; /* the highlight yellow is far stronger than the other pales */
+}
+:root[data-accent="green"], [data-accent-option="green"] {
+  --acc-deep: #356c4e; --acc-bright: #90cba5; --acc-pale: #cfe6c8; --acc-night: #29452f;
+}
+:root[data-accent="purple"], [data-accent-option="purple"] {
+  --acc-deep: #634987; --acc-bright: #bea6e2; --acc-pale: #e0d3f1; --acc-night: #3b2e55;
+}
+
+/* The header picker: a swatch of the current accent, opening the five. */
+.salon-accent { position: relative; display: inline-flex; flex: none; }
+.salon-accent-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; padding: 0; border: 1px solid currentColor; border-radius: 999px;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.salon-accent-dot { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent); }
+.salon-accent-toggle:focus-visible, .salon-accent-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.salon-accent-panel {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+  display: grid; gap: 8px; padding: 12px; min-width: 168px;
+  border: 1px solid var(--line); border-radius: 14px;
+  background: var(--paper, var(--stone-wall)); color: var(--paper-ink, var(--ink));
+  box-shadow: 0 12px 32px -12px rgb(0 0 0 / .35);
+}
+.salon-accent-label { margin: 0; font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; opacity: .7; }
+.salon-accent-panel [role="radiogroup"] { display: grid; gap: 2px; }
+.salon-accent-option {
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font: 500 14px/1.2 var(--sans); text-align: left; cursor: pointer;
+}
+.salon-accent-option:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.salon-accent-swatch { width: 18px; height: 18px; border-radius: 50%; background: var(--acc-deep); flex: none; }
+.salon-accent-option[aria-checked="true"] .salon-accent-swatch { box-shadow: 0 0 0 2px var(--paper, #fff), 0 0 0 4px var(--acc-deep); }
+.salon-accent-option[aria-checked="true"]::after { content: "✓"; margin-left: auto; opacity: .75; }

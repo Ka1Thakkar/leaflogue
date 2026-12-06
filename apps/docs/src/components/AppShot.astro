@@ -1,0 +1,26 @@
+---
+/**
+ * A Leaflogue screenshot that follows the site's accent and light/dark
+ * choice. Every accent × mode capture is in the page, but only the matching
+ * one is displayed (landing.css), and lazy images that are not displayed are
+ * not fetched. Hidden images also leave the accessibility tree, so each one
+ * carries the same description.
+ * Captures live in public/salon/app/<name>-<accent>-<mode>.webp.
+ */
+interface Props {
+  readonly name: string;
+  readonly alt: string;
+  readonly width: number;
+  readonly height: number;
+  readonly class?: string;
+  readonly style?: string;
+}
+const { name, alt, width, height, class: className = "", style } = Astro.props;
+const accents = ["red", "blue", "gold", "green", "purple"] as const;
+const modes = ["light", "dark"] as const;
+---
+{accents.flatMap(accent => modes.map(mode => (
+  <img class:list={["app-shot", className]} data-shot-accent={accent} data-shot-mode={mode}
+    src={`/salon/app/${name}-${accent}-${mode}.webp`} width={width} height={height}
+    alt={alt} loading="lazy" decoding="async" style={style} />
+)))}

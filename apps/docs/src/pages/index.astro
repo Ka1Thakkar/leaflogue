@@ -2,10 +2,12 @@
 import "../styles/tokens.css";
 import "../styles/landing.css";
 import ThemePicker from "../components/ThemePicker";
+import AccentPicker from "../components/AccentPicker";
+import AppShot from "../components/AppShot.astro";
 ---
 <!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Leaflogue | A gallery for your reading</title><meta name="description" content="A free, open-source home for book highlights and notes. Collect your passages, follow your thoughts, and keep your library on your own computer." /><link rel="icon" href="/favicon.svg" />
-<script is:inline>try { const theme = localStorage.getItem("starlight-theme"); if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; } catch {}</script>
+<html lang="en-GB"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Leaflogue | A gallery for your reading</title><meta name="description" content="A free, open-source home for the lines you keep: highlights from your e-reader and your own EPUBs and PDFs, and lines from films, shows, albums and games, with your notes beside them, on your own computer." /><link rel="icon" href="/favicon.svg" />
+<script is:inline>try { const theme = localStorage.getItem("starlight-theme"); if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; const accent = localStorage.getItem("leaflogue-accent"); if (["blue", "red", "gold", "green", "purple"].includes(accent)) document.documentElement.dataset.accent = accent; } catch {}</script>
 </head><body><div class="salon"><a class="skip" href="#main">Skip to content</a>
 
 <main id="main">
@@ -20,6 +22,7 @@ import ThemePicker from "../components/ThemePicker";
   <path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z" />
 </svg></a></nav>
       <a class="btn btn-quiet salon-icon-link" href="#download" aria-label="Download Leaflogue" title="Download Leaflogue"><svg class="salon-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M5 16v5h14v-5"/></svg></a>
+      <AccentPicker client:load />
       <ThemePicker client:load compact />
     </header>
   </div>
@@ -65,9 +68,9 @@ import ThemePicker from "../components/ThemePicker";
       </div>
 
       <div class="lede-panel">
-        <p class="eyebrow">A library for your book highlights</p>
+        <p class="eyebrow">A library for the lines you keep</p>
         <h1 id="title">Every line you kept, <em>hung where you can see it.</em></h1>
-        <p class="sub">Leaflogue gathers the passages you highlighted on your e-reader and the notes you wrote beside them, keeps them on your own computer, and helps you find any of them again.</p>
+        <p class="sub">Leaflogue gathers the passages you highlighted on your e-reader or in its own reader, the lines you loved from films, shows, albums and games, and the notes you wrote beside them. It keeps them on your own computer and helps you find any of them again.</p>
         <div class="ctas">
           <a class="btn btn-primary" href="#download">Get the desktop beta <span aria-hidden="true">↓</span></a>
           <a class="btn btn-quiet" href="/start/install/">Read the guide</a>
@@ -114,9 +117,9 @@ import ThemePicker from "../components/ThemePicker";
         <figcaption class="cartel"><span class="no">No. 8a</span><span><i>Walden</i>, Henry David Thoreau · ch. 2</span></figcaption>
       </figure>
       </div>
-      <figure class="piece" data-a style="--area:j" data-words="pride prejudice darcy elizabeth walden life live earth note impressions">
-        <div class="mount shot"><img src="/salon/hero-note-light.webp" width="1184" height="644" alt="Leaflogue showing a passage from Pride and Prejudice with the reader's note beneath it, and a passage from Walden below."></div>
-        <figcaption class="cartel"><span class="no">No. 9</span><span>A passage and the note you left on it, as Leaflogue shows them</span></figcaption>
+      <figure class="piece" data-a style="--area:j" data-words="hitchhiker galaxy adams planning department demolition earth humour chapter note reflection">
+        <div class="mount shot"><AppShot name="note" width={1200} height={438} alt="Leaflogue showing a line from The Hitchhiker's Guide to the Galaxy about the planning department in Alpha Centauri, with the reader's reflection beneath it: Love the humour callback here." /></div>
+        <figcaption class="cartel"><span class="no">No. 9</span><span>A passage and the reflection you left on it, as Leaflogue shows them</span></figcaption>
       </figure>
       <div class="stack" style="grid-area:k">
       <figure class="piece wide">
@@ -143,22 +146,23 @@ import ThemePicker from "../components/ThemePicker";
 
     <div>
       <p class="kicker"><span>II</span> The catalogue</p>
-      <h2 id="cat-title">Everything you read, numbered and easy to find.</h2>
-      <p class="intro">A crowded wall only works if you can find your way around it. Leaflogue keeps your passages in order: by book, by tag, by idea, by date, so the one you want is a search away.</p>
+      <h2 id="cat-title">Everything you read, watched and played, numbered and easy to find.</h2>
+      <p class="intro">A crowded wall only works if you can find your way around it. Leaflogue keeps your lines in order: by work, by tag, by idea, by date, so the one you want is a search away.</p>
     </div>
     <div>
       <ol class="entries">
-        <li><span class="n">1</span><div><h3>Import from your reader</h3><p>Plug it in and choose Import. Your reader is only read, never written to.</p><div class="readers"><span>Kobo</span><span>Kindle</span><span>PocketBook</span><span>Tolino</span><span>Boox</span><span>KOReader</span></div></div></li>
-        <li><span class="n">2</span><div><h3>Add paper books by hand</h3><p>Type in a passage from a printed book. It sits alongside everything you imported.</p></div></li>
-        <li><span class="n">3</span><div><h3>Notes beside the words</h3><p>Write in Markdown under any passage. Your thinking stays next to the line that started it.</p></div></li>
-        <li><span class="n">4</span><div><h3>Tags and collections</h3><p>Label passages with tags, and group books into collections.</p></div></li>
-        <li><span class="n">5</span><div><h3>Threads across books</h3><p>Follow one idea through several books, and read its passages together.</p></div></li>
-        <li><span class="n">6</span><div><h3>Search everything</h3><p>Find a passage from a half-remembered phrase, in the passages and in your notes.</p></div></li>
-        <li><span class="n">7</span><div><h3>One passage a day</h3><p>Something you once kept comes back each day, so good lines aren't forgotten.</p></div></li>
-        <li><span class="n">8</span><div><h3>Your reading, in numbers</h3><p>See the authors you keep underlining and your busy and quiet months. No streaks to keep up.</p></div></li>
-        <li><span class="n">9</span><div><h3>Ask about a passage</h3><p>Off until you turn it on. The first time, you see exactly what will be sent, then you can talk the passage through.</p></div></li>
-        <li><span class="n">10</span><div><h3>Open it in a browser</h3><p>Run the web app on your own server to reach the same library from anywhere.</p></div></li>
-        <li><span class="n">11</span><div><h3>Look up a word offline</h3><p>English definitions and synonyms, bundled with Leaflogue desktop. No internet, account, or AI key.</p></div></li>
+        <li><span class="n">1</span><div><h3>Import from your reader</h3><p>Plug it in and choose Import, or type in a passage from a paper book. Your reader is only read, never written to.</p><div class="readers"><span>Kobo</span><span>Kindle</span><span>PocketBook</span><span>Tolino</span><span>Boox</span><span>KOReader</span></div></div></li>
+        <li><span class="n">2</span><div><h3>Read in Leaflogue</h3><p>Open your own EPUB, Kobo and PDF files, or link your Calibre library. What you highlight lands beside the book.</p></div></li>
+        <li><span class="n">3</span><div><h3>Films, shows, albums and games</h3><p>Keep lines from what you watch, hear and play. A show's episodes and an album's songs can come with it.</p></div></li>
+        <li><span class="n">4</span><div><h3>Reflections beside the words</h3><p>Write in Markdown under any passage. Your thinking stays next to the line that started it.</p></div></li>
+        <li><span class="n">5</span><div><h3>Tags, collections and threads</h3><p>Label passages, group works together, and follow one idea through several of them.</p></div></li>
+        <li><span class="n">6</span><div><h3>Search everything</h3><p>Find a passage from a half-remembered phrase, in the passages and in your reflections.</p></div></li>
+        <li><span class="n">7</span><div><h3>Today's quote</h3><p>Something you once kept comes back each day, so good lines aren't forgotten.</p></div></li>
+        <li><span class="n">8</span><div><h3>Your reading, in numbers</h3><p>See the works and voices you return to, and your busy and quiet months, across every kind of media. No streaks to keep up.</p></div></li>
+        <li><span class="n">9</span><div><h3>The Assistant</h3><p>Off until you turn it on. Use your own key or your Claude plan to talk a passage through, and keep what helps as a reflection.</p></div></li>
+        <li><span class="n">10</span><div><h3>Make it yours</h3><p>Five accents, light and dark, and covers that colour the page around them. Try the accent button at the top of this page.</p></div></li>
+        <li><span class="n">11</span><div><h3>Open it in a browser</h3><p>Run the web app on your own server to reach the same library from anywhere.</p></div></li>
+        <li><span class="n">12</span><div><h3>Look up a word offline</h3><p>English definitions and synonyms, bundled with Leaflogue desktop. No internet, account, or AI key.</p></div></li>
       </ol>
     </div>
   </div>
@@ -170,15 +174,11 @@ import ThemePicker from "../components/ThemePicker";
   <div class="wrap">
     <p class="kicker"><span>III</span> On the line</p>
     <h2 id="line-title">The passage, and what you made of it.</h2>
-    <p class="intro">At the Salon, the best paintings were hung “on the line”, at eye level, where nobody could miss them. Leaflogue does the same for what you read: the words first, with your notes, tags and threads around them.</p>
+    <p class="intro">At the Salon, the best paintings were hung “on the line”, at eye level, where nobody could miss them. Leaflogue does the same for what you keep: the words first, with your reflections, tags and threads around them.</p>
     <div class="line-hang">
       <figure class="piece main">
-        <div class="mount shot">
-          <img class="shot-light" src="/salon/desktop-highlights-light.webp" width="1440" height="1000" alt="The Highlights page: totals across the top, filters by book on the left, and passages with notes in a long list." loading="lazy">
-          <img class="shot-dark" src="/salon/desktop-highlights-dark.webp" width="1440" height="1000" alt="The Highlights page in the dark theme." loading="lazy">
-          <img class="phone-shot" src="/salon/phone-passage-light.webp" width="780" height="1688" alt="Leaflogue on a phone: a passage with its note." loading="lazy">
-        </div>
-        <figcaption class="cartel"><span class="no">No. 12</span><span><strong>Highlights.</strong> Every passage and note in your library, with filters by book, notes and tags.</span></figcaption>
+        <div class="mount shot"><AppShot name="work" width={1600} height={717} alt="The page for Piranesi by Susanna Clarke with Immersive artwork: the cover's deep blue fills the top of the window, above the book's quotes and details." /></div>
+        <figcaption class="cartel"><span class="no">No. 12</span><span><strong>A page for every work.</strong> With Immersive artwork, the cover colours the room it hangs in.</span></figcaption>
       </figure>
       <div class="line-side">
       <figure class="piece side1">
@@ -186,7 +186,7 @@ import ThemePicker from "../components/ThemePicker";
         <figcaption class="cartel"><span class="no">No. 13</span><span><strong>Threads.</strong> One idea, followed through two very different books.</span></figcaption>
       </figure>
       <figure class="piece side2">
-        <div class="mount shot"><img src="/salon/search-life-light.webp" width="1226" height="640" alt="Searching for the word life, with matching passages from Pride and Prejudice and Frankenstein." loading="lazy"></div>
+        <div class="mount shot"><AppShot name="search" width={1600} height={821} alt="Searching Writing for the word stars, with matching passages from The Hitchhiker's Guide to the Galaxy, Piranesi, East of Eden and The Eye of the Bedlam Bride." /></div>
         <figcaption class="cartel"><span class="no">No. 14</span><span><strong>Search.</strong> Type a word you remember and the passage comes back.</span></figcaption>
       </figure>
       <figure class="piece side3">
@@ -194,12 +194,13 @@ import ThemePicker from "../components/ThemePicker";
         <figcaption class="cartel"><span class="no">No. 15</span><span><strong>Import.</strong> Leaflogue notices your reader as soon as it's plugged in.</span></figcaption>
       </figure>
       </div>
+      <figure class="piece under1">
+        <div class="mount shot"><AppShot name="library" width={1600} height={1112} alt="The library: today's quote across the top, tabs for books, shows, albums and games, and a grid of covers including Brooklyn Nine-Nine, Dungeon Crawler Carl and East of Eden." /></div>
+        <figcaption class="cartel"><span class="no">No. 16</span><span><strong>Library.</strong> Books, shows, albums and games on the same shelves.</span></figcaption>
+      </figure>
       <figure class="piece under2">
-        <div class="mount shot">
-          <img class="shot-light" src="/salon/desktop-statistics-light.webp" width="1440" height="1000" alt="The Statistics page: totals, a calendar of reading days, and charts by month and weekday." loading="lazy" style="aspect-ratio: 1440/445; object-fit: cover; object-position: top;">
-          <img class="shot-dark" src="/salon/desktop-statistics-dark.webp" width="1440" height="1000" alt="The Statistics page in the dark theme." loading="lazy" style="aspect-ratio: 1440/445; object-fit: cover; object-position: top;">
-        </div>
-        <figcaption class="cartel"><span class="no">No. 16</span><span><strong>Statistics.</strong> Drawn only from what's already in your library.</span></figcaption>
+        <div class="mount shot"><AppShot name="stats" width={1600} height={1006} alt="The Statistics page: totals for the year, a calendar of active days, quotes by month split by media, and the most quoted works." /></div>
+        <figcaption class="cartel"><span class="no">No. 17</span><span><strong>Statistics.</strong> Drawn only from what's already in your library.</span></figcaption>
       </figure>
     </div>
 
@@ -216,7 +217,7 @@ import ThemePicker from "../components/ThemePicker";
           <img class="shot-light" src="/salon/dictionary-light.webp" width="1280" height="856" alt="The offline dictionary in Leaflogue desktop defining deliberately, with English meanings, parts of speech, and synonyms." loading="lazy">
           <img class="shot-dark" src="/salon/dictionary-dark.webp" width="1280" height="856" alt="The same offline dictionary in Leaflogue desktop’s dark theme." loading="lazy">
         </div>
-        <figcaption class="cartel"><span class="no">No. 17</span><span>A real lookup in Leaflogue desktop · WordNet 3.1</span></figcaption>
+        <figcaption class="cartel"><span class="no">No. 18</span><span>A real lookup in Leaflogue desktop · WordNet 3.1</span></figcaption>
       </figure>
     </div>
   </div>
