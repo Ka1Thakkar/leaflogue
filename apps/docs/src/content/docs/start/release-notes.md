@@ -9,8 +9,9 @@ games share one library, one Writing page, one search and the same sync.
 
 **Release status:** betas of this release are published as `1.0.0-beta.N` on
 the [Releases page](https://github.com/Ka1Thakkar/leaflogue/releases). Stable
-`1.0.0` follows once clean-desktop installation, manual update and uninstall
-checks, and actual Orca, VoiceOver and Narrator checks are recorded. Back up
+`1.0.0` follows once clean-machine installation, updates and Orca on Linux
+are checked by hand. Windows builds pass automated checks but are not tested by
+a person. Back up
 your library before testing a beta.
 
 ## New
@@ -103,9 +104,11 @@ You add and edit them on the desktop.
 
 - Mac packages are ad-hoc signed without Apple notarization; Windows packages
   are unsigned. OS trust prompts may block installation.
-- Clean-desktop installation, manual update and uninstall checks, and actual
-  Orca, VoiceOver and Narrator checks are still pending. They are required
-  before stable publication.
+- **Windows is not tested by a person.** Windows builds pass automated
+  checks on Windows runners, but nobody has yet installed, used, updated or
+  uninstalled one by hand, or tried it with Narrator. Report what you find.
+- VoiceOver on Mac has been checked by hand. Clean-machine installation and
+  Orca on Linux are still to be recorded before stable publication.
 - Book files, reading positions and Calibre links stay on each computer and are
   not in backups or exports.
 

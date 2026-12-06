@@ -75,11 +75,19 @@ a stable release. CI never ticks a human check.
 - [ ] Retain every target's checksums, SBOM, audit and build-input records.
 - [ ] Rescan the final public source and extracted release artifacts for secrets.
 - [ ] Record clean-machine install, import, backup/restore, restart, update and
-      uninstall acceptance on Linux x64/ARM64, Mac ARM64/Intel and Windows x64
+      uninstall acceptance on Linux x64/ARM64 and Mac ARM64/Intel
       (procedures: [beta validation](#cross-platform-beta-validation),
       [clean Linux validation](#clean-linux-release-validation)).
-- [ ] Record keyboard-only and actual Orca, VoiceOver and Narrator acceptance.
-- [ ] Record the Gatekeeper and SmartScreen prompts users will see.
+- [ ] Record keyboard-only and actual Orca acceptance.
+- [x] VoiceOver acceptance: confirmed by the maintainer, 6 December 2026.
+- [ ] Record the Gatekeeper prompts users will see.
+
+**Windows is shipped untested by hand.** The maintainer has no Windows
+machine, so Windows x64 releases rely on native CI (packaging, launch and MCP
+checks on Windows runners). Install, SmartScreen, update, uninstall and
+Narrator checks are not performed, and the release notes and install guide say
+so. Record them here if a tester reports them; until then this is a known gap,
+not a gate.
 - [ ] Review final tagged CI, release notes and checksums, then publish.
 
 ### Update feeds

@@ -81,7 +81,7 @@ Back up your library before testing; keep another copy of irreplaceable data.
 | Platform | Beta architecture | Downloads |
 | --- | --- | --- |
 | macOS 13+ | Apple Silicon, Intel | DMG, ZIP |
-| Windows | x64; initial desktop acceptance on Windows 11 | Per-user installer, ZIP |
+| Windows | x64; automated checks only, not tested by hand | Per-user installer, ZIP |
 | Linux | x64, ARM64 | AppImage, tar.gz |
 
 Use [GitHub Releases](https://github.com/Ka1Thakkar/leaflogue/releases) for

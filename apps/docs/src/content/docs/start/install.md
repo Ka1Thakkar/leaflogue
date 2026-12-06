@@ -4,8 +4,9 @@ description: Choose the Linux, macOS, or Windows beta build and understand insta
 ---
 
 Leaflogue **1.0.0** is published as betas (`1.0.0-beta.N`) for Linux, macOS,
-and Windows. Automated checks pass; clean-desktop installation and actual Orca,
-VoiceOver, and Narrator acceptance remain pending. Back up your library before
+and Windows. Automated checks pass on all three. VoiceOver on Mac has been checked
+by hand; clean-machine installation and Orca remain pending, and Windows is not
+tested by a person. Back up your library before
 testing. Downloads and their validation records are on the
 [GitHub Releases page](https://github.com/Ka1Thakkar/leaflogue/releases).
 Check the [1.0.0 release notes](/start/release-notes/) for the beta's status
@@ -48,9 +49,10 @@ Keep the extracted files together. The ZIP does not move your library into
 that folder; first-run setup shows the normal per-user data location.
 
 The experimental beta build is **unsigned**. Do not treat it as a verified
-publisher installer. Windows native CI passed; clean-machine acceptance and
-actual SmartScreen prompts remain unrecorded. This signing status is approved
-for the experimental beta.
+publisher installer. Windows builds pass automated checks on Windows runners,
+but **no one has tested them by hand**: installation, SmartScreen prompts,
+updates, uninstalling and Narrator are unchecked. If you try it, please
+[report what you find](https://github.com/Ka1Thakkar/leaflogue/issues/new/choose).
 
 ## Linux installation
 
