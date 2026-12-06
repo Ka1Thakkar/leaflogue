@@ -4,6 +4,7 @@
  * share the same provider adapters and the same bounded tasks.
  */
 export * from "./ai";
+export * from "./agent";
 export * from "./ai-tasks";
 export * from "./catalog";
 export * from "./companion";

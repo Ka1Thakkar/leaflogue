@@ -66,7 +66,24 @@ const ENDPOINTS: Readonly<Record<Exclude<AiProviderId, "openai-compatible">, str
 export async function generateAiText(provider: AiRuntimeProvider, request: AiTextRequest, fetchImplementation: Fetch = fetch): Promise<AiTextResponse> {
   validateRequest(provider, request);
   const maxOutputTokens = request.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
-  const serialized = serializeRequest(provider, request, maxOutputTokens);
+  const payload = await postProviderJson(provider, serializeRequest(provider, request, maxOutputTokens), request, fetchImplementation);
+  if (isTruncatedResponse(provider.id, payload)) throw new Error("The AI provider stopped before finishing the explanation. Try again or choose another model.");
+  const text = parseText(provider.id, payload).trim();
+  if (!text) throw new Error("The AI provider returned no text");
+  return { provider: provider.id, model: provider.model, text };
+}
+
+/**
+ * One request to a provider and its parsed JSON reply: bounded, timed, retried
+ * once on a short busy wait, with limits reported in plain words. Every call
+ * to a provider goes through here, a single answer or a step of a tool loop.
+ */
+export async function postProviderJson(
+  provider: AiRuntimeProvider,
+  serialized: { readonly url: string; readonly headers: Record<string, string>; readonly body: unknown },
+  request: Pick<AiTextRequest, "timeoutMs" | "signal">,
+  fetchImplementation: Fetch = fetch,
+): Promise<unknown> {
   const timeoutSignal = AbortSignal.timeout(request.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const signal = request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal;
   if (request.signal?.aborted) throw new Error("The AI request was cancelled");
@@ -124,12 +141,24 @@ export async function generateAiText(provider: AiRuntimeProvider, request: AiTex
     throw new Error("The AI provider response could not be read");
     /* eslint-enable preserve-caught-error */
   }
-  let payload: unknown;
-  try { payload = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error("The AI provider returned invalid JSON"); }
-  if (isTruncatedResponse(provider.id, payload)) throw new Error("The AI provider stopped before finishing the explanation. Try again or choose another model.");
-  const text = parseText(provider.id, payload).trim();
-  if (!text) throw new Error("The AI provider returned no text");
-  return { provider: provider.id, model: provider.model, text };
+  try { return JSON.parse(new TextDecoder().decode(bytes)) as unknown; } catch { throw new Error("The AI provider returned invalid JSON"); }
+}
+
+/** Where a provider's requests go and how they are signed; the same for a single answer or a tool loop. */
+export function providerTarget(provider: AiRuntimeProvider): { readonly url: string; readonly headers: Record<string, string>; readonly family: "openai" | "anthropic" | "gemini" | "chat" } {
+  const commonHeaders = { "content-type": "application/json" };
+  if (provider.id === "openai") return { url: ENDPOINTS.openai, headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` }, family: "openai" };
+  if (provider.id === "anthropic") return { url: ENDPOINTS.anthropic, headers: { ...commonHeaders, "x-api-key": provider.apiKey, "anthropic-version": "2023-06-01" }, family: "anthropic" };
+  if (provider.id === "gemini") return { url: `${ENDPOINTS.gemini}/models/${encodeURIComponent(provider.model)}:generateContent`, headers: { ...commonHeaders, "x-goog-api-key": provider.apiKey }, family: "gemini" };
+  const url = provider.id === "openai-compatible" ? `${provider.endpoint!.replace(/\/$/u, "")}/chat/completions` : ENDPOINTS[provider.id];
+  return { url, headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` }, family: "chat" };
+}
+
+/** The checks every request passes before anything is sent. */
+export function validateAiRequest(provider: AiRuntimeProvider, request: AiTextRequest): void { validateRequest(provider, request); }
+/** The answer's text, and whether the provider cut it short, in each provider's own reply shape. */
+export function readAiText(provider: AiProviderId, payload: unknown): { readonly text: string; readonly truncated: boolean } {
+  return { text: parseText(provider, payload).trim(), truncated: isTruncatedResponse(provider, payload) };
 }
 
 function validateRequest(provider: AiRuntimeProvider, request: AiTextRequest): void {
@@ -142,30 +171,11 @@ function validateRequest(provider: AiRuntimeProvider, request: AiTextRequest): v
 }
 
 function serializeRequest(provider: AiRuntimeProvider, request: AiTextRequest, maxOutputTokens: number): { url: string; headers: Record<string, string>; body: unknown } {
-  const commonHeaders = { "content-type": "application/json" };
-  if (provider.id === "openai") return {
-    url: ENDPOINTS.openai,
-    headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` },
-    body: { model: provider.model, input: request.prompt, ...(request.system ? { instructions: request.system } : {}), max_output_tokens: maxOutputTokens },
-  };
-  if (provider.id === "anthropic") return {
-    url: ENDPOINTS.anthropic,
-    headers: { ...commonHeaders, "x-api-key": provider.apiKey, "anthropic-version": "2023-06-01" },
-    body: { model: provider.model, messages: [{ role: "user", content: request.prompt }], ...(request.system ? { system: request.system } : {}), max_tokens: maxOutputTokens },
-  };
-  if (provider.id === "gemini") return {
-    url: `${ENDPOINTS.gemini}/models/${encodeURIComponent(provider.model)}:generateContent`,
-    headers: { ...commonHeaders, "x-goog-api-key": provider.apiKey },
-    body: { contents: [{ role: "user", parts: [{ text: request.prompt }] }], ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}), generationConfig: { maxOutputTokens } },
-  };
-  const url = provider.id === "openai-compatible"
-    ? `${provider.endpoint!.replace(/\/$/u, "")}/chat/completions`
-    : ENDPOINTS[provider.id];
-  return {
-    url,
-    headers: { ...commonHeaders, authorization: `Bearer ${provider.apiKey}` },
-    body: { model: provider.model, messages: [...(request.system ? [{ role: "system", content: request.system }] : []), { role: "user", content: request.prompt }], max_tokens: maxOutputTokens },
-  };
+  const { url, headers, family } = providerTarget(provider);
+  if (family === "openai") return { url, headers, body: { model: provider.model, input: request.prompt, ...(request.system ? { instructions: request.system } : {}), max_output_tokens: maxOutputTokens } };
+  if (family === "anthropic") return { url, headers, body: { model: provider.model, messages: [{ role: "user", content: request.prompt }], ...(request.system ? { system: request.system } : {}), max_tokens: maxOutputTokens } };
+  if (family === "gemini") return { url, headers, body: { contents: [{ role: "user", parts: [{ text: request.prompt }] }], ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}), generationConfig: { maxOutputTokens } } };
+  return { url, headers, body: { model: provider.model, messages: [...(request.system ? [{ role: "system", content: request.system }] : []), { role: "user", content: request.prompt }], max_tokens: maxOutputTokens } };
 }
 
 function parseText(provider: AiProviderId, payload: unknown): string {
