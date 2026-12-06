@@ -767,6 +767,10 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
   box-shadow: 0 2px 8px -2px rgb(0 0 0 / 0.35);
 }
 
+/* The modifier alone shows its own shortcuts; with Shift held too, only those with ⇧. */
+:root[data-key-hints=""] .ui-key-hint[data-shift],
+:root[data-key-hints="shift"] .ui-key-hint:not([data-shift]) { display: none; }
+
 :is(.ui-field, .ui-select, .ui-picker-search):hover:not(:disabled) { border-color: var(--ui-field-edge-hover); }
 .ui-select[data-state="open"] { border-color: var(--ui-field-edge-hover); }
 

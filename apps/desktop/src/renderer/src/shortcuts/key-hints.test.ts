@@ -44,6 +44,23 @@ describe("shortcut hints", () => {
     expect(shown()).toBe(false);
   });
 
+  it("switch to the shortcuts with Shift while the modifier and Shift are held, whichever comes first", () => {
+    const mode = () => document.documentElement.dataset.keyHints;
+    key("keydown", "Control");
+    vi.advanceTimersByTime(400);
+    expect(mode()).toBe("");
+    key("keydown", "Shift");
+    expect(mode()).toBe("shift");
+    key("keyup", "Shift");
+    expect(mode()).toBe("");
+    key("keyup", "Control");
+    expect(shown()).toBe(false);
+    key("keydown", "Shift");
+    key("keydown", "Control");
+    vi.advanceTimersByTime(400);
+    expect(mode()).toBe("shift");
+  });
+
   it("hide when another key is pressed or the window loses focus", () => {
     key("keydown", "Control");
     vi.advanceTimersByTime(400);
