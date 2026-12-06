@@ -17,7 +17,7 @@
     "check": "npm run check:format && npm run lint && npm run typecheck && npm test && npm run build",
     "check:format": "node scripts/check-format.mjs",
     "dev": "npm run dev --workspace @leaflogue/desktop",
-    "lint": "eslint . --max-warnings 0",
+    "lint": "npm run sync --workspace @leaflogue/docs && eslint . --max-warnings 0",
     "package:convex-backend": "node scripts/package-convex-backend.mjs",
     "export:convex-host": "node scripts/export-convex-host.mjs",
     "test": "node --test scripts/*.test.mjs && npm run test:convex && npm run test --workspaces --if-present",

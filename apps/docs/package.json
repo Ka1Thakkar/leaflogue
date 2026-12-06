@@ -9,6 +9,7 @@
     "dev": "astro dev",
     "build": "astro build --force",
     "preview": "astro preview",
+    "sync": "astro sync",
     "postbuild": "pagefind --site dist",
     "test": "vitest run --dir src"
   },
