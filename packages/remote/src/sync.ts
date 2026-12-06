@@ -3,6 +3,7 @@ import {
   assertSyncChangePage,
   MAX_SYNC_CHANGE_PAGE,
   MAX_SYNC_ORGANIZATION_MEMBERSHIPS,
+  syncedEntityId,
   syncOperationId,
   type ResolvedSyncBatch,
   type ResolvedSyncChange,
@@ -218,15 +219,4 @@ export async function pullSyncChanges(
     cursor = nextCursor;
   }
   return { status: "pulled", applied, superseded, isDone: page.isDone };
-}
-
-function syncedEntityId(change: SyncedChange): string {
-  if (change.operation === "tombstone") return change.entityId;
-  if (change.entityType === "book") return change.book.id;
-  if (change.entityType === "highlight") return change.highlight.id;
-  if (change.entityType === "note") return change.note.id;
-  if (change.entityType === "collection") return change.collection.id;
-  if (change.entityType === "tag") return change.tag.id;
-  if (change.entityType === "thread") return change.thread.id;
-  return change.dailySelection.id;
 }

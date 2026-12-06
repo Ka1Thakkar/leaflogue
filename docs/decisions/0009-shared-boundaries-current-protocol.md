@@ -70,5 +70,4 @@ two-device sync and EPUB/PDF/article reader regression checks. Personal data may
 only be tested on an isolated SQLite copy without production Convex credentials.
 
 Ship in the existing feature PR targeting develop, including Goodreads and web
-articles. Existing beta.6 release preparation remains governed by
-`docs/releases/beta.6-refresh.md`; merging develop does not publish new assets.
+articles. Merging develop does not publish new release assets.

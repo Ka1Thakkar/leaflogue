@@ -4,7 +4,7 @@ import schema from "./schema";
 
 type DataModel = DataModelFromSchemaDefinition<typeof schema>;
 type MutationContext = Pick<GenericMutationCtx<DataModel>, "db">;
-type SyncedEntity = "book" | "highlight" | "note" | "collection" | "tag" | "thread" | "daily-selection";
+type SyncedEntity = import("@leaflogue/contracts").SyncedChange["entityType"];
 
 export { WEB_DEVICE_ID };
 
@@ -16,6 +16,8 @@ const TABLES = {
   tag: "tags",
   thread: "threads",
   "daily-selection": "dailySelections",
+  "work-link": "workLinks",
+  setting: "librarySettings",
 } as const;
 
 /**

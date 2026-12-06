@@ -3,9 +3,8 @@ title: Link your Calibre library
 description: Read Calibre-managed EPUB, KEPUB and PDF files without copying them or changing your Calibre library.
 ---
 
-Calibre linking is included in the experimental **0.1.1-beta.6** desktop
-release. See the [release notes](/start/release-notes/).
-
+If Calibre manages your books, the desktop app can open them straight from
+your Calibre library.
 
 :::note[Choose a format]
 Use **Book format** to choose EPUB or
@@ -34,7 +33,7 @@ to its file; it does not import your whole Calibre catalogue, its annotations,
 or its metadata into Leaflogue.
 
 Leaflogue opens the catalogue read-only and reads the chosen file in place. It never
-copies or converts the book file, or writes to Calibre's database or files. Highlights and notes
+copies or converts the book file, or writes to Calibre's database or files. Highlights and reflections
 you create while reading belong to Leaflogue and are not written back to Calibre.
 See [Read an EPUB](/library/epub/) for reading and annotation controls.
 
@@ -61,7 +60,7 @@ without losing your reading position.
 
 **Unlink book file** removes Leaflogue's local link to the file and to Calibre,
 along with your reading position, bookmarks and reviewed highlight locations
-for it. It keeps your Calibre EPUB, Leaflogue book, highlights, and notes.
+for it. It keeps your Calibre EPUB, Leaflogue book, highlights, and reflections.
 
 Calibre connections, file paths, and reading positions stay on this computer.
 They are not uploaded with library sync or included in SQLite backups or
@@ -69,4 +68,5 @@ exports. Keep a separate backup of your Calibre library, and link books again
 on another computer. The [backup guide](/library/backups/#epub-files-and-reading-positions)
 explains how to preserve Leaflogue's local reader state too.
 
-PDF format selection is included in beta.6; see [Read local PDFs](/library/pdf/).
+To read a Calibre PDF, choose **PDF** under **Book format**; see
+[Read local PDFs](/library/pdf/).

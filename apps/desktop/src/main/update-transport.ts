@@ -15,10 +15,13 @@ const UPDATE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "re
 const MAX_REDIRECTS = 5;
 const REQUEST_TIMEOUT_MS = 30_000;
 
-export function isAllowedUpdateUrl(value: string): boolean {
+/** `mirror`, from a managed policy, adds that one HTTPS folder to GitHub's hosts. */
+export function isAllowedUpdateUrl(value: string, mirror?: string): boolean {
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && (UPDATE_HOSTS.has(url.hostname) || url.toString() === BETA_RELEASES_API) && !url.username && !url.password && (url.port === "" || url.port === "443");
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    if (mirror && url.href.startsWith(`${mirror}/`)) return true;
+    return (UPDATE_HOSTS.has(url.hostname) || url.toString() === BETA_RELEASES_API) && (url.port === "" || url.port === "443");
   } catch {
     return false;
   }
@@ -26,8 +29,8 @@ export function isAllowedUpdateUrl(value: string): boolean {
 
 type Requester = typeof request;
 
-function open(url: string, userAgent: string, signal: AbortSignal | undefined, requester: Requester, redirects = 0): Promise<IncomingMessage> {
-  if (!isAllowedUpdateUrl(url)) return Promise.reject(new Error("Update address is not allowed"));
+function open(url: string, userAgent: string, signal: AbortSignal | undefined, requester: Requester, mirror: string | undefined, redirects = 0): Promise<IncomingMessage> {
+  if (!isAllowedUpdateUrl(url, mirror)) return Promise.reject(new Error("Update address is not allowed"));
   return new Promise((resolve, reject) => {
     const outgoing = requester(url, { method: "GET", headers: { "user-agent": userAgent, accept: "application/octet-stream" }, signal, timeout: REQUEST_TIMEOUT_MS }, (response) => {
       const status = response.statusCode ?? 0;
@@ -35,7 +38,7 @@ function open(url: string, userAgent: string, signal: AbortSignal | undefined, r
         response.resume();
         const location = response.headers.location;
         if (!location || redirects >= MAX_REDIRECTS) return reject(new Error("Too many update redirects"));
-        void open(new URL(location, url).toString(), userAgent, signal, requester, redirects + 1).then(resolve, reject);
+        void open(new URL(location, url).toString(), userAgent, signal, requester, mirror, redirects + 1).then(resolve, reject);
         return;
       }
       if (status !== 200) {
@@ -67,16 +70,16 @@ async function consume(response: IncomingMessage, maxBytes: number, onChunk: (ch
   }
 }
 
-export function createUpdateTransport(appVersion: string, requester: Requester = request): UpdateTransport {
+export function createUpdateTransport(appVersion: string, requester: Requester = request, mirror?: string): UpdateTransport {
   const userAgent = `Leaflogue/${appVersion}`;
   return {
     async getBytes(url, maxBytes, signal) {
       const chunks: Uint8Array[] = [];
-      await consume(await open(url, userAgent, signal, requester), maxBytes, (chunk) => { chunks.push(chunk); });
+      await consume(await open(url, userAgent, signal, requester, mirror), maxBytes, (chunk) => { chunks.push(chunk); });
       return Buffer.concat(chunks);
     },
     async download(url, maxBytes, write, signal) {
-      await consume(await open(url, userAgent, signal, requester), maxBytes, write);
+      await consume(await open(url, userAgent, signal, requester, mirror), maxBytes, write);
     },
   };
 }

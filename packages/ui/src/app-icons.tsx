@@ -2,7 +2,7 @@ import type { SVGProps } from "react";
 import { Icon, type IconName } from "./icons";
 
 /**
- * The app's icons, all from Leaflogue's one hand-drawn set in @leaflogue/ui,
+ * The app's icons, all from Leaflogue's Tabler set in @leaflogue/ui,
  * under the names the screens use. Sizes snap to three steps and every icon
  * shares one stroke weight, so icons match wherever they appear.
  */
@@ -25,12 +25,14 @@ function make(name: IconName): AppIcon {
 
 export const X = make("close");
 export const Pencil = make("edit");
+export const Feather = make("feather");
 export const Trash2 = make("trash");
 export const StickyNote = make("note-paper");
 export const Search = make("search");
 export const Plus = make("plus");
 export const Network = make("threads");
 export const Check = make("check");
+export const Copy = make("copy");
 export const CheckCheck = make("check-all");
 export const Tags = make("tag");
 export const Sparkles = make("explain");
@@ -58,6 +60,7 @@ export const Palette = make("palette");
 export const Library = make("library");
 export const HardDrive = make("disk");
 export const GitMerge = make("merge");
+export const Shapes = make("category");
 export const Database = make("database");
 export const Cloud = make("cloud");
 export const CircleAlert = make("alert");
@@ -70,3 +73,4 @@ export const Bell = make("bell");
 export const Filter = make("funnel");
 export const UserRound = make("profile");
 export const LogOut = make("sign-out");
+export const Pin = make("pin");

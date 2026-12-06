@@ -25,6 +25,7 @@ import {
   type WidgetResult,
   type WidgetSort,
 } from "@leaflogue/contracts";
+import { excerpt } from "./text";
 
 /*
  * Custom dashboard widgets: validating a recipe, and counting it over a
@@ -94,7 +95,7 @@ const WEEKDAYS: readonly WidgetValue[] = [
 const MONTHS: readonly WidgetValue[] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
   .map((label) => ({ key: label.toLowerCase(), label }));
 const HOURS: readonly WidgetValue[] = Array.from({ length: 24 }, (_, hour) => ({ key: String(hour), label: String(hour) }));
-const HAS_NOTE: readonly WidgetValue[] = [{ key: "yes", label: "With a note" }, { key: "no", label: "Without a note" }];
+const HAS_NOTE: readonly WidgetValue[] = [{ key: "yes", label: "With a reflection" }, { key: "no", label: "Without a reflection" }];
 const STATUSES: readonly WidgetValue[] = [
   { key: "unread", label: "Unread" }, { key: "reading", label: "Reading" }, { key: "finished", label: "Finished" }, { key: "paused", label: "Paused" },
 ];
@@ -115,7 +116,7 @@ export const WIDGET_FIELD_INFO: Readonly<Record<WidgetField, WidgetFieldInfo>> =
   weekday: { label: "Weekday", values: WEEKDAYS },
   month: { label: "Month", values: MONTHS },
   year: { label: "Year", year: true },
-  "has-note": { label: "Has a note", values: HAS_NOTE },
+  "has-note": { label: "Has a reflection", values: HAS_NOTE },
   tag: { label: "Tag" },
   thread: { label: "Thread" },
   book: { label: "Book" },
@@ -395,17 +396,6 @@ export interface EvaluateWidgetOptions {
   readonly timeZone: string;
   /** For `this-year` and `last-year`; defaults to now. */
   readonly now?: number;
-}
-
-/** Long passages and notes are cut here; the book page has the rest. */
-const EXCERPT = 280;
-
-function excerpt(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length <= EXCERPT) return trimmed;
-  const cut = trimmed.slice(0, EXCERPT);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > EXCERPT * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 interface LocalTime {

@@ -13,7 +13,8 @@
   --font-sans: var(--ui-font);
   --font-reader: var(--ui-font-reading);
   --font-condensed: var(--ui-font-condensed);
-  --font-mono: ui-monospace, monospace;
+  /* Chromium has no ui-monospace, so each platform's own code face is named. */
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "Liberation Mono", "DejaVu Sans Mono", monospace;
   /* The type scale: every size in the app is one of these. */
   --text-xs: 0.6875rem;
   --text-sm: 0.78rem;
@@ -25,34 +26,37 @@
   --shade: rgb(0 0 0 / 0.15);
   --shade-strong: rgb(0 0 0 / 0.2);
 
-  --paper: #fbf6ea;
-  --dot: #e7dfcf;
-  --ink: #2a2521;
-  --pencil: #6d6459;
-  --pen: #27508c;
+  --paper: #f8f4ec;
+  --dot: #e2d9c7;
+  --ink: #1d1a16;
+  --pencil: #5a5148;
+  --pen: #23518c;
   --highlighter: #ffd84d;
   --highlighter-wash: #ffd84d;
-  --ruled: #fdfbf4;
-  --ruled-line: #e9e3d5;
-  --kraft: #c9a97d;
-  --kraft-ink: #46381f;
-  --stamp: #bf453a;
-  --hairline: #2a252126;
-  --edge: #2a252121;
-  --drop: #2a2521a8;
-  --muted: #f1ead9;
-  --border: #d8cdb4;
-  --control-border: #6d6459;
+  --ruled: #fffdf8;
+  --ruled-line: #e6dece;
+  --kraft: #c4a77c;
+  --kraft-ink: #3f321c;
+  --stamp: #a3362c;
+  --hairline: #1d1a1629;
+  --edge: #1d1a1624;
+  --drop: #1d1a16a0;
+  --muted: #efe8da;
+  --border: #bfb29a;
+  --control-border: #8a7f70;
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --primary: var(--ink);
+  --primary: var(--pen);
   --primary-foreground: var(--paper);
   --muted-foreground: var(--pencil);
   --accent: var(--pen);
   --destructive: var(--stamp);
 
   --surface: var(--ruled);
+  /* The page dims toward its own background, so the scrim darkens a dark theme and pales a light one — never the reverse. */
+  --ui-scrim: color-mix(in srgb, var(--ui-bg) 60%, transparent);
+  --ui-scrim-blur: blur(6px);
   --margin-red: color-mix(in srgb, var(--stamp) 90%, var(--paper));
   --washi: color-mix(in srgb, color-mix(in srgb, var(--highlighter) 55%, var(--kraft)) 82%, transparent);
   --graph: color-mix(in srgb, var(--pen) 7%, var(--paper));
@@ -72,11 +76,11 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-appearance]) {
     color-scheme: dark;
-    --paper: #211d17; --dot: #393229; --ink: #ece5d6; --pencil: #a79c88;
-    --pen: #8fb6ea; --highlighter-wash: #ffd84d3d; --ruled: #241f19;
-    --ruled-line: #2e2922; --kraft: #6d5638; --kraft-ink: #f0e4cd;
-    --stamp: #d9695c; --hairline: #ece5d626; --edge: #ece5d61c;
-    --drop: #000000b8; --muted: #2b251d; --border: #3d3529; --control-border: #a79c88;
+    --paper: #1a1917; --dot: #35322d; --ink: #ece7dd; --pencil: #b3aa99;
+    --pen: #9fc0f0; --highlighter-wash: #ffd84d38; --ruled: #211f1c;
+    --ruled-line: #2c2a26; --kraft: #5e4c33; --kraft-ink: #efe4cf;
+    --stamp: #f08c7e; --hairline: #ece7dd29; --edge: #ece7dd1f;
+    --drop: #000000b8; --muted: #2a2824; --border: #4a453c; --control-border: #7d7566;
     --margin-red: color-mix(in srgb, var(--stamp) 60%, var(--paper));
     --washi: color-mix(in srgb, color-mix(in srgb, var(--highlighter) 38%, var(--paper)) 78%, transparent);
     --graph: color-mix(in srgb, var(--pen) 8%, var(--paper));
@@ -144,10 +148,17 @@ button, summary, select { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--ui-focus-ring);
   outline-offset: 2px;
 }
-/* Text boxes signal focus with a quiet shift in their own edge instead of a ring. */
+/* Places focus is moved to by the app (a page, a pane, a passage it opened
+   at) are not controls: they take no ring. Regions a reader can Tab into to
+   scroll or turn pages (the reader, long panes) get a quiet inner edge in
+   place of the ring, rather than a bright outline around the whole area. */
+[tabindex="-1"]:focus-visible { outline: none; }
+[data-focus-region]:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
+/* Text boxes take focus from a click as well as the keyboard, so a ring would
+   follow every click. They signal focus with the caret and a firmer edge. */
 textarea:focus-visible,
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"]):focus-visible {
   outline: 0;
@@ -156,9 +167,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* Selecting text marks it, the way everything else here is marked. */
 ::selection { background: var(--highlighter-wash); color: var(--foreground); }
 progress { accent-color: var(--accent); height: 0.4rem; }
+/* Important, so a component's own sizing (a full-width legend, say) can't stretch hidden text into a scrollbar. */
 .sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;
+  overflow: hidden !important; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0 !important; float: none !important;
 }
 .font-reader { font-family: var(--font-reader); }
 code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em; }
@@ -206,7 +218,7 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   font: 500 var(--text-md)/1.3 var(--font-sans);
   white-space: nowrap;
   text-decoration: none;
-  transition: background-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 .ll-button {
   background: var(--primary);
@@ -214,15 +226,21 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   border: 1px solid var(--primary);
   font-weight: 600;
 }
-.ll-button:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 88%, var(--paper)); }
+/* Hover moves every button toward the text colour: a primary darkens on paper and lightens on
+   ink, a secondary gains a translucent tint that reads over artwork as well as over paper. */
+.ll-button:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 86%, var(--foreground)); border-color: color-mix(in srgb, var(--primary) 86%, var(--foreground)); }
 .ll-button-secondary {
   background: transparent;
   color: var(--foreground);
   border: 1px solid var(--ui-line-strong);
 }
-.ll-button-secondary:hover:not(:disabled) { background: var(--muted); }
+.ll-button-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 8%, transparent); border-color: color-mix(in srgb, var(--foreground) 30%, transparent); }
 .ll-button:disabled,
 .ll-button-secondary:disabled { opacity: 0.5; }
+
+/* Responsive visibility utilities. They outrank any component's display (a
+   button's inline-flex) whatever order the stylesheets load in. */
+@media (min-width: 641px) { .ll-phone-only { display: none !important; } }
 
 .ll-label {
   display: block;
@@ -232,20 +250,33 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   text-transform: uppercase;
   color: var(--muted-foreground);
 }
-/* Fields keep the control-boundary role so every theme keeps an
-   identifiable, accessible edge. */
+/* A label wraps its control, but the control keeps its own type: the small
+   caps belong to the label's words, not to what is typed or chosen. This
+   outranks the element resets only, so a control's own class (a button, a
+   Select trigger) still sets its size and weight. */
+:where(.ll-label, .ui-label) :is(input, textarea, select, button) {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+/* Fields rest on a quiet edge and their own fill (see --ui-field-edge);
+   the edge firms up on hover. */
 .ll-field {
   width: 100%;
   min-width: 0;
   min-height: 30px;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--ui-field-edge);
   border-radius: var(--ui-radius-sm);
   background: var(--paper);
   color: var(--foreground);
   padding: 4px 10px;
   font-size: var(--text-md);
 }
-.ll-field:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ll-field:not(input, textarea):focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
+.ll-field:hover:not(:disabled) { border-color: var(--ui-field-edge-hover); }
+/* Focus firms the edge rather than changing the fill, so a focused box matches the fields beside it. */
+.ll-field:is(input, textarea):focus { border-color: var(--ui-field-edge-hover); }
 .ll-field::placeholder { color: var(--muted-foreground); opacity: 0.85; }
 .ll-field:disabled { opacity: 0.62; }
 textarea.ll-field {
@@ -337,7 +368,15 @@ textarea.ll-field {
 .ll-empty h1, .ll-empty h2, .ll-empty h3 { color: var(--foreground); }
 .ll-empty h2 { font-size: var(--text-xl); margin-bottom: 0.55rem; }
 .ll-empty h3 { font-size: var(--text-lg); margin-bottom: 0.4rem; }
+/* What to do about it sits clear of the words that explain it. */
+.ll-empty > p + :not(p) { margin-top: 12px; }
 .ll-inline-error { color: var(--destructive); line-height: 1.6; font-weight: 600; }
+
+/* A secondary action shown by its icon alone: square, the same height as its text neighbours. */
+.ll-button-square { aspect-ratio: 1; padding: 0 !important; justify-content: center; min-width: 30px; }
+/* Something is waiting behind this button. */
+.ll-has-dot { position: relative; }
+.ll-has-dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px var(--ui-bg); }
 
 .ll-dialog {
   width: min(640px, calc(100vw - 2rem));
@@ -351,7 +390,12 @@ textarea.ll-field {
   background: var(--ruled);
   box-shadow: 0 24px 60px -20px var(--drop);
 }
-.ll-dialog::backdrop { background: color-mix(in srgb, var(--ink) 60%, transparent); }
+/* Every overlay (dialogs, Settings, the command palette, setup) dims and blurs the page the same way. */
+.ll-dialog::backdrop { background: var(--ui-scrim); -webkit-backdrop-filter: var(--ui-scrim-blur); backdrop-filter: var(--ui-scrim-blur); }
+
+/* Artwork setting: how strongly a work's art washes the surfaces behind it. */
+:root { --art-strength: 0.3; }
+:root[data-artwork="immersive"] { --art-strength: 0.6; }
 
 .ll-book-cover {
   aspect-ratio: 2 / 3;
@@ -378,7 +422,9 @@ textarea.ll-field {
 
 /* --- header: sync status beside the shared header's status line ---------- */
 
-.ll-sync-state { display: inline-flex; align-items: center; gap: 2px; }
+.ll-sync-button[data-tone="busy"] { color: var(--ui-mark); }
+.ll-sync-button[data-tone="bad"] { color: var(--ui-danger); }
+.ll-sync-button:disabled { opacity: 1; cursor: default; }
 .ll-sync-button[aria-busy="true"] svg { animation: ll-sync-turn 1.1s linear infinite; }
 @keyframes ll-sync-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -417,9 +463,10 @@ textarea.ll-field {
 .ll-popover .ll-muted { font-size: var(--text-sm); }
 .ll-popover-alert { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--border); font-size: var(--text-sm); }
 .ll-popover-footer { margin-top: 0.75rem; }
-.ll-status-ok { color: var(--primary); flex-shrink: 0; }
+.ll-status-ok { color: var(--foreground); flex-shrink: 0; }
 .ll-status-alert { color: var(--destructive); flex-shrink: 0; }
 
+/* The app's one icon button: the same quiet square everywhere, tinted with ink on hover so it reads over paper and artwork alike. */
 .ll-icon-button {
   display: inline-flex;
   align-items: center;
@@ -428,7 +475,7 @@ textarea.ll-field {
   min-width: 30px;
   border-radius: var(--ui-radius-sm);
   flex-shrink: 0;
-  color: var(--muted-foreground);
+  color: var(--ui-dim);
   background: transparent;
   border: 0;
   text-decoration: none;
@@ -436,7 +483,7 @@ textarea.ll-field {
 .ll-icon-button { padding: 0; cursor: pointer; list-style: none; }
 .ll-icon-button::-webkit-details-marker { display: none; }
 .ll-icon-button:disabled { opacity: 0.45; }
-.ll-icon-button:hover:not(:disabled) { background: var(--muted); color: var(--foreground); }
+.ll-icon-button:hover:not(:disabled), .ll-icon-button[aria-expanded="true"], details[open] > summary.ll-icon-button { background: color-mix(in srgb, var(--ui-text) 8%, transparent); color: var(--ui-text); }
 .ll-danger { color: var(--destructive); }
 /* A quiet action that reads as text: the tap target is tall, the look is not. */
 .ll-text-button {
@@ -446,7 +493,7 @@ textarea.ll-field {
   padding: 0.25rem 0;
   border: 0;
   background: none;
-  color: var(--primary);
+  color: var(--foreground);
   font-size: var(--text-xs);
   text-decoration: none;
   cursor: pointer;
@@ -555,6 +602,24 @@ textarea.ll-field {
   .ll-popover { position: fixed; top: calc(var(--header-height) + 0.5rem); right: 1rem; left: 1rem; width: auto; }
 }
 
+/* --- motion --------------------------------------------------------------
+   Small, quick arrivals, so a new page, a dialog or a menu reads as one
+   movement rather than a cut. Nothing moves far or for long; everything here
+   (and every other animation and transition) stops below when the system or
+   Leaflogue's own Reduce motion setting asks for less motion. */
+:root { --ll-ease-out: cubic-bezier(.2, .7, .2, 1); }
+.ll-page { animation: ll-page-in 220ms var(--ll-ease-out) both; }
+@keyframes ll-page-in { from { opacity: 0; translate: 0 6px; } }
+dialog[open] { animation: ll-dialog-in 200ms var(--ll-ease-out); }
+dialog[open]::backdrop { animation: ll-fade-in 200ms ease-out; }
+@keyframes ll-dialog-in { from { opacity: 0; scale: .97; } }
+@keyframes ll-fade-in { from { opacity: 0; } }
+.ui-popup {
+  transform-origin: var(--radix-popper-transform-origin, var(--radix-select-content-transform-origin, top center));
+  animation: ll-popup-in 140ms var(--ll-ease-out);
+}
+@keyframes ll-popup-in { from { opacity: 0; scale: .97; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
@@ -562,26 +627,62 @@ textarea.ll-field {
     scroll-behavior: auto !important;
   }
 }
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after, :root[data-motion="reduced"] ::backdrop {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
 
 /* A setting the command palette jumped to, marked so the eye lands on it. */
-[data-setting-flash] {
-  outline: 2px solid var(--ui-chart);
-  outline-offset: 3px;
-  animation: ll-setting-flash 1.6s ease-out forwards;
-}
+[data-setting-flash] { animation: ll-setting-flash 1.6s ease-out forwards; }
 @keyframes ll-setting-flash {
-  0%, 60% { outline-color: var(--ui-chart); }
-  100% { outline-color: transparent; }
+  0%, 60% { background-color: color-mix(in srgb, var(--ui-chart) 22%, transparent); }
+  100% { background-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-setting-flash] { animation: none; }
+  [data-setting-flash] { animation: none; background-color: color-mix(in srgb, var(--ui-chart) 22%, transparent); }
 }
 
 /* Each workspace scrolls independently of the contextual reading pane. */
-.ui-frame { height: calc(100dvh - var(--ui-header-height)); min-height: 0; overflow: hidden; }
-.ui-main { height: 100%; overflow-y: auto; overscroll-behavior: contain; container: workspace / inline-size; }
+.ui-frame { height: 100dvh; min-height: 0; overflow: hidden; }
+/* The page column: its header on top, the page scrolling beneath it. */
+.ll-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/*
+ * The page's header, the side panel's and the sidebar are frosted in the theme's own
+ * colours: a 3% ink tint over a translucent layer of its paper, blurring
+ * what is behind. On plain pages that is simply a 3% tint; over a work's
+ * artwork it keeps each header readable as its own band while the art
+ * still shows through softly.
+ */
+.ll-center > .ui-header, [data-reading-context] > header, .ui-frame .ui-rail {
+  background:
+    linear-gradient(color-mix(in srgb, var(--ui-text) 3%, transparent), color-mix(in srgb, var(--ui-text) 3%, transparent)),
+    color-mix(in srgb, var(--ui-bg) 55%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  backdrop-filter: blur(24px) saturate(1.1);
+}
+/* The sidebar frosts in the theme's surface colour rather than its paper, so it
+   stays its own column beside the page whether or not anything shows through. */
+.ui-frame .ui-rail { background: color-mix(in srgb, var(--ui-panel) 72%, transparent); }
+.ui-main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; container: workspace / inline-size; scrollbar-gutter: stable; }
+/* The scrollbar's lane is always kept, so a page's right edge doesn't move
+   between short and long pages. Where the gutter is wide enough, the page
+   gives that lane back from it, so its edge lines up with the header's. */
+@media (min-width: 641px) { .ui-main > .ll-page { padding-right: calc(var(--ui-gutter) - var(--ui-scrollbar)); } }
 .ui-rail { top: 0; height: 100%; }
 @media (max-width: 640px) {
-  .ui-frame { padding-bottom: var(--ui-tabbar-height); }
-  .ui-rail { top: auto; height: var(--ui-tabbar-height); }
+  /* Pages scroll beneath the floating tab bar, and end clear of it. */
+  .ui-main { padding-bottom: var(--ui-tabbar-height); }
+  .ui-rail { top: auto; height: 52px; }
 }
+/* Solid bars: asked for in Settings, or by the system. The header keeps the
+   page's paper and the sidebar the theme's surface, so the two still read apart. */
+:root[data-frost="off"] :is(.ll-center > .ui-header, [data-reading-context] > header) { background: var(--ui-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-frost="off"] .ui-frame .ui-rail { background: var(--ui-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) {
+  :is(.ll-center > .ui-header, [data-reading-context] > header) { background: var(--ui-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .ui-frame .ui-rail { background: var(--ui-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Words a search matched, painted over the passage's own text (see search-marks.ts). */
+::highlight(ll-search) { background-color: color-mix(in srgb, var(--ui-mark) 55%, transparent); color: var(--ui-text); }

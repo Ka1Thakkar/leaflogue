@@ -13,11 +13,13 @@ test.beforeEach(async ({ page }) => {
  */
 
 const DESTINATIONS = [
-  { name: "library", hash: "#/library", settled: "Today's highlight" },
-  { name: "highlights", hash: "#/highlights", settled: "Your highlights" },
+  { name: "library", hash: "#/library", settled: "Today's quote" },
+  { name: "highlights", hash: "#/highlights", settled: "Writing" },
   { name: "threads", hash: "#/threads", settled: "Your threads" },
-  { name: "statistics", hash: "#/statistics", settled: "Most highlighted authors" },
-  { name: "settings", hash: "#/settings", settled: "Storage locations" },
+  { name: "statistics", hash: "#/statistics", settled: "Voices you quote" },
+  { name: "settings", hash: "#/settings", settled: "Backups and your data" },
+  // A film's page: poster, details, a quote marked at a moment, related works.
+  { name: "work-film", hash: "#/works/5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41", settled: "Next time is next time." },
 ] as const;
 
 async function open(page: Page, hash: string, settled: string): Promise<void> {
@@ -43,9 +45,9 @@ test.describe("appearance regression", () => {
 
   test("keeps the navigation rail usable at a compact width", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "compact", "Compact-width behavior only");
-    await open(page, "#/library", "Today's highlight");
+    await open(page, "#/library", "Today's quote");
     // Compact widths turn the rail into a labelled tab bar along the bottom.
-    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Highlights" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Writing" })).toBeVisible();
     await expect(page).toHaveScreenshot("library-navigation.png");
   });
 
@@ -59,7 +61,7 @@ test.describe("appearance regression", () => {
   });
 
   test("uses rounded scrollbars that follow the active palette", async ({ page }) => {
-    await open(page, "#/settings", "Storage locations");
+    await open(page, "#/settings", "Backups and your data");
     const scrollbar = () => page.evaluate(() => {
       const thumb = getComputedStyle(document.documentElement, "::-webkit-scrollbar-thumb");
       const gutter = getComputedStyle(document.documentElement, "::-webkit-scrollbar");
@@ -101,8 +103,8 @@ test.describe("appearance regression", () => {
   test("reads a long AI explanation in the tabbed context panel", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "wide", "Desktop companion sheet only");
     await page.setViewportSize({ width: 1440, height: 400 });
-    await open(page, "#/settings", "Storage locations");
-    await page.locator("#settings-ai summary").click();
+    await open(page, "#/settings", "Backups and your data");
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Optional AI", exact: true }).click();
     await page.getByRole("switch", { name: "Enable AI features" }).check();
     await page.getByRole("button", { name: "Save AI settings" }).click();
     await expect(page.getByText("AI preferences saved.", { exact: false })).toBeVisible();
@@ -112,11 +114,12 @@ test.describe("appearance regression", () => {
     await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
     await page.getByRole("button", { name: "Explain this passage" }).first().click();
     const companion = page.getByRole("complementary", { name: "Reading context" });
+    await expect(page.locator("#context-reader")).toBeHidden();
     const consent = companion.getByRole("button", { name: /Send to / });
     if (await consent.isVisible()) await consent.click();
     await expect(companion.getByText(/living presence/u)).toBeVisible();
     const layout = await companion.evaluate((dialog) => {
-      const answer = dialog.querySelector<HTMLElement>("#context-assistant")!;
+      const answer = dialog.querySelector<HTMLElement>("[data-chat-scroll]")!;
       const bounds = dialog.getBoundingClientRect();
       answer.scrollTop = answer.scrollHeight;
       return {
@@ -129,16 +132,26 @@ test.describe("appearance regression", () => {
       };
     });
     expect(layout.right).toBe(1440);
-    expect(layout.top).toBe(44);
+    // The header spans only the page column, so the side panel runs the full height.
+    expect(layout.top).toBe(0);
     expect(layout.bottom).toBe(400);
     expect(layout.answerOverflow).toBe("auto");
     expect(layout.scrolled).toBe(true);
     expect(layout.finalParagraph).toBe(true);
+    const composer = companion.locator("[data-chat-controls]");
+    const before = await composer.boundingBox();
+    expect(before!.y + before!.height).toBeLessThanOrEqual(400);
+    await companion.locator("[data-chat-scroll]").evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event("scroll")); });
+    await expect(companion.getByRole("button", { name: "Jump to latest" })).toBeVisible();
+    const after = await composer.boundingBox();
+    expect(after!.y + after!.height).toBeLessThanOrEqual(400);
+    await companion.getByRole("button", { name: "Jump to latest" }).click();
+    expect(await companion.locator("[data-chat-scroll]").evaluate(element => element.scrollTop)).toBeGreaterThan(0);
   });
 
   test("keeps every statistics tooltip on screen at the narrowest phone width", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 740 });
-    await open(page, "#/statistics", "Most highlighted authors");
+    await open(page, "#/statistics", "Voices you quote");
     // A tapped bar stays "hovered" on a phone, so every tooltip must fit.
     await page.addStyleTag({ content: "[role=listitem] > span:first-child { display: block !important; }" });
     const result = await page.evaluate(() => {

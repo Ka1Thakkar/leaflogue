@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { BookContents, LibraryExportDocument, MarkdownExportReceipt } from "@leaflogue/contracts";
+import type { BookContents, LibraryExportDocument, MarkdownExportReceipt, WorkContents } from "@leaflogue/contracts";
+import { describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { countLibraryExport } from "./library-export";
 
 /**
@@ -78,8 +79,14 @@ function names(ids: readonly string[], table: ReadonlyMap<string, string>): stri
   return ids.map((id) => table.get(id)).filter((name): name is string => Boolean(name)).sort((a, b) => a.localeCompare(b));
 }
 
-function passageSection(contents: BookContents, found: Lookups, withIds: boolean): string[] {
-  const organization = found.organizations.find(({ bookId }) => bookId === contents.book.id);
+/** A book or any other work, with its quotes and whole-work reflections. */
+type Entry = Omit<BookContents, "book"> & { readonly id: string; readonly title: string; readonly authors: readonly string[] };
+
+const bookEntry = ({ book, ...rest }: BookContents): Entry => ({ id: book.id, title: book.title, authors: book.authors, ...rest });
+const workEntry = ({ work, ...rest }: WorkContents): Entry => ({ id: work.id, title: work.title, authors: work.authors, ...rest });
+
+function passageSection(contents: Entry, found: Lookups, withIds: boolean): string[] {
+  const organization = found.organizations.find(({ bookId }) => bookId === contents.id);
   const lines: string[] = [];
   for (const highlight of contents.highlights) {
     lines.push(quote(highlight.text), "");
@@ -87,6 +94,7 @@ function passageSection(contents: BookContents, found: Lookups, withIds: boolean
     const tags = names(organization?.highlightTags.find(({ highlightId }) => highlightId === highlight.id)?.tagIds ?? [], found.tagNames);
     const threads = [...(found.highlightThreads.get(highlight.id) ?? [])].sort((a, b) => a.localeCompare(b));
     const details = [
+      ...(highlight.location ? [describeQuoteLocation(highlight.location)] : []),
       ...(tags.length ? [`Tags: ${tags.join(", ")}`] : []),
       ...(threads.length ? [`Threads: ${threads.join(", ")}`] : []),
       `Added ${day(highlight.sourceCreatedAt ?? highlight.createdAt)}`,
@@ -98,7 +106,7 @@ function passageSection(contents: BookContents, found: Lookups, withIds: boolean
   return lines;
 }
 
-function notesSection(contents: BookContents, withIds: boolean): string[] {
+function notesSection(contents: Entry, withIds: boolean): string[] {
   const lines: string[] = [];
   for (const note of contents.standaloneNotes) {
     lines.push(note.markdown.trim(), "");
@@ -126,34 +134,75 @@ function bookFile(contents: BookContents, found: Lookups, exportedAt: string): s
     "",
     ...(book.authors.length ? [`*${book.authors.join(", ")}*`, ""] : []),
   ];
-  if (contents.highlights.length) lines.push("## Passages", "", ...passageSection(contents, found, true));
-  if (contents.standaloneNotes.length) lines.push("## Notes", "", ...notesSection(contents, true));
+  const entry = bookEntry(contents);
+  if (contents.highlights.length) lines.push("## Passages", "", ...passageSection(entry, found, true));
+  if (contents.standaloneNotes.length) lines.push("## Reflections", "", ...notesSection(entry, true));
+  return `${lines.join("\n").replace(/\n{3,}/gu, "\n\n").trimEnd()}\n`;
+}
+
+/** A film, show, episode, album, song or game: the same shape as a book, in its own words. */
+function workFile(contents: WorkContents, found: Lookups, exportedAt: string): string {
+  const { work } = contents;
+  const organization = found.organizations.find(({ bookId }) => bookId === work.id);
+  const lines = [
+    "---",
+    `title: ${yamlString(work.title)}`,
+    `medium: ${yamlString(work.medium)}`,
+    `creators: ${yamlList(work.authors)}`,
+    ...(work.releaseYear ? [`release_year: ${work.releaseYear}`] : []),
+    `leaflogue_id: ${yamlString(work.id)}`,
+    ...(work.status ? [`status: ${yamlString(work.status)}`] : []),
+    ...(work.archived ? ["archived: true"] : []),
+    `tags: ${yamlList(names(organization?.tagIds ?? [], found.tagNames))}`,
+    `collections: ${yamlList(names(organization?.collectionIds ?? [], found.collectionNames))}`,
+    `exported: ${yamlString(exportedAt)}`,
+    "---",
+    "",
+    `# ${work.title}`,
+    "",
+    ...(work.authors.length ? [`*${work.authors.join(", ")}*`, ""] : []),
+  ];
+  const entry = workEntry(contents);
+  if (contents.highlights.length) lines.push("## Quotes", "", ...passageSection(entry, found, true));
+  if (contents.standaloneNotes.length) lines.push("## Reflections", "", ...notesSection(entry, true));
   return `${lines.join("\n").replace(/\n{3,}/gu, "\n\n").trimEnd()}\n`;
 }
 
 function libraryFile(document: LibraryExportDocument, found: Lookups): string {
   const lines = ["# Leaflogue library", "", `Exported ${day(Date.parse(document.exportedAt))}.`, ""];
-  for (const contents of document.books) {
-    const { book } = contents;
-    lines.push(`## ${book.title}${book.authors.length ? ` — ${book.authors.join(", ")}` : ""}`, "");
-    lines.push(...passageSection(contents, found, false));
-    if (contents.standaloneNotes.length) lines.push("### Notes", "", ...notesSection(contents, false));
+  const entries = [
+    ...document.books.map((contents) => ({ entry: bookEntry(contents), year: undefined })),
+    ...document.works.map((contents) => ({ entry: workEntry(contents), year: contents.work.releaseYear })),
+  ];
+  for (const { entry, year } of entries) {
+    lines.push(`## ${entry.title}${year ? ` (${year})` : ""}${entry.authors.length ? ` — ${entry.authors.join(", ")}` : ""}`, "");
+    lines.push(...passageSection(entry, found, false));
+    if (entry.standaloneNotes.length) lines.push("### Reflections", "", ...notesSection(entry, false));
   }
   return `${lines.join("\n").replace(/\n{3,}/gu, "\n\n").trimEnd()}\n`;
 }
 
 export function createMarkdownExport(document: LibraryExportDocument): readonly MarkdownFile[] {
   const found = lookups(document);
-  const books = [...document.books].sort((a, b) => a.book.title.localeCompare(b.book.title) || a.book.id.localeCompare(b.book.id));
+  const byTitle = (a: { title: string; id: string }, b: { title: string; id: string }) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  const books = [...document.books].sort((a, b) => byTitle(a.book, b.book));
+  const works = [...document.works].sort((a, b) => a.work.medium.localeCompare(b.work.medium) || byTitle(a.work, b.work));
   const used = new Set<string>();
-  const files: MarkdownFile[] = books.map((contents) => {
-    const stem = markdownSlug(contents.book.title);
-    let name = stem;
-    for (let copy = 2; used.has(name); copy += 1) name = `${stem}-${copy}`;
-    used.add(name);
-    return { path: `books/${name}.md`, content: bookFile(contents, found, document.exportedAt) };
-  });
-  files.push({ path: "library.md", content: libraryFile({ ...document, books }, found) });
+  const place = (folder: string, title: string): string => {
+    const stem = `${folder}/${markdownSlug(title)}`;
+    let path = stem;
+    for (let copy = 2; used.has(path); copy += 1) path = `${stem}-${copy}`;
+    used.add(path);
+    return `${path}.md`;
+  };
+  const files: MarkdownFile[] = [
+    ...books.map((contents) => ({ path: place("books", contents.book.title), content: bookFile(contents, found, document.exportedAt) })),
+    ...works.map((contents) => ({
+      path: place(getWorkAdapter(contents.work.medium).plural.toLocaleLowerCase(), contents.work.title),
+      content: workFile(contents, found, document.exportedAt),
+    })),
+  ];
+  files.push({ path: "library.md", content: libraryFile({ ...document, books, works }, found) });
   return files;
 }
 

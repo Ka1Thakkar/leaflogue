@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 import type { ChildProcess } from "node:child_process";
 import { launchPackagedApp } from "./packaged-process";
 import { createProfile, isolatedProfileEnvironment, launch, removeProfile } from "./harness";
+import { chooseSettingsSection } from "./steps";
 
 /** Real client -> real stdio process -> read-only SQLite; no real user data. */
 for (const packaged of [false, true]) {
@@ -27,7 +28,7 @@ test(`${packaged ? "packaged" : "source"} MCP returns citations and revokes acce
       return { bookId: book.id, passageId: passage.id };
     });
     await session.page.evaluate(() => { location.hash = "#/settings"; });
-    await session.page.getByText("Local MCP · Agent access", { exact: true }).click();
+    await chooseSettingsSection(session.page, "Agent access");
     const toggle = session.page.getByRole("switch", { name: "Enable local MCP access" });
     await expect(toggle).not.toBeChecked();
     await toggle.check();
@@ -50,11 +51,13 @@ test(`${packaged ? "packaged" : "source"} MCP returns citations and revokes acce
     }
     catch (error) { throw new Error(`MCP client could not connect. Command: ${JSON.stringify(configuration)}; exit: ${exit}; errors: ${errors.join("; ")}; child stderr: ${stderr}`, { cause: error }); }
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(5);
+    expect(tools.tools).toHaveLength(7);
     const answer = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });
     expect(answer.isError).not.toBe(true);
     const text = JSON.stringify(answer);
-    expect(text).toContain("Chapter 2"); expect(text).toContain("Test Author"); expect(text).toContain(ids.passageId);
+    expect(text).toContain("Test Author"); expect(text).toContain(ids.passageId);
+    // A book's imported position never travels: with no file attached there is no place to cite.
+    expect(text).not.toContain("Chapter 2");
     await toggle.uncheck();
     await expect(session.page.getByRole("status").filter({ hasText: "Agent access is disabled." })).toBeVisible();
     const denied = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });

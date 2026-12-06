@@ -1,0 +1,25 @@
+/* Placeholders in the theme's own text colour, faint, breathing slowly. */
+.skeleton, .bone { --bone: color-mix(in srgb, var(--ui-text) 7%, transparent); }
+.srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.bone { display: block; flex: none; max-width: 100%; border-radius: 4px; background: var(--bone); animation: bone-breathe 1.6s ease-in-out infinite alternate; }
+.bone[data-round] { border-radius: 999px; }
+@keyframes bone-breathe { from { opacity: 1; } to { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .bone { animation: none; } }
+
+.panel { border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: color-mix(in srgb, var(--ui-panel) 70%, transparent); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lines { display: grid; gap: 8px; min-width: 0; flex: 1; }
+.stack { display: grid; gap: 16px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+
+/* A work page's hero, at the size its cover and title take once loaded. */
+.cover { aspect-ratio: 2 / 3; width: 100%; }
+.heroText { display: grid; gap: 14px; align-content: end; min-width: 0; }
+.dailyCover { aspect-ratio: 2 / 3; }
+
+.poster { display: grid; gap: 8px; align-content: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-items: start; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.rows { display: grid; }
+.passage { display: flex; gap: 14px; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); }
+.passage:last-child { border-bottom: 0; }

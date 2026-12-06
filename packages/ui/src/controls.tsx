@@ -32,11 +32,13 @@ export interface SelectProps extends Omit<ComponentPropsWithoutRef<"button">, "v
   readonly onValueChange?: (value: string) => void;
   readonly children: ReactNode;
   readonly placeholder?: string;
+  /** Custom trigger content; menu options retain their full accessible labels. */
+  readonly valueLabel?: ReactNode;
   readonly required?: boolean;
 }
 
 /** One themed, keyboard-accessible picker for every app. Form values stay raw. */
-export function Select({ value, defaultValue = "", onValueChange, children, placeholder = "Choose…", name, disabled, required, className = "", ...props }: SelectProps) {
+export function Select({ value, defaultValue = "", onValueChange, children, placeholder = "Choose…", valueLabel, name, disabled, required, className = "", ...props }: SelectProps) {
   const [localValue, setLocalValue] = useState(String(defaultValue));
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const chosen = value === undefined ? localValue : String(value);
@@ -48,7 +50,7 @@ export function Select({ value, defaultValue = "", onValueChange, children, plac
     }}>
       {name && <input type="hidden" name={name} value={chosen} disabled={disabled} />}
       <SelectPrimitive.Trigger {...props} value={chosen} ref={setTrigger} className={`ui-select ${className}`}>
-        <SelectPrimitive.Value>{choiceLabel(children, chosen) ?? placeholder}</SelectPrimitive.Value>
+        <SelectPrimitive.Value>{valueLabel ?? choiceLabel(children, chosen) ?? placeholder}</SelectPrimitive.Value>
         <SelectPrimitive.Icon className="ui-control-chevron"><Icon name="chevron-down" size={14} /></SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={controlPortalRoot(trigger)}>

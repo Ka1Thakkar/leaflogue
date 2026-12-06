@@ -29,7 +29,7 @@ test("reads PDF pages and shares highlights and notes with the library", async (
       const canvas = doc.createElement("canvas"); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight; canvas.getContext("2d")!.drawImage(image, 0, 0);
       return Array.from(canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data).some((value, i) => i % 4 < 3 && value < 200);
     })).toBe(true);
-    await expect(page.getByRole("button", { name: /1 note: We read deliberately/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /1 reflection: We read deliberately/ })).toBeVisible();
     await reader.locator("body").click({ button: "right" });
     const options = page.getByRole("dialog", { name: "Reader options", exact: true });
     const pixel = (x: number, y: number) => page.locator('iframe[title="PDF pages"]').evaluate((frame, point) => {
@@ -72,7 +72,7 @@ test("reads PDF pages and shares highlights and notes with the library", async (
     await expect(page.getByRole("listbox")).not.toBeVisible();
     await page.keyboard.press("Escape");
     await expect(options).not.toBeVisible();
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } }); await page.keyboard.press("PageDown");
+    await reader.locator(".pdf-sheet").first().click({ position: { x: 5, y: 5 } }); await page.keyboard.press("PageDown");
     await expect(reader.getByText("Return to this paragraph.", { exact: true })).toBeVisible();
     await page.keyboard.press("ArrowLeft");
     await expect(reader.locator('article[data-chapter="0"] .pdf-page-image')).toHaveAttribute("data-rendered", "true");
@@ -83,7 +83,7 @@ test("reads PDF pages and shares highlights and notes with the library", async (
       const doc = element.ownerDocument; const range = doc.createRange(); range.selectNodeContents(element);
       doc.getSelection()!.removeAllRanges(); doc.getSelection()!.addRange(range); element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
-    await page.getByRole("toolbar", { name: "Selected text actions", exact: true }).getByRole("button", { name: "Highlight", exact: true }).click();
+    await page.getByRole("toolbar", { name: "Selected text actions", exact: true }).getByRole("button", { name: "Highlight yellow", exact: true }).click();
     await expect.poll(async () => page.evaluate(async (id) => (await window.leaflogue.library.getBookContents(id))!.highlights.length, saved.bookId)).toBe(2);
     await expect.poll(async () => page.evaluate(async (id) => (await window.leaflogue.reader!.open(id))?.position.chapter, saved.bookId)).toBe(1);
     await session.close(); session = await launch(profile); page = session.page;
@@ -107,7 +107,7 @@ test("reads PDF pages and shares highlights and notes with the library", async (
       return inner.CSS.highlights.get("leaflogue-saved")?.size ?? 0;
     })).toBe(1);
     await page.frameLocator('iframe[title="EPUB pages"]').locator("body").click({ button: "right" });
-    await expect(page.getByRole("dialog", { name: "Reader options", exact: true }).getByText("Highlights in this book (2)")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Reader options", exact: true }).locator("summary", { hasText: "Highlights in this book" })).toContainText("2"); await expect(page.getByRole("dialog", { name: "Reader options", exact: true })).toBeVisible();
     await session.close();
   } finally { await removeProfile(profile); }
 });
@@ -138,7 +138,7 @@ test("reads image-only PDFs without OCR messages or fabricated highlights", asyn
     await expect(reader.locator('article[data-chapter="1"] .pdf-sheet')).toHaveCSS("background-color", "rgb(0, 0, 0)");
     await expect(reader.locator("[data-paragraph]")).toHaveCount(0);
     await expect(page.getByText(/OCR|Image-only page/)).toHaveCount(0);
-    await page.locator("#context-reader").click({ position: { x: 5, y: 5 } }); await page.keyboard.press("PageDown");
+    await reader.locator(".pdf-sheet").first().click({ position: { x: 5, y: 5 } }); await page.keyboard.press("PageDown");
     await expect.poll(async () => page.evaluate(async (bookId) => (await window.leaflogue.reader!.open(bookId))?.position.chapter, id)).toBe(1);
     await session.close();
   } finally { await removeProfile(profile); }

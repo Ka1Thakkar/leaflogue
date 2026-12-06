@@ -39,7 +39,16 @@ export interface DesktopUpdaterOptions {
   readonly currentVersion: string;
   readonly architecture: string;
   readonly platform?: UpdatePlatform;
+  /** The channel checked first; setChannel() changes it. */
   readonly channel?: UpdateChannel;
+  /** The channel this build came from, read from its version. Defaults to `channel`. */
+  readonly buildChannel?: UpdateChannel;
+  /** A managed policy turned updates off (or couldn't be read). */
+  readonly disabledByPolicy?: boolean;
+  /** Channels a managed policy allows; the first is used when the saved one isn't allowed. */
+  readonly allowedChannels?: readonly UpdateChannel[];
+  /** A managed policy's HTTPS mirror. Its manifests still need a compiled-in key. */
+  readonly feedUrl?: string;
   /** Private per-user directory used only for verified native update downloads. */
   readonly temporaryDirectory?: string;
   readonly nativeUnavailableReason?: () => "unsupported-installation" | undefined;
@@ -68,17 +77,54 @@ function architectureOf(value: string): UpdateArchitecture | undefined {
 
 export class DesktopUpdater {
   readonly #options: DesktopUpdaterOptions;
+  readonly #buildChannel: UpdateChannel;
+  #channel: UpdateChannel;
   #verified: UpdateManifest | undefined;
-  #busy = false;
+  #installing = false;
+  #checks = 0;
 
   constructor(options: DesktopUpdaterOptions) {
     this.#options = options;
+    const wanted = options.channel ?? "stable";
+    this.#buildChannel = options.buildChannel ?? wanted;
+    const allowed = options.allowedChannels ?? ["stable", "beta"];
+    this.#channel = allowed.includes(wanted) ? wanted : allowed[0] ?? "stable";
+  }
+
+  /** The channel checks and installs use. */
+  channel(): UpdateChannel {
+    return this.#channel;
+  }
+
+  /** True while a check, download or install is running. */
+  busy(): boolean {
+    return this.#installing || this.#checks > 0;
+  }
+
+  /**
+   * Point later checks at another channel. Refused while anything runs, so a
+   * download never finishes for a channel the reader has just left; the last
+   * verified update belonged to the old channel and is forgotten.
+   */
+  /** `persist` saves the choice after the checks pass and before anything changes, so a failed save leaves the old channel in use. */
+  setChannel(channel: UpdateChannel, persist?: (channel: UpdateChannel) => void): void {
+    if (this.busy()) throw new UpdateInstallError("Wait for the update check or install to finish", "state");
+    if (this.#options.flatpak) throw new UpdateInstallError("Your software centre keeps this copy up to date", "state");
+    if (this.#options.disabledByPolicy) throw new UpdateInstallError("Updates are turned off on this computer", "state");
+    if (this.#options.allowedChannels && !this.#options.allowedChannels.includes(channel)) {
+      throw new UpdateInstallError(`The ${channel} channel is turned off on this computer`, "state");
+    }
+    persist?.(channel);
+    if (channel === this.#channel) return;
+    this.#channel = channel;
+    this.#verified = undefined;
   }
 
   /** Why this installation cannot update itself, if it cannot. */
   unavailableReason(): Extract<UpdateStatus, { state: "unavailable" }>["reason"] | undefined {
     const { packaged, flatpak, appImagePath, trustedKeys, architecture } = this.#options;
     if (flatpak) return "flatpak";
+    if (this.#options.disabledByPolicy) return "policy";
     if (!packaged) return "development";
     const platform = this.#options.platform ?? "linux";
     if (platform === "linux" && !appImagePath) return "not-appimage";
@@ -86,22 +132,40 @@ export class DesktopUpdater {
     const nativeReason = this.#options.nativeUnavailableReason?.();
     if (nativeReason) return nativeReason;
     if (!architectureOf(architecture)) return "unsupported-installation";
-    if (!trustedKeys.some(({ channel }) => channel === (this.#options.channel ?? "stable"))) return "unconfigured";
+    if (!trustedKeys.some(({ channel }) => channel === this.#channel)) return "unconfigured";
     return undefined;
   }
 
-  async check(signal?: AbortSignal): Promise<UpdateStatus> {
+  /**
+   * Look for a newer signed release on the current channel. `allowDowngrade`
+   * is only for the check right after the reader deliberately switches
+   * channel: then an older release on the new channel is offered too.
+   */
+  async check(signal?: AbortSignal, { allowDowngrade = false }: { readonly allowDowngrade?: boolean } = {}): Promise<UpdateStatus> {
     const reason = this.unavailableReason();
     if (reason) return { state: "unavailable", reason, currentVersion: this.#options.currentVersion };
+    this.#checks += 1;
+    try {
+      return await this.#check(signal, allowDowngrade);
+    } finally {
+      this.#checks -= 1;
+    }
+  }
+
+  async #check(signal: AbortSignal | undefined, allowDowngrade: boolean): Promise<UpdateStatus> {
     const architecture = architectureOf(this.#options.architecture)!;
-    const channel = this.#options.channel ?? "stable";
+    const channel = this.#channel;
     const platform = this.#options.platform ?? "linux";
     const names = updateManifestAssetNames(channel, architecture, platform);
     let expectedVersion: string | undefined;
     let manifestBytes: Uint8Array;
     let signatureBytes: Uint8Array;
     try {
-      const feed = await discoverUpdateFeed(this.#options.transport, channel, architecture, platform, signal);
+      // A mirror is one folder holding every channel's manifests and the files
+      // they name; nothing about it is trusted until the signature checks out.
+      const feed = this.#options.feedUrl
+        ? { base: this.#options.feedUrl, version: undefined }
+        : await discoverUpdateFeed(this.#options.transport, channel, architecture, platform, signal);
       expectedVersion = feed.version;
       const latest = feed.base;
       [manifestBytes, signatureBytes] = await Promise.all([
@@ -113,7 +177,10 @@ export class DesktopUpdater {
       return { state: "failed", problem: "network", currentVersion: this.#options.currentVersion };
     }
     try {
-      const { manifest, newer } = verifyUpdateManifest({
+      // Another channel's release may sit behind this build without being a
+      // rollback. Its own channel's feed going backwards still is one.
+      const otherChannel = channel !== this.#buildChannel;
+      const { manifest, newer, older } = verifyUpdateManifest({
         manifestBytes,
         signatureBytes,
         trustedKeys: this.#options.trustedKeys,
@@ -121,11 +188,16 @@ export class DesktopUpdater {
         platform,
         architecture,
         currentVersion: this.#options.currentVersion,
+        allowOlder: allowDowngrade || otherChannel,
       });
       if (expectedVersion && manifest.version !== expectedVersion) throw new UpdateVerificationError("Release and manifest versions differ", "version");
-      this.#verified = newer ? manifest : undefined;
-      return newer
-        ? { state: "available", currentVersion: this.#options.currentVersion, version: manifest.version, releasedAt: manifest.releasedAt, notesUrl: `${UPDATE_RELEASES_BASE}/tag/v${manifest.version}` }
+      const offered = newer || (older && allowDowngrade);
+      this.#verified = offered ? manifest : undefined;
+      return offered
+        ? {
+            state: "available", currentVersion: this.#options.currentVersion, version: manifest.version, releasedAt: manifest.releasedAt,
+            notesUrl: `${UPDATE_RELEASES_BASE}/tag/v${manifest.version}`, ...(older ? { downgrade: true as const } : {}),
+          }
         : { state: "up-to-date", currentVersion: this.#options.currentVersion };
     } catch (error) {
       this.#verified = undefined;
@@ -148,8 +220,8 @@ export class DesktopUpdater {
     if (!manifest || this.unavailableReason()) {
       throw new UpdateInstallError("Check for updates first", "state");
     }
-    if (this.#busy) throw new UpdateInstallError("An update is already being installed", "state");
-    this.#busy = true;
+    if (this.#installing) throw new UpdateInstallError("An update is already being installed", "state");
+    this.#installing = true;
     const native = (this.#options.platform ?? "linux") !== "linux";
     let staging: string | undefined;
     let temporaryPath: string | undefined;
@@ -163,7 +235,9 @@ export class DesktopUpdater {
       const hash = createHash("sha512");
       let size = 0;
       try {
-        const url = `${UPDATE_RELEASES_BASE}/download/v${manifest.version}/${manifest.artifact.name}`;
+        const url = this.#options.feedUrl
+          ? `${this.#options.feedUrl}/${manifest.artifact.name}`
+          : `${UPDATE_RELEASES_BASE}/download/v${manifest.version}/${manifest.artifact.name}`;
         await this.#options.transport.download(url, manifest.artifact.size, async (chunk) => {
           size += chunk.byteLength;
           if (size > manifest.artifact.size) throw new UpdateInstallError("The update is larger than its signed size", "verification");
@@ -194,7 +268,7 @@ export class DesktopUpdater {
       if (staging) await rm(staging, { recursive: true, force: true });
       throw error;
     } finally {
-      this.#busy = false;
+      this.#installing = false;
     }
     this.#verified = undefined;
     this.#options.relaunch(appImagePath!);

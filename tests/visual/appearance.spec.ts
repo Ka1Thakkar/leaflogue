@@ -38,7 +38,7 @@ test.describe("appearance workflows", () => {
     expect(luminance(foreground)).toBeLessThan(0.5);
 
     await page.goto("/#/library");
-    await expect(page.getByText("Today's highlight").first()).toBeVisible();
+    await expect(page.getByText("Today's quote").first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     await expect(page).toHaveScreenshot("library-light.png", { fullPage: true });
   });

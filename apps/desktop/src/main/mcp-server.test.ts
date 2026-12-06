@@ -21,6 +21,9 @@ describe("read-only local MCP", () => {
     library.createNote({ bookId: book.id, markdown: "A standalone note", origin: "reader" });
     const thread = library.createThread({ name: "Time" });
     library.setHighlightThreadMembership({ threadIds: [thread.id], highlightId: highlight.id, bookId: book.id, expectedHighlightRevision: library.listHighlights({ bookId: book.id }).entries[0]!.revision });
+    const show = library.createWork({ medium: "show", title: "Mushishi", authors: ["Artland"] });
+    const { work: episode } = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "The Green Seat" }, season: 1, number: 1 });
+    library.createHighlight({ bookId: episode.id, text: "The tide of light runs under the hills.", location: { version: 1, kind: "time", at: 754, speaker: "Ginko" } } as never);
     library.close();
     const server = createLocalMcpServer(file, access, "0.1.0");
     const client = new Client({ name: "leaflogue-test", version: "1" });
@@ -28,7 +31,7 @@ describe("read-only local MCP", () => {
     try {
       await server.connect(serverTransport); await client.connect(clientTransport);
       const tools = await client.listTools();
-      expect(tools.tools.map(tool => tool.name).sort()).toEqual(["get_book", "get_thread", "list_books", "list_threads", "search_passages"]);
+      expect(tools.tools.map(tool => tool.name).sort()).toEqual(["get_book", "get_thread", "get_work", "list_books", "list_threads", "list_works", "search_passages"]);
       expect(tools.tools.every(tool => tool.annotations?.readOnlyHint)).toBe(true);
       expect((await client.callTool({ name: "list_books", arguments: {} })).isError).toBe(true);
       saveMcpAccess(access, true);
@@ -36,11 +39,22 @@ describe("read-only local MCP", () => {
       const before = readFileSync(file);
       const result = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });
       expect(result.isError).not.toBe(true);
-      expect(textOf(result)).toContain("Chapter 2");
+      // A book without an attached file gives no location: the raw place is often an anchor, not words.
+      expect(textOf(result)).not.toContain("Chapter 2");
       expect(textOf(result)).toContain("A Test Author");
       expect(textOf(result)).toContain(highlight.id);
       expect(textOf(result)).toContain("Reader reflection");
       expect(textOf(await client.callTool({ name: "get_book", arguments: { bookId: book.id } }))).toContain("A standalone note");
+      // Every medium is readable: the episode's line, where it was said, and the show it belongs to.
+      expect(textOf(result)).toContain("The tide of light runs under the hills.");
+      expect(textOf(result)).toContain("Ginko");
+      expect(textOf(result)).toContain(`#/works/${episode.id}?highlight=`);
+      const shows = textOf(await client.callTool({ name: "list_works", arguments: { medium: "show" } }));
+      expect(shows).toContain("Mushishi");
+      expect(shows).not.toContain("A Test Book");
+      const detail = textOf(await client.callTool({ name: "get_work", arguments: { workId: show.id } }));
+      expect(detail).toContain("The Green Seat");
+      expect(detail).toContain("Artland");
       expect(textOf(await client.callTool({ name: "get_thread", arguments: { threadId: thread.id } }))).toContain("The tide");
       expect((await client.callTool({ name: "list_books", arguments: { limit: 1000 } })).isError).toBe(true);
       expect((await client.callTool({ name: "search_passages", arguments: { query: "x".repeat(201) } })).isError).toBe(true);

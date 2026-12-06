@@ -11,7 +11,8 @@ test("the shared Add flow and archived deletion work through the hosted adapter"
   await expect(page.getByRole("heading", { level: 1, name: "An archived browser item" })).toBeVisible();
   await page.getByLabel("More book actions").click();
   await page.getByRole("menuitem", { name: "Archive book" }).click();
-  await confirmDialog(page, /^Archive this book\?$/u, "Archive book");
+  // No question first; an Undo follows.
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
   await chooseShelf(page, "archived");
   await page.getByRole("link", { name: "Open An archived browser item", exact: true }).click();
   await page.getByLabel("More book actions").click();

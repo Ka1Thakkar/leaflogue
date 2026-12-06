@@ -1,5 +1,17 @@
 .page { display: flex; flex-direction: column; gap: 12px; }
-.tabsRow { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 6px; border-bottom: 1px solid var(--ui-line); }
+.tabsRow { display: flex; align-items: flex-end; gap: 12px; margin-top: 6px; border-bottom: 1px solid var(--ui-line); }
+.tabsRow > :global(.ui-tabs) { flex: 1; }
+/* Archived sits at the end of the tab row, quieter than the tabs until pressed. */
+.tabsRow .archivedToggle { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--ui-dim); cursor: pointer; }
+.tabsRow .archivedToggle[aria-pressed="true"] { color: var(--ui-text); box-shadow: inset 0 -2px var(--ui-accent, var(--ui-text)); }
+/* Beside the tabs, as wide as its words: stronger than the field's full width. */
+.tabsRow .statusSelect { flex: 0 0 auto; width: auto; min-width: 9rem; height: 30px; align-self: center; margin-bottom: 6px; }
+/* The counts read as the page's subtitle line, as on every other page: "5 works · 2 quotes · 1 thread". */
+.counts { display: flex; flex-wrap: wrap; margin: 0; }
+.counts > div { display: flex; gap: 0.3em; align-items: baseline; }
+.counts > div + div::before { content: "·"; order: -2; margin: 0 0.15em 0 0.45em; color: var(--ui-dim); }
+.counts dt { color: var(--ui-dim); text-transform: lowercase; }
+.counts dd { order: -1; margin: 0; color: var(--ui-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .books { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .book {
@@ -11,7 +23,7 @@
   color: inherit;
   text-decoration: none;
 }
-.book:hover { border-color: var(--ui-line-strong); background: color-mix(in srgb, var(--ui-raised) 45%, var(--ui-panel)); }
+.book:hover { background: color-mix(in srgb, var(--ui-raised) 45%, var(--ui-panel)); }
 /* A thumbnail is too small for a placeholder's lettering; the title sits beside it. */
 .book > div:first-child :is(span, small) { display: none; }
 .book > div:last-child { display: grid; align-content: start; gap: 2px; min-width: 0; }
@@ -29,9 +41,65 @@
 .book dd { margin: 0; }
 .status { margin: 6px 0 0; color: var(--ui-dim); font-size: var(--ui-text-xs); }
 
+/* Covers: the art leads, the words sit underneath. */
+.posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 24px 20px; padding-top: 4px; }
+.poster { display: grid; gap: 10px; align-content: start; min-width: 0; color: inherit; text-decoration: none; border-radius: 4px; }
+.poster > div:first-child { max-width: none; transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.poster:hover > div:first-child, .poster:focus-visible > div:first-child { transform: translateY(-4px); }
+.poster > div:last-child { display: grid; gap: 2px; min-width: 0; }
+.poster h2 {
+  margin: 0;
+  font: 600 var(--text-sm)/1.3 var(--font-sans);
+  letter-spacing: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.poster .ui-sub, .poster :global(.ui-sub) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poster .status { margin: 0; }
+
+.layout { display: flex; gap: 2px; align-self: center; margin-bottom: 6px; padding: 2px; border: 1px solid var(--ui-line); border-radius: 6px; }
+.layout button { display: inline-grid; place-items: center; padding: 3px 7px; border: 0; border-radius: 4px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
+.layout button:hover { color: var(--ui-text); }
+.layout button[aria-pressed="true"] { background: var(--ui-raised); color: var(--ui-text); }
+
+@media (prefers-reduced-motion: reduce) { .poster > div:first-child { transition: none; } }
+
 @media (max-width: 640px) {
+  /* Six media and three statuses: tighter tabs fit more before the row scrolls. */
+  .tabsRow :global(.ui-tab) { padding: 0 9px; }
+  /* The tabs get the whole width; the status menu and layout sit on the next line. */
+  .tabsRow { flex-wrap: wrap; gap: 6px 12px; }
+  .tabsRow > :global(.ui-tabs) { flex: 1 0 100%; }
+  .tabsRow .statusSelect { margin-bottom: 8px; }
+  .tabsRow .statusSelect + .layout { margin-left: auto; }
   .books { grid-template-columns: 1fr; }
+  .posters { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 14px; }
 }
 
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 20px; }
 .pagination p { margin: 0; }
+
+
+/* Archived: choose several to restore or delete together. */
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 18px; padding: 8px 8px 8px 14px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: color-mix(in srgb, var(--ui-panel) 70%, transparent); }
+.bulk p { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.bulkActions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+[data-selecting] > :is(.poster, .book) { position: relative; cursor: default; }
+[data-selecting] > :is(.poster, .book)::after {
+  content: ""; position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; border-radius: 6px;
+  border: 1.5px solid #fff; background: rgb(0 0 0 / 0.35); box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+[data-selecting] > [data-selected]::after {
+  border-color: var(--primary); background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+[data-selecting] > .poster:not([data-selected]) > div:first-child { opacity: 0.7; }
+[data-selecting] > .poster:hover > div:first-child { transform: none; }
+[data-selecting] > [data-selected] > div:first-child { outline: 2px solid var(--primary); outline-offset: 3px; opacity: 1; }
+.selectToggle { display: inline-grid; place-items: center; align-self: center; margin: 0 0 6px auto; padding: 4px 7px; border: 1px solid var(--ui-line); border-radius: 6px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
+.selectToggle:hover:not(:disabled) { color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 6%, transparent); }
+.selectToggle[aria-pressed="true"] { color: var(--ui-text); background: var(--ui-raised); }
+.selectToggle:disabled { opacity: 0.5; cursor: default; }
+.selectToggle + .layout { margin-left: 8px; }
+.bulkStatus { min-width: 10rem; }

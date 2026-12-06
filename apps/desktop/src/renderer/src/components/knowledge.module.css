@@ -27,12 +27,6 @@
   width: 100%;
   max-width: 100%;
 }
-.filterHint {
-  flex-basis: 100%;
-  font-size: var(--text-sm);
-  color: var(--muted-foreground);
-  margin: 0;
-}
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -47,41 +41,6 @@
 .toolbar label {
   min-width: 0;
 }
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 1.5rem 1rem;
-  padding: 0.5rem 0 2rem;
-}
-.bookLink {
-  display: block;
-  color: inherit;
-  text-decoration: none;
-  min-width: 0;
-}
-.bookLink:hover h2 { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
-.bookLink h2 {
-  font: 600 var(--text-base)/1.3 var(--font-sans);
-  margin: 0.6rem 0 0.2rem;
-  overflow-wrap: anywhere;
-}
-.bookLink p {
-  font-size: var(--text-sm);
-  margin: 0.25rem 0;
-}
-.readingBadge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  margin-top: 0.4rem !important;
-  padding: 0 7px;
-  border-radius: 4px;
-  background: var(--muted);
-  color: var(--foreground);
-  font: 600 var(--text-xs) var(--font-condensed) !important;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
 .cover {
   width: 100%;
   aspect-ratio: 2 / 3;
@@ -90,13 +49,87 @@
   border-radius: 3px;
   box-shadow: 0 4px 12px -8px var(--drop);
 }
+.cover { position: relative; isolation: isolate; container: cover / inline-size; }
+.coverFace { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-/* No cover art: bound in kraft, with the spine darker where it is creased. */
+
+/* Medium frames. The 2:3 box stays for every medium so a mixed shelf lines up;
+   the frame inside it says what the work is before its title does. */
+.cover[data-medium] { overflow: visible; border-radius: 3px; box-shadow: none; }
+.cover[data-medium] .coverFace { box-shadow: 0 4px 12px -8px var(--drop); }
+.cover[data-medium] .cloth { border-left: 0; }
+/* Book: a hardcover with its page block showing at the fore-edge. The frame is
+   wider than 2:3 so the cover itself (88% of the width) stays 2:3. */
+.cover[data-medium="book"] { aspect-ratio: 100 / 132; }
+.cover[data-medium="book"] .coverFace { right: 12%; z-index: 1; border-radius: 1px 3px 3px 1px; }
+/* The hinge: a crease that catches the light, as on a hardcover's board. */
+.cover[data-medium="book"] .coverFace::after {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 7%; pointer-events: none;
+  background: linear-gradient(90deg, rgb(0 0 0 / 0.3), rgb(255 255 255 / 0.2) 42%, rgb(255 255 255 / 0.06) 70%, transparent);
+}
+.cover[data-medium="book"]::before {
+  content: ""; position: absolute; top: 2.5%; bottom: 2.5%; right: 1%; width: 18%; border-radius: 0 4px 4px 0;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--kraft) 55%, #fffaf0) 0 1px, color-mix(in srgb, var(--kraft-ink) 18%, #f3ead7) 1px 2px);
+  box-shadow: 2px 3px 8px -5px var(--drop), inset -1px 0 0 color-mix(in srgb, var(--kraft-ink) 25%, transparent);
+}
+/* Film: a print with perforations down both edges. */
+.cover[data-medium="film"] .coverFace {
+  padding: 0 11%;
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--ui-bg) 85%, transparent) 0 34%, transparent 36%) left top / 11% 9% repeat-y,
+    radial-gradient(circle, color-mix(in srgb, var(--ui-bg) 85%, transparent) 0 34%, transparent 36%) right top / 11% 9% repeat-y,
+    color-mix(in srgb, var(--kraft-ink) 26%, var(--kraft));
+}
+/* Show: the season stack, sleeves offset behind the front. */
+.cover[data-medium="show"]::before, .cover[data-medium="show"]::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  background: color-mix(in srgb, var(--kraft) 55%, var(--ui-bg));
+}
+.cover[data-medium="show"]::before { transform: translate(8%, -5%); opacity: 0.55; }
+.cover[data-medium="show"]::after { transform: translate(4%, -2.5%); opacity: 0.85; }
+/* Episode: one still, with a bar along its foot. */
+.cover[data-medium="episode"] .coverFace {
+  inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 16 / 10;
+  border-bottom: 4px solid color-mix(in srgb, var(--kraft-ink) 30%, var(--kraft));
+}
+/* Album: the full artwork on a square sleeve, with its record half out. */
+.cover[data-medium="album"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
+/* Song: a 7-inch single. A smaller sleeve, its centre hole showing the record's
+   label, and the record rising out of the top. The artwork stays whole but for the hole. */
+.cover[data-medium="recording"] .coverFace {
+  inset: 50% 14% auto; translate: 0 -40%; aspect-ratio: 1; border-radius: 2px;
+  mask: radial-gradient(circle, transparent 0 14%, #000 14.5%);
+}
+/* Without artwork the sleeve carries the title, so it keeps no hole. */
+.cover[data-medium="recording"]:not([data-accent]) .coverFace { mask: none; }
+.cover[data-medium="recording"]:not([data-accent])::after { content: none; }
+.cover[data-medium="recording"]::after {
+  /* The label behind the hole: as wide as the hole, at the sleeve's centre. */
+  content: ""; position: absolute; z-index: -1; top: 50%; left: 50%; width: 20%; aspect-ratio: 1; translate: -50% -14%; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 0 12%, var(--kraft) 14%);
+}
+.cover[data-medium="album"]::before, .cover[data-medium="recording"]::before {
+  content: ""; position: absolute; z-index: -1; top: 50%; right: -2%; width: 78%; aspect-ratio: 1; translate: 0 -50%; border-radius: 50%;
+  background:
+    radial-gradient(circle, var(--kraft) 0 13%, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 14% 15%, transparent 16%),
+    repeating-radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 70%, var(--ui-bg)) 0 2px, color-mix(in srgb, var(--kraft-ink) 58%, var(--ui-bg)) 2px 3px);
+}
+/* A single's record rises out of the top of its sleeve. */
+.cover[data-medium="recording"]::before { right: auto; left: 50%; width: 58%; translate: -50% -86%; }
+/* Game: a case whose band across the top is a darker shade of the artwork's own colour. */
+.cover[data-medium="game"] .coverFace { padding-top: 13%; border-radius: 5px; background: color-mix(in srgb, var(--kraft-ink) 28%, var(--kraft)); }
+.cover[data-medium="game"][data-accent] .coverFace { background: color-mix(in oklab, var(--cover-accent) 62%, black); }
+/* No cover art: bound in kraft, with the spine darker where it is creased.
+   The lettering is sized by the face it is printed on, not the window, so a
+   long word fits a small cover and every medium's shape (a tall book, a square
+   sleeve, a wide still) keeps its title and its maker in view. */
 .cloth {
+  container-type: size;
   height: 100%;
   padding: 12% 10% 10% 14%;
   border-left: 4px solid var(--shade-strong);
@@ -105,17 +138,43 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 6%;
+  overflow: hidden;
 }
+/* A long title ends in an ellipsis rather than a cut line; a word too long for
+   the face breaks with a hyphen. The maker's line never gives way to it. */
 .cloth span {
-  font: 600 clamp(0.6rem, 1.4vw, 1.1rem)/1.25 var(--font-condensed);
+  flex: 0 1 auto;
+  min-height: 0;
+  font: 600 clamp(0.45rem, min(16cqi, 13cqh), 1.25rem)/1.2 var(--font-condensed);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
   overflow: hidden;
   overflow-wrap: break-word;
   hyphens: auto;
 }
 .cloth small {
+  flex: none;
+  font-size: clamp(0.45rem, min(10cqi, 6.5cqh), 0.8rem);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   opacity: 0.8;
   overflow: hidden;
+}
+/* Thumbnails (a list row, a card's footer): too small to letter or to carry a
+   medium's frame, so every medium shows the same plain face, artwork or kraft.
+   Rows mark their thumbnails with data-thumb, since a cover cannot query its own
+   size for the layers it draws around itself. */
+:global([data-thumb]) .cover { aspect-ratio: 2 / 3; }
+:global([data-thumb]) .cover::before, :global([data-thumb]) .cover::after { content: none; }
+@container cover (max-width: 48px) {
+  .cloth { padding: 0; border-left-width: 2px; }
+  .cloth :is(span, small) { display: none; }
+  .coverFace { inset: 0 !important; translate: none !important; aspect-ratio: auto !important; padding: 0 !important; border-bottom: 0 !important; mask: none !important; }
+  .cover[data-medium="film"] .coverFace, .cover[data-medium="game"] .coverFace { background: var(--kraft); }
 }
 .emptyBook {
   width: 76px;
@@ -132,18 +191,20 @@
   flex-wrap: wrap;
   gap: 0.4rem;
 }
-/* A passage's controls float over its top-right corner and appear only while
-   the passage is hovered or holds keyboard focus, so the text can use the
-   whole width. Touch screens and narrow windows keep them underneath. */
+/* A passage's controls float in its top-right margin, level with the date
+   line above the text, and appear only while the passage is hovered or holds
+   keyboard focus: the text keeps the whole width and is never covered. They
+   are compact so the bar fits the height of that line. Touch screens and
+   narrow windows keep them underneath. */
 .record > .actions {
   position: absolute;
-  top: 6px;
+  top: 3px;
   right: 10px;
   z-index: 2;
   flex-wrap: wrap;
   max-width: calc(100% - 20px);
-  gap: 2px;
-  padding: 2px;
+  gap: 0;
+  padding: 1px;
   border: 1px solid var(--ui-line-strong);
   border-radius: var(--ui-radius);
   background: var(--ui-panel);
@@ -158,6 +219,11 @@
   opacity: 1;
   pointer-events: auto;
 }
+@media (hover: hover) and (min-width: 761px) {
+  .record > .actions :global(.ll-icon-button) { min-width: 26px; min-height: 26px; }
+  .record > .actions :global(.ll-icon-button) svg { width: 16px; height: 16px; }
+  .record > .actions label { width: 22px; height: 26px; }
+}
 @media (hover: none) {
   .record > .actions {
     position: static;
@@ -170,7 +236,7 @@
   }
 }
 .descriptionDetails summary:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: var(--ui-focus-ring);
   outline-offset: 4px;
 }
 .danger {
@@ -222,79 +288,30 @@
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
 }
-.workspace {
+/* Where a quote comes from: the mark's kind, then its fields, on one row when there is room. */
+.quoteMark {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 12px;
-  margin-top: 0;
-}
-.sidebar {
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.75rem 1rem;
+  align-items: start;
   min-width: 0;
-  align-self: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.quoteMark > legend:not(:global(.sr-only)) {
+  float: left;
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-bottom: 0.4rem;
+  padding: 0;
 }
 /* Keep the book itself in view beside its passages. Long metadata scrolls below
    the cover, so a scrollbar never crowds the cover's edge or clips its shadow. */
-@media (min-width: 761px) and (min-height: 800px) {
-  .sidebar {
-    position: sticky;
-    top: calc(var(--header-height) + 1.25rem);
-    z-index: 3;
-    display: flex;
-    flex-direction: column;
-    max-height: calc(100dvh - var(--header-height) - 2.25rem);
-    margin-inline: -0.5rem;
-    padding: 0.25rem 0.5rem 0;
-  }
-  .sidebarBook { flex: none; }
-  .sidebarDetails {
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-right: 0.5rem;
-    padding-bottom: 1rem;
-  }
-}
-/* On its own page the book sits straight; the hand-placed tilt is for the
-   shelf, where books are stacked rather than presented. */
-.sidebar .cover {
-  max-width: 120px;
-}
 /* One row for everything you can do to this book — the count anchors the left
    and the controls sit together at the right. Nothing is left dangling at the
    bottom of the column. */
-.sidebar .actions {
-  gap: 0.2rem;
-  margin-top: 0.9rem;
-  padding-bottom: 0.9rem;
-  border-bottom: 1px solid var(--ui-line);
-}
-.sidebar .count {
-  margin-right: auto;
-  font-weight: 600;
-  font-size: var(--text-md);
-  color: var(--foreground);
-}
 /* The book's own record: labels tracked and quiet so the values carry it. */
-.sidebar dl {
-  font-size: var(--text-sm);
-  margin: 1.25rem 0 0;
-}
-.sidebar dt {
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-  margin-top: 1.1rem;
-}
-.sidebar dl > dt:first-of-type {
-  margin-top: 0;
-}
-.sidebar dd {
-  overflow-wrap: anywhere;
-  margin: 0.25rem 0 0;
-  line-height: 1.45;
-}
 .readingStatus {
   width: 100%;
   margin-top: 0.15rem;
@@ -307,8 +324,8 @@
 .repeats li > span, .duplicates li > span { flex: 1 1 14rem; min-width: 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
 
 .mergeDetails {
-  margin-top: 1rem;
-  padding-top: 0.75rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
   border-top: 1px solid var(--ui-line);
 }
 .mergeDetails summary {
@@ -333,27 +350,9 @@
 .collectionList li span { display: grid; }
 .collectionList small { color: var(--muted-foreground); }
 .collectionActions { display: flex; gap: 0.25rem; }
-.collectionChecks { display: grid; gap: 0.55rem; padding-top: 0.5rem; }
-.collectionChecks label { display: flex; align-items: center; gap: 0.55rem; }
 .tagPicker { display: grid; gap: 1rem; }
 .inlineCreate { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.65rem; padding-top: 0.85rem; border-top: 1px solid var(--border); }
 .inlineCreate label { margin: 0; }
-.multiSelect { min-width: min(26rem, 80vw); }
-.multiSelect details { position: relative; }
-.multiSelect summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 30px; padding: 4px 10px; border: 1px solid var(--control-border); border-radius: var(--ui-radius-sm); background: var(--paper); cursor: pointer; list-style: none; }
-.multiSelect summary::-webkit-details-marker { display: none; }
-.multiSelect summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.multiSelect details[open] summary svg { rotate: 180deg; }
-.multiSelectPanel { position: absolute; z-index: 12; top: calc(100% + 0.3rem); left: 0; right: 0; display: grid; gap: 0.55rem; max-height: 20rem; padding: 0.6rem; overflow-y: auto; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ruled); box-shadow: 0 12px 30px -18px var(--drop); }
-.multiSelectInline { min-width: 0; }
-.multiSelectInline .multiSelectPanel { position: static; max-height: 14rem; padding: 0.5rem 0 0.25rem; overflow-y: auto; border: 0; box-shadow: none; }
-.multiSelectInline .multiSelectSearch { position: static; }
-.multiSelectSearch { position: sticky; top: -0.6rem; z-index: 1; display: flex; align-items: center; gap: 0.45rem; padding: 4px 8px; border: 1px solid var(--control-border); border-radius: var(--ui-radius-sm); background: var(--paper); }
-.multiSelectSearch input { min-width: 0; width: 100%; border: 0; outline: 0; color: inherit; background: transparent; }
-.multiSelectPanel ul { display: grid; gap: 0.1rem; padding: 0; margin: 0; list-style: none; }
-.multiSelectPanel li label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.55rem; min-height: 30px; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
-.multiSelectPanel li label:hover { background: var(--muted); }
-.multiSelectClear { min-height: 32px; justify-self: start; display: inline-flex; align-items: center; gap: 0.35rem; border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 @media (max-width: 520px) { .inlineCreate { grid-template-columns: 1fr; } }
 .tagChips { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin: 0.8rem 0 0; }
 .tagChips li::before { content: ""; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--ui-chart); }
@@ -367,25 +366,16 @@
   color: var(--muted-foreground);
 }
 .descriptionDetails {
-  margin-top: 1rem;
-  padding-top: 0.75rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
   border-top: 1px solid var(--ui-line);
   font-size: var(--text-sm);
 }
 .descriptionDetails summary {
   cursor: pointer;
-  padding: 0.55rem 0;
+  min-height: 32px;
+  padding: 0.2rem 0;
   font-weight: 600;
-}
-.sectionHeading {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-.sectionHeading h2 {
-  font-size: var(--text-xl);
 }
 /* Each passage is one row of the list panel, with a hairline between rows. */
 .annotation {
@@ -395,23 +385,26 @@
   border-bottom: 1px solid var(--ui-line);
   min-width: 0;
 }
-.annotation:hover { background: color-mix(in srgb, var(--muted) 40%, transparent); box-shadow: inset 2px 0 var(--passage-colour, var(--ui-chart)); }
-.annotation[data-focused] {
-  background: color-mix(in srgb, var(--ui-tone-mark) 14%, transparent);
-  box-shadow: inset 3px 0 var(--ui-tone-mark);
-  outline: none;
-  animation: focused-passage 1.6s ease-out 1;
-}
-.annotation[data-focused]:focus-visible { outline: 2px solid var(--ui-tone-mark); outline-offset: -2px; }
+/* A Writing card opens its work; selecting its text still works as usual. */
+.annotation[data-opens] { cursor: pointer; }
+.annotation:hover { background: color-mix(in srgb, var(--muted) 40%, transparent); }
+/* The quote or reflection a link opened: lit, then fading back so the page settles. */
+.annotation[data-focused], .localNoteRecord[data-focused] { outline: none; animation: focused-passage 2.4s ease-out 1; }
+.annotation[data-focused]:focus-visible, .localNoteRecord[data-focused]:focus-visible { outline: var(--ui-focus-ring); outline-offset: -2px; }
 @keyframes focused-passage {
-  0%, 35% { background: color-mix(in srgb, var(--ui-tone-mark) 34%, transparent); }
+  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 3px 0 var(--ui-tone-mark); }
+  100% { background: transparent; box-shadow: inset 3px 0 transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .annotation[data-focused] { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .annotation[data-focused], .localNoteRecord[data-focused] { animation: none; box-shadow: inset 3px 0 var(--ui-tone-mark); }
+}
 .passageList { overflow: hidden; }
 .passageMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .passageMeta a { color: var(--foreground); font-weight: 600; text-decoration: none; }
 .passageMeta time { color: var(--ui-tone-chart-text, var(--muted-foreground)); }
 .passageMeta a:hover { text-decoration: underline; }
+/* A small cover beside the title, where quotes from many works are mixed. */
+.metaCover { flex: 0 0 22px; width: 22px; align-self: center; }
 .passageList > .annotation:last-child { border-bottom: 0; }
 .record {
   display: grid;
@@ -489,7 +482,7 @@
   text-underline-offset: 3px;
 }
 .expand:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--ui-focus-ring);
   outline-offset: 3px;
 }
 .note .expand {
@@ -541,20 +534,14 @@
 .sentDescription summary { cursor: pointer; width: fit-content; }
 .sentDescription[open] summary { margin-bottom: 0.4rem; }
 .checkRow input { margin-top: 0.22rem; accent-color: var(--accent); }
-.shareLinks { display: flex; flex-wrap: wrap; gap: 0.6rem; padding-top: 0.75rem; border-top: 1px solid var(--hairline); }
-.embedOptions { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem 1rem; padding: 0.8rem; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
-.embedOptions legend { padding-inline: 0.3rem; font-size: var(--text-xs); font-weight: 700; }
-.embedOptions label { display: flex; align-items: center; gap: 0.45rem; font-size: var(--text-sm); }
-.embedOptions label:has(select) { align-items: flex-start; flex-direction: column; }
-.embedOptions input { accent-color: var(--accent); }
-.localNoteRecord {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0.35rem;
-}
+/* The reflection's own actions sit inside its card, at the top right, like a passage's. */
+.localNoteRecord { position: relative; }
 .localNoteRecord > .note { width: 100%; }
+.localNoteRecord:has(.localNoteActions) > .note { padding-right: 76px; }
 .localNoteActions {
+  position: absolute;
+  top: 2px;
+  right: 4px;
   display: flex;
   opacity: 0.5;
 }
@@ -564,25 +551,6 @@
 /* What the device sent: graph paper. Never the same surface as your note.
    It carries a line of provenance, so it is sized for one — a full slab of
    grid behind two words reads as a panel, not as a receipt. */
-.source {
-  padding: 6px 10px;
-  margin-top: 0.75rem;
-  width: fit-content;
-  max-width: 72ch;
-  font-size: var(--text-sm);
-  border: 1px dashed var(--ui-line-strong);
-  border-radius: var(--ui-radius-sm);
-}
-.source p {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 0.3rem 0;
-}
-.sourceChanged {
-  color: var(--foreground);
-  font-size: var(--text-sm);
-  margin: 0.5rem 0;
-}
 .loadMore {
   margin: 2rem 0;
 }
@@ -595,27 +563,7 @@
 .dailySource { color: var(--muted-foreground); font-size: var(--ui-text-sm); text-decoration: none; }
 .dailySource:hover { color: var(--foreground); text-decoration: underline; }
 .dailyNotes { display: grid; gap: 0.75rem; margin-top: 0.75rem; }
-.overflow { position: relative; width: fit-content; }
-/* The book's menu sits at the column's right edge, so it opens back over the column. */
-.sidebar .overflowPanel { left: auto; right: 0; }
 /* Against the right margin the panel has to open inwards or it leaves the page. */
-.record .overflowPanel {
-  left: auto;
-  right: 0;
-}
-.overflowPanel {
-  position: absolute;
-  left: 0;
-  top: 100%;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  padding: 4px;
-  border: 1px solid var(--ui-line-strong);
-  border-radius: var(--ui-radius);
-  background: var(--ruled);
-  box-shadow: 0 8px 20px -10px var(--drop);
-}
 .srOnly {
   position: absolute;
   width: 1px;
@@ -630,29 +578,10 @@
 .iconField { position: relative; display: flex; align-items: center; min-width: 0; }
 .iconField > svg { position: absolute; left: 0.65rem; pointer-events: none; color: var(--muted-foreground); }
 .iconField :global(.ll-field) { padding-left: 2.15rem; min-width: 0; width: 100%; font-size: var(--text-sm); }
-.count { display: inline-flex; align-items: center; gap: 0.4rem; font-size: var(--text-sm); color: var(--muted-foreground); }
-.searchInput { flex: 1; }
-.searchResults { list-style: none; padding: 0; margin: 0; }
-.searchResult { display: grid; grid-template-columns: 48px minmax(0, 1fr) 38px; gap: 0.85rem; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
-.searchResult h3 { font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; }
-.searchResult p { font-size: var(--text-sm); overflow-wrap: anywhere; }
-.searchResult .cloth { padding: 0.3rem; border-left-width: 3px; }
-.searchResult .cloth span { font-size: 0.55rem; }
-.searchResult .cloth small { display: none; }
 @media (max-width: 480px) {
   .knowledgePage .toolbar label:first-child { flex-basis: 100%; }
 }
 @media (max-width: 760px) {
-  .workspace {
-    grid-template-columns: 1fr;
-    gap: 2rem;
-  }
-  .sidebar {
-    position: static;
-  }
-  .sidebar .cover {
-    width: 135px;
-  }
   .passage {
     grid-template-columns: 1fr;
     gap: 1rem;
@@ -671,91 +600,103 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .grid {
-    gap: 2rem 1rem;
-    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
-  }
   .formColumns {
     grid-template-columns: 1fr;
   }
-}
-.aiNoteLabel {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: 0 0 0.35rem;
-  color: var(--muted-foreground);
-  font-family: var(--font-sans);
-  font-size: var(--text-xs);
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
 }
 .readingHistory { display: grid; gap: 0.65rem; padding: 0; margin: 0.75rem 0 0; list-style: none; }
 .readingHistory li { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 0.75rem; font-size: var(--text-sm); }
 .readingHistory time, .readingHistory small { color: var(--muted-foreground); }
 .readingHistory small { grid-column: 1 / -1; }
 .readingHistory :global(.ui-chip) { justify-self: start; }
-.publicationPreview { display: grid; gap: 0.6rem; margin: 0.35rem 0; }
-.previewTabs { display: flex; gap: 0.35rem; }
-.previewTabs button { border: 1px solid var(--border); background: transparent; color: var(--muted-foreground); padding: 0.4rem 0.7rem; cursor: pointer; }
-.previewTabs button[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
-.pagePreview, .embedPreview { display: grid; gap: 0.5rem; padding: 1.25rem; border: 1px solid var(--border); background: var(--paper); color: var(--foreground); }
-.embedPreview { max-width: 620px; }
-.embedPreview[data-background="transparent"] { background: transparent; }
-.embedPreview[data-theme="dark"] { background: #1d1a16; color: #eee7da; border-color: #4b443a; }
-.embedPreview[data-theme="light"] { background: #f4efe5; color: #29251f; border-color: #c9beac; }
-.publicationPreview h3 { font-family: var(--font-condensed); font-size: var(--text-lg); }
-.publicationPreview blockquote { border-left: 2px solid var(--accent); padding-left: 0.9rem; font-family: var(--font-reader); line-height: 1.65; }
-.publicationPreview aside { color: inherit; opacity: 0.78; padding: 0.65rem 0.8rem; background: color-mix(in srgb, currentColor 7%, transparent); }
-.previewEyebrow { color: inherit; opacity: 0.65; font: 700 0.68rem/1 var(--font-sans); letter-spacing: 0.09em; text-transform: uppercase; }
-.previewAuthor { color: inherit; opacity: 0.68; font-size: var(--text-sm); }
 
 /* Desktop additions: shapes the hosted app does not need, drawn from the
    same materials. */
 .archivedNotice { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--ui-line); border-left: 3px solid var(--stamp); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
 .standaloneNotes { display: grid; gap: 0.75rem; margin-bottom: 0.75rem; }
 .standaloneNotes > h2 { font-size: var(--text-lg); }
-.overflowPanel .menuAction { display: flex; align-items: center; gap: 0.5rem; min-height: 30px; padding: 4px 10px; border-radius: 4px; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
-.overflowPanel .menuAction:hover:not(:disabled) { background: var(--muted); }
-.overflowPanel .menuAction:disabled { opacity: 0.45; cursor: wait; }
 .importedOriginal { display: grid; gap: 1rem; max-width: 42rem; }
 .importedOriginal blockquote { padding-left: 1rem; border-left: 3px solid var(--accent); font-family: var(--font-reader); }
 .importedOriginal aside { display: grid; gap: 0.4rem; padding: 0.85rem 1rem; background: var(--surface); }
 .importedOriginal aside strong { font-size: var(--text-xs); }
 .exportStatus { display: block; font-size: var(--text-sm); }
-.exportDetails { font-size: var(--text-sm); }
-.exportDetails > summary { padding-block: 0.5rem; cursor: pointer; }
-.exportDetails > p { margin-top: 0.75rem; }
 .export { display: grid; justify-items: start; gap: 0.75rem; }
 .exportChoices { display: grid; gap: 0.65rem; margin: 0; padding: 0; border: 0; }
 .exportChoice { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0.8rem; padding: 10px 12px; border: 1px solid var(--control-border); border-radius: var(--ui-radius); cursor: pointer; }
-.exportChoice:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.exportChoice:has(input:checked) { background: var(--ui-selected); }
 .exportChoice input { margin-top: 0.2rem; accent-color: var(--accent); }
 .exportChoice span { display: grid; gap: 0.15rem; }
 .exportChoice strong { font-weight: 600; }
 .exportChoice small { color: var(--muted-foreground); font-size: var(--text-sm); line-height: 1.5; }
 .explain { display: grid; align-content: start; gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
 
-/* The reading companion: the same conversation as the web app. The composer
-   stays pinned while the answers scroll inside the sidebar. */
-.companion { display: flex; flex-direction: column; min-height: 100%; min-width: 0; overflow-wrap: anywhere; }
-.conversation { flex: 1; display: grid; align-content: start; gap: 12px; min-width: 0; }
-.companionQuestion { min-width: 0; padding: 12px 14px; background: var(--ui-raised); border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
+/* Shared reply and composer treatments; ChatFrame owns layout and scrolling. */
+.conversation { flex: 1; display: grid; align-content: start; gap: 10px; min-width: 0; }
+/* One message and the details under it; the details show on hover or focus, and always without a pointer that hovers. */
+.message { display: grid; gap: 2px; min-width: 0; }
+/* Your words: a bubble on the right. */
+.question { justify-self: end; max-width: 85%; min-width: 0; padding: 10px 14px; background: var(--ui-raised); border: 1px solid var(--ui-line-strong); border-radius: 12px; }
+/* A reply: plain text across the panel. */
+.reply { min-width: 0; padding: 4px 2px; }
+.messageDetails { display: flex; align-items: center; gap: 8px; min-height: 26px; color: var(--ui-dim); font: var(--ui-text-xs)/1.3 var(--ui-font); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity 120ms ease; }
+.message[data-role="reader"] .messageDetails { flex-direction: row-reverse; }
+.message:hover .messageDetails, .message:focus-within .messageDetails { opacity: 1; }
+@media (hover: none) { .messageDetails { opacity: 1; } }
+.messageBy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messageDetails :global(.ll-icon-button) { width: 24px; height: 24px; margin-left: -4px; }
+.message[data-role="reader"] .messageDetails :global(.ll-icon-button) { margin: 0 -4px 0 0; }
 .companionSave { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-text); font: 600 var(--ui-text-sm)/1.4 var(--ui-font); cursor: pointer; }
 .companionSave:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.companionSave:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.companionSave:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 .companionSave:disabled { color: var(--ui-dim); cursor: default; }
 .companionThinking { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
-.companionError { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 10px; }
-.companionComposer { position: sticky; bottom: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-top: 12px; padding: 12px 0 0; border-top: 1px solid var(--ui-line); background: var(--ui-panel); }
+.companionComposer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 0 0 8px; }
 .companionComposer textarea { min-width: 0; max-height: 8rem; resize: vertical; padding: 8px 10px; color: var(--ui-text); background: var(--ui-bg); border: 1px solid var(--ui-control); border-radius: var(--ui-radius-sm); font: inherit; }
-.companionComposer textarea:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+/* Focus is the caret and a firmer edge, never a new fill. */
+.companionComposer textarea:focus { outline: 0; border-color: var(--ui-field-edge-hover); }
+.companionBar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+/* What the Assistant suggested: a card each, waiting for the reader. */
+.proposals { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.proposal { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-panel); }
+.proposal > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.proposal > div:first-child > span { overflow-wrap: anywhere; font-size: var(--ui-text-sm); white-space: pre-line; }
+.proposal[data-state="done"], .proposal[data-state="dismissed"] { opacity: 0.75; }
+.proposal p { margin: 0; font-size: var(--ui-text-sm); }
+.proposalActions { display: flex; gap: 6px; }
+/* The reflection a quote would be kept with, shown in full before the reader confirms. */
+.proposalReflection {
+  margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--ui-line-strong);
+  color: var(--ui-text); white-space: pre-wrap; max-height: 12em; overflow-y: auto;
+}
+.proposals:focus-visible { outline: 2px solid var(--ui-focus, var(--ui-text)); outline-offset: 2px; border-radius: var(--ui-radius); }
+.companionBar > a { flex: none; width: 28px; height: 28px; color: var(--ui-dim); }
 .companionFooter { margin: 8px 0 0; color: var(--ui-dim); font: var(--ui-text-xs)/1.4 var(--ui-font); }
 
 .catalogResults { display: grid; gap: 6px; max-height: 18rem; overflow-y: auto; margin-block: 10px 16px; }
 .catalogResults button { display: grid; gap: 3px; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-bg); cursor: pointer; }
 .catalogResults button:hover, .catalogResults button[aria-pressed="true"] { background: var(--ui-raised); }
 .catalogResults span, .catalogResults small { color: var(--ui-dim); }
-.contextLink { display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-block: 6px; padding: 4px 0; border: 0; background: transparent; color: var(--ui-dim); font: 500 12px var(--ui-font); cursor: pointer; }
-.contextLink:hover { color: var(--ui-text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* The Assistant's steps: quiet lines above a reply, folded into one once it has answered. */
+.chatSteps { display: grid; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.chatSteps li { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--pencil); font-size: var(--text-sm); }
+.chatSteps li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatSteps li > svg { flex: none; opacity: 0.8; }
+.chatSteps li[data-latest] { color: var(--ink); }
+.chatSteps li[data-latest] > span { background: linear-gradient(90deg, var(--pencil) 0%, var(--ink) 50%, var(--pencil) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-step-shimmer 1.6s linear infinite; }
+@keyframes chat-step-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .chatSteps li[data-latest] > span { animation: none; color: var(--ink); background: none; } }
+/* A thought: the model's own summary of its reasoning, quieter than the reply and set off by a rule. */
+.chatSteps li.chatThought { display: block; margin-left: 6px; padding: 0 0 0 12px; border-left: 2px solid var(--ui-line-strong); line-height: 1.5; }
+.chatThought :global(.ui-companion-markdown) { color: inherit; font-size: var(--text-sm); }
+.chatThought :global(.ui-companion-markdown) > * { margin: 0; }
+.chatThought :global(.ui-companion-markdown) > * + * { margin-top: 6px; }
+.chatThought :global(.ui-companion-markdown) strong { color: var(--ink); font-weight: 600; }
+.chatStepGroup { margin: 0 0 10px; }
+.chatStepGroup .chatSteps { margin: 8px 0 0 22px; }
+.chatStepSummary { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 2px 0; border: 0; background: none; color: var(--pencil); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.chatStepSummary > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatStepSummary:hover { color: var(--ink); }
+.chatStepSummary:focus-visible { outline: 2px solid var(--pen); outline-offset: 2px; border-radius: 4px; }
+.chatStepChevron { flex: none; transition: transform 120ms ease; }
+.chatStepGroup[data-open] .chatStepChevron { transform: rotate(90deg); }

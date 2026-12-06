@@ -3,6 +3,8 @@ import {
   PostgresSyncTransport,
   assertCurrentPostgresSchema,
   ensurePostgresSyncLibrary,
+  CONVEX_SYNC_CAPABILITIES,
+  POSTGRES_SYNC_CAPABILITIES,
   type ConvexMigrationPreparation,
   type PostgresClient,
   type RemoteConfig,
@@ -43,14 +45,18 @@ export function createDesktopSyncService(options: {
   let activePreparation: AbortController | undefined;
   let shuttingDown = false;
 
-  const report = (progress: SyncProgress) => { try { options.onProgress?.(progress); } catch { /* Status observers cannot stop sync. */ } };
+  // Progress is worked out inside the guard too: counting the outbox for the
+  // status line must never fail the run it describes.
+  const report = (progress: SyncProgress | (() => SyncProgress)) => {
+    try { options.onProgress?.(typeof progress === "function" ? progress() : progress); } catch { /* Status observers cannot stop sync. */ }
+  };
   const fail = (problem: SyncRunResult & { status: "failed" }): SyncRunResult => problem;
   const pass = async (runOptions: SyncRunOptions): Promise<SyncRunResult> => {
     const library = options.getLibrary();
     if (!library) return fail({ ...EMPTY_COUNTS, status: "failed", problem: {
       phase: "connect", kind: "stopped", message: "The local library is unavailable.",
     } });
-    report({ ...EMPTY_COUNTS, phase: "connect", remaining: library.countPendingSyncChanges() });
+    report(() => ({ ...EMPTY_COUNTS, phase: "connect", remaining: library.countPendingSyncChanges() }));
     let config: RemoteConfig | undefined;
     try {
       config = options.readConfig();
@@ -80,13 +86,14 @@ export function createDesktopSyncService(options: {
     try {
       await client.connect();
       if (shuttingDown) return { ...EMPTY_COUNTS, status: "cancelled" };
-      report({ ...EMPTY_COUNTS, phase: "prepare", remaining: library.countPendingSyncChanges() });
+      report(() => ({ ...EMPTY_COUNTS, phase: "prepare", remaining: library.countPendingSyncChanges() }));
       await assertCurrentPostgresSchema(client);
       if (shuttingDown) return { ...EMPTY_COUNTS, status: "cancelled" };
       const libraryId = await ensurePostgresSyncLibrary(client, library.getSyncState().deviceId);
       if (shuttingDown) return { ...EMPTY_COUNTS, status: "cancelled" };
       const transport = new PostgresSyncTransport(client, libraryId);
-      runner = createSyncRunner({ ledger: library, transport, onProgress: report });
+      // The exact schema check above is what makes these capabilities true.
+      runner = createSyncRunner({ ledger: library.syncLedgerFor(POSTGRES_SYNC_CAPABILITIES), transport, onProgress: report });
       const result = await runUntilSettled(runner);
       return result;
     } catch (error) {
@@ -107,7 +114,7 @@ export function createDesktopSyncService(options: {
     if (!options.createConvexTransport) return fail({ ...EMPTY_COUNTS, status: "failed", problem: {
       phase: "connect", kind: "configuration", message: "Convex synchronization is unavailable in this build.",
     } });
-    report({ ...EMPTY_COUNTS, phase: "prepare", remaining: library.countPendingSyncChanges() });
+    report(() => ({ ...EMPTY_COUNTS, phase: "prepare", remaining: library.countPendingSyncChanges() }));
     let prepared: Awaited<ReturnType<NonNullable<typeof options.createConvexTransport>>>;
     const preparation = new AbortController();
     activePreparation = preparation;
@@ -136,7 +143,8 @@ export function createDesktopSyncService(options: {
         reviewReason: prepared.migration.reviewReason,
       } };
     }
-    runner = createSyncRunner({ ledger: library, transport: prepared.transport, onProgress: report });
+    // createConvexTransport refuses any deployment but schema 18 / contract 25, which store every multimedia payload.
+    runner = createSyncRunner({ ledger: library.syncLedgerFor(CONVEX_SYNC_CAPABILITIES), transport: prepared.transport, onProgress: report });
     try {
       const result = await runUntilSettled(runner);
       return prepared.migration.updated > 0 || prepared.migration.detached > 0

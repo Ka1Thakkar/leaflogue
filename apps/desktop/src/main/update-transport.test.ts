@@ -38,6 +38,18 @@ describe("update transport", () => {
     expect(isAllowedUpdateUrl("https://github.com:8443/x")).toBe(false);
   });
 
+  it("also allows a managed policy's mirror, and only inside its folder", async () => {
+    const mirror = "https://mirror.example.org/leaflogue";
+    expect(isAllowedUpdateUrl(`${mirror}/leaflogue-update-stable-x64.json`, mirror)).toBe(true);
+    expect(isAllowedUpdateUrl("https://mirror.example.org/elsewhere/file", mirror)).toBe(false);
+    expect(isAllowedUpdateUrl("https://mirror.example.org/leaflogue-other/file", mirror)).toBe(false);
+    expect(isAllowedUpdateUrl("https://evil.example/leaflogue/file", mirror)).toBe(false);
+    const seen: string[] = [];
+    const transport = createUpdateTransport("1.0.0", requester({ [`${mirror}/a.json`]: { status: 200, body: "{}" } }, seen), mirror);
+    expect(Buffer.from(await transport.getBytes(`${mirror}/a.json`, 100)).toString()).toBe("{}");
+    await expect(createUpdateTransport("1.0.0", requester({}, seen)).getBytes(`${mirror}/a.json`, 100)).rejects.toThrow(/not allowed/);
+  });
+
   it("follows GitHub's redirect to the asset host", async () => {
     const seen: string[] = [];
     const transport = createUpdateTransport("0.1.0", requester({

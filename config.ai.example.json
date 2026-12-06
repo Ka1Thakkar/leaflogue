@@ -2,47 +2,60 @@
   "version": 1,
   "ai": {
     "enabled": false,
-    "selectedProvider": "openai",
-    "providers": {
+    "selectedConnection": "openai",
+    "connections": {
       "openai": {
+        "provider": "openai",
         "apiKeyEnv": "OPENAI_API_KEY",
         "defaultModel": "replace-with-openai-model-id",
         "models": ["replace-with-openai-model-id"],
         "capabilities": ["chat", "structured-output"]
       },
       "anthropic": {
+        "provider": "anthropic",
         "apiKeyEnv": "ANTHROPIC_API_KEY",
         "defaultModel": "replace-with-anthropic-model-id",
         "models": ["replace-with-anthropic-model-id"],
         "capabilities": ["chat"]
       },
       "gemini": {
+        "provider": "gemini",
         "apiKeyEnv": "GEMINI_API_KEY"
       },
       "mistral": {
+        "provider": "mistral",
         "apiKeyEnv": "MISTRAL_API_KEY",
         "defaultModel": "replace-with-mistral-model-id",
         "models": ["replace-with-mistral-model-id"],
         "capabilities": ["chat"]
       },
       "xai": {
+        "provider": "xai",
         "apiKeyEnv": "XAI_API_KEY",
         "defaultModel": "replace-with-xai-model-id",
         "models": ["replace-with-xai-model-id"],
         "capabilities": ["chat"]
       },
       "deepseek": {
+        "provider": "deepseek",
         "apiKeyEnv": "DEEPSEEK_API_KEY",
         "defaultModel": "replace-with-deepseek-model-id",
         "models": ["replace-with-deepseek-model-id"],
         "capabilities": ["chat"]
       },
       "openai-compatible": {
+        "provider": "openai-compatible",
         "endpoint": "https://replace-with-compatible-endpoint.example/v1",
         "apiKeyEnv": "LEAFLOGUE_COMPATIBLE_API_KEY",
         "defaultModel": "replace-with-compatible-model-id",
         "models": ["replace-with-compatible-model-id"],
         "capabilities": ["chat"]
+      },
+      "claude-personal": {
+        "provider": "claude-local",
+        "label": "Personal",
+        "model": "sonnet",
+        "claudeConfigDirectory": "/Users/replace-with-you/.claude_personal"
       }
     }
   }

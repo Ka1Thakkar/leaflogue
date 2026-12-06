@@ -15,28 +15,34 @@ test("keeps a first book and passage in the hosted library", async ({ page }) =>
   await form.getByRole("button", { name: "Add book" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "The Quiet Room" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Add highlight" }).click();
-  const keep = page.getByRole("dialog", { name: "Keep a passage" });
+  await page.getByRole("button", { name: "Add quote" }).click();
+  const keep = page.getByRole("dialog", { name: "Keep a quote" });
   await keep.getByRole("textbox", { name: "Quote" }).fill("A quiet room is a promise kept by its walls.");
-  await keep.getByLabel("Note").fill("Rooms as promises.");
-  await keep.getByRole("button", { name: "Add highlight" }).click();
+  await keep.getByLabel("Reflection").fill("Rooms as promises.");
+  await keep.getByRole("button", { name: "Add quote" }).click();
   await expect(keep).toBeHidden();
   const passage = page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." });
   await expect(passage).toContainText("Rooms as promises.");
+
+  // Pins, medium changes and links between works wait for the hosted backend, so a book page leaves them out.
+  await expect(passage.getByRole("button", { name: "Pin to the top of this page" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change medium" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Related works" })).toHaveCount(0);
 
   // A reload reads everything back from the server.
   await page.reload();
   await expect(page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." })).toContainText("Rooms as promises.");
 
-  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Highlights/u }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Your highlights" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Writing/u }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Writing" })).toBeVisible();
   await expect(page.getByRole("article").filter({ hasText: "A quiet room is a promise kept by its walls." })).toBeVisible();
 
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Settings/u }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-  await expect(page.getByText("Signed in as reader@localhost.")).toBeVisible();
   const sections = page.getByRole("navigation", { name: "Settings sections" });
-  await expect(sections.getByRole("button")).toHaveText(["Appearance", "Account", "Optional AI"]);
+  await expect(sections.getByRole("button")).toHaveText(["Appearance", "Library", "Account", "Optional AI"]);
+  await sections.getByRole("button", { name: "Account", exact: true }).click();
+  await expect(page.getByText("Signed in as reader@localhost.")).toBeVisible();
   for (const hidden of ["Backups and your data", "Themes folder", "Storage locations", "Check for updates"]) {
     await expect(page.getByText(hidden, { exact: true })).toHaveCount(0);
   }
@@ -54,10 +60,10 @@ test("customises a dashboard and keeps it across a reload", async ({ page }) => 
   const form = page.getByRole("dialog", { name: "Add to your library" });
   await form.getByLabel("Title").fill("Harbour of Small Lights");
   await form.getByRole("button", { name: "Add book" }).click();
-  await page.getByRole("button", { name: "Add highlight" }).click();
-  const keep = page.getByRole("dialog", { name: "Keep a passage" });
+  await page.getByRole("button", { name: "Add quote" }).click();
+  const keep = page.getByRole("dialog", { name: "Keep a quote" });
   await keep.getByRole("textbox", { name: "Quote" }).fill("Every lamp in the harbour kept its own small hour.");
-  await keep.getByRole("button", { name: "Add highlight" }).click();
+  await keep.getByRole("button", { name: "Add quote" }).click();
   await expect(keep).toBeHidden();
 
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Statistics/u }).click();

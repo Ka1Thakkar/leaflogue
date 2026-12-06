@@ -11,8 +11,8 @@ description: Where Leaflogue runs, how updates work, and how to report a securit
 - **macOS beta target:** Apple Silicon and Intel, macOS 13 or newer, with DMG
   and ZIP packages. Both architectures require native acceptance records.
 - **Windows beta target:** x64, with a per-user installer and ZIP package.
-  Initial human acceptance targets Windows 11; other Windows versions need
-  their own recorded checks. Native Windows ARM64 is not yet included.
+  Builds pass automated checks on Windows runners but are not tested by hand;
+  reports from Windows users are welcome. Native Windows ARM64 is not yet included.
 
 The experimental beta has automated source and native packaging checks.
 Clean-desktop installation and actual screen-reader acceptance remain pending

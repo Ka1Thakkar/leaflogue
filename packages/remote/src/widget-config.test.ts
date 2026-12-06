@@ -63,9 +63,9 @@ describe("custom widgets in the settings file", () => {
   });
 
   it("reports a broken widgets section without losing the layouts", () => {
-    writeFileSync(path, JSON.stringify({ version: 1, dashboards: { library: [{ widget: "passages" }, { widget: "custom:tags" }] }, widgets: [{ ...tags, id: "tags", show: "pie" }] }), { mode: 0o600 });
+    writeFileSync(path, JSON.stringify({ version: 1, dashboards: { library: [{ widget: "quotes" }, { widget: "custom:tags" }] }, widgets: [{ ...tags, id: "tags", show: "pie" }] }), { mode: 0o600 });
     expect(load()).toEqual({
-      library: [{ widget: "passages" }],
+      library: [{ widget: "quotes" }],
       problem: "Your custom widgets were not loaded: Custom widget 1: A widget chart is not one of number, bars, ranked, heatmap, list",
     });
     // Saving a widget from the app replaces the broken section.

@@ -79,8 +79,12 @@ export const deleteThread = internalMutation({
     const links = await ctx.db.query("threadHighlights")
       .withIndex("by_library_and_thread", (q) => q.eq("libraryId", args.libraryId).eq("threadId", args.id))
       .take(MAX_THREAD_PASSAGES + 1);
-    if (links.length > MAX_THREAD_PASSAGES) throw new Error("Thread contains too many passages");
-    for (const link of links) await ctx.db.delete(link._id);
+    // Reflections leave with the thread; its tombstone tells replicas they did.
+    const reflections = await ctx.db.query("threadNotes")
+      .withIndex("by_library_and_thread", (q) => q.eq("libraryId", args.libraryId).eq("threadId", args.id))
+      .take(MAX_THREAD_PASSAGES + 1);
+    if (links.length + reflections.length > MAX_THREAD_PASSAGES) throw new Error("Thread contains too many passages");
+    for (const link of [...links, ...reflections]) await ctx.db.delete(link._id);
     const now = Date.now();
     const revision = thread.revision + 1;
     await ctx.db.patch(thread._id, { deletedAt: now, passageCount: 0, revision, updatedAt: now });

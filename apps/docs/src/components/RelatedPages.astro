@@ -1,0 +1,23 @@
+---
+interface Props { heading: string; pages: { href: string; title: string; meta?: string }[] }
+const { heading, pages } = Astro.props;
+const id = `related-${heading.toLowerCase().replace(/\W+/g, "-")}`;
+---
+{pages.length > 0 && (
+  <aside class="related-pages not-content" aria-labelledby={id} data-pagefind-ignore>
+    <h2 id={id}>{heading}</h2>
+    <ol>
+      {pages.map(page => <li><a href={page.href}><span>{page.title}</span>{page.meta && <small>{page.meta}</small>}</a></li>)}
+    </ol>
+  </aside>
+)}
+
+<style>
+  .related-pages { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); }
+  h2 { font: 500 11px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  a { display: grid; gap: 2px; color: var(--ink); text-decoration: none; font: 400 22px/1.25 var(--display); }
+  a:hover span { text-decoration: underline; text-underline-offset: 4px; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  small { font: 500 12px/1.4 var(--sans); color: var(--ink-3); }
+</style>

@@ -1,51 +1,87 @@
-import { aiProviderName as providerName } from "@leaflogue/ai";
+import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, WORK_MEDIA, type RestoreReceipt } from "@leaflogue/contracts";
+import { getWorkAdapter } from "@leaflogue/domain";
+import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArchiveRestore, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
-import { BUILT_IN_THEMES } from "@leaflogue/appearance";
-import { TitleRow } from "@leaflogue/ui";
+import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
+import { BUILT_IN_THEMES, themeAccents } from "@leaflogue/appearance";
+import { Icon, type IconName } from "@leaflogue/ui";
 import type {
+  AiChoice,
   AiConfigurationSummary,
+  AiConnectionSummary,
+  AiProviderOption,
+  LocalClaudeStatus,
   McpConfiguration,
   AppearanceConfiguration,
   AppearanceMode,
+  ArtworkStrength,
   RemoteConfigurationSummary,
   ThemeDefinition,
   RemoteDatabaseStatus,
   SystemCapabilities,
   UpdateStatus,
+  UpdateChannelName,
+  UpdateSettings,
 } from "@leaflogue/contracts";
 import { activateAppearance } from "../appearance";
 import { useDesktop, useHost } from "../host";
 import { setNavigationBlocker } from "../router";
-import { focusSetting, settingAnchor, settingRequests, settingsSections } from "../palette/settings-index";
+import { focusSetting, SETTINGS, settingAnchor, settingRequests, settingsSections, type SettingRequest, type SettingsSectionId } from "../palette/settings-index";
 import { APPEARANCE_SAVED_EVENT } from "../palette/actions";
 import { describeSyncProgress, describeSyncResult, describeSyncStatus, useSyncStatus } from "../sync-status";
 import { useConfirm } from "./Confirm";
 import { ExportLibrary } from "./Library";
+import { ShortcutSettings } from "./ShortcutSettings";
+import { LibrarySettings } from "./LibrarySettings";
 import { countOf, InlineError, Loading } from "./shared";
 import styles from "./settings.module.css";
+import { ipcErrorMessage } from "../ipc-error";
 
 /** Stands in for a saved secret, which the interface never receives. */
 const SAVED_SECRET = "•••••••••••••••• Saved — leave blank to keep";
 
-function credentialLabel(credential: "saved" | "environment" | "missing" | undefined): string {
+function credentialLabel(credential: AiConnectionSummary["credential"] | undefined): string {
   if (credential === "saved") return "saved in protected config";
   if (credential === "environment") return "provided by environment";
+  if (credential === "local") return "uses your subscription sign-in";
   return "not configured";
 }
 
-export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocationChanged }: {
+const SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName>> = {
+  "settings-appearance": "palette",
+  "settings-shortcuts": "keyboard",
+  "settings-library": "library",
+  "settings-sync": "cloud",
+  "settings-account": "profile",
+  "settings-mcp": "threads",
+  "settings-ai": "explain",
+  "settings-data": "database",
+};
+
+/**
+ * Settings, laid over whatever page is open: its sections listed on the
+ * left, the chosen one on the right. Every section stays mounted while
+ * another is shown, so a half-filled form survives a look elsewhere.
+ */
+export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocationChanged, onClose }: {
   readonly capabilities?: SystemCapabilities;
   readonly onLibraryReplaced: () => void;
   readonly onConfigLocationChanged: () => void;
+  /** Close the overlay and return to the page beneath. */
+  readonly onClose: () => void;
 }) {
   const host = useHost();
   const desktop = host.kind === "desktop";
+  const sections = settingsSections(host);
+  const [section, setSection] = useState<SettingsSectionId>(sections[0]!.id);
   const [aiDirty, setAiDirty] = useState(false);
   const [remoteDirty, setRemoteDirty] = useState(false);
   const dirty = aiDirty || remoteDirty;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!dirty) return;
     const message = "Leave Settings? Your unsaved changes will be discarded.";
@@ -60,54 +96,100 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
       window.removeEventListener("beforeunload", beforeUnload);
     };
   }, [dirty]);
-  // The palette asks for a control by name; bring it into view and focus it.
-  const cancelFocus = useRef<() => void>(undefined);
-  settingRequests.useReceiver((request) => {
-    cancelFocus.current?.();
-    cancelFocus.current = focusSetting(request);
+  useEffect(() => {
+    const element = dialog.current;
+    // On a phone Settings is a page among the others: the tab bar stays above it and in reach.
+    // Elsewhere it is a modal window over the page.
+    const phone = window.matchMedia?.("(max-width: 640px)").matches ?? false;
+    if (element && !element.open) { if (phone) element.show?.(); else element.showModal?.(); }
+    // Start at the settings themselves, not on a ringed section button.
+    pane.current?.focus({ preventScroll: true });
+    return () => { if (element?.open) element.close(); };
+  }, []);
+  // A section shown alone needs no disclosure of its own: open each one, and keep it open.
+  useEffect(() => {
+    pane.current?.querySelectorAll<HTMLDetailsElement>(`details.${styles.section}`).forEach((details) => { details.open = true; });
   });
+  // The palette asks for a control by name: show its section, then bring it into view and focus it.
+  const [request, setRequest] = useState<SettingRequest>();
+  settingRequests.useReceiver((next) => {
+    const target = SETTINGS.find(({ id }) => id === next.id)?.section;
+    if (target) setSection(target);
+    setRequest(next);
+  });
+  useEffect(() => {
+    if (!request) return;
+    return focusSetting(request);
+  }, [request]);
+  const current = sections.find(({ id }) => id === section) ?? sections[0]!;
+  const hide = (id: SettingsSectionId) => id !== current.id;
   return (
-    <div className={styles.page}>
-      <TitleRow title="Settings" meta={desktop ? "Saved to your config file on this computer. You can also edit it by hand." : "Saved with your library, wherever you sign in."} />
-      <div className={styles.layout}>
-        <nav className={`ui-panel ${styles.nav}`} aria-label="Settings sections">
-          {settingsSections(host).map(({ id, label }) => (
-            <button key={id} type="button" className="ui-facet" aria-pressed={false} onClick={() => document.getElementById(id)?.scrollIntoView({ block: "start", behavior: "smooth" })}>
-              <span>{label}</span><span />
+    <dialog
+      ref={dialog}
+      className={styles.overlay}
+      aria-labelledby="settings-title"
+      data-settings-overlay=""
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      // A dialog opened without a modal sends no cancel on Escape; close it the same way.
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !event.currentTarget.matches(":modal")) { event.preventDefault(); onClose(); } }}
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <div className={styles.frame}>
+        <nav className={styles.nav} aria-label="Settings sections">
+          <h1 id="settings-title" className={styles.navTitle}>Settings</h1>
+          {sections.map(({ id, label }) => (
+            <button key={id} type="button" className={styles.navItem} aria-current={id === current.id ? "page" : undefined} onClick={() => { setSection(id); pane.current?.scrollTo?.({ top: 0 }); }}>
+              <Icon name={SECTION_ICONS[id]} size={16} />
+              <span>{label}</span>
             </button>
           ))}
+          <p className={styles.navNote}>{desktop ? "Saved to your config file on this computer. You can also edit it by hand." : "Saved with your library, wherever you sign in."}</p>
         </nav>
-        <div className={styles.sections}>
-          <AppearancePanel configFile={capabilities?.storagePaths.configFile} />
-          {desktop
-            ? <div id="settings-sync"><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
-            : <AccountPanel />}
-          {desktop && <McpPanel />}
-          <div id="settings-ai"><AiSection onDirtyChange={setAiDirty} /></div>
-          {desktop && (
-            <section id="settings-data" className={`ui-panel ${styles.dataPanel}`} aria-labelledby="settings-data-title">
-              <div className="ui-panel-head"><h2 id="settings-data-title" className="ui-label">Backups and your data</h2></div>
-              <div className={styles.grid}>
-                <BackupPanel onLibraryReplaced={onLibraryReplaced} />
-                <section className={styles.panel}><Download size={20} aria-hidden="true" /><div {...settingAnchor("export")}><h2>Your data</h2><ExportLibrary /></div></section>
-                {capabilities && <UpdatesPanel currentVersion={capabilities.appVersion} />}
-              </div>
-              {capabilities && (
-                <details className={`ll-disclosure ${styles.storage}`} {...settingAnchor("storage-locations")}>
-                  <summary>Storage locations</summary>
-                  <dl>
-                    <div><dt>Config</dt><dd><code>{capabilities.storagePaths.configFile}</code></dd></div>
-                    <div><dt>Library</dt><dd><code>{capabilities.storagePaths.libraryFile}</code></dd></div>
-                    <div><dt>Cache</dt><dd><code>{capabilities.storagePaths.cacheDirectory}</code></dd></div>
-                    <div><dt>State</dt><dd><code>{capabilities.storagePaths.stateDirectory}</code></dd></div>
-                  </dl>
-                </details>
-              )}
-            </section>
-          )}
+        <div className={styles.main}>
+          <header className={styles.head}>
+            <nav className="ui-crumbs" aria-label="Breadcrumb"><span>Settings</span><span aria-hidden="true">/</span><span aria-current="page">{current.label}</span></nav>
+            <button type="button" className="ll-icon-button" aria-label="Close settings" title="Close settings (Esc)" onClick={onClose}><Icon name="close" size={17} /></button>
+          </header>
+          <div
+            ref={pane}
+            tabIndex={-1}
+            className={styles.pane}
+            // A section's own heading no longer folds it away.
+            onClickCapture={(event) => { if ((event.target as Element).closest(`summary.${styles.sectionHeading}`)) event.preventDefault(); }}
+          >
+            <div hidden={hide("settings-appearance")}><AppearancePanel configFile={capabilities?.storagePaths.configFile} /></div>
+            {desktop && <div hidden={hide("settings-shortcuts")}><ShortcutSettings /></div>}
+            <div hidden={hide("settings-library")}><LibrarySettings desktop={desktop} /></div>
+            {desktop
+              ? <div id="settings-sync" hidden={hide("settings-sync")}><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
+              : <div hidden={hide("settings-account")}><AccountPanel /></div>}
+            {desktop && <div hidden={hide("settings-mcp")}><McpPanel /></div>}
+            <div id="settings-ai" hidden={hide("settings-ai")}><AiSection onDirtyChange={setAiDirty} /></div>
+            {desktop && (
+              <section id="settings-data" hidden={hide("settings-data")} className={`ui-panel ${styles.dataPanel}`} aria-labelledby="settings-data-title">
+                <div className="ui-panel-head"><h2 id="settings-data-title" className="ui-label">Backups and your data</h2></div>
+                <div className={styles.grid}>
+                  <BackupPanel onLibraryReplaced={onLibraryReplaced} />
+                  <section className={styles.panel}><Download size={20} aria-hidden="true" /><div {...settingAnchor("export")}><h2>Your data</h2><ExportLibrary /></div></section>
+                  {capabilities && <UpdatesPanel currentVersion={capabilities.appVersion} />}
+                </div>
+                {capabilities && (
+                  <details className={`ll-disclosure ${styles.storage}`} {...settingAnchor("storage-locations")}>
+                    <summary>Storage locations</summary>
+                    <dl>
+                      <div><dt>Config</dt><dd><code>{capabilities.storagePaths.configFile}</code></dd></div>
+                      <div><dt>Library</dt><dd><code>{capabilities.storagePaths.libraryFile}</code></dd></div>
+                      <div><dt>Cache</dt><dd><code>{capabilities.storagePaths.cacheDirectory}</code></dd></div>
+                      <div><dt>State</dt><dd><code>{capabilities.storagePaths.stateDirectory}</code></dd></div>
+                    </dl>
+                  </details>
+                )}
+              </section>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -148,6 +230,36 @@ function AccountPanel() {
 }
 
 const BUILT_IN_IDS: ReadonlySet<string> = new Set(BUILT_IN_THEMES.map(({ id }) => id));
+/**
+ * The accents the chosen theme offers, as swatches in the mode on show. The
+ * theme's own comes first and is saved as "default", so another theme then
+ * opens in its own accent; any other choice carries across themes that offer it.
+ */
+function AccentChoice({ appearance, disabled, onChoose }: { readonly appearance: AppearanceConfiguration; readonly disabled: boolean; readonly onChoose: (accent: string) => void }) {
+  const accents = themeAccents(appearance.themes.find(({ id }) => id === appearance.themeId));
+  if (!accents.length) return null;
+  const mode = document.documentElement.dataset.appearance === "dark" ? "dark" : "light";
+  const current = accents.find(({ id }) => id === appearance.accent) ?? accents[0]!;
+  return (
+    <div className={styles.row} role="radiogroup" aria-labelledby="settings-accent" {...settingAnchor("accent")}>
+      <div><span id="settings-accent">Accent</span></div>
+      <div className={styles.accents}>
+        {accents.map((accent, index) => (
+          <label key={accent.id} className={styles.accent} title={accent.name}>
+            <input type="radio" name="Accent" value={accent.id} disabled={disabled} checked={current.id === accent.id} aria-label={`${accent.name}${index === 0 ? " (theme default)" : ""}`} onChange={() => onChoose(index === 0 ? "default" : accent.id)} />
+            <span aria-hidden="true" style={{ background: accent[mode] }} />
+          </label>
+        ))}
+        <span className="ui-sub">{current.name}{current.id === accents[0]!.id ? " · theme default" : ""}</span>
+      </div>
+    </div>
+  );
+}
+
+const ARTWORK_OPTIONS: readonly { readonly value: ArtworkStrength; readonly title: string; readonly body: string }[] = [
+  { value: "subtle", title: "Subtle", body: "A soft wash of the artwork behind the top of the page. Quiet enough for long sessions." },
+  { value: "immersive", title: "Immersive", body: "The artwork fills the top of the window, and the bar and sidebar turn see-through." },
+];
 
 /** A theme as two small swatches, dark beside light, drawn in its own colours. */
 function ThemeSwatch({ theme }: { readonly theme: ThemeDefinition }) {
@@ -200,11 +312,11 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
     return () => { active = false; stop(); window.removeEventListener(APPEARANCE_SAVED_EVENT, saved); };
   }, []);
 
-  async function save(themeId: string, mode: AppearanceMode) {
+  async function save(themeId: string, mode: AppearanceMode, choice: { readonly artwork?: ArtworkStrength; readonly accent?: string; readonly frosted?: boolean; readonly reduceMotion?: boolean } = {}) {
     setPending(true);
     setMessage("");
     try {
-      const result = await window.leaflogue.appearance.save({ themeId, mode });
+      const result = await window.leaflogue.appearance.save({ themeId, mode, ...choice });
       setAppearance(result);
       activateAppearance(result);
       setMessage(desktop ? "Appearance saved to the protected configuration file." : "Appearance saved.");
@@ -270,6 +382,28 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
               <SelectItem value="dark">Dark</SelectItem>
             </Select>
           </div>
+          <AccentChoice appearance={appearance} disabled={pending} onChoose={(accent) => void save(appearance.themeId, appearance.mode, { accent })} />
+          <div className={styles.row}>
+            <div><label htmlFor="settings-frosted">Frosted bars</label><small className="ui-sub">The header and sidebar let the artwork and page show through, softly blurred. Off, they sit on the theme’s solid colours.</small></div>
+            <span className={styles.rowSwitch}><input id="settings-frosted" type="checkbox" role="switch" {...settingAnchor("frosted")} checked={appearance.frosted} disabled={pending} onChange={(event) => void save(appearance.themeId, appearance.mode, { frosted: event.target.checked })} /></span>
+          </div>
+          <div className={styles.row}>
+            <div><label htmlFor="settings-reduce-motion">Reduce motion</label><small className="ui-sub">Pages, dialogs and menus appear without animating. Leaflogue already does this when your system asks for less motion.</small></div>
+            <span className={styles.rowSwitch}><input id="settings-reduce-motion" type="checkbox" role="switch" {...settingAnchor("reduce-motion")} checked={appearance.reduceMotion} disabled={pending} onChange={(event) => void save(appearance.themeId, appearance.mode, { reduceMotion: event.target.checked })} /></span>
+          </div>
+          <fieldset className={styles.artwork} disabled={pending} {...settingAnchor("artwork")}>
+            <legend className="ui-label">Artwork <span className={styles.legendNote}>how much a cover or poster colours the page around it</span></legend>
+            <div className={styles.artworkOptions}>
+              {ARTWORK_OPTIONS.map(({ value, title, body }) => (
+                <label key={value} className={styles.artworkOption} data-option={value} data-current={appearance.artwork === value ? "" : undefined}>
+                  <input type="radio" name="Artwork" value={value} checked={appearance.artwork === value} onChange={() => void save(appearance.themeId, appearance.mode, { artwork: value })} />
+                  <span className={styles.artworkPreview} aria-hidden="true"><span /><span /><span /></span>
+                  <span><span>{appearance.artwork === value && <Check size={14} className={styles.check} aria-hidden="true" />}<strong>{title}</strong>{value === "subtle" && <span className={styles.default}>Default</span>}</span><small>{body}</small></span>
+                </label>
+              ))}
+            </div>
+            <p className="ui-sub">If your system asks for reduced transparency, the artwork becomes a plain tinted band. Highlight colours never change.</p>
+          </fieldset>
           {desktop && (
           <div className={styles.row}>
             <div>
@@ -333,7 +467,19 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
 // Checked against the backup code: a backup is a copy of the library database.
 // Reader state lives beside it (<library>.epubs/, <library>.calibre.json), and
 // reader display settings and app settings live outside the database.
-const BACKUP_KEEPS = "your books, passages, notes, tags, collections, threads, and reading history";
+const BACKUP_KEEPS = "your books, films, shows, music and games, quotes, reflections, tags, collections, threads, and history";
+
+/** "2 books, 1 film and 3 songs": every medium the restored library holds, not only its books. */
+function restoredSummary(result: RestoreReceipt): string {
+  const parts = [
+    ...(result.booksRestored || !result.worksRestored ? [countOf(result.booksRestored, "book")] : []),
+    ...WORK_MEDIA.flatMap((medium) => {
+      const count = medium === "book" ? 0 : result.worksRestored?.[medium] ?? 0;
+      return count ? [countOf(count, getWorkAdapter(medium).label.toLocaleLowerCase())] : [];
+    }),
+  ];
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? countOf(0, "book");
+}
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
 
 function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => void }) {
@@ -348,7 +494,7 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
         <h2>Backups</h2>
         <dl className={styles.backupScope} aria-label="What a backup holds">
           <dt>Included</dt>
-          <dd>Books, passages, notes, tags, collections, threads, and reading history, which your statistics are built from.</dd>
+          <dd>Books, films, shows, music and games with their details and links, quotes, reflections, tags, collections, threads, and history, which your statistics are built from.</dd>
           <dt>Not included</dt>
           <dd>The book files themselves, links to book files and your Calibre library, reading positions, bookmarks, reader display settings, and app settings or saved keys. Keep your book files safe separately.</dd>
         </dl>
@@ -367,7 +513,7 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
             try {
               const result = await window.leaflogue.backups.restore();
               if (result) {
-                setMessage(`Restored ${countOf(result.booksRestored, "book")} from ${result.fileName}. ${BACKUP_LEAVES_OUT[0]!.toLocaleUpperCase()}${BACKUP_LEAVES_OUT.slice(1)} aren't in backups, so they stay as they were on this computer.`);
+                setMessage(`Restored ${restoredSummary(result)} from ${result.fileName}. ${BACKUP_LEAVES_OUT[0]!.toLocaleUpperCase()}${BACKUP_LEAVES_OUT.slice(1)} aren't in backups, so they stay as they were on this computer.`);
                 onLibraryReplaced();
               }
             } catch { setError("That backup could not be restored. Your current library was kept."); }
@@ -384,10 +530,14 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
 
 const RELEASES_URL = "https://github.com/Ka1Thakkar/leaflogue/releases";
 
-function updateMessage(status: UpdateStatus): string {
+const CHANNEL_NAMES: Readonly<Record<UpdateChannelName, string>> = { stable: "stable", beta: "beta" };
+
+function updateMessage(status: UpdateStatus, channel: UpdateChannelName): string {
   switch (status.state) {
     case "up-to-date": return `Leaflogue ${status.currentVersion} is the latest version.`;
-    case "available": return `Leaflogue ${status.version} is available.`;
+    case "available": return status.downgrade
+      ? `Leaflogue ${status.version} is the current ${CHANNEL_NAMES[channel]} release. It is older than this version.`
+      : `Leaflogue ${status.version} is available.`;
     case "failed": return status.problem === "network"
       ? "Leaflogue could not reach GitHub to check for updates. Try again later."
       : "An update was found, but it did not pass Leaflogue's signature check, so it was not used.";
@@ -396,6 +546,7 @@ function updateMessage(status: UpdateStatus): string {
       if (status.reason === "not-appimage") return "This copy cannot update itself. Download new versions from the releases page.";
       if (status.reason === "unsupported-installation") return "For in-app updates, move Leaflogue to Applications on Mac or use the Windows installer. Portable archives use manual updates.";
       if (status.reason === "development") return "Updates are turned off in development builds.";
+      if (status.reason === "policy") return "Updates are turned off on this computer.";
       return "This build cannot check for updates.";
   }
 }
@@ -406,34 +557,65 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
   const [status, setStatus] = useState<UpdateStatus>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [automatic, setAutomatic] = useState<boolean>();
+  const [settings, setSettings] = useState<UpdateSettings>();
+  // The channel row and its mismatch note only show when the channel can change here.
+  const channel = settings && !settings.channelLocked ? settings.channel : undefined;
+  const buildChannel = channel && settings?.buildChannel;
   useEffect(() => {
     let active = true;
-    window.leaflogue.updates.describe().then((settings) => {
+    window.leaflogue.updates.describe().then((described) => {
       if (!active) return;
-      setAutomatic(settings.automaticCheck);
-      if (settings.availableVersion) {
-        setStatus({ state: "available", currentVersion, version: settings.availableVersion, releasedAt: "", notesUrl: `${RELEASES_URL}/tag/v${settings.availableVersion}` });
-      }
+      setSettings(described);
+      if (described.available) setStatus(described.available);
     }, () => undefined);
     return () => { active = false; };
-  }, [currentVersion]);
+  }, []);
   return (
     <section className={styles.panel}>
       <RefreshCw size={20} aria-hidden="true" />
       <div>
         <h2>Updates</h2>
         <p className={styles.status}>Version {currentVersion}</p>
-        {automatic !== undefined && (
+        {settings?.policy && (
+          <p className={styles.status}>{settings.policy === "invalid"
+            ? "Updates are off because this computer's update policy couldn't be read."
+            : "Updates on this computer are managed by your organisation or whoever installed Leaflogue."}</p>
+        )}
+        {settings && (
           <label className={styles.checkRow}>
-            <input type="checkbox" {...settingAnchor("updates-automatic")} checked={automatic} onChange={async (event) => {
+            <input type="checkbox" {...settingAnchor("updates-automatic")} checked={settings.automaticCheck} disabled={settings.automaticCheckLocked} onChange={async (event) => {
               const enabled = event.target.checked;
               setError("");
-              try { setAutomatic((await window.leaflogue.updates.setAutomaticCheck(enabled)).automaticCheck); }
+              try { setSettings(await window.leaflogue.updates.setAutomaticCheck(enabled)); }
               catch { setError("Leaflogue could not save that setting."); }
             }} />
             Check for updates automatically once a day
           </label>
+        )}
+        {channel && (
+          <div className={styles.row}>
+            <div><label htmlFor="settings-update-channel">Update channel</label><small className="ui-sub">Stable gets finished releases. Beta gets new features a few weeks early, with rougher edges.</small></div>
+            <Select id="settings-update-channel" {...settingAnchor("updates-channel")} className="ll-field" aria-label="Update channel" value={channel} disabled={pending}
+              onValueChange={async (value) => {
+                const next = value as UpdateChannelName;
+                setPending(true); setError("");
+                try {
+                  const result = await window.leaflogue.updates.setChannel(next);
+                  setSettings(result.settings);
+                  setStatus(result.status);
+                } catch { setError("Leaflogue couldn't switch channel. Wait for any check or update to finish, then try again."); }
+                finally { setPending(false); }
+              }}>
+              <SelectItem value="stable">Stable</SelectItem>
+              <SelectItem value="beta">Beta</SelectItem>
+            </Select>
+          </div>
+        )}
+        {/* Routine checks never go backwards, so a build ahead of its saved channel stays until that channel catches up. */}
+        {channel && buildChannel && channel !== buildChannel && (
+          <p className={styles.status}>
+            This build is {CHANNEL_NAMES[buildChannel]} but your saved channel is {CHANNEL_NAMES[channel]}. You'll move to {CHANNEL_NAMES[channel]} with its next release that's newer than this one.
+          </p>
         )}
         <div className={styles.buttons}>
           <button {...settingAnchor("updates-check")} className="ll-button-secondary" disabled={pending} onClick={async () => {
@@ -444,7 +626,11 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
           }}><RefreshCw size={16} aria-hidden="true" />Check for updates</button>
           {status?.state === "available" && (
             <button className="ll-button-secondary" disabled={pending} onClick={async () => {
-              if (!await confirm({
+              if (!await confirm(status.downgrade ? {
+                title: `Go back to Leaflogue ${status.version}?`,
+                message: "Leaflogue downloads it, checks that it was signed by Leaflogue, and restarts. An older version may not open a library this version has already upgraded. If it can't, restore the backup Leaflogue saved before the upgrade, or switch back to this channel.",
+                confirmLabel: "Install and restart",
+              } : {
                 title: `Install Leaflogue ${status.version}?`,
                 message: "Leaflogue downloads the update, checks that it was signed by Leaflogue, and restarts. Your library stays in its data folder. A newer version may upgrade its format; back up first.",
                 confirmLabel: "Install and restart",
@@ -460,12 +646,46 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
             }}>{status.state === "available" ? "What's new" : "Open releases"}</button>
           )}
         </div>
-        <p role="status" className={styles.status}>{pending && status?.state === "available" ? "Downloading and checking the update…" : status ? updateMessage(status) : ""}</p>
+        <p role="status" className={styles.status}>{pending && status?.state === "available" ? "Downloading and checking the update…" : status ? updateMessage(status, channel ?? "stable") : ""}</p>
         <InlineError>{error}</InlineError>
         {confirmDialog}
       </div>
     </section>
   );
+}
+
+/** A connection being added (no id) or changed in the Settings form. */
+interface ConnectionDraft {
+  readonly id?: string;
+  readonly provider: string;
+  readonly label: string;
+  readonly model: string;
+  readonly apiKey: string;
+  readonly clearSavedApiKey: boolean;
+  readonly models: string;
+  readonly endpoint: string;
+  readonly agentCommand: string;
+  readonly agentArgs: string;
+  /** A subscription CLI's program and account folder, whichever CLI the provider is. */
+  readonly command: string;
+  readonly configDirectory: string;
+}
+
+/** A blank draft for a provider, starting from its catalog. */
+function newDraft(option: AiProviderOption): ConnectionDraft {
+  return { provider: option.id, label: "", model: option.defaultModel, models: option.models.join("\n"), endpoint: "", agentCommand: "", agentArgs: "", apiKey: "", clearSavedApiKey: false, command: "", configDirectory: "" };
+}
+
+/** The fields a provider's connection asks for, as the catalog describes it. */
+const connectionFields = (provider: string) => new Set<AiConnectionField>(aiProvider(provider)?.fields ?? []);
+
+function draftFor(connection: AiConnectionSummary): ConnectionDraft {
+  return {
+    id: connection.id, provider: connection.provider, label: connection.label, model: connection.selectedModel,
+    models: connection.models.join("\n"), endpoint: connection.endpoint ?? "", agentCommand: connection.agentCommand ?? "", agentArgs: (connection.agentArgs ?? []).join("\n"),
+    apiKey: "", clearSavedApiKey: false,
+    command: connection.claudeCommand ?? connection.codexCommand ?? "", configDirectory: connection.claudeConfigDirectory ?? connection.codexConfigDirectory ?? "",
+  };
 }
 
 function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean) => void }) {
@@ -474,34 +694,73 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
   const [confirm, confirmDialog] = useConfirm();
   const [config, setConfig] = useState<AiConfigurationSummary>();
   const [enabled, setEnabled] = useState(false);
-  const [provider, setProvider] = useState("");
-  const [model, setModel] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [clearSavedKey, setClearSavedKey] = useState(false);
+  const [choice, setChoice] = useState<AiChoice>({ connectionId: "", model: "" });
+  const [draft, setDraft] = useState<ConnectionDraft>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const apply = useCallback((result: AiConfigurationSummary) => {
-    const providerId = result.selectedProvider ?? result.providers[0]?.id ?? "";
+    const chosen = chosenAiConnection(result);
     setConfig(result);
     setEnabled(result.enabled);
-    setProvider(providerId);
-    setModel(result.providers.find(({ id }) => id === providerId)?.selectedModel ?? "");
+    setChoice({ connectionId: chosen?.id ?? "", model: chosen?.selectedModel ?? "", ...(chosen?.selectedEffort ? { effort: chosen.selectedEffort } : {}) });
   }, []);
   useEffect(() => {
     void window.leaflogue.ai.describe().then(apply, () => {
-      setConfig({ enabled: false, providers: [] });
+      setConfig({ enabled: false, connections: [], providers: [], assistant: DEFAULT_ASSISTANT_ACCESS });
       setMessage("Leaflogue could not read the AI provider catalog.");
     });
   }, [apply]);
-  const selected = config?.providers.find(({ id }) => id === provider);
+  const chosen = config ? chosenAiConnection(config, choice.connectionId) : undefined;
   useEffect(() => {
-    const configuredProvider = config?.selectedProvider ?? config?.providers[0]?.id ?? "";
-    const configuredModel = config?.providers.find(({ id }) => id === provider)?.selectedModel ?? "";
-    onDirtyChange(Boolean(apiKey || clearSavedKey || (config && (
-      enabled !== config.enabled || provider !== configuredProvider || model !== configuredModel
-    ))));
+    const saved = config ? chosenAiConnection(config) : undefined;
+    onDirtyChange(Boolean(draft || (config && (enabled !== config.enabled || choice.connectionId !== (saved?.id ?? "") || choice.model !== (saved?.selectedModel ?? "") || choice.effort !== saved?.selectedEffort))));
     return () => onDirtyChange(false);
-  }, [apiKey, clearSavedKey, config, enabled, model, onDirtyChange, provider]);
+  }, [choice, config, draft, enabled, onDirtyChange]);
+
+  async function run(action: () => Promise<AiConfigurationSummary>, done: string): Promise<boolean> {
+    setPending(true); setMessage("");
+    try {
+      apply(await action());
+      window.dispatchEvent(new Event("leaflogue:ai-saved"));
+      setMessage(done);
+      return true;
+    } catch (error) {
+      setMessage(ipcErrorMessage(error, "Leaflogue could not save those AI settings.").slice(0, 400));
+      return false;
+    } finally { setPending(false); }
+  }
+
+  async function saveDefaults(): Promise<void> {
+    if (!chosen) return;
+    if (enabled && aiTrainsOnFreeTier(chosen.provider) && !await confirm({
+      title: `Use ${providerName(chosen.provider)}?`,
+      message: `${providerName(chosen.provider)} may use free-tier prompts and responses to improve its products, and free-tier requests are rate limited.`,
+      confirmLabel: `Continue with ${providerName(chosen.provider)}`,
+    })) return;
+    await run(() => saveAiChoice(chosen, choice.model, enabled, choice.effort), "AI preferences saved.");
+  }
+
+  async function saveDraft(next: ConnectionDraft): Promise<void> {
+    // Send only what this provider uses, as its catalog entry lists it.
+    const fields = connectionFields(next.provider);
+    const cli = aiProvider(next.provider)?.cli;
+    const models = next.models.split(/\r?\n/u).map(model => model.trim()).filter(Boolean);
+    const saved = await run(async () => (await window.leaflogue.ai.saveConnection({
+      ...(next.id ? { id: next.id } : {}),
+      provider: next.provider,
+      label: next.label,
+      model: fields.has("models") ? (models.includes(next.model) ? next.model : models[0] ?? "") : next.model,
+      ...(desktop && fields.has("models") ? { models } : {}),
+      ...(desktop && fields.has("endpoint") ? { endpoint: next.endpoint.trim() } : {}),
+      ...(fields.has("agentCommand") ? { agentCommand: next.agentCommand.trim() } : {}),
+      ...(fields.has("agentArgs") ? { agentArgs: next.agentArgs.split(/\r?\n/u).filter(Boolean) } : {}),
+      ...(fields.has("apiKey") && next.apiKey.trim() ? { apiKey: next.apiKey } : {}),
+      ...(fields.has("apiKey") && next.clearSavedApiKey ? { clearSavedApiKey: true } : {}),
+      ...(desktop && cli ? { [cli.commandKey]: next.command.trim() || null, [cli.directoryKey]: next.configDirectory.trim() || null } : {}),
+    })).summary, desktop ? "Connection saved. Keys are never shown again." : "Connection saved.");
+    if (saved) setDraft(undefined);
+  }
+
   return (
     <details className={styles.section}>
       <summary className={styles.sectionHeading}>
@@ -511,62 +770,139 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
       <div className={styles.sectionBody} aria-labelledby="ai-settings-title">
       {config === undefined ? (
         <Loading>Reading configuration…</Loading>
-      ) : config.providers.length === 0 ? (
+      ) : config.connections.length === 0 ? (
         <p className="ll-muted">{desktop
           ? "No provider catalog is configured. Add validated providers and visible models to the protected config file before enabling AI."
           : "This server has no AI provider set up. Whoever runs it can add a provider key to its environment."}</p>
       ) : (
-        <form className={styles.form} onSubmit={async (event) => {
-          event.preventDefault();
-          if (!selected) return;
-          if (enabled && provider === "gemini" && !await confirm({
-            title: "Use Gemini?",
-            message: "Google may use free-tier Gemini prompts and responses to improve its products, and free-tier requests are rate limited.",
-            confirmLabel: "Continue with Gemini",
-          })) return;
-          setPending(true); setMessage("");
-          try {
-            const result = await window.leaflogue.ai.save({
-              enabled,
-              selectedProvider: provider,
-              selectedModel: model,
-              ...(apiKey.trim() ? { apiKey } : {}),
-              ...(clearSavedKey ? { clearSavedApiKey: true } : {}),
-            });
-            setConfig(result);
-            window.dispatchEvent(new Event("leaflogue:ai-saved"));
-            setApiKey("");
-            setClearSavedKey(false);
-            setMessage(desktop ? "AI preferences saved. The API key was not returned to the interface." : "AI preferences saved.");
-          } catch {
-            setMessage("Leaflogue could not save those AI settings. Check the provider catalog and key.");
-          } finally { setPending(false); }
-        }}>
-          <label className={styles.switchRow}>
-            <span><strong>Enable AI features</strong><small>Adds one action: explaining a passage you choose. Nothing is sent until you ask for it.</small></span>
-            <input type="checkbox" role="switch" {...settingAnchor("ai-enabled")} aria-label="Enable AI features" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          </label>
-          <div className={styles.fields}>
-            <label className="ll-label">Provider<Select className="ll-field" {...settingAnchor("ai-provider")} aria-label="AI provider" value={provider} onValueChange={(value) => {
-              const next = config.providers.find(({ id }) => id === value);
-              setProvider(value);
-              setModel(next?.selectedModel ?? "");
-              setApiKey("");
-              setClearSavedKey(false);
-            }}>{config.providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}</SelectItem>)}</Select></label>
-            <label className="ll-label">Model<Select className="ll-field" {...settingAnchor("ai-model")} aria-label="AI model" value={model} onValueChange={(value) => setModel(value)}>{selected?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>
-            {desktop && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(selected?.credential)})</span><input className="ll-field" {...settingAnchor("ai-key")} aria-label="AI API key" type="password" value={apiKey} autoComplete="off" spellCheck={false} placeholder={selected?.credential === "missing" ? "Paste a key" : selected?.credential === "saved" ? SAVED_SECRET : "Replace with your own key"} onChange={(event) => { setApiKey(event.target.value); setClearSavedKey(false); }} /></label>}
-          </div>
-          <div className={styles.formActions}>
-            {desktop && selected?.credential === "saved" && <label className={styles.checkRow}><input type="checkbox" checked={clearSavedKey} disabled={Boolean(apiKey)} onChange={(event) => setClearSavedKey(event.target.checked)} />Remove saved key</label>}
-            <button className="ll-button-secondary" disabled={pending || !provider || !model || (clearSavedKey && Boolean(apiKey))}>Save AI settings</button>
-          </div>
-        </form>
+        <>
+          <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void saveDefaults(); }}>
+            <label className={styles.switchRow}>
+              <span><strong>Enable AI features</strong><small>Explains a passage you choose and answers questions about it. Nothing is sent until you ask.</small></span>
+              <input type="checkbox" role="switch" {...settingAnchor("ai-enabled")} aria-label="Enable AI features" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+            </label>
+            {!desktop ? (<div className={styles.fields}>
+              <span className="ll-label">Answer with, unless you switch in the sidebar</span>
+              <AiChoicePicker connections={config.connections} value={choice} onChange={setChoice} disabled={pending} label="Default AI connection" usableOnly={false} connectionProps={settingAnchor("ai-provider")} />
+            </div>) : <p className="ll-muted" {...settingAnchor("ai-provider")}>{chosen
+              ? `Answers with ${aiConnectionName(chosen)} · ${aiModelName(chosen.selectedModel)}. Switch it from the Assistant tab in the side panel; it changes everywhere.`
+              : "Add a connection below, then choose it from the Assistant tab in the side panel."}</p>}
+            <div className={styles.formActions}>
+              <button className="ll-button-secondary" disabled={pending || !chosen || !choice.model}>Save AI settings</button>
+            </div>
+          </form>
+          {desktop && window.leaflogue.ai.saveAssistantAccess && (
+            <fieldset className={styles.fields} aria-label="What the Assistant may do">
+              <legend className="ll-label">What the Assistant may do</legend>
+              {([
+                ["library", "assistant-library", "Look things up in your library", "Reads your works, quotes, reflections and threads when a question needs them."],
+                ["appState", "assistant-app-state", "Know what you're looking at", "Is told the page, the work and the quote in hand, so \"this\" means what you see. Names and ids only."],
+                ["suggestions", "assistant-suggestions", "Suggest changes", "Can suggest keeping a quote, adding to a thread, tagging, a status or opening a page. Nothing changes until you confirm."],
+              ] as const).map(([key, anchor, label, detail]) => (
+                <label key={key} className={styles.switchRow}>
+                  <span><strong>{label}</strong><small>{detail}</small></span>
+                  <input type="checkbox" role="switch" {...settingAnchor(anchor)} aria-label={label} checked={config.assistant[key]} disabled={pending}
+                    onChange={(event) => void run(() => window.leaflogue.ai.saveAssistantAccess!({ ...config.assistant, [key]: event.target.checked }), "Saved.")} />
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <ul className={styles.connections} aria-label="AI connections" tabIndex={-1} {...settingAnchor("ai-connections")}>
+            {config.connections.map((connection) => (
+              <li key={connection.id} className={styles.connection}>
+                <div>
+                  <strong>{aiConnectionName(connection)}</strong>
+                  <small>{!desktop && `${connection.selectedModel} · `}{connection.provider === LOCAL_CLAUDE_PROVIDER_ID && desktop
+                    ? <LocalClaudeStatusLine connectionId={connection.id} />
+                    : aiProvider(connection.provider)?.kind === "agent" ? "user-defined executable" : credentialLabel(connection.credential)}{connection.consented ? " · terms accepted" : ""}</small>
+                </div>
+                {(desktop || connection.models.length > 1) && <button className="ll-button-secondary" disabled={pending} onClick={() => setDraft(draftFor(connection))}>Edit</button>}
+                {desktop && connection.removable && <button className="ll-button-secondary" disabled={pending} onClick={() => void run(() => window.leaflogue.ai.removeConnection(connection.id), "Connection removed.")}>Remove</button>}
+              </li>
+            ))}
+          </ul>
+          {desktop && !draft && config.providers.length > 0 && (
+            <button className="ll-button-secondary" disabled={pending} onClick={() => {
+              const option = config.providers.find(({ id }) => id === LOCAL_CLAUDE_PROVIDER_ID) ?? config.providers[0]!;
+              setDraft(newDraft(option));
+            }}>Add connection</button>
+          )}
+          {draft && <ConnectionForm draft={draft} providers={config.providers} credential={config.connections.find(({ id }) => id === draft.id)?.credential}
+            desktop={desktop} pending={pending} onChange={setDraft} onCancel={() => setDraft(undefined)} onSave={(next) => void saveDraft(next)} />}
+        </>
       )}
       {message && <p className={styles.status} role="status">{message}</p>}
       {confirmDialog}
       </div>
     </details>
+  );
+}
+
+/** Whether a Claude Code connection's program is installed and signed in, checked when shown. */
+function LocalClaudeStatusLine({ connectionId }: { readonly connectionId: string }) {
+  const [status, setStatus] = useState<LocalClaudeStatus>();
+  useEffect(() => {
+    let active = true;
+    void window.leaflogue.ai.localClaude(connectionId).then((next) => { if (active) setStatus(next); }, () => { if (active) setStatus({ state: "missing" }); });
+    return () => { active = false; };
+  }, [connectionId]);
+  if (!status) return <>checking Claude Code…</>;
+  if (status.state === "missing") return <>Claude Code not found on this computer</>;
+  if (status.state === "signed-out") return <>signed out: run <code>claude</code> in a terminal to sign in</>;
+  return <>signed in{status.plan ? ` (${status.plan} plan)` : ""}</>;
+}
+
+function ConnectionForm({ draft, providers, credential, desktop, pending, onChange, onCancel, onSave }: {
+  readonly draft: ConnectionDraft;
+  readonly providers: readonly AiProviderOption[];
+  readonly credential?: AiConnectionSummary["credential"];
+  readonly desktop: boolean;
+  readonly pending: boolean;
+  readonly onChange: (draft: ConnectionDraft) => void;
+  readonly onCancel: () => void;
+  readonly onSave: (draft: ConnectionDraft) => void;
+}) {
+  const option = providers.find(({ id }) => id === draft.provider);
+  // The form shows what this provider's catalog entry asks for, and nothing else.
+  const fields = connectionFields(draft.provider);
+  const cli = aiProvider(draft.provider)?.cli;
+  const local = isLocalAiProvider(draft.provider);
+  const update = (change: Partial<ConnectionDraft>) => onChange({ ...draft, ...change });
+  // What the form still needs before it can be saved. On the desktop a provider that lists its own models needs
+  // them; one with a fixed list needs a choice. The web server only ever picks a model.
+  const incomplete = desktop
+    ? (fields.has("models") ? !draft.models.trim() : !draft.model) || !draft.label.trim() || (fields.has("agentCommand") && !draft.agentCommand.trim())
+    : !draft.model;
+  return (
+    <form className={styles.form} aria-label={draft.id ? "Edit AI connection" : "Add AI connection"} onSubmit={(event) => { event.preventDefault(); onSave(draft); }}>
+      <div className={styles.fields}>
+        {!draft.id && <label className="ll-label">Provider<Select className="ll-field" aria-label="Connection provider" value={draft.provider} onValueChange={(provider) => {
+          const next = providers.find(({ id }) => id === provider);
+          if (next) onChange({ ...newDraft(next), label: draft.label });
+        }}>{providers.map((item) => <SelectItem value={item.id} key={item.id}>{providerName(item.id)}{isLocalAiProvider(item.id) ? "" : " · API key"}</SelectItem>)}</Select></label>}
+        {desktop && <label className="ll-label">Name<input className="ll-field" aria-label="Connection name" value={draft.label} maxLength={60} placeholder={local ? "Personal, Work…" : providerName(draft.provider)} onChange={(event) => update({ label: event.target.value })} /></label>}
+        {!desktop && <label className="ll-label">Model<Select className="ll-field" aria-label="Connection model" value={draft.model} onValueChange={(model) => update({ model })}>{option?.models.map((item) => <SelectItem value={item} key={item}>{item}</SelectItem>)}</Select></label>}
+        {desktop && fields.has("apiKey") && <label className="ll-label">API key <span className="ll-muted">({credentialLabel(credential)})</span><input className="ll-field" aria-label="AI API key" type="password" value={draft.apiKey} autoComplete="off" spellCheck={false}
+          placeholder={credential === "saved" ? SAVED_SECRET : "Paste a key"} onChange={(event) => update({ apiKey: event.target.value, clearSavedApiKey: false })} /></label>}
+        {desktop && fields.has("models") && <label className="ll-label">Available models<textarea className="ll-field" aria-label="Available models" rows={3} value={draft.models} spellCheck={false} placeholder="One exact model ID per line" onChange={event => update({ models: event.target.value })} /><small className="ll-muted">One model ID per line. Choose the model for each conversation in the Assistant.</small></label>}
+        {desktop && fields.has("endpoint") && <label className="ll-label">API endpoint<input className="ll-field" aria-label="AI endpoint" value={draft.endpoint} placeholder="https://your-provider.example/v1" onChange={event => update({ endpoint: event.target.value })} /></label>}
+        {desktop && fields.has("agentCommand") && <>
+          <label className="ll-label">Executable<input className="ll-field" aria-label="Agent executable" value={draft.agentCommand} placeholder="~/.local/bin/my-agent-wrapper" onChange={event => update({ agentCommand: event.target.value })} /></label>
+          <label className="ll-label">Arguments<textarea className="ll-field" aria-label="Agent arguments" value={draft.agentArgs} rows={2} placeholder="One literal argument per line" onChange={event => update({ agentArgs: event.target.value })} /></label>
+          <p className="ll-muted">Connect a program you trust. It runs with your user account and may access your files. Leaflogue sends one JSON object on stdin with <code>version: 1</code>, <code>system</code>, <code>prompt</code> and <code>model</code>; the program must write its answer as plain text on stdout. Use a wrapper for agents with another protocol.</p>
+        </>}
+        {desktop && cli && <>
+          <label className="ll-label">{cli.account} folder <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={`${cli.account} folder`} value={draft.configDirectory} spellCheck={false} placeholder={`Default ${cli.folder}`} onChange={(event) => update({ configDirectory: event.target.value })} /></label>
+          <label className="ll-label">{cli.program} location <span className="ll-muted">(optional)</span><input className="ll-field" aria-label={`${cli.program} location`} value={draft.command} spellCheck={false} placeholder="Found automatically" onChange={(event) => update({ command: event.target.value })} /></label>
+          <p className="ll-muted">Uses your signed-in {cli.program} account. Leave the folder blank for {cli.folder}, or enter another account’s folder, such as {cli.folder}_personal. Paths beginning with ~/ work for folders and executables. Leaflogue sends the selected passage and conversation for an answer.</p>
+        </>}
+      </div>
+      <div className={styles.formActions}>
+        {desktop && fields.has("apiKey") && credential === "saved" && <label className={styles.checkRow}><input type="checkbox" checked={draft.clearSavedApiKey} disabled={Boolean(draft.apiKey)} onChange={(event) => update({ clearSavedApiKey: event.target.checked })} />Remove saved key</label>}
+        <button type="button" className="ll-button-secondary" onClick={onCancel}>Cancel</button>
+        <button className="ll-button" disabled={pending || incomplete}>Save connection</button>
+      </div>
+    </form>
   );
 }
 
@@ -602,7 +938,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
   const convexSaved = savedProviderSelected && provider === "convex";
   const syncResult = syncStatus?.lastResult;
   const backendUpdate = (syncResult?.status === "failed" ? syncResult.problem.backendUpdate : undefined) ?? status?.backendUpdate ??
-    (status?.mutationContractVersion !== undefined && status.mutationContractVersion < 24 ? { installedContract: status.mutationContractVersion, installedSchema: status.schemaVersion, requiredContract: 24, requiredSchema: 17, updateDesktop: false } : undefined);
+    (status?.mutationContractVersion !== undefined && status.mutationContractVersion < CONVEX_MUTATION_CONTRACT_VERSION ? { installedContract: status.mutationContractVersion, installedSchema: status.schemaVersion, requiredContract: CONVEX_MUTATION_CONTRACT_VERSION, requiredSchema: CONVEX_SCHEMA_VERSION, updateDesktop: false } : undefined);
   const safeVersion = /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(desktopVersion) ? desktopVersion : "VERSION";
   const keyNeeded = provider === "convex" && !(config?.provider === "convex" && config.syncKeySaved);
   const failed = (problem: string): RemoteDatabaseStatus => ({ ...config, configured: config?.configured ?? false, reachable: false, initialized: false, problem });
@@ -630,7 +966,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
           <li>For production, sign in with the Convex CLI and run <code>CONVEX_DEPLOYMENT=prod:YOUR_PRODUCTION_DEPLOYMENT ./leaflogue-convex-{safeVersion}/deploy.sh --production</code>. For development omit <code>--production</code>.</li>
           <li>Choose Check connection, then Sync now. Do not create a replacement project or reset your library.</li></ol>
         </>}
-        <p>Contract 23 can sync ordinary library data while colour choices wait locally for contract 24. Older, incompatible backends may require an upgrade before any sync is safe.</p>
+        <p>Nothing is exchanged until the backend and this app match. Once they do, your films, shows, music and games sync with their credits, episodes, tracks and related works.</p>
         <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal("https://leaflogue-docs.vercel.app/sync/convex/#upgrading-an-existing-deployment"); }}>Upgrade instructions</button>
         <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal(backendUpdate.updateDesktop ? RELEASES_URL : `${RELEASES_URL}/tag/v${safeVersion}`); }}>{backendUpdate.updateDesktop ? "Desktop releases" : "Matching release"}</button>
       </section>}
@@ -707,7 +1043,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
           finally { setPending(false); }
         }}>Check connection</button>
         {provider === "postgres" && (
-          <button className="ll-button" disabled={pending || !savedProviderSelected} onClick={async () => {
+          <button className="ll-button-secondary" disabled={pending || !savedProviderSelected} onClick={async () => {
             if (!await confirm({ title: "Initialize schema?", message: "This creates versioned tables inside the leaflogue schema of this PostgreSQL database.", confirmLabel: "Initialize schema" })) return;
             setPending(true); setStatus(undefined);
             try { setStatus(await window.leaflogue.remote.initialize()); }
@@ -722,9 +1058,9 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
               let result = await window.leaflogue.sync.run();
               if (result.status === "migration-review-required") {
                 const reason = result.migration.reviewReason === "oversized"
-                  ? "This legacy attached note is larger than Leaflogue's current sync limit."
-                  : "This passage has more attached notes than Leaflogue can safely sync.";
-                if (await confirm({ title: "Keep as a standalone note?", message: `${reason} Keep its complete text as a standalone note and continue?`, confirmLabel: "Keep and continue" })) {
+                  ? "This older attached reflection is larger than Leaflogue's current sync limit."
+                  : "This passage has more attached reflections than Leaflogue can safely sync.";
+                if (await confirm({ title: "Keep as a reflection on the book?", message: `${reason} Keep its complete text as a reflection on the whole book and continue?`, confirmLabel: "Keep and continue" })) {
                   result = await window.leaflogue.sync.run({ confirmDetachNoteId: result.migration.reviewNoteId });
                 }
               }
@@ -758,8 +1094,8 @@ function McpPanel() {
     <summary className={styles.sectionHeading}><Network size={18} aria-hidden="true" /><span>Local MCP · Agent access</span></summary>
     <div className={styles.sectionBody}>
       <h2>Connect an agent to your reading</h2>
-      <p>Allow local MCP clients to search your passages and read books, notes, and threads. Access is read-only and off by default.</p>
-      <p>A cloud-based agent may send returned passages and notes to its provider. Enable this only for clients you trust. Disabling blocks further reads, but cannot retract information already returned.</p>
+      <p>Allow local MCP clients to search your quotes and read your books, films, shows, music and games, reflections, and threads. Access is read-only and off by default.</p>
+      <p>A cloud-based agent may send returned passages and reflections to its provider. Enable this only for clients you trust. Disabling blocks further reads, but cannot retract information already returned.</p>
       <label><input type="checkbox" role="switch" {...settingAnchor("mcp-enabled")} aria-label="Enable local MCP access" checked={configuration?.enabled ?? false} disabled={pending || !configuration} onChange={event => {
         const enabled = event.target.checked;
         const previous = configuration;
@@ -767,8 +1103,16 @@ function McpPanel() {
         setPending(true); setError("");
         void window.leaflogue.system.configureMcp!(enabled).then(setConfiguration, () => { setConfiguration(previous); setError("Could not save MCP settings."); }).finally(() => setPending(false));
       }} /> Enable local MCP access</label>
+      <label><input type="checkbox" role="switch" {...settingAnchor("mcp-suggestions")} aria-label="Let agents suggest changes" checked={configuration?.suggestions ?? false} disabled={pending || !configuration?.enabled} onChange={event => {
+        const suggestions = event.target.checked;
+        const previous = configuration;
+        setConfiguration(current => current ? { ...current, suggestions } : current);
+        setPending(true); setError("");
+        void window.leaflogue.system.configureMcp!(true, suggestions).then(setConfiguration, () => { setConfiguration(previous); setError("Could not save MCP settings."); }).finally(() => setPending(false));
+      }} /> Let agents suggest changes</label>
+      <p className="ll-muted">Off by default. When on, an agent can suggest keeping a quote, adding to a thread, tagging, or a status. Suggestions wait under the bell at the top of Leaflogue; nothing changes until you confirm one.</p>
       {configuration && <>
-        <p role="status">{pending ? "Saving MCP access…" : configuration.enabled ? "Read-only agent access is enabled." : "Agent access is disabled."}</p>
+        <p role="status">{pending ? "Saving MCP access…" : !configuration.enabled ? "Agent access is disabled." : configuration.suggestions ? "Agents can read and suggest changes for you to confirm." : "Read-only agent access is enabled."}</p>
         <label>Client configuration<textarea aria-label="MCP client configuration" readOnly rows={10} value={configuration.clientConfiguration} style={{ width: "100%", fontFamily: "var(--font-mono)", fontSize: 12 }} /></label>
         <p>Copy this entry into your client's MCP settings, then restart or reconnect the client. It launches this installation using stdio; no network listener or separate server is required.</p>
       </>}

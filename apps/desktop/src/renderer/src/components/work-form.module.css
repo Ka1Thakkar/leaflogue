@@ -1,0 +1,15 @@
+/* A hint under one field must not stretch its neighbour. */
+.facts { align-items: start; }
+
+.credits { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.credits > button { justify-self: start; }
+.creditRows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.creditRows li { display: grid; grid-template-columns: minmax(9rem, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+/* Roles nobody plays leave the name the room the character would take. */
+.creditRows li:not(:has(input + input)) > input { grid-column: 2 / 4; }
+@media (max-width: 640px) {
+  .creditRows li { grid-template-columns: minmax(0, 1fr) auto; }
+  .creditRows li > :global(.ll-field) { grid-column: 1; }
+  .creditRows li:not(:has(input + input)) > input { grid-column: 1; }
+  .creditRows li > button { grid-column: 2; grid-row: 1; }
+}

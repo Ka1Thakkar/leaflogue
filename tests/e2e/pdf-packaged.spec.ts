@@ -40,7 +40,7 @@ for (const scanned of [false, true]) test(`displays ${scanned ? "image-only" : "
     await expect(reader.locator("html")).toHaveCSS("background-color", frameRgb);
     await app.page.getByRole("button", { name: "Expand context panel", exact: true }).click();
     await app.page.getByRole("button", { name: "Restore split view", exact: true }).click();
-    await app.page.getByRole("button", { name: "Collapse context panel", exact: true }).click();
+    await app.page.getByRole("button", { name: "Close context panel", exact: true }).click();
     await app.page.getByRole("button", { name: "Open context panel", exact: true }).click();
     await expect(first).toBeInViewport();
     await reader.locator("body").click(); await app.page.keyboard.press("ArrowRight");

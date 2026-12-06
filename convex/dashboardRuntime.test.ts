@@ -30,8 +30,8 @@ describe("dashboard layouts for web readers", () => {
     const { owner, viewer, libraryId } = await library();
     expect(await owner.query(layouts, { libraryId })).toEqual({});
     const saved = await owner.mutation(saveLayout, { libraryId, dashboard: "library", layout: [{ widget: "on-this-day", width: "half", tall: true }, { widget: "shelf" }, { widget: "passages", width: "full" }] });
-    // Tiles and the books take no width; the stored layout is the checked one.
-    expect(saved).toEqual({ library: [{ widget: "on-this-day", width: "half", tall: true }, { widget: "shelf" }, { widget: "passages" }] });
+    // Tiles and the books take no width; the stored layout is the checked one, with widgets renamed since under their new names.
+    expect(saved).toEqual({ library: [{ widget: "on-this-day", width: "half", tall: true }, { widget: "shelf" }, { widget: "quotes" }] });
     // A viewer may arrange their own view without touching the owner's.
     await viewer.mutation(saveLayout, { libraryId, dashboard: "statistics", layout: [{ widget: "hours" }] });
     expect(await viewer.query(layouts, { libraryId })).toEqual({ statistics: [{ widget: "hours" }] });

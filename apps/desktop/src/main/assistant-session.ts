@@ -1,0 +1,147 @@
+import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { MAX_ASSISTANT_PROPOSALS, MAX_ASSISTANT_STEPS, type AppStateSnapshot, type AssistantProposal, type AssistantToolStep } from "@leaflogue/contracts";
+import { allowedTools, type ToolPermissions, type ToolSession } from "./library-tools";
+import type { LocalCliMcp, McpCommand } from "./local-cli";
+import { readProposalCards } from "./proposal-cards";
+
+/** How long one answer's session may be used; a subscription CLI is given a little over its own time limit. */
+const SESSION_MS = 10 * 60_000;
+/** A session's name inside the app's own sessions folder: nothing that could reach outside it. */
+const SESSION_ID = /^session-[A-Za-z0-9]{6}$/u;
+
+/** Where the app keeps its Assistant sessions: inside its own config folder, never the shared temporary directory. */
+export function assistantSessionsRoot(configDirectory: string): string {
+  return join(configDirectory, "assistant-sessions");
+}
+
+/**
+ * One subscription answer's link to the library: a private folder in the
+ * app's own sessions folder holding the reader's view and what they allowed,
+ * the MCP server command that names it, and the suggestions that come back.
+ * The server is given only the session's name and finds it in its own config
+ * folder, so a folder made anywhere else is never a session. Disposing
+ * removes the folder, which ends the session for a server still running.
+ */
+export function createAssistantSession(input: {
+  readonly root: string;
+  readonly appState?: AppStateSnapshot;
+  readonly permissions: ToolPermissions;
+  readonly mcp: McpCommand;
+  readonly now?: number;
+}): {
+  readonly mcp: LocalCliMcp;
+  readonly proposals: ReturnType<typeof readProposalCards>;
+  /** What the agent has looked up so far, read from the session as it works. */
+  readonly steps: () => AssistantToolStep[];
+  readonly dispose: () => void;
+} {
+  const now = input.now ?? Date.now();
+  mkdirSync(input.root, { recursive: true, mode: 0o700 });
+  clearEndedSessions(input.root, now);
+  const directory = mkdtempSync(join(input.root, "session-"));
+  writeFileSync(join(directory, "app-state.json"), JSON.stringify({
+    expiresAt: now + SESSION_MS,
+    permissions: input.permissions,
+    ...(input.permissions.appState && input.appState ? { appState: input.appState } : {}),
+  }), { mode: 0o600 });
+  return {
+    mcp: {
+      command: input.mcp.command,
+      args: [...input.mcp.args, `--assistant-session=${basename(directory)}`],
+      ...(input.mcp.env ? { env: input.mcp.env } : {}),
+      tools: allowedTools(input.permissions).map(({ name }) => name),
+    },
+    proposals: readProposalCards(join(directory, "proposals.jsonl")),
+    steps: () => readSteps(join(directory, "steps.jsonl")),
+    dispose: () => rmSync(directory, { recursive: true, force: true }),
+  };
+}
+
+/** The look-ups a session's server wrote, each checked: a damaged line is skipped, never shown. */
+export function readSteps(file: string): AssistantToolStep[] {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  const steps: AssistantToolStep[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim() || steps.length >= MAX_ASSISTANT_STEPS) continue;
+    try {
+      const value = JSON.parse(line) as Partial<AssistantToolStep>;
+      if (typeof value.tool === "string" && typeof value.title === "string" && typeof value.at === "number") {
+        steps.push({ tool: value.tool.slice(0, 80), title: value.title.slice(0, 300), at: value.at });
+      }
+    } catch { /* a line cut short while being written */ }
+  }
+  return steps;
+}
+
+/** Sessions left by an answer that never finished, such as when the app quit mid-answer. */
+function clearEndedSessions(root: string, now: number): void {
+  let names: string[];
+  try { names = readdirSync(root); } catch { return; }
+  for (const name of names) {
+    if (!SESSION_ID.test(name)) continue;
+    const directory = join(root, name);
+    try { if (lstatSync(directory).mtimeMs + 2 * SESSION_MS < now) rmSync(directory, { recursive: true, force: true }); } catch { /* already gone */ }
+  }
+}
+
+interface SessionRecord { readonly expiresAt: number; readonly appState?: AppStateSnapshot; readonly permissions: ToolPermissions }
+
+function readRecord(directory: string, now: number): SessionRecord | undefined {
+  let stored: { expiresAt?: unknown; appState?: unknown; permissions?: unknown };
+  try {
+    if (!lstatSync(directory).isDirectory()) return undefined;
+    stored = JSON.parse(readFileSync(join(directory, "app-state.json"), "utf8")) as typeof stored;
+  } catch { return undefined; }
+  if (typeof stored.expiresAt !== "number" || stored.expiresAt < now || stored.expiresAt > now + SESSION_MS) return undefined;
+  // What the reader allowed when the app asked; anything unreadable allows nothing beyond reading.
+  const granted = stored.permissions && typeof stored.permissions === "object" ? stored.permissions as Record<string, unknown> : {};
+  const permissions: ToolPermissions = { library: granted.library !== false, appState: granted.appState === true, suggestions: granted.suggestions === true };
+  return {
+    expiresAt: stored.expiresAt, permissions,
+    ...(permissions.appState && stored.appState && typeof stored.appState === "object" ? { appState: stored.appState as AppStateSnapshot } : {}),
+  };
+}
+
+/**
+ * The session a subscription CLI's server was started for, found by name in
+ * the app's own sessions folder. `alive` is asked again before every call,
+ * so a session that expires or is disposed stops answering at once.
+ */
+export function readAssistantSession(root: string, id: string, clock: () => number = Date.now): {
+  readonly session: ToolSession;
+  readonly permissions: ToolPermissions;
+  readonly alive: () => boolean;
+} | undefined {
+  if (!SESSION_ID.test(id)) return undefined;
+  const directory = join(root, id);
+  const record = readRecord(directory, clock());
+  if (!record) return undefined;
+  const { permissions } = record;
+  const alive = () => readRecord(directory, clock()) !== undefined;
+  const proposals = join(directory, "proposals.jsonl");
+  const steps = join(directory, "steps.jsonl");
+  let stepCount = 0;
+  return {
+    permissions,
+    alive,
+    session: {
+      ...(record.appState ? { appState: record.appState } : {}),
+      propose(proposal: AssistantProposal) {
+        if (!permissions.suggestions) throw new Error("Suggestions are switched off");
+        if (!alive()) throw new Error("This Assistant session has ended. Ask again in Leaflogue.");
+        const index = readProposalCards(proposals)().length;
+        if (index >= MAX_ASSISTANT_PROPOSALS) throw new Error("Too many suggestions in one answer");
+        const id = `proposal-${index + 1}`;
+        appendFileSync(proposals, `${JSON.stringify({ id, proposal })}\n`, { mode: 0o600 });
+        return id;
+      },
+      step(tool: string, title: string) {
+        if (stepCount >= MAX_ASSISTANT_STEPS || !alive()) return;
+        stepCount += 1;
+        appendFileSync(steps, `${JSON.stringify({ tool, title, at: clock() })}\n`, { mode: 0o600 });
+      },
+    },
+  };
+}

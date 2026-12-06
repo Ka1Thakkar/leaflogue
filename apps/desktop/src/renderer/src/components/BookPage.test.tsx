@@ -167,45 +167,57 @@ describe("refreshing a book after a change", () => {
     expect(container.querySelector("h1")?.textContent).toBe("Newer title");
   });
 
-  it("reads the book once when a note is added to a passage", async () => {
+  it("reads the book once when a reflection is added to a passage", async () => {
     library.listHighlights!.mockResolvedValue({ entries: [passage], hasMore: false });
+    library.getBookContents!.mockResolvedValue({ ...contents(), highlights: [passage] });
     await render();
     const before = library.getBookContents!.mock.calls.length;
-    await click(button("Add another note"));
+    await click(button("Add a reflection"));
     await writeNote("A second thought on the tides.");
     expect(library.createNote).toHaveBeenCalledWith({ bookId, highlightId, markdown: "A second thought on the tides." });
     expect(library.getBookContents!.mock.calls.length - before).toBe(1);
   });
 
-  it("reads the book once when a book note is written", async () => {
+  it("reads the book once when a reflection on the book is written", async () => {
     await render();
     const before = library.getBookContents!.mock.calls.length;
-    await click(button("Write a book note"));
+    await click(button("Write reflection"));
     await writeNote("A book about attention.");
     expect(library.createNote).toHaveBeenCalledWith({ bookId, markdown: "A book about attention." });
     expect(library.getBookContents!.mock.calls.length - before).toBe(1);
   });
 });
 
-describe("book notes", () => {
-  it("names the section Book notes and invites a first note when there are none", async () => {
+describe("reflections on the book", () => {
+  it("shows an empty book's empty state alone, without tabs or filters", async () => {
     await render();
-    const heading = Array.from(container.querySelectorAll("h2")).find((candidate) => candidate.textContent === "Book notes");
-    expect(heading).toBeDefined();
-    expect(text()).not.toContain("Notes without passages");
-    const section = heading!.closest("section")!;
-    expect(section.textContent).toContain("Thoughts about the whole book");
-    // A visible text action in the header, not only an icon with a tooltip.
-    expect(button("Write a book note").textContent).toContain("Write a book note");
-    await click(button("Write your first book note"));
-    expect(Array.from(document.querySelectorAll<HTMLDialogElement>("dialog")).some((dialog) => dialog.open && dialog.textContent?.includes("Write a book note"))).toBe(true);
+    expect(text()).toContain("No quotes yet");
+    const writing = container.querySelector("section[aria-label='Book highlights']");
+    expect(writing?.textContent).toContain("No quotes yet");
+    expect(writing?.querySelector("[role='tablist']")).toBeNull();
+    expect(writing?.querySelector("input[type='search']")).toBeNull();
+    // Nothing to pin yet, so no invitation to pin.
+    expect(text()).not.toContain("No pinned quote");
   });
 
-  it("lists existing book notes under the same heading", async () => {
+  it("says nothing about reflections beside quotes until asked, and offers writing one only in the hero", async () => {
+    library.listHighlights!.mockResolvedValue({ entries: [passage], hasMore: false });
+    library.getBookContents!.mockResolvedValue({ ...contents(), highlights: [passage] });
+    await render();
+    expect(text()).not.toContain("Notes without passages");
+    expect(text()).not.toContain("No reflections yet");
+    // One action in the hero, an icon named for what it does, and no second one under the tabs.
+    expect(button("Write reflection")).toBeDefined();
+    expect(Array.from(container.querySelectorAll("button")).some((candidate) => candidate.textContent?.includes("Write your first reflection"))).toBe(false);
+    await click(Array.from(container.querySelectorAll<HTMLButtonElement>("[role='tab']")).find((tab) => tab.textContent?.startsWith("Reflections"))!);
+    expect(text()).toContain("No reflections yet.");
+  });
+
+  it("lists existing reflections under the same heading", async () => {
     library.getBookContents!.mockResolvedValue({ ...contents(), standaloneNotes: [{ id: "e0b6c1a4-5c0e-4a39-9f53-2f1c5f43b0a1", bookId, markdown: "It made me slow down.", origin: "user", createdAt: 1, updatedAt: 1, revision: 1 }] });
     await render();
-    const section = Array.from(container.querySelectorAll("h2")).find((candidate) => candidate.textContent === "Book notes")!.closest("section")!;
+    const section = Array.from(container.querySelectorAll("h2")).find((candidate) => candidate.textContent === "Reflections")!.closest("section")!;
     expect(section.textContent).toContain("It made me slow down.");
-    expect(section.textContent).not.toContain("Thoughts about the whole book");
+    expect(section.textContent).not.toContain("No reflections yet");
   });
 });

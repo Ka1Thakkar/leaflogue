@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { parseDashboardLayout } from "./dashboards";
+import { currentWidgetId, parseDashboardLayout } from "./dashboards";
 
 describe("dashboard layouts", () => {
   it("keeps a panel's width and height, and drops them from tiles and the books", () => {
     expect(parseDashboardLayout([{ widget: "recent", width: "two-thirds", tall: true }, { widget: "passages", width: "full" }, { widget: "shelf", tall: true }]))
-      .toEqual([{ widget: "recent", width: "two-thirds", tall: true }, { widget: "passages" }, { widget: "shelf" }]);
+      .toEqual([{ widget: "recent", width: "two-thirds", tall: true }, { widget: "quotes" }, { widget: "shelf" }]);
+  });
+
+  it("reads layouts saved before Statistics counted every medium with the widgets' new names", () => {
+    expect(parseDashboardLayout([
+      { widget: "passages" }, { widget: "notes" }, { widget: "books" }, { widget: "top-books", width: "half" },
+      { widget: "top-authors", tall: true }, { widget: "series" }, { widget: "months" },
+    ], { customWidgets: false })).toEqual([
+      { widget: "quotes" }, { widget: "reflections" }, { widget: "works" }, { widget: "top-works", width: "half" },
+      { widget: "voices", tall: true }, { widget: "progress" }, { widget: "months" },
+    ]);
+    expect(currentWidgetId("top-books")).toBe("top-works");
+    expect(currentWidgetId("toString")).toBe("toString");
+    expect(() => parseDashboardLayout([{ widget: "passages" }, { widget: "quotes" }])).toThrow('repeats "quotes"');
   });
 
   it("accepts custom widgets unless they are turned off", () => {

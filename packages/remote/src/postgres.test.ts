@@ -85,7 +85,7 @@ describe("PostgreSQL schema setup", () => {
   it("initializes inside an advisory-locked transaction", async () => {
     const client = new FakeClient();
     await expect(initializePostgres("postgres://user:secret@db/leaflogue", factoryFor(client)))
-      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 14 });
+      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 20 });
     expect(client.queries.map(({ text }) => text.trim().split(/\s+/).slice(0, 3).join(" "))).toEqual([
       "BEGIN",
       "SELECT pg_advisory_xact_lock(1279671367)",
@@ -118,6 +118,18 @@ describe("PostgreSQL schema setup", () => {
       "DROP INDEX IF",
       "INSERT INTO leaflogue.schema_migrations",
       "ALTER TABLE leaflogue.highlights",
+      "INSERT INTO leaflogue.schema_migrations",
+      "ALTER TABLE leaflogue.highlights",
+      "INSERT INTO leaflogue.schema_migrations",
+      "ALTER TABLE leaflogue.books",
+      "INSERT INTO leaflogue.schema_migrations",
+      "CREATE TABLE leaflogue.work_links",
+      "INSERT INTO leaflogue.schema_migrations",
+      "CREATE TABLE leaflogue.note_tags",
+      "INSERT INTO leaflogue.schema_migrations",
+      "CREATE TABLE leaflogue.library_settings",
+      "INSERT INTO leaflogue.schema_migrations",
+      "ALTER TABLE leaflogue.books",
       "INSERT INTO leaflogue.schema_migrations",
       "COMMIT",
     ]);
@@ -280,7 +292,7 @@ describe("PostgreSQL organization mutation parity", () => {
     await expect(deletion.deleteTag({ id: tagId, expectedRevision: 7 })).resolves.toBeUndefined();
     expect(deleteClient.queries.filter(({ text }) => text.includes("sync_changes"))).toHaveLength(4);
     expect(deleteClient.queries.filter(({ text }) => text.includes("DELETE FROM leaflogue.")).map(({ text }) => text.trim().split(/\s+/).slice(0, 4).join(" ")))
-      .toEqual(["DELETE FROM leaflogue.book_tags WHERE", "DELETE FROM leaflogue.highlight_tags WHERE"]);
+      .toEqual(["DELETE FROM leaflogue.book_tags WHERE", "DELETE FROM leaflogue.highlight_tags WHERE", "DELETE FROM leaflogue.note_tags WHERE"]);
   });
 
   it("uses the same database-level library lock across separate clients", async () => {
@@ -386,7 +398,8 @@ describe("PostgreSQL daily-selection parity", () => {
     const now = Date.parse("2026-09-23T08:00:00.000Z");
     const clock = vi.spyOn(Date, "now").mockReturnValue(now);
     const client = new FakeClient();
-    client.selectedRows.push([{ id: highlightId, book_id: bookId }], [], []);
+    // No daily-media setting stored, then the candidates.
+    client.selectedRows.push([], [{ id: highlightId, book_id: bookId }], [], []);
     client.returningRows.push([{
       id: selectionId,
       local_day: "2026-09-23",
@@ -435,7 +448,7 @@ describe("PostgreSQL daily-selection parity", () => {
       revision: 4,
     };
     const client = new FakeClient();
-    client.selectedRows.push([{ id: highlightId, book_id: bookId }], [row]);
+    client.selectedRows.push([], [{ id: highlightId, book_id: bookId }], [row]);
     try {
       const mutations = new PostgresLibraryMutations(client, libraryId);
       await expect(mutations.ensureDailySelection({ id: selectionId, timezone: "utc", another: true }))
@@ -622,14 +635,14 @@ describe("PostgreSQL annotation mutation parity", () => {
     const finished = new PostgresLibraryMutations(finishedClient, libraryId);
     await finished.applySyncedChange(syncedUpsert({ deviceRevision: 3, status: "finished", completedOn: "2026-09-24" }));
     const insert = finishedClient.queries.find(({ text }) => text.includes("INSERT INTO leaflogue.books"));
-    expect(insert?.values?.slice(-3)).toEqual(["finished", false, "2026-09-24"]);
+    expect(insert?.values?.slice(5, 8)).toEqual(["finished", false, "2026-09-24"]);
     expect(insert?.text).toContain("completed_on = excluded.completed_on");
 
     const readingClient = new FakeClient();
     readingClient.returningRows.push([{ device_id: "9f3c7a10-0000-4000-8000-000000000000" }], [{ revision: 5 }]);
     const reading = new PostgresLibraryMutations(readingClient, libraryId);
     await reading.applySyncedChange(syncedUpsert({ deviceRevision: 4, status: "reading", completedOn: "2026-09-24" }));
-    expect(readingClient.queries.find(({ text }) => text.includes("INSERT INTO leaflogue.books"))?.values?.slice(-3))
+    expect(readingClient.queries.find(({ text }) => text.includes("INSERT INTO leaflogue.books"))?.values?.slice(5, 8))
       .toEqual(["reading", false, null]);
   });
 

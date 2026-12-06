@@ -1,6 +1,8 @@
 import { IMPORT_PROVIDER_NAMES } from "@leaflogue/contracts";
-import type { AppearanceConfiguration, Book, Collection, ConnectedReader, HighlightListEntry, SystemHost, Tag, Thread } from "@leaflogue/contracts";
+import type { AppearanceConfiguration, Collection, ConnectedReader, HighlightListEntry, ShortcutId, SystemHost, Tag, Thread } from "@leaflogue/contracts";
 import type { IconName } from "@leaflogue/ui";
+import type { Work } from "@leaflogue/contracts";
+import { workLabel } from "@leaflogue/domain";
 import { href, navigate } from "../router";
 import type { PageCommand } from "./commands";
 import { normalize } from "./fuzzy";
@@ -9,7 +11,7 @@ import { onHost, openSetting, sectionLabel, settingsFor } from "./settings-index
 import { addToLibrary, saveAppearance, shownMode, startImport } from "./actions";
 
 /** The palette's groups, in the order they appear when nothing outranks them. */
-export const GROUPS = ["Recent", "This page", "Books", "Passages", "Notes", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
+export const GROUPS = ["Continue", "Recent", "This page", "Library", "Quotes", "Reflections", "Tags", "Threads", "Collections", "Pages", "Settings", "Actions", "Search"] as const;
 export type GroupName = (typeof GROUPS)[number];
 
 /** One row the palette can show and run. */
@@ -32,11 +34,14 @@ export interface PaletteItem {
   readonly fill?: string;
   /** Left out of the suggestions shown before anything is typed. */
   readonly onlyWhenSearched?: boolean;
+  /** The work whose cover stands in for the icon: the work itself, or the one a quote is from. */
+  readonly coverOf?: string;
 }
 
 /** What the palette reads from the library each time it opens. */
 export interface PaletteSources {
-  readonly books: readonly Book[];
+  /** Every work in the library, archived ones included. */
+  readonly works: readonly Work[];
   readonly tags: readonly Tag[];
   readonly collections: readonly Collection[];
   readonly threads: readonly Thread[];
@@ -45,15 +50,18 @@ export interface PaletteSources {
   readonly appearance?: AppearanceConfiguration;
 }
 
-export const EMPTY_SOURCES: PaletteSources = { books: [], tags: [], collections: [], threads: [], readers: [], ai: false };
+export const EMPTY_SOURCES: PaletteSources = { works: [], tags: [], collections: [], threads: [], readers: [], ai: false };
 
 export interface ShellState {
-  readonly mod: string;
+  /** An action's keys as this computer writes them, if it has any. */
+  readonly keys: (id: ShortcutId) => string | undefined;
   /** The desktop app or the web app: each offers only what it can do. */
   readonly host: SystemHost;
   readonly sidebarExpanded: boolean;
   readonly toggleSidebar: () => void;
   readonly syncOn: boolean;
+  /** Open the sheet listing every keyboard shortcut. */
+  readonly showShortcuts: () => void;
 }
 
 const plural = (count: number, noun: string) => `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
@@ -67,19 +75,24 @@ function go(target: string): () => void {
   return () => navigate(target);
 }
 
-export function bookItems(books: readonly Book[]): PaletteItem[] {
-  return books.map((book) => {
-    const subtitle = [book.authors.join(", ") || "Author unknown", book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : "", book.archived ? "Archived" : ""].filter(Boolean).join(" · ");
+/** Every work, found by title, creator or series, opening on its own page. */
+export function workItems(works: readonly Work[]): PaletteItem[] {
+  return works.map((work) => {
+    const series = work.medium === "book" && work.series ? `${work.series}${work.seriesNumber ? ` ${work.seriesNumber}` : ""}` : "";
+    const subtitle = [work.medium === "book" ? "" : workLabel(work), work.authors.join(", ") || (work.medium === "book" ? "Author unknown" : ""), series, work.archived ? "Archived" : ""]
+      .filter(Boolean).join(" · ");
+    const page = href.page(work);
     return {
-      key: `book:${book.id}`,
-      group: "Books",
-      title: book.title,
+      key: `book:${work.id}`,
+      group: "Library",
+      title: work.title,
       subtitle,
-      keywords: book.series,
-      icon: "book",
-      run: go(href.book(book.id)),
-      secondary: { label: "Show its passages", run: go(href.highlights(undefined, { bookId: book.id })) },
-      remember: { key: `book:${book.id}`, title: book.title, subtitle, href: href.book(book.id) },
+      keywords: [series, work.medium === "book" ? "" : workLabel(work)].filter(Boolean).join(" "),
+      icon: work.medium === "book" ? "book" : "library",
+      coverOf: work.id,
+      run: go(page),
+      secondary: { label: "Show its quotes in Writing", run: go(href.highlights(undefined, { bookId: work.id })) },
+      remember: { key: `book:${work.id}`, title: work.title, subtitle, href: page },
     };
   });
 }
@@ -117,27 +130,31 @@ export function organizationItems({ tags, threads, collections }: PaletteSources
   ];
 }
 
-const PAGES: readonly { readonly id: string; readonly title: string; readonly href: string; readonly icon: IconName; readonly keywords: string; readonly host?: SystemHost["kind"] }[] = [
-  { id: "library", title: "Library", href: href.library(), icon: "library", keywords: "books shelf home" },
-  { id: "highlights", title: "Highlights", href: href.highlights(), icon: "passages", keywords: "passages quotes notes" },
-  { id: "threads", title: "Threads", href: href.threads(), icon: "threads", keywords: "themes thematic" },
-  { id: "statistics", title: "Statistics", href: href.statistics(), icon: "statistics", keywords: "reading numbers charts stats" },
+const PAGES: readonly { readonly id: string; readonly title: string; readonly href: string; readonly icon: IconName; readonly keywords: string; readonly host?: SystemHost["kind"]; readonly shortcut?: ShortcutId }[] = [
+  { id: "library", title: "Library", href: href.library(), icon: "library", keywords: "books shelf home", shortcut: "go.library" },
+  { id: "highlights", title: "Writing", href: href.highlights(), icon: "passages", keywords: "highlights passages quotes notes reflections", shortcut: "go.writing" },
+  { id: "threads", title: "Threads", href: href.threads(), icon: "threads", keywords: "themes thematic", shortcut: "go.threads" },
+  { id: "statistics", title: "Statistics", href: href.statistics(), icon: "statistics", keywords: "reading numbers charts stats", shortcut: "go.statistics" },
   { id: "import", title: "Import", href: href.import(), icon: "import", keywords: "kobo kindle koreader reader file" },
-  { id: "settings", title: "Settings", href: href.settings(), icon: "settings", keywords: "preferences options" },
+  { id: "settings", title: "Settings", href: href.settings(), icon: "settings", keywords: "preferences options", shortcut: "go.settings" },
   { id: "conflicts", title: "Review import changes", href: href.conflicts(), icon: "history", keywords: "conflicts import" },
   { id: "sync-conflicts", title: "Review synced changes", href: href.syncConflicts(), icon: "sync", keywords: "conflicts sync", host: "desktop" },
 ];
 
-export function pageItems(host: SystemHost): PaletteItem[] {
-  return PAGES.filter((page) => onHost(page, host)).map((page) => ({
-    key: `page:${page.id}`,
-    group: "Pages",
-    title: page.title,
-    keywords: page.keywords,
-    icon: page.icon,
-    run: go(page.href),
-    remember: { key: `page:${page.id}`, title: page.title, subtitle: "Page", href: page.href },
-  }));
+export function pageItems({ host, keys }: Pick<ShellState, "host" | "keys">): PaletteItem[] {
+  return PAGES.filter((page) => onHost(page, host)).map((page) => {
+    const shortcut = page.shortcut && keys(page.shortcut);
+    return {
+      key: `page:${page.id}`,
+      group: "Pages",
+      title: page.title,
+      keywords: page.keywords,
+      icon: page.icon,
+      ...(shortcut ? { shortcut } : {}),
+      run: go(page.href),
+      remember: { key: `page:${page.id}`, title: page.title, subtitle: "Page", href: page.href },
+    };
+  });
 }
 
 export function settingItems(host: SystemHost): PaletteItem[] {
@@ -168,8 +185,9 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
       remember: false,
     });
   }
-  action("import-file", { title: "Import highlights from a file", keywords: "import kobo kindle koreader clippings", icon: "import", run: () => startImport({ kind: "file" }), secondary: { label: "Open the import page", run: go(href.import()) } });
-  action("add-to-library", { title: "Add to library", keywords: "new create book article capture", icon: "plus", run: addToLibrary });
+  const keys = (id: ShortcutId) => { const shortcut = shell.keys(id); return shortcut ? { shortcut } : {}; };
+  action("import-file", { ...keys("import.file"), title: "Import highlights from a file", keywords: "import kobo kindle koreader clippings", icon: "import", run: () => startImport({ kind: "file" }), secondary: { label: "Open the import page", run: go(href.import()) } });
+  action("add-to-library", { ...keys("add.library"), title: "Add to library", keywords: "new create book article capture", icon: "plus", run: addToLibrary });
   if (shell.host.kind === "desktop") {
     // Files saved on this computer, backups, and updates are the desktop app's own.
     action("export", { title: "Export your library", keywords: "markdown json obsidian download", icon: "upload", run: () => openSetting({ id: "export", activate: true }), secondary: { label: "Show in Settings", run: () => openSetting({ id: "export" }) } });
@@ -178,7 +196,7 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
   } else {
     action("sign-out", { title: "Sign out", keywords: "account log out leave", icon: "sign-out", run: () => openSetting({ id: "sign-out", activate: true }), secondary: { label: "Show in Settings", run: () => openSetting({ id: "sign-out" }) } });
   }
-  if (shell.syncOn) action("sync", { title: "Sync now", keywords: "synchronise synchronize remote", icon: "cloud", run: () => { void window.leaflogue.sync.run().catch(() => undefined); } });
+  if (shell.syncOn) action("sync", { ...keys("sync.now"), title: "Sync now", keywords: "synchronise synchronize remote", icon: "cloud", run: () => { void window.leaflogue.sync.run().catch(() => undefined); } });
   const appearance = sources.appearance;
   if (appearance) {
     const other = shownMode(appearance) === "dark" ? "light" : "dark";
@@ -192,12 +210,13 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
     }
   }
   action("sidebar", {
-    title: shell.sidebarExpanded ? "Collapse the sidebar" : "Expand the sidebar",
+    title: shell.sidebarExpanded ? "Hide the sidebar" : "Show the sidebar",
     keywords: "navigation rail labels",
     icon: "sidebar",
-    shortcut: `${shell.mod}B`,
+    ...keys("sidebar.toggle"),
     run: shell.toggleSidebar,
   });
+  action("shortcuts", { ...keys("help.shortcuts"), title: "Show keyboard shortcuts", keywords: "keys keyboard hotkeys help", icon: "keyboard", run: shell.showShortcuts });
   const pageItems = pageCommands
     .filter((command) => !command.ai || sources.ai)
     .map((command): PaletteItem => ({
@@ -220,27 +239,29 @@ export function passageItems(query: string, entries: readonly HighlightListEntry
   const passages: PaletteItem[] = [];
   const notes: PaletteItem[] = [];
   for (const entry of entries) {
-    const target = href.book(entry.bookId, entry.id);
-    const copy = { label: "Copy the passage", run: () => { void navigator.clipboard?.writeText(entry.text).catch(() => undefined); } };
+    const target = href.page({ id: entry.bookId, medium: entry.medium ?? "book" }, { highlightId: entry.id });
+    const copy = { label: entry.medium ? "Copy the quote" : "Copy the passage", run: () => { void navigator.clipboard?.writeText(entry.text).catch(() => undefined); } };
     const note = normalize(entry.text).includes(needle) ? undefined : entry.notes.find(({ markdown }) => normalize(markdown).includes(needle));
     if (note) {
       notes.push({
         key: `note:${note.id}`,
-        group: "Notes",
+        group: "Reflections",
         title: excerpt(note.markdown, 140),
         subtitle: `On “${excerpt(entry.text, 50)}” · ${entry.bookTitle}`,
         icon: "note-paper",
+        coverOf: entry.bookId,
         run: go(target),
         secondary: copy,
-        remember: { key: `passage:${entry.id}`, title: excerpt(note.markdown, 70), subtitle: `Note · ${entry.bookTitle}`, href: target },
+        remember: { key: `passage:${entry.id}`, title: excerpt(note.markdown, 70), subtitle: `Reflection · ${entry.bookTitle}`, href: target },
       });
     } else {
       passages.push({
         key: `passage:${entry.id}`,
-        group: "Passages",
+        group: "Quotes",
         title: excerpt(entry.text, 160),
         subtitle: [entry.bookTitle, entry.authors.join(", ")].filter(Boolean).join(" · "),
         icon: "passages",
+        coverOf: entry.bookId,
         quote: true,
         run: go(target),
         secondary: copy,
@@ -256,7 +277,7 @@ export function searchAllItem(text: string): PaletteItem {
   return {
     key: `search:${text}`,
     group: "Search",
-    title: `Search all highlights for “${text}”`,
+    title: `Search Writing for “${text}”`,
     icon: "search",
     run: go(href.highlights(text)),
     remember: { key: `search:${text}`, title: `“${text}”`, subtitle: "Search" },
@@ -278,6 +299,7 @@ export function recentItem(entry: RecentEntry, live: ReadonlyMap<string, Palette
       title: entry.title,
       ...(entry.subtitle ? { subtitle: entry.subtitle } : {}),
       icon: entry.key.startsWith("book:") ? "book" : entry.key.startsWith("passage:") ? "passages" : "open",
+      ...(entry.key.startsWith("book:") ? { coverOf: entry.key.slice("book:".length) } : {}),
       run: go(entry.href),
       remember: { key: entry.key, title: entry.title, ...(entry.subtitle ? { subtitle: entry.subtitle } : {}), href: entry.href },
     };

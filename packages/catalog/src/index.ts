@@ -6,38 +6,18 @@
  */
 
 import type { CatalogBook, CatalogSearch } from "@leaflogue/contracts";
+import { CatalogUnavailableError, normalizeCatalogQuery, record, requestJson, text, texts, type CatalogOptions } from "./http";
 export type { CatalogBook, CatalogSearch } from "@leaflogue/contracts";
+export { CatalogUnavailableError, normalizeCatalogQuery, type CatalogOptions } from "./http";
+export { searchWorkCatalog, wikimediaImageUrl } from "./works";
+export { fetchTvmazeEpisodes, findTvmazeShows, tvmazeEpisodeListings, tvmazeShowListings, validTvmazeId } from "./tvmaze";
+export { bestLyrics, fetchLrclibLyrics, type LyricsFound, type LyricsQuery } from "./lrclib";
+export { fetchMusicBrainzTracks, findMusicBrainzReleases, musicBrainzReleaseListings, musicBrainzTrackListings, validMusicBrainzId } from "./musicbrainz";
+export { downloadOpenSubtitles, openSubtitleListings, searchOpenSubtitles, validSubtitleLanguage, type SubtitleQuery } from "./opensubtitles";
 
-export interface CatalogOptions {
-  /** Raises Google Books' anonymous quota; read from the server's environment. */
-  readonly googleBooksApiKey?: string;
-  readonly fetch?: (input: string, init?: RequestInit) => Promise<Response>;
-  /** Waits between retries; tests pass one that does not wait. */
-  readonly sleep?: (milliseconds: number) => Promise<void>;
-}
-
-export class CatalogUnavailableError extends Error {
-  constructor() {
-    super("Book lookup is unavailable right now. Try again shortly.");
-    this.name = "CatalogUnavailableError";
-  }
-}
-
-const MAX_QUERY_BYTES = 200;
 const MAX_RESULTS = 20;
-const MAX_RESPONSE_BYTES = 2_000_000;
-const REQUEST_TIMEOUT_MS = 10_000;
-const RETRY_ATTEMPTS = 3;
 const GOOGLE_COVER_HOSTS = new Set(["books.google.com", "books.googleusercontent.com"]);
 const GOOGLE_COVER_PARAMETERS = new Set(["id", "img", "jscmd", "printsec", "vid"]);
-
-/** Collapse and bound a reader's search, or refuse it. */
-export function normalizeCatalogQuery(query: string): string {
-  if (new TextEncoder().encode(query).byteLength > MAX_QUERY_BYTES) throw new Error("Search must be at most 200 bytes");
-  const normalized = query.normalize("NFKC").trim().replace(/\s+/gu, " ");
-  if (!normalized) throw new Error("Enter a title, author, or ISBN");
-  return normalized;
-}
 
 /** A checksum-valid ISBN-13, converting a valid ISBN-10. */
 export function catalogIsbn13(value: string | undefined): string | undefined {
@@ -66,78 +46,6 @@ export async function searchCatalog(query: string, options: CatalogOptions = {})
     if (!(error instanceof CatalogUnavailableError)) throw error;
   }
   return { items: await searchOpenLibrary(normalized, options), source: "open-library" };
-}
-
-const record = (value: unknown): Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-
-function text(value: unknown, maxBytes: number): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.normalize("NFC").trim();
-  return trimmed && new TextEncoder().encode(trimmed).byteLength <= maxBytes ? trimmed : undefined;
-}
-
-function texts(value: unknown, maxItems: number, maxBytes: number): string[] {
-  return Array.isArray(value) ? value.slice(0, maxItems).map((item) => text(item, maxBytes)).filter((item): item is string => Boolean(item)) : [];
-}
-
-/**
- * The response body as text, refused once it passes `maxBytes`. The body is
- * read in chunks and dropped as soon as it is too long, so an oversized or
- * endless response is never held in memory whole; a declared length that is
- * already too long is refused before reading.
- */
-async function cappedText(response: Response, maxBytes: number): Promise<string> {
-  const declared = Number(response.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > maxBytes) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new CatalogUnavailableError();
-  }
-  if (!response.body) return "";
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    received += value.byteLength;
-    if (received > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new CatalogUnavailableError();
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(body);
-}
-
-async function requestJson(url: URL, options: CatalogOptions): Promise<unknown> {
-  const fetchImplementation = options.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
-  const sleep = options.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
-  for (let attempt = 0; ; attempt += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    try {
-      const response = await fetchImplementation(url.toString(), { signal: controller.signal, redirect: "error" });
-      // A busy provider is retried with backoff; anything else is final.
-      if ((response.status === 429 || response.status >= 500) && attempt < RETRY_ATTEMPTS - 1) {
-        await response.body?.cancel();
-      } else {
-        if (!response.ok) throw new CatalogUnavailableError();
-        return JSON.parse(await cappedText(response, MAX_RESPONSE_BYTES)) as unknown;
-      }
-    } catch {
-      throw new CatalogUnavailableError();
-    } finally {
-      clearTimeout(timer);
-    }
-    await sleep(250 * 2 ** attempt);
-  }
 }
 
 function googleCover(value: string | undefined): string | undefined {

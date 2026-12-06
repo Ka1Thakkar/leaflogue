@@ -1,11 +1,18 @@
-import { MultiSelect, type MultiSelectProps } from "@leaflogue/ui";
-import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useWorkspaceArtwork } from "./ArtworkWorkspace";
+import { KeyHint, MultiSelect, type Crumb, type MultiSelectProps } from "@leaflogue/ui";
+import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
-import type { Book, ReadingStatus, ResolvedCoverImage } from "@leaflogue/contracts";
+import type { Book, ReadingStatus, ResolvedCoverImage, WorkId, WorkMedium } from "@leaflogue/contracts";
+import { INHERITS_COVER, parentCover } from "./parent-covers";
 import { MarkdownText, PlainText } from "./MarkdownText";
+import { useModalDialog } from "./dismiss";
 import styles from "./knowledge.module.css";
+import stageSheet from "./art-stage.module.css";
 
 export const authorsLabel = (authors: readonly string[]) => authors.join(", ") || "Author unknown";
+/** Who made a work. A book without an author says so; a film or game with nobody named says nothing. */
+export const creatorsLabel = (work: { readonly authors: readonly string[]; readonly medium?: WorkMedium }): string | undefined =>
+  work.medium === undefined || work.medium === "book" ? authorsLabel(work.authors) : work.authors.join(", ") || undefined;
 
 /** "1 book", "2 books": every noun here pluralises by adding an s. */
 export const countOf = (count: number, noun: string) => `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
@@ -34,17 +41,22 @@ export function ImportTrigger({ children = "Import", className }: { readonly chi
   return <button type="button" className={className} onClick={open}>{children}</button>;
 }
 
-/** Lets a page name itself as the last step of the header's breadcrumb, such as a book's title. */
-const CrumbContext = createContext<((label: string | undefined) => void) | null>(null);
+/**
+ * Lets a page name itself as the last steps of the header's breadcrumb, such
+ * as a book's title, or a song's album and then the song.
+ */
+const CrumbContext = createContext<((crumbs: readonly Crumb[] | undefined) => void) | null>(null);
 export const CrumbProvider = CrumbContext.Provider;
 
-export function useCrumb(label: string | undefined): void {
+export function useCrumb(label: string | undefined, parent?: { readonly label: string; readonly href: string }): void {
   const set = useContext(CrumbContext);
+  const parentLabel = parent?.label;
+  const parentHref = parent?.href;
   useEffect(() => {
     if (!set) return;
-    set(label);
+    set(label === undefined ? undefined : [...(parentLabel && parentHref ? [{ label: parentLabel, href: parentHref }] : []), { label }]);
     return () => set(undefined);
-  }, [set, label]);
+  }, [set, label, parentLabel, parentHref]);
 }
 
 /** The one loading line: announced politely, muted, always an ellipsis. */
@@ -134,6 +146,8 @@ export function Dialog({
   triggerClassName,
   presentation = "modal",
   triggerRef,
+  tooltip,
+  shortcut,
 }: {
   readonly label: string;
   readonly title: string;
@@ -148,19 +162,17 @@ export function Dialog({
   readonly presentation?: "modal" | "sidebar";
   /** Lets a palette command open this dialog as if its button were pressed. */
   readonly triggerRef?: RefObject<HTMLButtonElement | null>;
+  /** The trigger's tooltip, when it should say more than its label. */
+  readonly tooltip?: string;
+  /** The keys that open it, shown on the trigger while the modifier is held. */
+  readonly shortcut?: string;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? ownTrigger;
   const [open, setOpen] = useState(false);
   const id = useId();
   const close = useCallback(() => setOpen(false), []);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+  const modal = useModalDialog(open, close);
   return (
     <>
       <button
@@ -168,24 +180,28 @@ export function Dialog({
         type="button"
         className={triggerClassName ?? (iconOnly ? "ll-icon-button" : secondary ? "ll-button-secondary" : "ll-button")}
         aria-label={label}
-        title={label}
+        title={tooltip ?? label}
         disabled={disabled}
         onClick={() => {
           // Open before the contents mount: a browser refuses focus inside a
           // closed dialog, so a form's autoFocus field would otherwise be
           // skipped in favour of the close button.
-          if (ref.current && !ref.current.open) ref.current.showModal();
+          if (modal.ref.current && !modal.ref.current.open) modal.ref.current.showModal();
           setOpen(true);
         }}
       >
-        {Icon && <Icon size={18} aria-hidden="true" />}
+        {Icon && <Icon size={iconOnly ? 17 : 18} aria-hidden="true" />}
         {!iconOnly && label}
+        <KeyHint keys={shortcut} />
       </button>
       <dialog
-        ref={ref}
+        {...modal}
         className={presentation === "sidebar" ? "ui-companion" : `ll-dialog ${styles.dialog}`}
         aria-labelledby={id}
-        onClose={() => {
+        onClose={(event) => {
+          // A close event is delivered as its own task: on a slow machine the
+          // dialog may already be open again by then, and must stay open.
+          if (event.currentTarget.open) return;
           setOpen(false);
           trigger.current?.focus();
         }}
@@ -204,9 +220,51 @@ export function Dialog({
   );
 }
 
-export function Cover({ book, onAccent }: {
-  readonly book: Pick<Book, "title" | "authors" | "coverUrl">;
-  readonly onAccent?: (accent: string | undefined) => void;
+/**
+ * The same modal as `Dialog`, for one opened from somewhere other than its
+ * own button, such as a keyboard shortcut: the caller owns `open`.
+ */
+export function SheetDialog({ open, title, onClose, className, children }: {
+  readonly open: boolean;
+  readonly title: string;
+  readonly onClose: () => void;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  const id = useId();
+  const modal = useModalDialog(open, onClose);
+  return (
+    <dialog {...modal} className={`ll-dialog ${styles.dialog}${className ? ` ${className}` : ""}`} aria-labelledby={id} onClose={(event) => { if (!event.currentTarget.open) onClose(); }}>
+      <div className={styles.dialogHeading}>
+        <h2 id={id}>{title}</h2>
+        <button type="button" className="ll-icon-button" onClick={onClose} aria-label="Close dialog" title="Close dialog">
+          <X size={18} aria-hidden="true" />
+        </button>
+      </div>
+      {open && children}
+    </dialog>
+  );
+}
+
+/** A cover's art and accent as the custom properties the art-led styles read (`--art`, `--tint`). */
+export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | undefined {
+  if (!art) return undefined;
+  return { "--art": `url(${JSON.stringify(art.url)})`, ...(art.accent ? { "--tint": art.accent } : {}) } as CSSProperties;
+}
+
+/** The cover's art blurred behind the top of a page that carries artStyle and is relative and isolated. */
+export function ArtStage({ art }: { readonly art?: ResolvedCoverImage }) {
+  const shared = useWorkspaceArtwork(art);
+  if (shared) return null;
+  return <div className={stageSheet.stage} data-art-stage aria-hidden="true" />;
+}
+
+/** A work's cover, framed by its medium: a print for films, a sleeve and record for albums, a case for games. */
+export function Cover({ book, onArt }: {
+  /** With its id, an episode or song without art of its own wears its show's or album's. */
+  readonly book: Pick<Book, "title" | "authors" | "coverUrl"> & { readonly medium?: WorkMedium; readonly id?: WorkId };
+  /** The resolved art and its accent, for a page to tint itself with; undefined while there is none. Pass a stable callback. */
+  readonly onArt?: (art: ResolvedCoverImage | undefined) => void;
 }) {
   const [resolved, setResolved] = useState<ResolvedCoverImage>();
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
@@ -226,38 +284,50 @@ export function Cover({ book, onAccent }: {
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+  const borrows = !book.coverUrl && book.id !== undefined && book.medium !== undefined && INHERITS_COVER.has(book.medium);
+  const [borrowed, setBorrowed] = useState<{ readonly id: string; readonly url?: string }>();
+  useEffect(() => {
+    if (!borrows || !visible) return;
+    let active = true;
+    const id = book.id as WorkId;
+    void parentCover(id).then((url) => { if (active) setBorrowed({ id, ...(url ? { url } : {}) }); });
+    return () => { active = false; };
+  }, [borrows, visible, book.id]);
+  const coverUrl = book.coverUrl ?? (borrows && borrowed?.id === book.id ? borrowed.url : undefined);
   useEffect(() => {
     let active = true;
     let pending = false;
     setResolved(undefined);
-    onAccent?.(undefined);
-    if (!book.coverUrl || !visible) return () => { active = false; };
+    onArt?.(undefined);
+    if (!coverUrl || !visible) return () => { active = false; };
     const requestId = crypto.randomUUID();
     pending = true;
-    void window.leaflogue.covers.resolve(book.coverUrl, requestId).then((cover) => {
+    void window.leaflogue.covers.resolve(coverUrl, requestId).then((cover) => {
       pending = false;
       if (!active || !cover) return;
       setResolved(cover);
-      onAccent?.(cover.accent);
+      onArt?.(cover);
     }, () => { pending = false; });
     return () => {
       active = false;
       if (pending) void window.leaflogue.covers.cancel(requestId).catch(() => undefined);
     };
-  }, [book.coverUrl, onAccent, visible]);
+  }, [coverUrl, onArt, visible]);
   return (
-    <div ref={coverElement} className={`ll-book-cover ${styles.cover}`}>
-      {resolved ? (
-        <img src={resolved.url} alt={`Cover of ${book.title}`} onError={() => {
-          setResolved(undefined);
-          onAccent?.(undefined);
-        }} />
-      ) : (
-        <div className={`ll-book-placeholder ${styles.cloth}`}>
-          <span className="font-reader">{book.title}</span>
-          <small>{authorsLabel(book.authors)}</small>
-        </div>
-      )}
+    <div ref={coverElement} className={`ll-book-cover ${styles.cover}`} data-medium={book.medium ?? "book"} data-accent={resolved?.accent ? "" : undefined} style={resolved?.accent ? { "--cover-accent": resolved.accent } as CSSProperties : undefined}>
+      <div className={styles.coverFace}>
+        {resolved ? (
+          <img src={resolved.url} alt={`Cover of ${book.title}`} onError={() => {
+            setResolved(undefined);
+            onArt?.(undefined);
+          }} />
+        ) : (
+          <div className={`ll-book-placeholder ${styles.cloth}`}>
+            <span className="font-reader">{book.title}</span>
+            {creatorsLabel(book) && <small>{creatorsLabel(book)}</small>}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -291,7 +361,7 @@ export function PassageText({
       {note && (
         <p className={styles.noteLabel}>
           <StickyNote size={13} aria-hidden="true" />
-          {generated ? "AI note" : "Note"}
+          {generated ? "AI reflection" : "Reflection"}
         </p>
       )}
       <Text
@@ -304,7 +374,7 @@ export function PassageText({
         <button
           type="button"
           className={styles.expand}
-          aria-label={`Show ${expanded ? "less" : "more"} of this ${note ? "note" : "passage"}`}
+          aria-label={`Show ${expanded ? "less" : "more"} of this ${note ? "reflection" : "passage"}`}
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded(!expanded)}

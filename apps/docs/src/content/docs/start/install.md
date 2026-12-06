@@ -3,12 +3,13 @@ title: Install Leaflogue
 description: Choose the Linux, macOS, or Windows beta build and understand installation and updates.
 ---
 
-The experimental **0.1.1-beta.6** targets Linux, macOS, and Windows. Automated
-checks pass; clean-desktop installation and actual Orca, VoiceOver, and Narrator
-acceptance remain pending. Back up your library before testing. Downloads and
-their validation records are on the
+Leaflogue **1.0.0** is published as betas (`1.0.0-beta.N`) for Linux, macOS,
+and Windows. Automated checks pass on all three. VoiceOver on Mac has been checked
+by hand; clean-machine installation and Orca remain pending, and Windows is not
+tested by a person. Back up your library before
+testing. Downloads and their validation records are on the
 [GitHub Releases page](https://github.com/Ka1Thakkar/leaflogue/releases).
-Check the [0.1.1 release notes](/start/release-notes/) for the beta's status
+Check the [1.0.0 release notes](/start/release-notes/) for the beta's status
 and known limitations before installing.
 
 You do not need a Leaflogue account, a sync database, or an AI key to use the
@@ -48,9 +49,10 @@ Keep the extracted files together. The ZIP does not move your library into
 that folder; first-run setup shows the normal per-user data location.
 
 The experimental beta build is **unsigned**. Do not treat it as a verified
-publisher installer. Windows native CI passed; clean-machine acceptance and
-actual SmartScreen prompts remain unrecorded. This signing status is approved
-for the experimental beta.
+publisher installer. Windows builds pass automated checks on Windows runners,
+but **no one has tested them by hand**: installation, SmartScreen prompts,
+updates, uninstalling and Narrator are unchecked. If you try it, please
+[report what you find](https://github.com/Ka1Thakkar/leaflogue/issues/new/choose).
 
 ## Linux installation
 
@@ -59,7 +61,7 @@ for the experimental beta.
 1. Save the matching AppImage in a folder you want to keep, such as
    `~/Applications`.
 2. In your file manager, open its properties and allow it to run as a program,
-   or run `chmod +x Leaflogue-0.1.1-beta.6-*.AppImage` in that folder.
+   or run `chmod +x Leaflogue-*.AppImage` in that folder.
 3. Double-click the AppImage. First-run setup shows where your library and
    settings will live. Choose **Local only** to get started.
 
@@ -102,16 +104,42 @@ checks should say `OK`. Do not run a file whose checksum differs.
 
 ## Updates
 
-Back up your library, then open **Settings → Updates → Check for updates**.
-On Mac apps installed in Applications, Windows per-user installer builds, and
-Linux AppImages, choose **Install and restart** when a newer beta is available.
-Leaflogue verifies the update manifest signature, platform, architecture, size,
-and file hash before installing. You do not need to download another installer.
-Your library stays in its separate data folder; a newer app may migrate its format.
+Back up your library, then open **Settings → Backups and your data →
+Updates** and choose **Check for updates**. On Mac apps installed in
+Applications, Windows per-user installer builds, and Linux AppImages, choose
+**Install and restart** when a newer version is available. Leaflogue verifies
+the update's signature, platform, architecture, size, and file hash before
+installing. You do not need to download another installer. Your library stays
+in its separate data folder; a newer app may migrate its format.
 
 The optional daily check is off by default. Enabling it checks and notifies;
-installation still requires your choice. Beta builds check the signed beta feed.
-A network or verification failure leaves the installed version in place.
+installation still requires your choice. A network or verification failure
+leaves the installed version in place.
+
+### Stable or beta
+
+**Update channel** chooses where updates come from:
+
+- **Stable** gets finished releases. Every stable release has been a beta
+  first, so it has already been used for a while.
+- **Beta** gets new features a few weeks earlier, with rougher edges.
+
+When you change channel, Leaflogue checks the new channel straight away. You
+can't change it while a check or update is running. Moving from beta back to
+stable can offer a version older than the one you have: Leaflogue says so and
+asks before installing it. An older version may not open a library a newer one
+has already upgraded. If that happens, restore the backup Leaflogue saved just
+before the upgrade, or switch back to beta. Only a channel change offers an
+older version; ordinary checks never go backwards.
+
+If the copy you're running came from a different channel than the one you
+saved, Settings says so, for example "This build is beta but your saved
+channel is stable." You'll move over with that channel's next release that's
+newer than yours.
+
+Copies installed from Flathub are kept up to date by your software centre, so
+they don't show these settings. At work, or in a packaged copy, updates may be
+[managed for the whole computer](/help/managed-updates/).
 
 On Mac, move the app from its disk image into Applications before updating.
 The Mac app keeps your previous version until the new one has opened your

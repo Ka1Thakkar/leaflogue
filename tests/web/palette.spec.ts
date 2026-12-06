@@ -27,10 +27,10 @@ test("searches the hosted library and offers what the web app can do", async ({ 
   await form.getByLabel("Title").fill("The Lantern Ledger");
   await form.getByLabel("Authors").fill("Mira Okafor");
   await form.getByRole("button", { name: "Add book" }).click();
-  await page.getByRole("button", { name: "Add highlight" }).click();
-  const keep = page.getByRole("dialog", { name: "Keep a passage" });
+  await page.getByRole("button", { name: "Add quote" }).click();
+  const keep = page.getByRole("dialog", { name: "Keep a quote" });
   await keep.getByRole("textbox", { name: "Quote" }).fill("Ledgers remember what lanterns only lit for a moment.");
-  await keep.getByRole("button", { name: "Add highlight" }).click();
+  await keep.getByRole("button", { name: "Add quote" }).click();
   await expect(keep).toBeHidden();
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Library/u }).click();
 

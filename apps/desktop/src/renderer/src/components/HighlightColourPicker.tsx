@@ -15,7 +15,7 @@ export function HighlightColourPicker({ highlight, onSaved }: { readonly highlig
     finally { setPending(false); }
   }
   return <div role="radiogroup" aria-label="Highlight colour" className={styles.palette} aria-busy={pending}>
-    {HIGHLIGHT_COLOURS.map((colour) => <label key={colour}><input type="radio" aria-label={colour} name={name} value={colour} disabled={pending} checked={colour === selected} style={{ background: palette[colour].fill, color: palette[colour].ink }} onChange={() => { void save(colour); }} /></label>)}
+    {HIGHLIGHT_COLOURS.map((colour) => <label key={colour}><input type="radio" aria-label={palette[colour].name} title={palette[colour].name} name={name} value={colour} disabled={pending} checked={colour === selected} style={{ background: palette[colour].fill, color: palette[colour].ink }} onChange={() => { void save(colour); }} /></label>)}
     {error && <p role="alert">{error}</p>}
   </div>;
 }

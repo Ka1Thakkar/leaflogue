@@ -1,0 +1,32 @@
+/* Lyrics, transcripts, tracks, episodes and references in the side panel's first tab. */
+.empty { display: grid; gap: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Text sources scroll their lines while the toolbar and the keep-a-quote bar stay put. */
+.text { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 10px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.toolbar > small { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cues { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 4px 0; list-style: none; display: grid; align-content: start; gap: 2px; line-height: 1.55; }
+.cues li { display: grid; grid-template-columns: auto 1fr; gap: 12px; padding: 4px 8px; border-radius: var(--ui-radius-sm); }
+.cues li > span { grid-column: 2; white-space: pre-line; }
+.cues li > span:only-child { grid-column: 1 / -1; }
+/* Times and speakers label a line; selecting the words leaves them out of the quote. */
+.time { grid-column: 1; min-width: 4.5ch; color: var(--ui-dim); font: 500 12px/1.9 var(--ui-font); font-variant-numeric: tabular-nums; user-select: none; }
+.speaker { display: block; color: var(--ui-dim); font: 600 11px var(--ui-font); text-transform: uppercase; letter-spacing: 0.04em; user-select: none; }
+/* The line a quote opened: lit, then fading back, as a quote on its page is. */
+.cues li[data-focused] { animation: found-line 2.4s ease-out 1; }
+@keyframes found-line {
+  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 3px 0 var(--ui-tone-mark); }
+  100% { background: transparent; box-shadow: inset 3px 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .cues li[data-focused] { animation: none; box-shadow: inset 3px 0 var(--ui-tone-mark); } }
+.keep { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--ui-line); }
+.keep > p { flex: 1; min-width: 0; margin: 0; font-size: var(--ui-text-sm); overflow: hidden; text-overflow: ellipsis; }
+
+.references { display: grid; gap: 12px; }
+.references ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.references li { display: flex; align-items: center; gap: 4px; }
+.link { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 8px; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer; }
+.link:hover, .link:focus-visible { background: var(--ui-raised); }
+.link b, .link small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list { display: grid; gap: 10px; min-width: 0; }

@@ -7,8 +7,7 @@ may be distributed under it. There is no separate copyright assignment.
 
 ## Before you start
 
-- Read [`docs/status.md`](docs/status.md), [`docs/roadmap.md`](docs/roadmap.md),
-  and the quality guardrails in
+- Read [`docs/roadmap.md`](docs/roadmap.md) and the quality guardrails in
   [`docs/architecture.md`](docs/architecture.md#quality-guardrails).
 - For anything larger than a small fix, open an issue first so the approach can
   be agreed before you invest time. Roadmap items are good starting points.
@@ -20,7 +19,7 @@ may be distributed under it. There is no separate copyright assignment.
 
 ## Development
 
-Use Node 22.22.2 or newer (see `.nvmrc`) and the npm version pinned in
+Use Node 22.23.4 or newer (see `.nvmrc`) and the npm version pinned in
 `package.json` through Corepack:
 
 ```sh
@@ -60,10 +59,9 @@ changes should also pass `npm run test:e2e` (desktop) and `npm run test:web`
   the palette and Settings through the `host` field in
   `palette/settings-index.ts`, never shown and left to fail.
 - The desktop and web interfaces share the design system; see
-  [`docs/design-system.md`](docs/design-system.md) and
-  [release readiness](docs/release-readiness.md) before changing layout.
-- Add or update tests for the behaviour you change, and update `docs/status.md`,
-  `docs/roadmap.md`, or `docs/oss-transition.md` when a checklist item moves.
+  [`docs/design-system.md`](docs/design-system.md) before changing layout.
+- Add or update tests for the behaviour you change, and update `docs/roadmap.md`
+  when a checklist item moves.
 
 ## Commits and pull requests
 

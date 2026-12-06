@@ -1,7 +1,16 @@
 import pg from "pg";
 
 const { Client } = pg;
-export const REMOTE_SCHEMA_VERSION = 14;
+export const REMOTE_SCHEMA_VERSION = 20;
+
+/**
+ * The multimedia payloads schema REMOTE_SCHEMA_VERSION stores: typed quote
+ * locations (15), work metadata (16), work links (17), reflection
+ * membership (18) and library settings (19). Valid only after an exact schema check.
+ */
+export const POSTGRES_SYNC_CAPABILITIES = Object.freeze({
+  typedQuoteLocations: true, workMetadata: true, workLinks: true, reflectionMembership: true, librarySettings: true,
+} as const);
 
 export interface RemoteSchemaStatus {
   readonly reachable: boolean;
@@ -525,6 +534,111 @@ const SCHEMA_VERSION_14 = `
     CHECK (colour IS NULL OR colour IN ('yellow','green','blue','pink','purple'));
 `;
 
+const SCHEMA_VERSION_15 = `
+  ALTER TABLE leaflogue.highlights ADD COLUMN IF NOT EXISTS location_json jsonb
+    CHECK (location_json IS NULL OR jsonb_typeof(location_json) = 'object');
+`;
+
+const SCHEMA_VERSION_16 = `
+  ALTER TABLE leaflogue.books
+    ADD COLUMN medium text NOT NULL DEFAULT 'book'
+      CHECK (medium IN ('book', 'film', 'show', 'episode', 'album', 'recording', 'game')),
+    ADD COLUMN release_year integer CHECK (release_year BETWEEN 1 AND 9999),
+    ADD COLUMN details_json jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(details_json) = 'object');
+`;
+
+const SYNCED_ENTITY_TYPES_17 = "('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link')";
+
+/**
+ * Links between works. Deleting either work retires its links with tombstones
+ * (see PostgresLibraryMutations), and a writer claim must always match its row.
+ */
+const SCHEMA_VERSION_17 = `
+  CREATE TABLE leaflogue.work_links (
+    library_id uuid NOT NULL REFERENCES leaflogue.libraries(id) ON DELETE CASCADE,
+    id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('contains', 'adaptation', 'same-story', 'sequel', 'series')),
+    from_work_id uuid NOT NULL,
+    to_work_id uuid NOT NULL,
+    season integer CHECK (season IS NULL OR season >= 0),
+    number integer CHECK (number IS NULL OR number >= 0),
+    disc integer CHECK (disc IS NULL OR disc >= 1),
+    position integer CHECK (position IS NULL OR position >= 1),
+    deleted_at timestamptz,
+    revision bigint NOT NULL CHECK (revision > 0),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    PRIMARY KEY (library_id, id),
+    FOREIGN KEY (library_id, from_work_id) REFERENCES leaflogue.books(library_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (library_id, to_work_id) REFERENCES leaflogue.books(library_id, id) ON DELETE CASCADE,
+    CHECK (from_work_id <> to_work_id),
+    CHECK (kind = 'contains' OR (season IS NULL AND number IS NULL AND disc IS NULL AND position IS NULL)),
+    CHECK (kind NOT IN ('same-story', 'series') OR from_work_id < to_work_id)
+  );
+  CREATE UNIQUE INDEX work_links_live ON leaflogue.work_links(library_id, kind, from_work_id, to_work_id) WHERE deleted_at IS NULL;
+  CREATE INDEX work_links_to ON leaflogue.work_links(library_id, to_work_id, kind) WHERE deleted_at IS NULL;
+  ALTER TABLE leaflogue.sync_changes DROP CONSTRAINT IF EXISTS sync_changes_entity_type_check;
+  ALTER TABLE leaflogue.sync_changes ADD CONSTRAINT sync_changes_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_17});
+  ALTER TABLE leaflogue.synced_writers DROP CONSTRAINT IF EXISTS synced_writers_entity_type_check;
+  ALTER TABLE leaflogue.synced_writers ADD CONSTRAINT synced_writers_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_17});
+  ALTER TABLE leaflogue.sync_tombstones DROP CONSTRAINT IF EXISTS sync_tombstones_entity_type_check;
+  ALTER TABLE leaflogue.sync_tombstones ADD CONSTRAINT sync_tombstones_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_17});
+`;
+
+/** Reflections join tags and threads exactly like passages. */
+const SCHEMA_VERSION_18 = `
+  CREATE TABLE leaflogue.note_tags (
+    library_id uuid NOT NULL,
+    tag_id uuid NOT NULL,
+    note_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (library_id, tag_id, note_id),
+    FOREIGN KEY (library_id, tag_id) REFERENCES leaflogue.tags(library_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (library_id, note_id) REFERENCES leaflogue.notes(library_id, id) ON DELETE CASCADE
+  );
+  CREATE INDEX note_tags_library_note ON leaflogue.note_tags(library_id, note_id, tag_id);
+  CREATE TABLE leaflogue.thread_notes (
+    library_id uuid NOT NULL,
+    thread_id uuid NOT NULL,
+    note_id uuid NOT NULL,
+    added_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (library_id, thread_id, note_id),
+    FOREIGN KEY (library_id, thread_id) REFERENCES leaflogue.threads(library_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (library_id, note_id) REFERENCES leaflogue.notes(library_id, id) ON DELETE CASCADE
+  );
+  CREATE INDEX thread_notes_library_note ON leaflogue.thread_notes(library_id, note_id, thread_id);
+`;
+
+const SYNCED_ENTITY_TYPES_19 = "('book', 'highlight', 'note', 'collection', 'tag', 'thread', 'daily-selection', 'work-link', 'setting')";
+
+/** Library-wide settings that sync with last writer wins; each key has one identity everywhere. */
+/**
+ * The quote a reader keeps at the top of a work. Like every desktop, the server
+ * keeps the id even before its quote arrives and readers show it only while it
+ * names a live quote of that work.
+ */
+const SCHEMA_VERSION_20 = `
+  ALTER TABLE leaflogue.books ADD COLUMN pinned_highlight_id uuid;
+`;
+
+const SCHEMA_VERSION_19 = `
+  CREATE TABLE leaflogue.library_settings (
+    library_id uuid NOT NULL REFERENCES leaflogue.libraries(id) ON DELETE CASCADE,
+    id uuid NOT NULL,
+    key text NOT NULL CHECK (key IN ('daily.media')),
+    value_json jsonb NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    PRIMARY KEY (library_id, id),
+    UNIQUE (library_id, key)
+  );
+  ALTER TABLE leaflogue.sync_changes DROP CONSTRAINT IF EXISTS sync_changes_entity_type_check;
+  ALTER TABLE leaflogue.sync_changes ADD CONSTRAINT sync_changes_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_19});
+  ALTER TABLE leaflogue.synced_writers DROP CONSTRAINT IF EXISTS synced_writers_entity_type_check;
+  ALTER TABLE leaflogue.synced_writers ADD CONSTRAINT synced_writers_entity_type_check CHECK (entity_type IN ${SYNCED_ENTITY_TYPES_19});
+`;
+
 const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 1, sql: SCHEMA_VERSION_1 },
   { version: 2, sql: SCHEMA_VERSION_2 },
@@ -540,4 +654,10 @@ const REMOTE_SCHEMA_MIGRATIONS = [
   { version: 12, sql: SCHEMA_VERSION_12 },
   { version: 13, sql: SCHEMA_VERSION_13 },
   { version: 14, sql: SCHEMA_VERSION_14 },
+  { version: 15, sql: SCHEMA_VERSION_15 },
+  { version: 16, sql: SCHEMA_VERSION_16 },
+  { version: 17, sql: SCHEMA_VERSION_17 },
+  { version: 18, sql: SCHEMA_VERSION_18 },
+  { version: 19, sql: SCHEMA_VERSION_19 },
+  { version: 20, sql: SCHEMA_VERSION_20 },
 ] as const;

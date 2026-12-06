@@ -1,5 +1,7 @@
-import { MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH } from "@leaflogue/contracts";
-import type { AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, ReadingStatusEvent, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
+import { isUuid, MAX_APP_STATE_FILTERS, MAX_APP_STATE_TEXT, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type AppStateSnapshot, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
+import { isAiEffort, isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
+import type { AiChatRequest, AiChatTurn, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
+import { plainObject, uuid } from "./ipc-guards";
 
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
@@ -11,15 +13,20 @@ interface IpcRegistrar {
   handle(channel: string, listener: (event: IpcEventLike, ...args: unknown[]) => unknown): void;
 }
 
-export function registerTrustedHandler(
+/**
+ * Answers one bridge channel for trusted app pages only. Arguments arrive from
+ * the renderer and stay `unknown` until the handler validates them; the reply
+ * must match the bridge method the channel serves (see BRIDGE_CHANNELS).
+ */
+export function registerTrustedHandler<C extends BridgeChannel>(
   registrar: IpcRegistrar,
-  channel: string,
+  channel: C,
   isPackaged: () => boolean,
-  handler: (...args: unknown[]) => unknown,
+  handler: (...args: never[]) => BridgeChannelResult<C> | Promise<BridgeChannelResult<C>>,
 ): void {
   registrar.handle(channel, (event, ...args) => {
     assertTrustedSenderUrl(event.senderFrame?.url, isPackaged());
-    return handler(...args);
+    return (handler as (...values: unknown[]) => unknown)(...args);
   });
 }
 
@@ -44,8 +51,8 @@ export function validateCommitImport(value: unknown): CommitImport {
     throw new Error("Import review is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.token !== "string" || !isUuid(input.token) ||
-      typeof input.sourceId !== "string" || !isUuid(input.sourceId)) {
+  if (!uuid(input.token) ||
+      !uuid(input.sourceId)) {
     throw new Error("Import review is invalid");
   }
   if (input.newSourceName !== undefined &&
@@ -59,15 +66,17 @@ export function validateCommitImport(value: unknown): CommitImport {
     bookSelections = input.bookSelections.map((selection: unknown) => {
       if (!selection || typeof selection !== "object" || Array.isArray(selection)) throw new Error("Import book selection is invalid");
       const row = selection as Record<string, unknown>;
-      if (typeof row.providerRecordId !== "string" || !row.providerRecordId || row.providerRecordId.length > 2000 || seen.has(row.providerRecordId) || (row.bookId !== null && (typeof row.bookId !== "string" || !isUuid(row.bookId)))) throw new Error("Import book selection is invalid");
+      if (typeof row.providerRecordId !== "string" || !row.providerRecordId || row.providerRecordId.length > 2000 || seen.has(row.providerRecordId) || (row.bookId !== null && (!uuid(row.bookId)))) throw new Error("Import book selection is invalid");
       seen.add(row.providerRecordId);
       return { providerRecordId: row.providerRecordId, bookId: row.bookId as NonNullable<CommitImport["bookSelections"]>[number]["bookId"] };
     });
   }
+  if (input.includeOptIn !== undefined && typeof input.includeOptIn !== "boolean") throw new Error("Import review is invalid");
   return {
     token: input.token,
     sourceId: input.sourceId,
     ...(bookSelections ? { bookSelections } : {}),
+    ...(input.includeOptIn === true ? { includeOptIn: true } : {}),
     ...(typeof input.newSourceName === "string" ? { newSourceName: input.newSourceName.trim() } : {}),
   };
 }
@@ -77,7 +86,7 @@ export function validateConflictResolution(value: unknown): ResolveImportConflic
     throw new Error("Import conflict resolution is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.resolution !== "keep-local" && input.resolution !== "use-incoming")) {
     throw new Error("Import conflict resolution is invalid");
   }
@@ -89,7 +98,7 @@ export function validateSyncConflictResolution(value: unknown): ResolveSyncConfl
     throw new Error("Sync conflict resolution is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.resolution !== "restore" && input.resolution !== "discard") ||
       typeof input.expectedRevision !== "number" || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) {
     throw new Error("Sync conflict resolution is invalid");
@@ -119,7 +128,7 @@ export function validateSetBookReadingStatus(value: unknown): SetBookReadingStat
     throw new Error("Reading status is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.status !== "unread" && input.status !== "reading" && input.status !== "finished" && input.status !== "paused") ||
       typeof input.expectedRevision !== "number" || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
     throw new Error("Reading status is invalid");
@@ -136,7 +145,7 @@ export function validateSetBookCompletionDate(value: unknown): SetBookCompletion
     throw new Error("Completion date is invalid");
   }
   const input = value as Record<string, unknown>;
-  if (typeof input.id !== "string" || !isUuid(input.id) ||
+  if (!uuid(input.id) ||
       (input.completedOn !== undefined && (typeof input.completedOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(input.completedOn))) ||
       typeof input.expectedRevision !== "number" || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 1) {
     throw new Error("Completion date is invalid");
@@ -161,12 +170,27 @@ export function validateExternalUrl(value: unknown): URL {
   return url;
 }
 
+export function validateReflectionQuery(value: unknown): ReflectionQuery {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Reflection query is invalid");
+  const input = value as Record<string, unknown>;
+  const integer = (key: string, minimum: number, maximum: number) => input[key] === undefined ||
+    (typeof input[key] === "number" && Number.isSafeInteger(input[key]) && input[key] >= minimum && input[key] <= maximum);
+  if (Object.keys(input).some((key) => !["medium", "bookId", "includeContained", "offset", "limit"].includes(key)) ||
+      (input.includeContained !== undefined && typeof input.includeContained !== "boolean") ||
+      (input.medium !== undefined && (typeof input.medium !== "string" || !["any", ...WORK_MEDIA].includes(input.medium))) ||
+      (input.bookId !== undefined && (!uuid(input.bookId))) ||
+      !integer("offset", 0, 1_000_000) || !integer("limit", 1, MAX_HIGHLIGHT_PAGE)) {
+    throw new Error("Reflection query is invalid");
+  }
+  return Object.fromEntries(Object.entries(input).filter(([, entry]) => entry !== undefined)) as ReflectionQuery;
+}
+
 export function validateHighlightQuery(value: unknown): HighlightQuery {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Highlight query is invalid");
   }
   const input = value as Record<string, unknown>;
-  const allowedKeys = new Set(["bookId", "search", "source", "notes", "tagId", "dateKind", "dateFrom", "dateBefore", "sort", "offset", "limit"]);
+  const allowedKeys = new Set(["bookId", "includeContained", "medium", "search", "source", "notes", "tagId", "dateKind", "dateFrom", "dateBefore", "sort", "offset", "limit"]);
   const optionalUuid = (key: string) => input[key] === undefined || (typeof input[key] === "string" && isUuid(input[key]));
   const optionalChoice = (key: string, choices: readonly string[]) =>
     input[key] === undefined || (typeof input[key] === "string" && choices.includes(input[key]));
@@ -174,7 +198,9 @@ export function validateHighlightQuery(value: unknown): HighlightQuery {
     (typeof input[key] === "number" && Number.isSafeInteger(input[key]) && input[key] >= minimum && input[key] <= maximum);
   if (Object.keys(input).some((key) => !allowedKeys.has(key)) ||
       !optionalUuid("bookId") || !optionalUuid("tagId") ||
+      (input.includeContained !== undefined && typeof input.includeContained !== "boolean") ||
       (input.search !== undefined && (typeof input.search !== "string" || input.search.length > MAX_HIGHLIGHT_SEARCH_LENGTH)) ||
+      !optionalChoice("medium", ["any", ...WORK_MEDIA]) ||
       !optionalChoice("source", ["imported", "manual"]) ||
       !optionalChoice("notes", ["with", "without"]) ||
       !optionalChoice("dateKind", ["created", "imported"]) ||
@@ -232,28 +258,106 @@ export function validateDailyRequest(value: unknown): EnsureDailyHighlight {
   return { timezone: input.timezone.trim(), ...(typeof input.another === "boolean" ? { another: input.another } : {}) };
 }
 
+/** A connection or provider id as the config spells them. */
+const AI_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+const aiId = (value: unknown): value is string => typeof value === "string" && AI_ID.test(value);
+const aiModel = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
+const onlyKeys = (input: Record<string, unknown>, allowed: readonly string[]) => Object.keys(input).every((key) => allowed.includes(key));
+
 export function validateAiSettings(value: unknown): AiSettingsInput {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!plainObject(value) || !onlyKeys(value, ["enabled", "selectedConnection"]) || typeof value.enabled !== "boolean" || !aiId(value.selectedConnection)) {
     throw new Error("AI settings are invalid");
   }
-  const input = value as Record<string, unknown>;
-  const allowedKeys = new Set(["enabled", "selectedProvider", "selectedModel", "apiKey", "clearSavedApiKey"]);
-  if (Object.keys(input).some((key) => !allowedKeys.has(key)) ||
-      typeof input.enabled !== "boolean" ||
-      typeof input.selectedProvider !== "string" || !input.selectedProvider || input.selectedProvider.length > 64 ||
-      typeof input.selectedModel !== "string" || !input.selectedModel || input.selectedModel.length > 200 ||
-      (input.apiKey !== undefined && (typeof input.apiKey !== "string" || !input.apiKey.trim() || input.apiKey.length > 8_192)) ||
-      (input.clearSavedApiKey !== undefined && typeof input.clearSavedApiKey !== "boolean") ||
-      (input.apiKey !== undefined && input.clearSavedApiKey === true)) {
-    throw new Error("AI settings are invalid");
+  return { enabled: value.enabled, selectedConnection: value.selectedConnection };
+}
+
+export function validateAiConnection(value: unknown): AiConnectionInput {
+  // A location is a path or null (find it / use the default); the config checks it is a full path.
+  const location = (item: unknown) => item === undefined || item === null || (typeof item === "string" && item.length > 0 && item.length <= 4_096);
+  if (!plainObject(value) ||
+      !onlyKeys(value, ["id", "provider", "label", "model", "effort", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory", "codexCommand", "codexConfigDirectory", "models", "endpoint", "agentCommand", "agentArgs"]) ||
+      (value.id !== undefined && !aiId(value.id)) || !aiId(value.provider) || !aiModel(value.model) ||
+      typeof value.label !== "string" || value.label.length > 60 ||
+      (value.effort !== undefined && value.effort !== null && !isAiEffort(value.effort)) ||
+      !location(value.claudeCommand) || !location(value.claudeConfigDirectory) ||
+      !location(value.agentCommand) ||
+      (value.agentCommand === null) ||
+      (value.endpoint !== undefined && (typeof value.endpoint !== "string" || value.endpoint.length > 2048)) ||
+      (value.models !== undefined && (!Array.isArray(value.models) || value.models.length === 0 || value.models.length > 100 || !value.models.every(isAiModelId))) ||
+      (value.agentArgs !== undefined && (!Array.isArray(value.agentArgs) || value.agentArgs.length > 64 || !value.agentArgs.every(arg => typeof arg === "string" && arg.length > 0 && arg.length <= 4096 && !arg.includes("\0")))) ||
+      !location(value.codexCommand) || !location(value.codexConfigDirectory) ||
+      (value.apiKey !== undefined && (typeof value.apiKey !== "string" || !value.apiKey.trim() || value.apiKey.length > 8_192)) ||
+      (value.clearSavedApiKey !== undefined && typeof value.clearSavedApiKey !== "boolean") ||
+      (value.apiKey !== undefined && value.clearSavedApiKey === true)) {
+    throw new Error("AI connection is invalid");
   }
   return {
-    enabled: input.enabled,
-    selectedProvider: input.selectedProvider,
-    selectedModel: input.selectedModel,
-    ...(typeof input.apiKey === "string" ? { apiKey: input.apiKey } : {}),
-    ...(typeof input.clearSavedApiKey === "boolean" ? { clearSavedApiKey: input.clearSavedApiKey } : {}),
+    ...(typeof value.id === "string" ? { id: value.id } : {}),
+    provider: value.provider,
+    label: value.label,
+    model: value.model,
+    ...(value.effort === null || isAiEffort(value.effort) ? { effort: value.effort } : {}),
+    ...(Array.isArray(value.models) ? { models: value.models as string[] } : {}),
+    ...(typeof value.endpoint === "string" ? { endpoint: value.endpoint } : {}),
+    ...(typeof value.agentCommand === "string" ? { agentCommand: value.agentCommand } : {}),
+    ...(Array.isArray(value.agentArgs) ? { agentArgs: value.agentArgs as string[] } : {}),
+    ...(typeof value.apiKey === "string" ? { apiKey: value.apiKey } : {}),
+    ...(typeof value.clearSavedApiKey === "boolean" ? { clearSavedApiKey: value.clearSavedApiKey } : {}),
+    ...(value.codexCommand !== undefined ? { codexCommand: value.codexCommand as string | null } : {}),
+    ...(value.codexConfigDirectory !== undefined ? { codexConfigDirectory: value.codexConfigDirectory as string | null } : {}),
+    ...(value.claudeCommand !== undefined ? { claudeCommand: value.claudeCommand as string | null } : {}),
+    ...(value.claudeConfigDirectory !== undefined ? { claudeConfigDirectory: value.claudeConfigDirectory as string | null } : {}),
   };
+}
+
+/** Conversation turns sent back for context: only a role and its text, nothing else. */
+export function validateChatHistory(value: unknown): AiChatTurn[] {
+  if (!Array.isArray(value)) throw new Error("AI request is invalid");
+  return value.map((item: unknown) => {
+    if (!plainObject(item) || !onlyKeys(item, ["role", "text"]) || (item.role !== "reader" && item.role !== "companion") || typeof item.text !== "string") throw new Error("AI request is invalid");
+    return { role: item.role, text: item.text };
+  });
+}
+
+export function validateAiChatRequest(value: unknown): AiChatRequest {
+  if (!plainObject(value) || !onlyKeys(value, ["requestId", "choice", "question", "history", "appState"]) ||
+      !uuid(value.requestId) || typeof value.question !== "string" || !Array.isArray(value.history) || value.history.length > MAX_COMPANION_HISTORY) throw new Error("AI request is invalid");
+  const choice = validateAiChoice(value.choice);
+  if (!choice) throw new Error("Choose an AI connection and model");
+  const history = validateChatHistory(value.history);
+  validateCompanionInput({ prompt: value.question, history });
+  const appState = value.appState === undefined ? undefined : validateAppState(value.appState);
+  return { requestId: value.requestId, choice, question: value.question, history, ...(appState ? { appState } : {}) };
+}
+
+/** The reader's view: short names and ids only, bounded, so it can never carry library text. */
+export function validateAppState(value: unknown): AppStateSnapshot {
+  const text = (item: unknown) => typeof item === "string" && item.length <= MAX_APP_STATE_TEXT;
+  const fail = () => { throw new Error("App state is invalid"); };
+  if (!plainObject(value) || !onlyKeys(value, ["page", "work", "quoteId", "reader", "filters"]) || !text(value.page)) fail();
+  const state = value as Record<string, unknown>;
+  const work = state.work;
+  if (work !== undefined && (!plainObject(work) || !onlyKeys(work, ["id", "title", "medium"]) || !uuid(work.id) || !text(work.title) || !(WORK_MEDIA as readonly unknown[]).includes(work.medium))) fail();
+  if (state.quoteId !== undefined && !uuid(state.quoteId)) fail();
+  const reader = state.reader;
+  if (reader !== undefined && (!plainObject(reader) || !onlyKeys(reader, ["workId", "title", "chapter"]) || !uuid(reader.workId) || !text(reader.title) || (reader.chapter !== undefined && !text(reader.chapter)))) fail();
+  const filters = state.filters;
+  if (filters !== undefined && (!plainObject(filters) || Object.keys(filters).length > MAX_APP_STATE_FILTERS || Object.entries(filters).some(([key, item]) => key.length > 40 || !text(item)))) fail();
+  return state as unknown as AppStateSnapshot;
+}
+
+export function validateAiChoice(value: unknown): AiChoice | undefined {
+  if (value === undefined) return undefined;
+  if (!plainObject(value) || !onlyKeys(value, ["connectionId", "model", "effort"]) || !aiId(value.connectionId) || !aiModel(value.model) ||
+      (value.effort !== undefined && !isAiEffort(value.effort))) {
+    throw new Error("AI choice is invalid");
+  }
+  return { connectionId: value.connectionId, model: value.model, ...(isAiEffort(value.effort) ? { effort: value.effort } : {}) };
+}
+
+export function validateAiConnectionId(value: unknown): string {
+  if (!aiId(value)) throw new Error("AI connection is invalid");
+  return value;
 }
 
 /**
@@ -265,8 +369,28 @@ export function validateNoteOrigin(value: unknown): "reader" | "ai" {
   return value;
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const QUOTE_LOCATION_KEYS = new Set(["version", "kind", "at", "page", "speaker", "scene", "episode", "chapter", "character"]);
+
+/**
+ * A quote's mark crosses as a fresh, flat copy of known keys holding short
+ * strings or finite numbers. Storage checks it against the work's medium,
+ * which only it knows. Null (clear the mark) is allowed only on an edit.
+ */
+export function validateQuoteLocationInput(value: unknown, clearable: true): QuoteLocation | null | undefined;
+export function validateQuoteLocationInput(value: unknown, clearable: false): QuoteLocation | undefined;
+export function validateQuoteLocationInput(value: unknown, clearable: boolean): QuoteLocation | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null && clearable) return null;
+  if (typeof value !== "object" || value === null || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) {
+    throw new Error("Quote location is invalid");
+  }
+  const copy: Record<string, string | number> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    const fits = typeof entry === "number" ? Number.isFinite(entry) : typeof entry === "string" && entry.length <= 1_000;
+    if (!QUOTE_LOCATION_KEYS.has(key) || !fits) throw new Error("Quote location is invalid");
+    copy[key] = entry as string | number;
+  }
+  return copy as unknown as QuoteLocation;
 }
 
 function threadRecord(value: unknown): Record<string, unknown> {
@@ -274,7 +398,7 @@ function threadRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function threadId(value: unknown): never {
-  if (typeof value !== "string" || !isUuid(value)) throw new Error("Thread identifier is invalid");
+  if (!uuid(value)) throw new Error("Thread identifier is invalid");
   return value as never;
 }
 function threadRevision(value: unknown): number {

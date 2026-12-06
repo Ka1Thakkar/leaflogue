@@ -88,6 +88,7 @@ function parseArguments(argumentsList) {
     else if (argument === "--architecture") options.architecture = value;
     else if (argument === "--directory") options.directory = resolve(value);
     else if (argument === "--released-at") options.releasedAt = value;
+    else if (argument === "--version") options.version = value;
     else throw new Error(`Unknown update-manifest option: ${argument}`);
     index += 1;
   }
@@ -95,7 +96,7 @@ function parseArguments(argumentsList) {
 }
 
 async function main() {
-  const { architecture, directory, releasedAt, channel, platform } = parseArguments(process.argv.slice(2));
+  const { architecture, directory, releasedAt, channel, platform, version: named } = parseArguments(process.argv.slice(2));
   const privateKeyPem = process.env.LEAFLOGUE_UPDATE_SIGNING_KEY;
   if (!privateKeyPem) throw new Error("LEAFLOGUE_UPDATE_SIGNING_KEY is not set");
   // Refuse to publish updates that installed copies would reject.
@@ -104,7 +105,9 @@ async function main() {
   if (!trusted.includes(signingKeyId)) {
     throw new Error(`The signing key (${signingKeyId}) is not in src/main/update-keys.ts, so released apps would not trust it`);
   }
-  const { version } = JSON.parse(await readFile(join(DESKTOP_DIRECTORY, "package.json"), "utf8"));
+  // A scheduled build stamps its version at build time, so the release names it.
+  const version = named ?? JSON.parse(await readFile(join(DESKTOP_DIRECTORY, "package.json"), "utf8")).version;
+  if (!/^\d+\.\d+\.\d+(?:-beta\.\d+)?$/u.test(version)) throw new Error(`Release version ${version} is invalid`);
   const filename = platform === "linux" ? expectedAppImageName(version, architecture) : `Leaflogue-${version}-${platform}-${architecture}.${platform === "mac" ? "zip" : "exe"}`;
   const appImagePath = join(directory, filename);
   const { size } = await stat(appImagePath);

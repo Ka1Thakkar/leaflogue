@@ -15,9 +15,32 @@ const textOf = (node: Element | string): string => typeof node === "string" ? no
  * link the same stylesheet, fonts and images from every chapter file, so each
  * resource is encoded and counted once, and each stylesheet is emitted once.
  */
-export interface EpubFormatBudget { bytes: number; readonly embedded?: Map<string, string>; readonly sheets?: Set<string> }
+export interface EpubFormatBudget {
+  bytes: number;
+  readonly embedded?: Map<string, string>;
+  readonly sheets?: Set<string>;
+  /** Linked stylesheets already read, by path: later chapters skip parsing them again. */
+  readonly linked?: Set<string>;
+}
 
-export function formatEpubChapter(source: string, path: string, files: Map<string, Buffer>, media: Map<string, string>, budget: EpubFormatBudget) {
+/**
+ * Prefix every rule with the chapter's own wrapper, so styles a chapter
+ * declares for itself stay in it. `html`, `body` and `:root` stand for the
+ * wrapper itself. Keyframes and font faces are left as they are.
+ */
+function scopeRules(sheet: string, scope: string): string {
+  const root = postcss.parse(sheet);
+  root.walkRules((rule) => {
+    if (rule.parent?.type === "atrule" && /keyframes$/iu.test((rule.parent as postcss.AtRule).name)) return;
+    rule.selectors = rule.selectors.map((selector) => {
+      const stripped = selector.replace(/^\s*(?::root|html)?\s*(?:body)?\s*/iu, (lead) => (lead.trim() ? " " : ""));
+      return stripped.trim() ? `${scope} ${stripped.trim()}` : scope;
+    });
+  });
+  return root.toString();
+}
+
+export function formatEpubChapter(source: string, path: string, files: Map<string, Buffer>, media: Map<string, string>, budget: EpubFormatBudget, scope?: string) {
   const root: Element = { tag: "root", attributes: {}, children: [] };
   const stack = [root];
   const parser = new SaxesParser({ xmlns: false });
@@ -102,17 +125,24 @@ export function formatEpubChapter(source: string, path: string, files: Map<strin
   let body: Element | undefined;
   const inspect = (node: Element) => {
     if (node.tag === "body") body = node;
-    if (node.tag === "style") addStyle(css(textOf(node), path));
+    // A chapter's own <style> applies to that chapter only; linked stylesheets
+    // are the book's shared styling and stay book-wide.
+    if (node.tag === "style") { const sheet = css(textOf(node), path); addStyle(scope && sheet ? scopeRules(sheet, scope) : sheet); }
     if (node.tag === "link" && node.attributes.rel?.toLowerCase() === "stylesheet") {
       const resolved = resolve(node.attributes.href ?? "", path);
-      if (resolved && files.has(resolved) && isStylesheet(resolved, node.attributes.type)) addStyle(css(files.get(resolved)!.toString("utf8"), resolved, new Set([resolved])));
+      if (resolved && !budget.linked?.has(resolved) && files.has(resolved) && isStylesheet(resolved, node.attributes.type)) {
+        budget.linked?.add(resolved);
+        addStyle(css(files.get(resolved)!.toString("utf8"), resolved, new Set([resolved])));
+      }
     }
     for (const child of node.children) if (typeof child !== "string") inspect(child);
   };
   inspect(root);
   const paragraphs: string[] = [];
   const visibleText = (node: Element | string): string => typeof node === "string" ? node : blocked.has(node.tag) ? "" : node.children.map(visibleText).join("");
-  const hasBlock = (node: Element): boolean => node.children.some((child) => typeof child !== "string" && (anchors.has(child.tag) || hasBlock(child)));
+  // A div that holds other blocks (or other divs) is a wrapper, not a paragraph:
+  // only the innermost block owns its text, so each quote has one place.
+  const hasBlock = (node: Element): boolean => node.children.some((child) => typeof child !== "string" && (anchors.has(child.tag) || child.tag === "div" || hasBlock(child)));
   const serialize = (node: Element | string): string => {
     if (typeof node === "string") return escape(node);
     if (blocked.has(node.tag)) return "";

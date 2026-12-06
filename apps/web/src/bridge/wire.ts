@@ -14,7 +14,11 @@ import type {
   TagId,
   Thread,
   ThreadId,
+  Work,
+  WorkDetailsByMedium,
+  WorkMedium,
 } from "@leaflogue/contracts";
+import { bookAsWork } from "@leaflogue/domain";
 
 /**
  * What the backend's `browse:*` and `reading:*` functions return (the same on
@@ -32,6 +36,12 @@ export interface WireBook {
   readonly language?: string;
   readonly isbn13?: string;
   readonly coverUrl?: string;
+  /** Left out for books; Convex's work reads name every other medium. */
+  readonly medium?: WorkMedium;
+  readonly releaseYear?: number;
+  readonly details?: WorkDetailsByMedium[WorkMedium];
+  /** The quote kept at the top of the work, when one is pinned. */
+  readonly pinnedHighlightId?: HighlightId;
   readonly status: ReadingStatus;
   readonly completedOn?: string;
   readonly archived: boolean;
@@ -62,8 +72,11 @@ export interface WirePassage {
   readonly bookId: BookId;
   readonly bookTitle: string;
   readonly bookAuthors: readonly string[];
+  /** The quote's work when it is not a book. */
+  readonly medium?: WorkMedium;
   readonly text: string;
   readonly sourceLocation?: string;
+  readonly location?: Highlight["location"];
   readonly colour?: import("@leaflogue/contracts").HighlightColour;
   readonly sourceCreatedAt?: number;
   readonly imported: boolean;
@@ -75,7 +88,7 @@ export interface WirePassage {
   readonly updatedAt: number;
 }
 
-/** A raw row from `reading:listHighlights`. */
+/** A raw row from `reading:listHighlights`, with its quote location when it has one. */
 export interface WireHighlightRow extends HighlightMutationResult {
   readonly archived: boolean;
   readonly deletedAt?: number;
@@ -141,6 +154,20 @@ export function toBook(book: WireBook, highlightCount = book.highlightCount ?? 0
   };
 }
 
+/**
+ * A row as a work of its medium. Books keep every book field; another medium
+ * leaves out what only books have, and a song has no status of its own, as
+ * the desktop's works do. An episode has one: watched or not.
+ */
+export function toWork(wire: WireBook, highlightCount = wire.highlightCount ?? 0): Work {
+  return bookAsWork(toBook(wire, highlightCount), {
+    medium: wire.medium ?? "book",
+    details: wire.details ?? {},
+    ...(wire.releaseYear !== undefined ? { releaseYear: wire.releaseYear } : {}),
+    ...(wire.pinnedHighlightId !== undefined ? { pinnedHighlightId: wire.pinnedHighlightId } : {}),
+  });
+}
+
 export function toNote(note: WirePassageNote, bookId: BookId, highlightId?: HighlightId): Note {
   return {
     id: note.id,
@@ -161,6 +188,7 @@ export function toHighlight(result: HighlightMutationResult, notes: readonly Not
     text: result.text,
     ...(result.colour !== undefined ? { colour: result.colour } : {}),
     ...(result.sourceLocation !== undefined ? { sourceLocation: result.sourceLocation } : {}),
+    ...(result.location !== undefined ? { location: result.location } : {}),
     ...(result.sourceCreatedAt !== undefined ? { sourceCreatedAt: result.sourceCreatedAt } : {}),
     createdAt: result.createdAt,
     updatedAt: result.updatedAt,
@@ -182,6 +210,7 @@ export function toHighlightEntry(passage: WirePassage): HighlightListEntry {
     ...passageHighlight(passage),
     bookTitle: passage.bookTitle,
     authors: passage.bookAuthors,
+    ...(passage.medium !== undefined && passage.medium !== "book" ? { medium: passage.medium } : {}),
     imported: passage.imported,
     tagIds: passage.tags.map(({ id }) => id),
   };

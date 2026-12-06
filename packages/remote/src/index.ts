@@ -1,3 +1,4 @@
+export * from "./ai-config";
 export * from "./config";
 export * from "./convex";
 export * from "./convex-sync";
