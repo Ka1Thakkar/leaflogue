@@ -74,8 +74,9 @@ test("sidebar keeps its tools as tabs and preserves dictionary results across th
   await page.goto("/#/library");
   await page.getByRole("button", { name: "Open context panel", exact: true }).click();
   const panel = page.getByRole("complementary", { name: "Reading context" });
-  await expect(panel.getByRole("tab", { name: "Reader", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(panel.getByRole("tab", { name: "Assistant", exact: true })).toBeVisible();
+  // A page without a work has nothing to read, so the panel opens on the Assistant.
+  await expect(panel.getByRole("tab", { name: "Reader", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("tab", { name: "Assistant", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.screenshot({ path: testInfo.outputPath("sidebar-tabs.png") });
   await panel.getByRole("tab", { name: "Dictionary", exact: true }).click();
   const field = panel.getByRole("textbox", { name: "Word or phrase", exact: true });
