@@ -6,7 +6,7 @@ import { href } from "../router";
 import { Dialog, InlineError } from "./shared";
 import { Download, Pencil, Plus, X } from "./icons";
 import { canAddSongsOnline, MusicBrainzSongsForm, SongFetchStatus, useSongFetch } from "./album-songs";
-import { useConfirm } from "./Confirm";
+import { scheduleDelete } from "./undo";
 import { formatDuration } from "./WorkForm";
 import { listAllWorks } from "./works-list";
 import { useContainedWorks } from "./contained-works";
@@ -53,8 +53,8 @@ export function TrackList({ tracks, actions }: { readonly tracks: readonly Track
 export function AlbumTracks({ album, readOnly = false }: { readonly album: Work; readonly readOnly?: boolean }) {
   const { tracks, error, setError, reload } = useAlbumTracks(album);
   const editable = !album.archived && !readOnly;
-  const [pending, setPending] = useState(false);
-  const [confirm, confirmDialog] = useConfirm();
+  /** Tracks taken off the album but still inside their Undo. */
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const fetch = useSongFetch(album.id);
   const search = useContainedSearch(tracks, "songs");
   // Songs added from MusicBrainz appear once they are in.
@@ -80,19 +80,22 @@ export function AlbumTracks({ album, readOnly = false }: { readonly album: Work;
     {editable && tracks?.length === 0 && <p className="ll-muted">Add a new song or choose one already in your library. Removing a track here keeps the song and its writing.</p>}
     {search.field}
     {search.empty}
-    <TrackList tracks={search.matching ?? []} actions={!editable ? undefined : track => <div className={sheet.trackActions}>
+    <TrackList tracks={(search.matching ?? []).filter((track) => !removing.has(track.link.id))} actions={!editable ? undefined : track => <div className={sheet.trackActions}>
       <Dialog label={`Edit track number for ${track.work.title}`} title={`Disc and track number for ${track.work.title}`} icon={Pencil} iconOnly>
         {close => <TrackForm album={album} track={track} next={next} tracks={tracks ?? []} onSaved={() => { reload(); close(); }} />}
       </Dialog>
-      <button type="button" className="ll-icon-button" aria-label={`Remove ${track.work.title} from album`} title="Remove from album" disabled={pending} onClick={async () => {
-        if (!await confirm({ title: `Remove ${track.work.title} from ${album.title}?`, message: "The song stays in your library, with its quotes and reflections.", confirmLabel: "Remove from album" })) return;
-        setPending(true); setError("");
-        try { await window.leaflogue.works.deleteLink({ id: track.link.id, expectedRevision: track.link.revision }); reload(); }
-        catch { setError("The track couldn't be removed. Reload the tracklist and try again."); }
-        finally { setPending(false); }
+      <button type="button" className="ll-icon-button" aria-label={`Remove ${track.work.title} from album`} title="Remove from album" onClick={() => {
+        setError("");
+        // The song stays in the library, with its quotes and reflections; only the album's link goes.
+        scheduleDelete({
+          message: `${track.work.title} removed from ${album.title}`,
+          hide: () => setRemoving((current) => new Set([...current, track.link.id])),
+          restore: () => setRemoving((current) => new Set([...current].filter((id) => id !== track.link.id))),
+          commit: async () => { await window.leaflogue.works.deleteLink({ id: track.link.id, expectedRevision: track.link.revision }); reload(); },
+          failed: "That track changed elsewhere, so it wasn't removed.",
+        });
       }}><X size={16} aria-hidden="true" /></button>
     </div>} />
-    {confirmDialog}
   </section>;
 }
 

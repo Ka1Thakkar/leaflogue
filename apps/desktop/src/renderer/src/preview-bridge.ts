@@ -301,7 +301,7 @@ export function installPreviewBridge(): void {
           const limit = query.limit ?? 20;
           return { entries: entries.slice(offset, offset + limit), hasMore: entries.length > offset + limit };
         },
-        createHighlight: async (input: { bookId: Book["id"]; text: string; sourceLocation?: string; noteMarkdown?: string }) => {
+        createHighlight: async (input: { bookId: Book["id"]; text: string; colour?: Highlight["colour"]; sourceLocation?: string; noteMarkdown?: string }) => {
           const highlightId = crypto.randomUUID() as Highlight["id"];
           const note = input.noteMarkdown ? {
             id: crypto.randomUUID() as never,
@@ -317,6 +317,7 @@ export function installPreviewBridge(): void {
             id: highlightId,
             bookId: input.bookId,
             text: input.text.trim(),
+            ...(input.colour ? { colour: input.colour } : {}),
             ...(input.sourceLocation ? { sourceLocation: input.sourceLocation.trim() } : {}),
             createdAt: Date.now(),
             updatedAt: Date.now(),
@@ -709,7 +710,7 @@ export function installPreviewBridge(): void {
       appearance: Object.freeze({
         describe: async () => previewAppearance,
         save: async (input: AppearanceSettingsInput) => {
-          previewAppearance = appearanceConfiguration({ artwork: previewAppearance.artwork, ...(previewAppearance.accent ? { accent: previewAppearance.accent } : {}), ...input });
+          previewAppearance = appearanceConfiguration({ artwork: previewAppearance.artwork, ...(previewAppearance.accent ? { accent: previewAppearance.accent } : {}), frosted: previewAppearance.frosted, ...input });
           return previewAppearance;
         },
         exportTheme: async (themeId: string) => ({ fileName: `${themeId}-custom.json`, themeName: `${previewAppearance.themes.find(({ id }) => id === themeId)?.name ?? themeId} custom` }),

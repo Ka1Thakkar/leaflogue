@@ -217,7 +217,7 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   font: 500 var(--text-md)/1.3 var(--font-sans);
   white-space: nowrap;
   text-decoration: none;
-  transition: background-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 .ll-button {
   background: var(--primary);
@@ -225,13 +225,15 @@ code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em
   border: 1px solid var(--primary);
   font-weight: 600;
 }
-.ll-button:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 88%, var(--paper)); }
+/* Hover moves every button toward the text colour: a primary darkens on paper and lightens on
+   ink, a secondary gains a translucent tint that reads over artwork as well as over paper. */
+.ll-button:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 86%, var(--foreground)); border-color: color-mix(in srgb, var(--primary) 86%, var(--foreground)); }
 .ll-button-secondary {
   background: transparent;
   color: var(--foreground);
   border: 1px solid var(--ui-line-strong);
 }
-.ll-button-secondary:hover:not(:disabled) { background: var(--muted); }
+.ll-button-secondary:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 8%, transparent); border-color: color-mix(in srgb, var(--foreground) 30%, transparent); }
 .ll-button:disabled,
 .ll-button-secondary:disabled { opacity: 0.5; }
 
@@ -474,7 +476,7 @@ textarea.ll-field {
 .ll-icon-button { padding: 0; cursor: pointer; list-style: none; }
 .ll-icon-button::-webkit-details-marker { display: none; }
 .ll-icon-button:disabled { opacity: 0.45; }
-.ll-icon-button:hover:not(:disabled), .ll-icon-button[aria-expanded="true"], details[open] > summary.ll-icon-button { background: color-mix(in srgb, var(--ui-text) 9%, transparent); color: var(--ui-text); }
+.ll-icon-button:hover:not(:disabled), .ll-icon-button[aria-expanded="true"], details[open] > summary.ll-icon-button { background: color-mix(in srgb, var(--ui-text) 8%, transparent); color: var(--ui-text); }
 .ll-danger { color: var(--destructive); }
 /* A quiet action that reads as text: the tap target is tall, the look is not. */
 .ll-text-button {
@@ -629,6 +631,9 @@ textarea.ll-field {
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   backdrop-filter: blur(24px) saturate(1.1);
 }
+/* The sidebar frosts in the theme's surface colour rather than its paper, so it
+   stays its own column beside the page whether or not anything shows through. */
+.ui-frame .ui-rail { background: color-mix(in srgb, var(--ui-panel) 72%, transparent); }
 .ui-main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; container: workspace / inline-size; scrollbar-gutter: stable; }
 /* The scrollbar's lane is always kept, so a page's right edge doesn't move
    between short and long pages. Where the gutter is wide enough, the page
@@ -640,8 +645,13 @@ textarea.ll-field {
   .ui-main { padding-bottom: var(--ui-tabbar-height); }
   .ui-rail { top: auto; height: 52px; }
 }
+/* Solid bars: asked for in Settings, or by the system. The header keeps the
+   page's paper and the sidebar the theme's surface, so the two still read apart. */
+:root[data-frost="off"] :is(.ll-center > .ui-header, [data-reading-context] > header) { background: var(--ui-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-frost="off"] .ui-frame .ui-rail { background: var(--ui-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-transparency: reduce) {
-  .ll-center > .ui-header, [data-reading-context] > header, .ui-frame .ui-rail { background: var(--ui-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :is(.ll-center > .ui-header, [data-reading-context] > header) { background: var(--ui-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .ui-frame .ui-rail { background: var(--ui-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 /* Words a search matched, painted over the passage's own text (see search-marks.ts). */

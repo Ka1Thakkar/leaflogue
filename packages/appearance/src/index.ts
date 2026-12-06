@@ -164,11 +164,13 @@ export function validateAppearanceSettings(value: unknown, availableThemeIds: Re
   if (typeof input.mode !== "string" || !APPEARANCE_MODES.has(input.mode as AppearanceMode)) throw new Error("Appearance mode is invalid");
   if (input.artwork !== undefined && !ARTWORK_STRENGTHS.has(input.artwork as ArtworkStrength)) throw new Error("Artwork setting is invalid");
   if (input.accent !== undefined && (typeof input.accent !== "string" || !ACCENT_IDS.has(input.accent))) throw new Error("Accent setting is invalid");
-  if (Object.keys(input).some((key) => key !== "themeId" && key !== "mode" && key !== "artwork" && key !== "accent")) throw new Error("Appearance settings contain unknown fields");
+  if (input.frosted !== undefined && typeof input.frosted !== "boolean") throw new Error("Frosted setting is invalid");
+  if (Object.keys(input).some((key) => !["themeId", "mode", "artwork", "accent", "frosted"].includes(key))) throw new Error("Appearance settings contain unknown fields");
   return {
     themeId: input.themeId, mode: input.mode as AppearanceMode,
     ...(input.artwork !== undefined ? { artwork: input.artwork as ArtworkStrength } : {}),
     ...(input.accent !== undefined ? { accent: input.accent as string } : {}),
+    ...(input.frosted !== undefined ? { frosted: input.frosted } : {}),
   };
 }
 
@@ -184,7 +186,8 @@ export function appearanceConfiguration(
   const mode = typeof settings?.mode === "string" && APPEARANCE_MODES.has(settings.mode) ? settings.mode : DEFAULT_APPEARANCE_MODE;
   const artwork = settings?.artwork !== undefined && ARTWORK_STRENGTHS.has(settings.artwork) ? settings.artwork : DEFAULT_ARTWORK;
   const accent = typeof settings?.accent === "string" && settings.accent !== "default" && ACCENT_IDS.has(settings.accent) ? settings.accent : undefined;
-  return { themeId, mode, artwork, ...(accent ? { accent } : {}), themes, ...(problem ? { problem } : {}) };
+  const frosted = settings?.frosted !== false;
+  return { themeId, mode, artwork, ...(accent ? { accent } : {}), frosted, themes, ...(problem ? { problem } : {}) };
 }
 
 /**

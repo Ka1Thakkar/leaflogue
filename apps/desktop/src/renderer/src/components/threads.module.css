@@ -80,3 +80,5 @@
   .passages > li { grid-template-columns: minmax(0, 1fr) auto; }
   .passages > li > .thumb { display: none; }
 }
+/* While threads load: their totals, then a list, where both will be. */
+.loadingLayout { display: grid; gap: 16px; }

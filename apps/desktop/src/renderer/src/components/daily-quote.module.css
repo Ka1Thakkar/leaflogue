@@ -3,9 +3,9 @@
   position: relative;
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr) auto;
-  gap: 32px;
+  gap: 24px;
   align-items: center;
-  padding: 24px 24px 24px 32px;
+  padding: 16px 20px 16px 24px;
   border: 1px solid var(--ui-line);
   border-radius: 10px;
   background: color-mix(in srgb, var(--ui-panel) 60%, transparent);
@@ -31,7 +31,7 @@
 }
 .cover { display: block; color: inherit; filter: drop-shadow(0 14px 24px rgb(0 0 0 / 0.35)); transition: transform 0.25s; }
 .cover:hover, .cover:focus-visible { transform: translateY(-3px); }
-.body { display: grid; gap: 12px; min-width: 0; }
+.body { display: grid; gap: 10px; min-width: 0; }
 .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
 .chip {
   display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
@@ -49,8 +49,8 @@
   font-size: var(--quote-size);
   line-height: 1.35;
   text-wrap: balance;
-  /* Five lines at most; the rest scrolls, like the pinned quote on a work's page. */
-  max-height: calc(5 * 1.35em);
+  /* Three lines at most; the rest scrolls, like the pinned quote on a work's page. */
+  max-height: calc(3 * 1.35em);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -61,15 +61,13 @@
 .cite { margin: 0; padding-left: 21px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
 /* Room for the longest quote and its source, whatever today's is, so switching media never moves the shelf. */
 .figure {
-  --quote-size: clamp(18px, 1.8vw, 24px);
-  display: grid; gap: 12px; margin: 0; align-content: center;
-  min-height: calc(5 * 1.35 * var(--quote-size) + 12px + 1.5 * var(--ui-text-sm));
+  --quote-size: clamp(17px, 1.6vw, 21px);
+  display: grid; gap: 8px; margin: 0; align-content: center;
+  min-height: calc(3 * 1.35 * var(--quote-size) + 8px + 1.5 * var(--ui-text-sm));
 }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 21px; }
-/* Open leads in the cover's colour, mixed toward the text so its label always reads. */
-.actions > :global(.ll-button):not(:first-child) { background: transparent; border-color: var(--ui-control); color: var(--ui-text); }
 /* The other media's covers, to switch to: three to a column, a new column for each three more media. */
-.recent { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 40px; gap: 10px; align-self: center; align-content: center; }
+.recent { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 40px; gap: 8px; align-self: center; align-content: center; }
 .recent button { width: 40px; padding: 0; border: 0; border-radius: 3px; background: none; opacity: 0.6; cursor: pointer; transition: opacity 0.2s, transform 0.2s; }
 .recent button:hover, .recent button:focus-visible { opacity: 1; transform: translateY(-2px); }
 .recent button:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
@@ -81,7 +79,7 @@
 /* Narrow: a centred poster. Today's cover leads, the other media's sit in a row under it
    (scrolling sideways when there are many), and the words are centred beneath. */
 @media (max-width: 720px) {
-  .spot { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; padding: 20px 16px; text-align: center; }
+  .spot { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; padding: 16px; text-align: center; }
   .cover { width: 132px; order: -2; }
   .recent { order: -1; margin-top: -4px; display: flex; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 4px 2px 0; }
   .recent button { flex: none; width: 32px; }

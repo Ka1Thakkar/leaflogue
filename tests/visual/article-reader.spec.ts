@@ -21,7 +21,7 @@ test("article adapter shares confirmed highlights, typography and position in th
   });
   const toolbar = page.getByRole("toolbar", { name: "Selected text actions", exact: true });
   await expect(toolbar).toBeVisible();
-  await toolbar.getByRole("button", { name: "Highlight", exact: true }).click();
+  await toolbar.getByRole("button", { name: "Highlight yellow", exact: true }).click();
   await expect.poll(() => page.evaluate(async ({ id, selected }) => {
     const contents = await window.leaflogue.library.getBookContents(id);
     return contents?.highlights.find(item => item.text === selected)?.sourceLocation;

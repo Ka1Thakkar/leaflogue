@@ -24,10 +24,11 @@ export function createAppearance(): LeaflogueBridge["appearance"] {
   return {
     describe: async () => current(),
     async save(input) {
-      // A save that leaves out the artwork or accent choice keeps the one saved in this browser.
+      // A save that leaves out the artwork, accent or frosted choice keeps the one saved in this browser.
       const artwork = input.artwork ?? saved()?.artwork;
       const accent = input.accent ?? saved()?.accent;
-      const settings = validateAppearanceSettings({ ...input, ...(artwork !== undefined ? { artwork } : {}), ...(accent !== undefined ? { accent } : {}) }, THEME_IDS);
+      const frosted = input.frosted ?? saved()?.frosted;
+      const settings = validateAppearanceSettings({ ...input, ...(artwork !== undefined ? { artwork } : {}), ...(accent !== undefined ? { accent } : {}), ...(frosted !== undefined ? { frosted } : {}) }, THEME_IDS);
       storage.set(APPEARANCE_KEY, JSON.stringify(settings));
       return appearanceConfiguration(settings);
     },

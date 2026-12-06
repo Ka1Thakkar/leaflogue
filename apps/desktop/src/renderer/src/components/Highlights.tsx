@@ -16,10 +16,11 @@ import { useSearchMarks } from "./search-marks";
 import { href, navigate } from "../router";
 import { aiAvailable } from "../palette/actions";
 import { useCommands } from "../palette/commands";
-import { useConfirm } from "./Confirm";
+import { scheduleDelete } from "./undo";
 import { DatePicker } from "./DatePicker";
 import { Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
+import { Bone, CardsSkeleton } from "./skeletons";
 import sheet from "./highlights.module.css";
 import { HighlightForm, NoteCard, NoteForm } from "./PassageForms";
 import { HighlightTags, HighlightThreads, ImportedOriginal, PassageContext } from "./PassageActions";
@@ -87,9 +88,7 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
   // Where works are mixed, each card takes a wash of its own work's artwork.
   const [art, setArt] = useState<ResolvedCoverImage>();
   const { tags, reload, readOnly, aiEnabled, activeId, setActiveId } = useContext(PassageContext);
-  const [confirm, confirmDialog] = useConfirm();
   const [editing, setEditing] = useState(false);
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [deleted, setDeleted] = useState(false);
   const explainTrigger = useRef<HTMLButtonElement>(null);
@@ -102,31 +101,18 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
     { id: "passage.edit", title: "Edit this passage", subtitle: excerpt, icon: "edit" as const, run: () => setEditing(true) },
   ] : []);
 
-  async function remove() {
-    const notes = highlight.notes.length;
-    if (!await confirm({
-      title: "Delete highlight?",
-      message: `This deletes the highlight${notes ? ` and its ${notes === 1 ? "reflection" : `${notes} reflections`}` : ""}. This cannot be undone.`,
-      confirmLabel: "Delete highlight",
-      destructive: true,
-    })) return;
-    setPending(true);
+  function remove() {
     setError("");
-    try {
-      await window.leaflogue.library.deleteHighlight({ id: highlight.id, bookId: highlight.bookId, expectedRevision: highlight.revision });
-    } catch {
-      setError("This highlight changed before it could be deleted. Reload and try again.");
-      setPending(false);
-      return;
-    }
-    setDeleted(true);
-    try {
-      await reload();
-    } catch {
-      setError("The highlight was deleted, but this view could not refresh. Reopen the page to update it.");
-    } finally {
-      setPending(false);
-    }
+    scheduleDelete({
+      message: highlight.notes.length ? "Quote and its reflections deleted" : "Quote deleted",
+      hide: () => setDeleted(true),
+      restore: () => setDeleted(false),
+      commit: async () => {
+        await window.leaflogue.library.deleteHighlight({ id: highlight.id, bookId: highlight.bookId, expectedRevision: highlight.revision });
+        await reload().catch(() => undefined);
+      },
+      failed: "That quote changed elsewhere, so it wasn't deleted.",
+    });
   }
 
   const tagNames = highlight.tagIds.map((id) => tags.find((tag) => tag.id === id)).filter((tag): tag is Tag => tag !== undefined);
@@ -147,6 +133,8 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
     navigate(page);
     void openLinkedBook(highlight, contextWorkspace);
   };
+  // Waiting out its Undo: off the page until the delete is sent or undone.
+  if (deleted) return null;
   return (
     <article
       id={`highlight-${highlight.id}`}
@@ -203,7 +191,7 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
               <Dialog label="Add a reflection" title="Add a reflection" icon={StickyNote} iconOnly triggerRef={noteTrigger}>
                 {(close) => <NoteForm bookId={highlight.bookId} highlightId={highlight.id} onClose={close} onSaved={refreshList} />}
               </Dialog>
-              <button className="ll-icon-button" aria-label="Edit quote" title="Edit quote" disabled={pending} onClick={() => setEditing(true)}>
+              <button className="ll-icon-button" aria-label="Edit quote" title="Edit quote" onClick={() => setEditing(true)}>
                 <Pencil size={18} aria-hidden="true" />
               </button>
                   {highlight.imported && (
@@ -215,19 +203,17 @@ function Annotation({ highlight, showBook, place, work, focused = false, refresh
 
 
 
-                  <MenuItem asChild disabled={pending} onSelect={() => void remove()}><button type="button" className={styles.danger} disabled={pending}>
+                  <MenuItem asChild onSelect={remove}><button type="button" className={styles.danger}>
                     <Trash2 size={16} aria-hidden="true" />Delete highlight
                   </button></MenuItem>
 
               </Menu>
-              {pending && <span role="status" className="ll-muted">Saving…</span>}
               </>}
             </div>
           )}
         </div>
       )}
       <InlineError>{error}</InlineError>
-      {confirmDialog}
     </article>
   );
 }
@@ -489,7 +475,7 @@ export function HighlightList({
         {search && <p className="sr-only" role="status">Search results are sorted by relevance</p>}
         <InlineError>{error}</InlineError>
         {results === undefined ? (
-          <Loading>Finding your passages…</Loading>
+          <CardsSkeleton />
         ) : (
           <>
             {items.length === 0 && !error && !filtered && empty}
@@ -591,6 +577,8 @@ export function HighlightBrowser({
   const worksById = useMemo(() => books ? new Map(books.map((work) => [work.id, work])) : undefined, [books]);
   const browser = (
     <>
+      {/* Held open while the works load, so the toolbar doesn't drop when the tabs arrive. */}
+      {!fixedBookId && books === undefined && <div className="ui-tabs" aria-hidden="true"><span className="ui-tab"><Bone w="64px" h="12px" /></span></div>}
       {!fixedBookId && mediumCounts.length > 1 && (
         <div className="ui-tabs" role="tablist" aria-label="Medium">
           {([["any", "All", total], ...mediumCounts.map(([medium, count]) => [medium, getWorkAdapter(medium).plural, count] as const)] as const).map(([value, label, count]) => (
@@ -710,9 +698,9 @@ export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: {
   );
 }
 
-export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null> }) {
+export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef, secondary = false }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null>; readonly secondary?: boolean }) {
   return (
-    <Dialog label="Add quote" title="Keep a quote" icon={Plus} {...(triggerRef ? { triggerRef } : {})}>
+    <Dialog label="Add quote" title="Keep a quote" icon={Plus} secondary={secondary} {...(triggerRef ? { triggerRef } : {})}>
       {(close) => <HighlightForm bookId={bookId} medium={medium} onClose={close} onSaved={onSaved} />}
     </Dialog>
   );

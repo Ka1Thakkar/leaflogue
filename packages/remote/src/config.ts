@@ -610,7 +610,8 @@ export function writeAppearanceConfig(path: string, input: AppearanceSettingsInp
   // A save that leaves out the artwork choice (the theme picker, the palette) keeps the saved one.
   const artwork = input.artwork ?? appearance.settings?.artwork;
   const accent = input.accent ?? appearance.settings?.accent;
-  const settings = validateAppearanceSettings({ ...input, ...(artwork !== undefined ? { artwork } : {}), ...(accent !== undefined ? { accent } : {}) }, availableThemeIds(custom.themes));
+  const frosted = input.frosted ?? appearance.settings?.frosted;
+  const settings = validateAppearanceSettings({ ...input, ...(artwork !== undefined ? { artwork } : {}), ...(accent !== undefined ? { accent } : {}), ...(frosted !== undefined ? { frosted } : {}) }, availableThemeIds(custom.themes));
   // Overrides are config-only: the settings screen never edits them, so a
   // save preserves them verbatim and reports whether they still apply.
   const { overrides, problem } = resolveThemeOverrides(appearance.overrides, [...BUILT_IN_THEMES, ...custom.themes]);
@@ -710,7 +711,7 @@ function parseAppearanceDocument(value: unknown): {
 } {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Appearance settings are invalid");
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some((key) => !["themeId", "mode", "artwork", "accent", "themeFile", "overrides"].includes(key))) {
+  if (Object.keys(input).some((key) => !["themeId", "mode", "artwork", "accent", "frosted", "themeFile", "overrides"].includes(key))) {
     throw new Error("Appearance settings contain unknown fields");
   }
   let themeFile: string | undefined;
@@ -726,6 +727,7 @@ function parseAppearanceDocument(value: unknown): {
       mode: input.mode as AppearanceSettingsInput["mode"],
       ...(input.artwork !== undefined ? { artwork: input.artwork as AppearanceSettingsInput["artwork"] } : {}),
       ...(input.accent !== undefined ? { accent: input.accent as string } : {}),
+      ...(input.frosted !== undefined ? { frosted: input.frosted as boolean } : {}),
     },
     ...(themeFile ? { themeFile } : {}),
     ...(input.overrides !== undefined ? { overrides: input.overrides } : {}),

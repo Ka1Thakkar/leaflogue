@@ -1,4 +1,5 @@
 import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
+import { UndoToasts } from "./components/undo";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
 import { CaptureButton } from "./components/Capture";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -240,6 +241,7 @@ function Application() {
     <CommandRegistryProvider>
       <a href="#content" className="ll-skip" onClick={(event) => { event.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <Dictionary />
+      <UndoToasts />
       <div className="ui-frame">
         {/* The artwork spans the whole window, so the sidebar frosts over it as the header does. */}
         <ArtworkWorkspace>

@@ -78,3 +78,19 @@
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; margin-top: 20px; }
 .pagination p { margin: 0; }
 
+
+/* Archived: choose several to restore or delete together. */
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 18px; padding: 8px 8px 8px 14px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: color-mix(in srgb, var(--ui-panel) 70%, transparent); }
+.bulk p { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.bulkActions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+[data-selecting] > :is(.poster, .book) { position: relative; cursor: default; }
+[data-selecting] > :is(.poster, .book)::after {
+  content: ""; position: absolute; top: 8px; left: 8px; width: 20px; height: 20px; border-radius: 6px;
+  border: 1.5px solid #fff; background: rgb(0 0 0 / 0.35); box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+[data-selecting] > [data-selected]::after {
+  border-color: var(--primary); background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+[data-selecting] > .poster:not([data-selected]) > div:first-child { opacity: 0.7; }
+[data-selecting] > .poster:hover > div:first-child { transform: none; }
+[data-selecting] > [data-selected] > div:first-child { outline: 2px solid var(--primary); outline-offset: 3px; opacity: 1; }

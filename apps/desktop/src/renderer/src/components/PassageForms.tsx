@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "../components/icons";
 import type { BookId, HighlightId, HighlightListEntry, Note, QuoteLocation, WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
-import { useConfirm } from "./Confirm";
+import { scheduleDelete } from "./undo";
+import { startOnFirstQuote } from "./first-quote-status";
 import { markKinds, QuoteLocationFields, readQuoteLocation } from "./quote-location";
 import { InlineError, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
@@ -65,6 +66,7 @@ export function HighlightForm({
               ...(mark.location ? { location: mark.location } : {}),
               ...(note ? { noteMarkdown: note } : {}),
             });
+            void startOnFirstQuote(bookId);
           }
         } catch {
           setError(highlight
@@ -180,9 +182,7 @@ export function NoteCard({ note, readOnly, onSaved, focused = false }: {
     record.current?.scrollIntoView?.({ block: "center" });
     record.current?.focus({ preventScroll: true });
   }, [focused]);
-  const [confirm, confirmDialog] = useConfirm();
   const [editing, setEditing] = useState(false);
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [deleted, setDeleted] = useState(false);
   if (editing) {
@@ -192,50 +192,42 @@ export function NoteCard({ note, readOnly, onSaved, focused = false }: {
       </div>
     );
   }
+  // Waiting out its Undo: off the page until the delete is sent or undone.
+  if (deleted) return null;
   return (
     <aside ref={record} id={`note-${note.id}`} className={styles.localNoteRecord} aria-label={note.origin === "import" ? "Imported reflection" : "Your reflection"}
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}>
       <PassageText text={note.markdown} note generated={note.origin === "ai"} />
       {!readOnly && !deleted && (
         <div className={styles.localNoteActions}>
-          <button className="ll-icon-button" aria-label="Edit reflection" title="Edit reflection" disabled={pending} onClick={() => setEditing(true)}>
+          <button className="ll-icon-button" aria-label="Edit reflection" title="Edit reflection" onClick={() => setEditing(true)}>
             <Pencil size={16} aria-hidden="true" />
           </button>
           <button
             className="ll-icon-button ll-danger"
             aria-label="Delete reflection"
             title="Delete reflection"
-            disabled={pending}
-            onClick={async () => {
-              if (!await confirm({ title: "Delete reflection?", message: "This cannot be undone.", confirmLabel: "Delete reflection", destructive: true })) return;
-              setPending(true);
+            onClick={() => {
               setError("");
-              try {
-                await window.leaflogue.library.deleteNote({ id: note.id, bookId: note.bookId, expectedRevision: note.revision });
-              } catch {
-                setError("This reflection changed before it could be deleted. Reload and try again.");
-                setPending(false);
-                return;
-              }
-              setDeleted(true);
-              // Like the forms above, a committed change announces itself once.
-              announceAnnotationsChanged();
-              try {
-                await onSaved();
-              } catch {
-                setError("The reflection was deleted, but this view could not refresh. Reopen the page to update it.");
-              } finally {
-                setPending(false);
-              }
+              scheduleDelete({
+                message: "Reflection deleted",
+                hide: () => setDeleted(true),
+                restore: () => setDeleted(false),
+                commit: async () => {
+                  await window.leaflogue.library.deleteNote({ id: note.id, bookId: note.bookId, expectedRevision: note.revision });
+                  // Like the forms above, a committed change announces itself once.
+                  announceAnnotationsChanged();
+                  await Promise.resolve(onSaved()).catch(() => undefined);
+                },
+                failed: "That reflection changed elsewhere, so it wasn't deleted.",
+              });
             }}
           >
             <Trash2 size={16} aria-hidden="true" />
           </button>
         </div>
       )}
-      {deleted && !error && <p role="status" className="ll-muted">Reflection deleted.</p>}
       <InlineError>{error}</InlineError>
-      {confirmDialog}
     </aside>
   );
 }

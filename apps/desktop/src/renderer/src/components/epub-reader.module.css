@@ -96,3 +96,10 @@
 .preferenceToggle input { flex: none; }
 .failure { display: grid; gap: 10px; }
 .failure .pageActions { justify-content: flex-start; flex-wrap: wrap; }
+/* Selection: a swatch per colour, each saving the highlight in that colour. */
+.swatches { display: inline-flex; align-items: center; gap: 2px; margin-right: 2px; }
+.swatches button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background-clip: content-box !important; box-shadow: inset 0 0 0 7px var(--ui-panel), inset 0 0 0 8px currentColor; cursor: pointer; }
+.swatches button:hover:not(:disabled) { box-shadow: inset 0 0 0 5px var(--ui-panel), inset 0 0 0 6px currentColor; }
+.swatches button[data-last] { box-shadow: inset 0 0 0 5px var(--ui-panel), inset 0 0 0 6px currentColor; }
+.swatches button:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
+.swatches button:disabled { opacity: 0.6; cursor: progress; }

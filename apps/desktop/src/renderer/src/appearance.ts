@@ -51,6 +51,9 @@ export function applyAppearance(configuration: AppearanceConfiguration, systemDa
   root.dataset.appearance = mode;
   // How strongly a work's artwork colours the page (styles key off this).
   root.dataset.artwork = configuration.artwork;
+  // Solid bars instead of frosted ones (styles key off this).
+  if (configuration.frosted === false) root.dataset.frost = "off";
+  else delete root.dataset.frost;
   return mode;
 }
 

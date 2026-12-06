@@ -35,6 +35,7 @@ export const SETTINGS = [
   { id: "appearance-mode", label: "Light or dark mode", section: "settings-appearance", keywords: "appearance mode light dark system follow device night" },
   { id: "theme", label: "Theme", section: "settings-appearance", keywords: "colours colors palette look" },
   { id: "accent", label: "Accent colour", section: "settings-appearance", keywords: "accent color colour primary button highlight red blue theme" },
+  { id: "frosted", label: "Frosted bars", section: "settings-appearance", keywords: "frosted glass blur transparent translucent sidebar header solid" },
   { id: "artwork", label: "Artwork", section: "settings-appearance", keywords: "cover poster art immersive subtle backdrop background colour" },
   { id: "themes-folder", label: "Themes folder", section: "settings-appearance", keywords: "custom theme json open folder", host: "desktop" },
   { id: "theme-import", label: "Import a theme", section: "settings-appearance", keywords: "theme file share", host: "desktop" },

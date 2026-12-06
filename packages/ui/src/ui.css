@@ -380,9 +380,9 @@ a.ui-status:hover { color: var(--ui-text); }
   text-decoration: none;
   cursor: pointer;
 }
-.ui-btn:hover:not(:disabled) { background: var(--ui-raised); }
+.ui-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ui-text) 8%, transparent); border-color: color-mix(in srgb, var(--ui-text) 30%, transparent); }
 .ui-btn[data-variant="primary"] { border-color: var(--primary, var(--ui-text)); background: var(--primary, var(--ui-text)); color: var(--primary-foreground, var(--ui-bg)); font-weight: 600; }
-.ui-btn[data-variant="primary"]:hover:not(:disabled) { background: color-mix(in srgb, var(--primary, var(--ui-text)) 88%, var(--ui-bg)); }
+.ui-btn[data-variant="primary"]:hover:not(:disabled) { background: color-mix(in srgb, var(--primary, var(--ui-text)) 86%, var(--ui-text)); border-color: color-mix(in srgb, var(--primary, var(--ui-text)) 86%, var(--ui-text)); }
 .ui-btn[data-variant="danger"] { color: var(--ui-danger); }
 .ui-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .ui-icon-btn {

@@ -1,5 +1,6 @@
 /** @vitest-environment happy-dom */
 
+import { flushDeletes } from "./components/undo";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -203,6 +204,33 @@ async function pickTheme(id: string): Promise<void> {
   const card = document.querySelector<HTMLInputElement>(`input[type='radio'][name='Theme'][value='${id}']`);
   if (!card) throw new Error(`Theme card ${id} is missing`);
   await click(card);
+}
+
+/** The model picker's button: one per composer, or Settings' default. */
+function aiPicker(): HTMLButtonElement | undefined {
+  return document.querySelector<HTMLButtonElement>("button[data-ai-choice]") ?? undefined;
+}
+
+async function openAiPicker(): Promise<void> {
+  const picker = aiPicker();
+  if (!picker) throw new Error("Model picker is missing");
+  if (picker.getAttribute("aria-expanded") !== "true") await click(picker);
+}
+
+/** The models the picker lists for the account it shows. */
+async function aiModels(): Promise<{ connection: string; model: string; text: string }[]> {
+  await openAiPicker();
+  return Array.from(document.querySelectorAll<HTMLElement>("[role='listbox'][aria-label='Models'] [role='option']"))
+    .map((option) => ({ connection: option.dataset.connection ?? "", model: option.dataset.value ?? "", text: option.textContent?.replace(/(⌘|Ctrl )\d$/, "").trim() ?? "" }));
+}
+
+/** Pick a model, switching to `account` (its rail label) first when given. */
+async function chooseAi(model: string, account?: string): Promise<void> {
+  await openAiPicker();
+  if (account) await click(button(account, document.querySelector("[role='group'][aria-label='Accounts']")!));
+  const option = Array.from(document.querySelectorAll<HTMLElement>("[role='option']")).find((item) => item.dataset.value === model);
+  if (!option) throw new Error(`Model ${model} is missing`);
+  await click(option);
 }
 
 function labelledSelect(name: string): HTMLButtonElement | undefined {
@@ -765,8 +793,7 @@ describe("settings", () => {
     const save = vi.fn().mockResolvedValue({ ...summary, enabled: true, selectedConnection: "gemini" });
     override({ ai: { describe: vi.fn().mockResolvedValue(summary), save } });
     await render("#/settings");
-    expect(labelledSelect("AI connection")).toBeUndefined();
-    expect(labelledSelect("AI model")).toBeUndefined();
+    expect(aiPicker()).toBeUndefined();
     expect(document.body.textContent).toContain("Switch it from the Assistant tab in the side panel");
     expect(document.body.textContent).not.toContain("Google Gemini may use free-tier prompts");
     await click(document.querySelector('input[aria-label="Enable AI features"]'));
@@ -818,7 +845,7 @@ describe("settings", () => {
     expect(button("Save connection", form)?.disabled).toBe(false);
     await click(button("Save connection", form));
     expect(saveConnection).toHaveBeenCalledWith({ provider, label: "Personal", model: "small-v1", models: ["small-v1", "large-v1"], ...(provider === "custom-agent" ? { agentCommand: "~/.local/bin/my-wrapper", agentArgs: ["--serve-once", "my model"] } : { apiKey: "private-key" }) });
-    expect(labelledSelect("AI model")).toBeUndefined();
+    expect(aiPicker()).toBeUndefined();
   });
 
   it("keeps dictionary meanings and recent lookups when switching tools", async () => {
@@ -1552,6 +1579,47 @@ describe("library", () => {
     expect(setBookCollection).toHaveBeenCalledWith({ bookId: firstBookId, collectionId, included: false });
   });
 
+  it("restores or deletes several archived items at once, deleting only once the Undo has gone", async () => {
+    const archived = (id: BookId, title: string): Book => ({ id, title, authors: [], status: "unread", archived: true, createdAt: 1, updatedAt: 1, revision: 4, highlightCount: 0 });
+    const deleteBook = vi.fn().mockResolvedValue(undefined);
+    const setBookArchived = vi.fn().mockResolvedValue({ bookId: firstBookId, archived: false, revision: 5, updatedAt: 2 });
+    override({ library: { listBooks: vi.fn().mockImplementation(async (query?: { includeArchived?: boolean }) => query?.includeArchived ? [archived(firstBookId, "Piranesi"), archived(secondBookId, "Jonathan Strange")] : []), deleteBook, setBookArchived } });
+    await render("#/library");
+    await click(button("Filters"));
+    await choose(labelledSelect("Shelf"), "archived");
+    await click(button("Select…"));
+    const card = (title: string) => document.querySelector<HTMLElement>(`[role='checkbox'][aria-label='Select ${title}']`)!;
+    await click(card("Piranesi"));
+    expect(card("Piranesi").getAttribute("aria-checked")).toBe("true");
+    expect(document.body.textContent).toContain("1 item selected");
+    await click(button("Delete permanently"));
+    // Gone from the shelf at once, but nothing is sent until the Undo has gone.
+    expect(document.body.textContent).not.toContain("Piranesi");
+    expect(deleteBook).not.toHaveBeenCalled();
+    await click(button("Undo"));
+    expect(document.body.textContent).toContain("Piranesi");
+    await click(button("Select…"));
+    await click(button("Select all 2"));
+    await click(button("Delete permanently"));
+    await act(async () => { flushDeletes(); await tick(); await tick(); });
+    expect(deleteBook).toHaveBeenCalledWith({ id: firstBookId, expectedRevision: 4 });
+    expect(deleteBook).toHaveBeenCalledWith({ id: secondBookId, expectedRevision: 4 });
+    expect(setBookArchived).not.toHaveBeenCalled();
+  });
+
+  it("restores several archived items at once", async () => {
+    const archived: Book = { id: firstBookId, title: "Piranesi", authors: [], status: "unread", archived: true, createdAt: 1, updatedAt: 1, revision: 4, highlightCount: 0 };
+    const setBookArchived = vi.fn().mockResolvedValue({ bookId: firstBookId, archived: false, revision: 5, updatedAt: 2 });
+    override({ library: { listBooks: vi.fn().mockImplementation(async (query?: { includeArchived?: boolean }) => query?.includeArchived ? [archived] : []), setBookArchived } });
+    await render("#/library");
+    await click(button("Filters"));
+    await choose(labelledSelect("Shelf"), "archived");
+    await click(button("Select…"));
+    await click(document.querySelector<HTMLElement>("[role='checkbox'][aria-label='Select Piranesi']")!);
+    await click(button("Restore"));
+    expect(setBookArchived).toHaveBeenCalledWith({ id: firstBookId, archived: false, expectedRevision: 4 });
+  });
+
   it("keeps the extra highlight filters behind a Filters toggle and counts the active ones", async () => {
     installLibrary();
     await render("#/highlights");
@@ -1849,10 +1917,13 @@ describe("work page", () => {
     expect(updateLink).toHaveBeenCalledWith(expect.objectContaining({ id: link.id, expectedRevision: 1, disc: 1, position: 3 }));
     expect(row()?.querySelector("a")?.textContent).toBe("3Song");
     await click(button("Remove Song from album", panel()));
-    // Removing asks first, and says the song itself stays.
-    expect(confirmation()?.textContent).toContain("stays in your library");
+    // Removing goes at once with an Undo, and is only sent once the Undo has gone.
+    expect(panel().querySelector("li")).toBeNull();
     expect(deleteLink).not.toHaveBeenCalled();
-    await click(button("Remove from album", confirmation()));
+    await click(button("Undo"));
+    expect(row()?.querySelector("a")?.textContent).toBe("3Song");
+    await click(button("Remove Song from album", panel()));
+    await act(async () => { flushDeletes(); await tick(); await tick(); });
     expect(deleteLink).toHaveBeenCalledWith({ id: link.id, expectedRevision: 2 });
     expect(panel().querySelector("li")).toBeNull();
     await click(button("Add song", panel()));
@@ -2557,7 +2628,7 @@ describe("highlights", () => {
     });
   });
 
-  it("deletes a passage or note with its current revision only after confirmation", async () => {
+  it("deletes a passage or note with its current revision once its Undo has gone", async () => {
     const note = { id: "10000000-0000-4000-8000-000000000001" as never, bookId: firstBookId, highlightId, markdown: "Keep this", origin: "reader" as const, createdAt: 1, updatedAt: 1, revision: 2 };
     // The page may re-read after each change, so the list answers from what is left.
     let notes = [note];
@@ -2570,21 +2641,20 @@ describe("highlights", () => {
     await renderBookPage();
 
     await click(button("Delete reflection"));
-    expect(confirmation()?.textContent).toContain("This cannot be undone.");
+    expect(confirmation()).toBeUndefined();
+    expect(document.body.textContent).not.toContain("Keep this");
     expect(deleteNote).not.toHaveBeenCalled();
-    await click(button("Delete reflection", confirmation()));
+    await click(button("Undo"));
+    expect(document.body.textContent).toContain("Keep this");
+    await click(button("Delete reflection"));
+    await act(async () => { flushDeletes(); await tick(); await tick(); });
     expect(deleteNote).toHaveBeenCalledWith({ id: note.id, bookId: firstBookId, expectedRevision: 2 });
     expect(document.body.textContent).not.toContain("Keep this");
 
     await click(button("More passage actions"));
     await click(button("Delete highlight"));
-    await click(button("Cancel", confirmation()));
-    expect(confirmation()).toBeUndefined();
     expect(deleteHighlight).not.toHaveBeenCalled();
-    await click(button("More passage actions"));
-    await click(button("Delete highlight"));
-    expect(confirmation()?.textContent).toContain("This deletes the highlight. This cannot be undone.");
-    await click(button("Delete highlight", confirmation()));
+    await act(async () => { flushDeletes(); await tick(); await tick(); });
     expect(deleteHighlight).toHaveBeenCalledWith({ id: highlightId, bookId: firstBookId, expectedRevision: 3 });
     expect(document.body.textContent).toContain("No quotes yet");
   });
@@ -2722,16 +2792,18 @@ describe("explaining a passage with AI", () => {
     const ai = statefulAi({ ...enabledAi, selectedConnection: connection.id, connections: [connection] } as AiConfigurationSummary);
     override({ ai });
     await render("#/highlights"); await click(button("Open context panel")); await selectSidebar("assistant");
-    const picker = labelledSelect("AI connection")!;
+    const picker = aiPicker()!;
     expect(picker.querySelector("[data-provider-icon='claude-local']")).not.toBeNull();
+    // Compact: the mark and the model; the account is in the title and the accessible name.
     expect(picker.textContent).not.toContain("Personal");
     expect(picker.getAttribute("title")).toContain("Personal");
-    expect((await selectOptions(labelledSelect("AI model"))).map(({text}) => text)).toEqual(["Opus 5.5", "Haiku 4.5"]);
-    await choose(labelledSelect("AI model"), "claude-haiku-4-5-20251001");
+    expect(picker.getAttribute("aria-label")).toBe("Answer with: Personal · Claude subscription, Opus 5.5");
+    expect((await aiModels()).map(({ text }) => text)).toEqual(["Opus 5.5", "Haiku 4.5"]);
+    await chooseAi("claude-haiku-4-5-20251001");
     await act(async () => { await tick(); await tick(); });
     // The choice is the library's: saved once, so Explain and the palette answer with it too.
     expect(ai.saveConnection).toHaveBeenCalledWith(expect.objectContaining({ id: connection.id, model: "claude-haiku-4-5-20251001" }));
-    expect(labelledSelect("AI model")?.textContent).toContain("Haiku 4.5");
+    expect(aiPicker()?.textContent).toContain("Haiku 4.5");
   });
 
   it("starts an empty chat, switches models with one connection, and retries a failed reply", async () => {
@@ -2744,7 +2816,7 @@ describe("explaining a passage with AI", () => {
     await selectSidebar("assistant");
     expect(document.querySelector("#assistant-draft")).not.toBeNull();
     expect(describeExplainTask).not.toHaveBeenCalled();
-    await choose(labelledSelect("AI model"), "model-b");
+    await chooseAi("model-b");
     await act(async () => { await tick(); await tick(); });
     const textarea = document.querySelector<HTMLTextAreaElement>("#assistant-draft")!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "A question"); textarea.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
@@ -2756,7 +2828,7 @@ describe("explaining a passage with AI", () => {
     expect(document.querySelector("#context-assistant")?.textContent).toContain("An answer");
     await click(button("New chat"));
     expect(document.querySelector("#context-assistant")?.textContent).not.toContain("An answer");
-    expect(labelledSelect("AI model")?.textContent).toContain("model-b");
+    expect(aiPicker()?.textContent).toContain("model-b");
   });
 
   it("requires consent separately when switching between named instances of a provider", async () => {
@@ -2766,7 +2838,7 @@ describe("explaining a passage with AI", () => {
     override({ ai: { ...statefulAi({ ...enabledAi, selectedConnection: "personal", connections: [personal, work] } as AiConfigurationSummary), acceptTerms } });
     await render("#/highlights");
     await click(button("Open context panel")); await selectSidebar("assistant");
-    await choose(labelledSelect("AI connection"), "work");
+    await chooseAi("gemini-3.8-flash", "Work · Google Gemini");
     await act(async () => { await tick(); await tick(); });
     expect(button("Use Work · Google Gemini")).toBeDefined();
     await click(button("Use Work · Google Gemini"));

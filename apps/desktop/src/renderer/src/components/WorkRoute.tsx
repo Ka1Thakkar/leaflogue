@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import { WorkSkeleton } from "./skeletons";
 import type { BookId, HighlightId, NoteId, WorkMedium } from "@leaflogue/contracts";
 import { BookPage } from "./BookPage";
 import { WorkPage } from "./WorkPage";
-import { Loading } from "./shared";
 
 /**
  * One route for every work: `#/library/:id` and `#/works/:id` both open the
@@ -27,7 +27,7 @@ export function WorkRoute({ id, expected, focusHighlightId, focusNoteId, mergeWi
     );
     return () => { active = false; };
   }, [id]);
-  if (medium === undefined) return <Loading>Opening…</Loading>;
+  if (medium === undefined) return <WorkSkeleton />;
   const book = medium === null ? expected === "book" : medium === "book";
   return book
     ? <BookPage bookId={id} focusHighlightId={focusHighlightId} focusNoteId={focusNoteId} mergeWith={mergeWith} />

@@ -2390,6 +2390,8 @@ export interface AppearanceConfiguration {
   readonly artwork: ArtworkStrength;
   /** The chosen accent's id; left out, each theme uses its own default. */
   readonly accent?: string;
+  /** Whether the header and sidebar blur what is behind them (the default) or sit on solid colour. */
+  readonly frosted: boolean;
   readonly themes: readonly ThemeDefinition[];
   readonly problem?: string;
 }
@@ -2406,6 +2408,8 @@ export interface AppearanceSettingsInput {
   readonly artwork?: ArtworkStrength;
   /** An accent id, or "default" for the theme's own. Left out, the saved choice stays as it is. */
   readonly accent?: string;
+  /** Left out, the saved choice stays as it is (frosted when there is none). */
+  readonly frosted?: boolean;
 }
 
 export const SYSTEM_CAPABILITIES_CHANNEL = "system:get-capabilities";

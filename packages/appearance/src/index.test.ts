@@ -128,6 +128,13 @@ describe("appearance domain", () => {
     expect(() => validateAppearanceSettings({ themeId: "leaflogue", mode: "light", artwork: "loud" })).toThrow(/Artwork setting is invalid/);
   });
 
+  it("frosts the bars unless the reader turned it off", () => {
+    expect(appearanceConfiguration({ themeId: "leaflogue", mode: "light" }).frosted).toBe(true);
+    expect(appearanceConfiguration({ themeId: "leaflogue", mode: "light", frosted: false }).frosted).toBe(false);
+    expect(validateAppearanceSettings({ themeId: "leaflogue", mode: "light", frosted: false })).toEqual({ themeId: "leaflogue", mode: "light", frosted: false });
+    expect(() => validateAppearanceSettings({ themeId: "leaflogue", mode: "light", frosted: "no" })).toThrow(/Frosted setting is invalid/);
+  });
+
   it("rejects unknown settings fields", () => {
     expect(() => validateAppearanceSettings({ themeId: "leaflogue", mode: "light", css: "body{}" }))
       .toThrow(/unknown fields/);

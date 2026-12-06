@@ -4,7 +4,9 @@
 .jump { align-self: center; margin: 4px 0; flex: none; }
 
 .controls :global(textarea), .controls :global(form textarea) { width: 100%; border: 0; background: transparent; padding: 6px; resize: none; min-height: 64px; }
-.controls textarea:focus-visible { outline-offset: 1px; }
+.controls { transition: border-color 120ms ease; }
+/* The prompt box has no edge of its own inside the frame: the frame firms instead. */
+.controls:has(textarea:focus) { border-color: var(--ui-field-edge-hover); }
 .controls :global(form) { gap: 6px; }
 .controls :global(form) button { border-radius: 50%; width: 32px; min-height: 32px; padding: 6px; }
 .controls :global(p) { font-size: 11px; }

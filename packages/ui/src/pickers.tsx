@@ -110,12 +110,19 @@ export function DatePicker({ value, defaultValue = "", onValueChange, className 
   </Popover.Root>;
 }
 
-export function PickerPopover({ trigger, children, label }: { readonly trigger: import("react").ReactNode; readonly children: import("react").ReactNode; readonly label: string }) {
+export function PickerPopover({ trigger, children, label, open, onOpenChange, className, align, side, onOpenAutoFocus }: {
+  readonly trigger: import("react").ReactNode; readonly children: import("react").ReactNode; readonly label: string;
+  /** Leave both out for a popover that opens and closes itself. */
+  readonly open?: boolean; readonly onOpenChange?: (open: boolean) => void;
+  readonly className?: string; readonly align?: "start" | "center" | "end"; readonly side?: "top" | "bottom";
+  /** Where focus lands on opening: prevent the event and focus it yourself. Otherwise the first control. */
+  readonly onOpenAutoFocus?: (event: Event) => void;
+}) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  return <Popover.Root>
+  return <Popover.Root open={open} onOpenChange={onOpenChange}>
     <Popover.Trigger asChild ref={setAnchor}>{trigger}</Popover.Trigger>
     <Popover.Portal container={controlPortalRoot(anchor)}>
-      <Popover.Content className="ui-popup ui-picker-popup" sideOffset={5} collisionPadding={12} aria-label={label}>{children}</Popover.Content>
+      <Popover.Content className={`ui-popup ui-picker-popup ${className ?? ""}`} sideOffset={5} collisionPadding={12} align={align} side={side} aria-label={label} onOpenAutoFocus={onOpenAutoFocus}>{children}</Popover.Content>
     </Popover.Portal>
   </Popover.Root>;
 }

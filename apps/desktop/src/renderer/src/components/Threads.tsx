@@ -6,8 +6,9 @@ import { Icon, StatTile, TitleRow } from "@leaflogue/ui";
 import { href, navigate } from "../router";
 import { MarkdownText, PlainText } from "./MarkdownText";
 import { useConfirm } from "./Confirm";
-import { countOf, Cover, Empty, InlineError, Loading, useCrumb } from "./shared";
+import { countOf, Cover, Empty, InlineError, useCrumb } from "./shared";
 import styles from "./threads.module.css";
+import { Bone, FiguresSkeleton, RowsSkeleton } from "./skeletons";
 import { useAction } from "./useAction";
 
 const shortDate = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -77,15 +78,21 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const threaded = new Set(allPassages.map(({ highlightId }) => highlightId)).size;
   const largest = ordered.reduce<Thread | undefined>((best, thread) => !best || thread.passageCount > best.passageCount ? thread : best, undefined);
   const share = totalPassages ? (threaded / totalPassages) * 100 : undefined;
+  // Totals drawn from every thread's passages read as a dash until all of them are in, rather than a 0 that changes.
+  const counted = (threads ?? []).every(({ id }) => details.has(id));
 
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
   return (
     <div className={styles.page}>
-      <TitleRow title="Threads" meta="Ideas you follow across your library" actions={threads && threads.length > 0 ? newButton : undefined} />
+      <TitleRow title="Threads" meta="Ideas you follow across your library" actions={threads === undefined ? <Bone w="124px" h="30px" /> : threads.length > 0 ? newButton : undefined} />
       {creating && <ThreadForm pending={pending} onSubmit={(event) => void create(event)} onCancel={() => setCreating(false)} />}
       <InlineError>{error}</InlineError>
       {threads === undefined ? (
-        <Loading>Opening your threads…</Loading>
+        <div className={styles.loadingLayout}>
+          <FiguresSkeleton count={4} />
+          {/* The list of threads beside the open one, as the page lays them out. */}
+          <div className={styles.layout}><RowsSkeleton label="Opening your threads…" rows={2} /><RowsSkeleton label="Opening the thread…" rows={3} /></div>
+        </div>
       ) : threads.length === 0 && !selectedId ? (
         !creating && (
           <section className={styles.empty} aria-labelledby="empty-threads-title">
@@ -106,8 +113,8 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
           {threads.length > 0 && (
             <div className={styles.tiles}>
               <StatTile label="Threads" value={threads.length.toLocaleString()} />
-              <StatTile label="Quotes in threads" value={threaded.toLocaleString()} sub={share !== undefined ? `${share < 1 && share > 0 ? share.toFixed(1) : Math.round(share)}% of your quotes` : undefined} />
-              <StatTile label="Works connected" value={connected.toLocaleString()} sub={books.size > 0 ? `of ${books.size.toLocaleString()}` : undefined} />
+              <StatTile label="Quotes in threads" value={counted ? threaded.toLocaleString() : "–"} sub={counted && share !== undefined ? `${share < 1 && share > 0 ? share.toFixed(1) : Math.round(share)}% of your quotes` : undefined} />
+              <StatTile label="Works connected" value={counted ? connected.toLocaleString() : "–"} sub={counted && books.size > 0 ? `of ${books.size.toLocaleString()}` : undefined} />
               <StatTile label="Largest" tone="mark" value={(largest?.passageCount ?? 0).toLocaleString()} sub={largest?.name} />
             </div>
           )}
@@ -257,7 +264,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
     }
   }
 
-  if (thread === undefined) return <section className={`ui-panel ${styles.detail}`}><Loading>Gathering passages…</Loading></section>;
+  if (thread === undefined) return <section className={`ui-panel ${styles.detail}`}><RowsSkeleton label="Gathering passages…" /></section>;
   if (thread === null) {
     return (
       <section className={`ui-panel ${styles.detail}`}>

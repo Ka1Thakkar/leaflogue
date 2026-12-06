@@ -188,7 +188,7 @@ test("preserves publisher formatting and offers in-app reader options on right c
     await expect(reader.getByRole("article", { name: "A second chapter" })).toBeInViewport();
     await page.keyboard.press("Home");
     await selectWord();
-    await selectionTools.getByRole("button", { name: "Highlight", exact: true }).click();
+    await selectionTools.getByRole("button", { name: "Highlight yellow", exact: true }).click();
     await expect.poll(marks).toBe(2);
     const saved = await page.evaluate(async (bookId) => (await window.leaflogue.library.getBookContents(bookId))?.highlights, id);
     expect(saved).toHaveLength(2);
@@ -280,15 +280,18 @@ test("navigates both ways between a highlight and its reader entity, including n
     await page.getByRole("button", { name: "Read in context", exact: true }).click();
     await expect(reader.getByRole("article", { name: "A second chapter" })).toBeInViewport();
     await marker.click(); await expect(actions).toBeVisible();
+    // Removing goes at once with an Undo; the highlight and its reflection are only deleted once the Undo has gone.
     await actions.getByRole("button", { name: "Remove highlight", exact: true }).click();
-    const confirmation = page.getByRole("dialog", { name: "Remove highlight?", exact: true });
-    await expect(confirmation).toContainText("1 attached reflection");
-    await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
-    expect((await page.evaluate(async (id) => (await window.leaflogue.library.getBookContents(id))!.highlights.length, saved.bookId))).toBe(1);
-    await actions.getByRole("button", { name: "Remove highlight", exact: true }).click();
-    await confirmation.getByRole("button", { name: "Remove highlight", exact: true }).click();
     await expect(marker).not.toBeVisible();
-    expect((await page.evaluate(async (id) => (await window.leaflogue.library.getBookContents(id))!.highlights.length, saved.bookId))).toBe(0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect(marker).toBeVisible();
+    expect((await page.evaluate(async (id) => (await window.leaflogue.library.getBookContents(id))!.highlights.length, saved.bookId))).toBe(1);
+    await marker.click(); await expect(actions).toBeVisible();
+    await actions.getByRole("button", { name: "Remove highlight", exact: true }).click();
+    await expect(marker).not.toBeVisible();
+    // Leaving the page sends every waiting delete.
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await expect.poll(() => page.evaluate(async (id) => (await window.leaflogue.library.getBookContents(id))!.highlights.length, saved.bookId)).toBe(0);
     await session.close();
   } finally { await removeProfile(profile); }
 });

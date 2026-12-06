@@ -30,14 +30,15 @@ const SOURCE_ICONS: Readonly<Record<WorkSourceView, IconName>> = {
 
 /**
  * The panel's tabs, in order. A film, show, album, song or game page leads
- * with its own source; the Reader stays only while a book is open in it, so
- * a book can still be read beside any page. The dictionary needs a host that
- * can look words up.
+ * with its own source and offers no Reader: only books are read here. A book
+ * left open stays open (the reader keeps its place) for when a book or
+ * library page shows the Reader again. The dictionary needs a host that can
+ * look words up.
  */
-function panelTabs(sourceWork: Work | undefined, readingBook: boolean): readonly TabItem[] {
+function panelTabs(sourceWork: Work | undefined): readonly TabItem[] {
   const source = sourceWork && getWorkAdapter(sourceWork.medium).source;
   const lead = source && source.view !== "reader"
-    ? [{ id: "source" as const, label: source.label, icon: SOURCE_ICONS[source.view] }, ...(readingBook ? [READER_TAB] : [])]
+    ? [{ id: "source" as const, label: source.label, icon: SOURCE_ICONS[source.view] }]
     : [READER_TAB];
   return [...lead, ASSISTANT_TAB, ...(window.leaflogue.system.lookupWord ? [DICTIONARY_TAB] : [])];
 }
@@ -167,7 +168,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   const routeWork = useOpenWork(routeWorkId);
   // The page's own work, once read: the source tab follows the page.
   const sourceWork = routeWork && routeWork.id === routeWorkId && getWorkAdapter(routeWork.medium).source.view !== "reader" ? routeWork : undefined;
-  const tabs = panelTabs(sourceWork, Boolean(context?.book));
+  const tabs = panelTabs(sourceWork);
   useEffect(() => {
     if (!context?.open) return;
     let active = true;
@@ -201,7 +202,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   // A remembered tab that this page doesn't offer shows the nearest one that it does.
   const sourcePending = Boolean(routeWorkId) && routeWork?.id !== routeWorkId;
   const tab: Tab = context.tab === "source" && !sourceWork && !sourcePending ? "reader"
-    : context.tab === "reader" && sourceWork && !book ? "source" : context.tab;
+    : context.tab === "reader" && sourceWork ? "source" : context.tab;
   const titled = tab === "source" ? sourceWork : work;
   const resize = (value: number) => setWidth(Math.min(640, Math.max(300, value)));
   return <aside ref={panel} id="reading-context" aria-label="Reading context" data-reading-context data-expanded={expanded} hidden={!open} className={styles.panel} style={{ "--context-width": `${width}px` } as CSSProperties}>

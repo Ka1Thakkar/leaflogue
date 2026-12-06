@@ -9,6 +9,7 @@ import { HighlightThreads } from "./PassageActions";
 import { Network } from "./icons";
 import { useScrollFade } from "./scroll-fade";
 import styles from "./daily-quote.module.css";
+import { DailyQuoteSkeleton } from "./skeletons";
 
 /** One medium's quote for today. The lead carries only what the daily pick holds; the others are full entries. */
 interface Pick {
@@ -75,8 +76,8 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
   const [art, setArt] = useState<ResolvedCoverImage>();
   const current = picks.find(({ medium }) => medium === chosen) ?? picks[0];
   const [quoteRef, quoteScroll] = useScrollFade<HTMLQuoteElement>(current?.quote.text);
-  // Nothing until the day's pick is known, so the shelf below doesn't jump twice.
-  if (lead === undefined) return null;
+  // Until the day's pick is known, a band its size holds the shelf where it will be.
+  if (lead === undefined) return works.some((work) => work.highlightCount > 0) ? <DailyQuoteSkeleton /> : null;
   if (!current) return null;
   const { work, quote } = current;
   // The cover and Open both go to the work's page at this quote, lit for a moment.
@@ -100,7 +101,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
         <div className={styles.actions} data-spot-actions>
           <a className="ll-button" href={open}>Open {label.toLocaleLowerCase()}</a>
           {editable && <>
-            <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
+            <AddHighlight bookId={work.id} medium={work.medium} secondary onSaved={() => undefined} />
             <Dialog label="Add to thread" title="Thematic threads" icon={Network} secondary>
               {() => current.entry ? <HighlightThreads highlight={current.entry} /> : <LeadThreads bookId={work.id} highlightId={quote.id} />}
             </Dialog>

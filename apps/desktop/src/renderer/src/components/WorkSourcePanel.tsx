@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentType } from "react";
 import { UNKEPT_SOURCE_REVISION, type CatalogSubtitleListing, type HighlightId, type QuoteLocation, type TextSourceKind, type Work, type WorkId, type WorkReference, type WorkSource, type WorkSourceView } from "@leaflogue/contracts";
 import { describeQuoteLocation, findSourceCue, formatTimestamp, getWorkAdapter, quoteFromCues, textSourceKind } from "@leaflogue/domain";
 import { ipcErrorMessage } from "../ipc-error";
-import { useConfirm } from "./Confirm";
+import { scheduleDelete } from "./undo";
 import { TrackList, useAlbumTracks } from "./AlbumTracks";
 import { EpisodeList, useEpisodes } from "./Episodes";
 import { useContainedSearch } from "./contained-search";
@@ -86,7 +86,6 @@ function TextSourceView({ work, target, active }: ViewProps) {
   const [flash, setFlash] = useState<{ readonly index: number; readonly requestId: number }>();
   const [notFound, setNotFound] = useState(false);
   const [selected, setSelected] = useState<Selected>();
-  const [confirm, confirmDialog] = useConfirm();
   const list = useRef<HTMLOListElement>(null);
   const handledTarget = useRef<number>(undefined);
 
@@ -128,7 +127,7 @@ function TextSourceView({ work, target, active }: ViewProps) {
     return () => clearTimeout(timer);
   }, [flash]);
 
-  if (!sources) return <Empty title={copy.empty}><p className="ll-muted">{getWorkAdapter(work.medium).source.label} are kept in the desktop app.</p></Empty>;
+  if (!sources) return <Empty title={copy.empty}><p className="ll-muted">{((label) => `${label} ${label.endsWith("s") ? "are" : "is"} kept in the desktop app.`)(getWorkAdapter(work.medium).source.label)}</p></Empty>;
   if (source === undefined) return <Loading>Opening the {copy.noun}…</Loading>;
 
   async function run(action: () => Promise<WorkSource | null | undefined>, failure: string) {
@@ -166,9 +165,17 @@ function TextSourceView({ work, target, active }: ViewProps) {
   const online = findLyrics
     ? <button type="button" className={source ? "ll-button-secondary" : "ll-button"} disabled={pending} onClick={() => void findLyrics()}><Download size={16} aria-hidden="true" />{pending ? "Looking…" : source ? "Find again online" : "Find online"}</button>
     : subtitles;
-  const remove = async () => {
-    if (!source || !await confirm({ title: `Remove the ${copy.noun}?`, message: "Your quotes stay. You can import or paste it again any time.", confirmLabel: "Remove", destructive: true })) return;
-    await run(async () => { await sources.remove({ workId: work.id, expectedRevision: source.revision }); return null; }, `The ${copy.noun} couldn't be removed. Reopen it and try again.`);
+  // Your quotes stay; the text goes once its Undo has passed.
+  const remove = () => {
+    if (!source) return;
+    const kept = source;
+    scheduleDelete({
+      message: `${copy.noun[0]!.toUpperCase()}${copy.noun.slice(1)} removed`,
+      hide: () => { setSource(null); setSelected(undefined); },
+      restore: () => setSource(kept),
+      commit: async () => { await sources.remove({ workId: work.id, expectedRevision: kept.revision }); },
+      failed: `The ${copy.noun} changed elsewhere, so it wasn't removed.`,
+    });
   };
   const editable = !work.archived;
   const paste = editable && (
@@ -188,7 +195,6 @@ function TextSourceView({ work, target, active }: ViewProps) {
         </div>}
       </Empty>
       <InlineError>{error}</InlineError>
-      {confirmDialog}
     </div>;
   }
 
@@ -212,7 +218,7 @@ function TextSourceView({ work, target, active }: ViewProps) {
         {online}
         <button type="button" className="ll-button-secondary" disabled={pending} onClick={() => void importFile()}><Upload size={16} aria-hidden="true" />Replace from file</button>
         {paste}
-        {kept && <button type="button" className="ll-icon-button" aria-label={`Remove ${copy.noun}`} title={`Remove ${copy.noun}`} disabled={pending} onClick={() => void remove()}><Trash2 size={16} aria-hidden="true" /></button>}
+        {kept && <button type="button" className="ll-icon-button" aria-label={`Remove ${copy.noun}`} title={`Remove ${copy.noun}`} disabled={pending} onClick={remove}><Trash2 size={16} aria-hidden="true" /></button>}
       </>}
     </div>
     <InlineError>{error}</InlineError>
@@ -235,7 +241,6 @@ function TextSourceView({ work, target, active }: ViewProps) {
         {(close) => <HighlightForm bookId={work.id} medium={work.medium} draft={selected ?? { text: "" }} onClose={close} onSaved={() => { window.getSelection()?.removeAllRanges(); setSelected(undefined); }} />}
       </Dialog>
     </div>}
-    {confirmDialog}
   </div>;
 }
 

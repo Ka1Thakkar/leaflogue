@@ -1,11 +1,12 @@
 import { useReaderPopover } from "./reader-popover";
 import { isDictionaryWord } from "./DictionaryPanel";
 import { HIGHLIGHT_COLOURS } from "@leaflogue/contracts";
+import { scheduleDelete } from "./undo";
+import { startOnFirstQuote } from "./first-quote-status";
 import { ReaderPreferenceControls, READER_TABS, type ReaderTab } from "./ReaderPreferences";
 import { applyReaderTypography, useReaderPreferences, type ReaderTypography } from "./reader-preferences";
 import { readerKeyAction } from "./reader-keys";
-import { HighlightColourPicker } from "./HighlightColourPicker";
-import { highlightColour, highlightPalette } from "./highlight-colours";
+import { highlightColour, highlightPalette, updateHighlightColour, useHighlightPalette } from "./highlight-colours";
 import { usePdfPages } from "./pdf-pages";
 import { searchReader, readerTextRange } from "./reader-search";
 import { CalibrePicker } from "./CalibrePicker";
@@ -16,7 +17,7 @@ import { matchReaderHighlight, matchReaderLocation, parseReaderLocation, readerH
 import { createPageEstimate, measureChapter, pagesBefore, resetPageEstimate, totalPages } from "./reader-pages";
 import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BookId, HighlightId, ReaderDocument, ReaderTocEntry, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
+import type { BookId, HighlightColour, HighlightId, ReaderDocument, ReaderTocEntry, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
 import { InlineError } from "./shared";
 import styles from "./epub-reader.module.css";
 import { ipcErrorMessage } from "../ipc-error";
@@ -95,11 +96,30 @@ export function describeOpenFailure(failure: unknown): OpenFailure {
 }
 
 /** Publisher markup stays inside a scriptless, network-denied reading document. */
+/** A swatch per highlight colour; the ringed one is the passage's colour, or the last one used. */
+function HighlightSwatches({ current, palette, label, busy, onChoose }: { readonly current: HighlightColour; readonly palette: ReturnType<typeof useHighlightPalette>; readonly label: string; readonly busy: boolean; readonly onChoose: (colour: HighlightColour) => void }) {
+  return <div role="group" aria-label={label} className={styles.swatches} aria-busy={busy}>
+    {HIGHLIGHT_COLOURS.map((colour) => <button key={colour} type="button" aria-label={`Highlight ${colour}`} title={`Highlight ${colour}`} aria-pressed={colour === current} disabled={busy} data-last={colour === current ? "" : undefined} style={{ background: palette[colour].fill, color: palette[colour].ink }} onClick={() => onChoose(colour)} />)}
+  </div>;
+}
+
+const EXPLAIN_AGREED_KEY = "leaflogue.reader.save-and-explain-agreed";
+function explainAgreed(): boolean {
+  try { return localStorage.getItem(EXPLAIN_AGREED_KEY) === "1"; } catch { return false; }
+}
+function agreeToExplain(): void {
+  try { localStorage.setItem(EXPLAIN_AGREED_KEY, "1"); } catch { /* asked again next time */ }
+}
+
 export function Reader({ bookId, embedded = false, target, active = true, onOpenInBook, onExplain }: { readonly bookId: BookId; readonly embedded?: boolean; readonly target?: { highlightId: HighlightId; requestId: number }; readonly active?: boolean; readonly onExplain?: (highlight: SavedHighlight, readOnly: boolean) => void; readonly onOpenInBook?: (id: HighlightId) => void }) {
   const [book, setBook] = useState<ReaderDocument>();
   const [confirm, confirmDialog] = useConfirm();
   // `keyboard` marks actions opened from the highlights list: they take focus and return it to the page.
-  const [activeHighlight, setActiveHighlight] = useState<{ id: HighlightId; left: number; top: number; above?: number; note?: boolean; keyboard?: boolean }>();
+  const [activeHighlight, setActiveHighlight] = useState<{ id: HighlightId; left: number; top: number; above?: number; note?: boolean; keyboard?: boolean; hover?: boolean }>();
+  /** The open highlight, for the page's own listeners; and the timer that opens or closes it on hover. */
+  const activeRef = useRef(activeHighlight);
+  useEffect(() => { activeRef.current = activeHighlight; }, [activeHighlight]);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const highlightActions = useRef<HTMLDivElement>(null);
   const keyboardHighlight = useRef(false);
   const [noteMarkers, setNoteMarkers] = useState<{ id: HighlightId; left: number; top: number; label: string }[]>([]);
@@ -242,8 +262,10 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   // Highlights are placed against the whole book, so counts and the highlights
   // list do not depend on which chapter is on the page.
   const [placed, setPlaced] = useState<readonly { highlight: SavedHighlight; location: ReaderLocation }[]>([]);
+  /** Highlights removed but still inside their Undo: unpainted, as though gone. */
+  const [removing, setRemoving] = useState<ReadonlySet<HighlightId>>(new Set());
   useEffect(() => {
-    const highlights = contents?.highlights ?? [];
+    const highlights = (contents?.highlights ?? []).filter(({ id }) => !removing.has(id));
     const doc = loaded && highlights.length ? annotationDocument(book, frame.current) : undefined;
     const next = book && doc ? highlights.flatMap((highlight) => {
       const location = matchReaderLocation(doc, book, { ...highlight, sourceLocation: localAnchors[highlight.id] ?? highlight.sourceLocation });
@@ -252,7 +274,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     setPlaced(next);
     setMatchStatus({ matched: next.length, unmatched: highlights.length - next.length });
     setShownHighlights(next.map((match) => match.highlight));
-  }, [book, contents, loaded, localAnchors]);
+  }, [book, contents, loaded, localAnchors, removing]);
   useEffect(() => {
     const doc = frame.current?.contentDocument;
     if (!book || !doc || !loaded) return;
@@ -578,15 +600,27 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       accumulated += (Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY) * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? view.clientHeight : 1);
       if (Math.abs(accumulated) >= 40 && now - lastTurn > 350) { turnBy(accumulated > 0 ? 1 : -1); accumulated = 0; lastTurn = now; }
     };
+    /** The saved highlight under a point, the shortest when they overlap. */
+    const hitAt = (event: MouseEvent) => paintedRanges.current.filter(({ range }) => Array.from(range.getClientRects()).some((rect) => event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom)).sort((a, b) => a.highlight.text.length - b.highlight.text.length)[0];
+    const openHighlightAt = (event: MouseEvent, id: HighlightId, hover = false) => {
+      const bounds = frame.current!.getBoundingClientRect();
+      setSelected(undefined); setNote("");
+      setActiveHighlight({ id, left: bounds.left + event.clientX, top: bounds.top + event.clientY + 12, ...(hover ? { hover } : {}) });
+    };
+    // Resting on a saved highlight opens its menu; moving away closes it again,
+    // unless it was opened by a click or the pointer went into the menu.
+    const hover = (event: MouseEvent) => {
+      if (event.buttons || doc.getSelection()?.toString()) return;
+      const hit = hitAt(event); const open = activeRef.current;
+      clearTimeout(hoverTimer.current);
+      if (hit && hit.highlight.id !== open?.id && (!open || open.hover)) hoverTimer.current = setTimeout(() => openHighlightAt(event, hit.highlight.id, true), 350);
+      else if (!hit && open?.hover && !open.note) hoverTimer.current = setTimeout(() => setActiveHighlight((value) => value?.hover && !value.note ? undefined : value), 400);
+    };
+    doc.addEventListener("mousemove", hover);
     const click = (event: MouseEvent) => {
       if (doc.getSelection()?.toString()) return;
-      const hit = paintedRanges.current.filter(({ range }) => Array.from(range.getClientRects()).some((rect) => event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom)).sort((a, b) => a.highlight.text.length - b.highlight.text.length)[0];
-      if (hit) {
-        const bounds = frame.current!.getBoundingClientRect();
-        setSelected(undefined); setNote("");
-        setActiveHighlight({ id: hit.highlight.id, left: bounds.left + event.clientX, top: bounds.top + event.clientY + 12 });
-        return;
-      }
+      const hit = hitAt(event);
+      if (hit) { clearTimeout(hoverTimer.current); openHighlightAt(event, hit.highlight.id); return; }
       setActiveHighlight(undefined);
       const target = event.target as Element;
       const link = target.closest<HTMLElement>("[data-reader-link]");
@@ -606,8 +640,14 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       if (x >= 0 && x < bounds.width * 0.12) turnBy(-1);
       else if (x > bounds.width * 0.88 && x <= bounds.width) turnBy(1);
     };
+    // Right-click acts on what is under it: a selection or a saved highlight gets
+    // the same menu a left-click would; anywhere else, the reader's options.
     const contextMenu = (event: MouseEvent) => {
-      event.preventDefault(); const bounds = frame.current!.getBoundingClientRect(); menu.current(event.clientX + bounds.left, event.clientY + bounds.top);
+      event.preventDefault();
+      if (doc.getSelection()?.toString()) { selection(); return; }
+      const hit = hitAt(event);
+      if (hit) { clearTimeout(hoverTimer.current); openHighlightAt(event, hit.highlight.id); return; }
+      const bounds = frame.current!.getBoundingClientRect(); menu.current(event.clientX + bounds.left, event.clientY + bounds.top);
     };
     doc.addEventListener("contextmenu", contextMenu);
     const clearSelection = () => {
@@ -631,7 +671,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     };
     doc.addEventListener("selectionchange", selectionChanged);
     doc.addEventListener("wheel", wheel, { passive: false }); doc.addEventListener("click", click); doc.addEventListener("mouseup", selection); doc.addEventListener("keyup", selection);
-    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); observer.disconnect(); window.removeEventListener("keydown", appKey, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("keydown", shortcut); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
+    return () => { active = false; clearTimeout(settling); content.removeEventListener("load", imageLoaded, true); layoutRef.current = () => undefined; doc.removeEventListener("selectionchange", selectionChanged); doc.removeEventListener("contextmenu", contextMenu); doc.removeEventListener("mousemove", hover); clearTimeout(hoverTimer.current); observer.disconnect(); window.removeEventListener("keydown", appKey, true); doc.removeEventListener("keydown", key, true); doc.removeEventListener("keydown", shortcut); doc.removeEventListener("wheel", wheel); doc.removeEventListener("click", click); doc.removeEventListener("mouseup", selection); doc.removeEventListener("keyup", selection); };
   }, [book, opened, loaded]);
 
   // Typography first, then layout: each runs only for the preferences it uses.
@@ -660,10 +700,16 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     frame.current?.contentDocument?.getSelection()?.removeAllRanges();
     window.dispatchEvent(new CustomEvent("leaflogue:reader-selection", { detail: null }));
   }
-  async function createHighlight(explain = false) {
+  /** The colour a selection is saved in when no swatch was pressed: the last one chosen. */
+  const [lastColour, setLastColour] = useState<HighlightColour>("yellow");
+  const swatches = useHighlightPalette();
+  async function createHighlight(explain = false, colour: HighlightColour = lastColour) {
     if (!selected || savingHighlight || contents?.book.archived) return;
+    setLastColour(colour);
     if (explain) selectionLocked.current = true;
-    if (explain && !await confirm({ title: "Save and explain this selection?", message: "This saves the selected text as a library highlight, which can sync to your connected devices, then opens the Assistant. The Assistant uses your configured AI provider and its existing consent settings.", confirmLabel: "Save & explain" })) { selectionLocked.current = false; return; }
+    // Asked once on this computer: after that, Save & explain just does it.
+    if (explain && !explainAgreed() && !await confirm({ title: "Save and explain this selection?", message: "This saves the selected text as a library highlight, which can sync to your connected devices, then opens the Assistant. The Assistant uses your configured AI provider and its existing consent settings. You won't be asked again.", confirmLabel: "Save & explain" })) { selectionLocked.current = false; return; }
+    if (explain) agreeToExplain();
     setSavingHighlight(true); setError("");
     try {
       const doc = annotationDocument(book, frame.current);
@@ -672,9 +718,12 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
       ));
       let explained = existing;
       if (existing) {
+        // Choosing a colour over a saved passage recolours it rather than saving it twice.
+        if (highlightColour(existing) !== colour) await updateHighlightColour(existing, colour);
         if (note.trim()) await window.leaflogue.library.createNote({ bookId, highlightId: existing.id, markdown: note.trim() });
       } else {
-        explained = await window.leaflogue.library.createHighlight({ bookId, text: selected.text, sourceLocation: selected.sourceLocation, ...(note.trim() ? { noteMarkdown: note.trim() } : {}) });
+        explained = await window.leaflogue.library.createHighlight({ bookId, text: selected.text, colour, sourceLocation: selected.sourceLocation, ...(note.trim() ? { noteMarkdown: note.trim() } : {}) });
+        void startOnFirstQuote(bookId);
       }
       announceAnnotationsChanged();
       clearSelection();
@@ -682,14 +731,21 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     } catch { setError("The highlight could not be saved. Your selection has been kept so you can retry."); }
     finally { setSavingHighlight(false); }
   }
-  async function removeActiveHighlight() {
+  function removeActiveHighlight() {
     const highlight = contents?.highlights.find((item) => item.id === activeHighlight?.id);
     if (!highlight || contents?.book.archived) return;
-    if (!await confirm({ title: "Remove highlight?", message: highlight.notes.length ? `This removes the saved highlight and its ${highlight.notes.length} attached reflection${highlight.notes.length === 1 ? "" : "s"} from your library and connected devices.` : "This removes the saved highlight from your library and connected devices. The book text stays unchanged.", confirmLabel: "Remove highlight", destructive: true })) return;
-    try {
-      await window.leaflogue.library.deleteHighlight({ bookId, id: highlight.id, expectedRevision: highlight.revision });
-      setActiveHighlight(undefined); announceAnnotationsChanged();
-    } catch { setError("This highlight could not be removed. It may have changed elsewhere; try again."); }
+    const without = (current: ReadonlySet<HighlightId>) => new Set([...current].filter((id) => id !== highlight.id));
+    setActiveHighlight(undefined);
+    scheduleDelete({
+      message: highlight.notes.length ? "Highlight and its reflections removed" : "Highlight removed",
+      hide: () => setRemoving((current) => new Set([...current, highlight.id])),
+      restore: () => setRemoving(without),
+      commit: async () => {
+        await window.leaflogue.library.deleteHighlight({ bookId, id: highlight.id, expectedRevision: highlight.revision });
+        announceAnnotationsChanged();
+      },
+      failed: "That highlight changed elsewhere, so it wasn't removed.",
+    });
   }
   async function noteActiveHighlight() {
     if (!activeHighlight || !note.trim() || savingHighlight) return;
@@ -783,23 +839,29 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
         <iframe ref={frame} className={styles.frame} title={book.format === "article" ? "Article pages" : book.format === "pdf" ? "PDF pages" : "EPUB pages"} sandbox="allow-same-origin" srcDoc={source} onLoad={() => setLoaded((value) => value + 1)} />
       </div>
       {!optionsOpen && !calibreOpen && active && noteMarkers.map((marker) => <button key={marker.id} className={styles.noteMarker} aria-label={marker.label} title={marker.label} style={{ left: marker.left, top: marker.top }} onClick={() => { setSelected(undefined); setActiveHighlight({ id: marker.id, left: marker.left, top: marker.top }); }}><Icon name="note-paper" size={15} aria-hidden="true" /></button>)}
-      {activeHighlight && activePassage && !optionsOpen && <div ref={highlightActions} tabIndex={-1} data-reader-selection role="dialog" aria-label="Saved highlight actions" className={styles.selection} style={{ left: activeHighlight.left, top: activeHighlight.top }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setActiveHighlight(undefined); } }}>
-        {activeHighlight.note ? <><label className="ll-label">Reflection<textarea autoFocus className="ll-field" rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="ll-button" disabled={savingHighlight || !note.trim()} onClick={() => void noteActiveHighlight()}>Save reflection</button></> : <>
-          <HighlightColourPicker highlight={activePassage} /><p className={styles.activeExcerpt}>{activePassage.text.length > 100 ? `${activePassage.text.slice(0, 100)}…` : activePassage.text}</p>
+      {/* A saved highlight's menu is laid out as a selection's: colours, then the same actions in the same order. */}
+      {activeHighlight && activePassage && !optionsOpen && <div ref={highlightActions} tabIndex={-1} data-reader-selection role="dialog" aria-label="Saved highlight actions" className={styles.selection} style={{ left: activeHighlight.left, top: activeHighlight.top }}
+        onMouseEnter={() => clearTimeout(hoverTimer.current)}
+        onMouseLeave={() => { if (activeHighlight.hover && !activeHighlight.note) { clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setActiveHighlight((value) => value?.hover && !value.note ? undefined : value), 400); } }}
+        onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setActiveHighlight(undefined); } }}>
+        {activeHighlight.note ? <><label className="ll-label">Reflection<textarea autoFocus className="ll-field" rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="ll-button" disabled={savingHighlight || !note.trim()} onClick={() => void noteActiveHighlight()}>Save reflection</button><button className="ll-button-secondary" onClick={() => setActiveHighlight(undefined)}>Cancel</button></> : <>
+          {!contents?.book.archived && <HighlightSwatches current={highlightColour(activePassage)} palette={swatches} label="Highlight colour" busy={savingHighlight} onChoose={(colour) => { setLastColour(colour); void updateHighlightColour(activePassage, colour).catch(() => setError("The colour could not be saved. Refresh and try again.")); }} />}
+          {!contents?.book.archived && <button className="ll-button-secondary" onClick={() => { setNote(""); setActiveHighlight((value) => value ? { ...value, note: true, hover: false } : value); }}>Add reflection</button>}
+          {onExplain && <button className="ll-button-secondary" onClick={() => { clearSelection(); onExplain(activePassage, contents?.book.archived ?? false); }}>Explain</button>}
+          {isDictionaryWord(activePassage.text) && <button className="ll-button-secondary" onClick={() => { window.dispatchEvent(new CustomEvent("leaflogue:reader-define", { detail: activePassage.text })); setActiveHighlight(undefined); }}>Define</button>}
+          {onOpenInBook && <button className="ll-button-secondary" onClick={() => { onOpenInBook(activePassage.id); setActiveHighlight(undefined); }}>Open in book</button>}
+          {!contents?.book.archived && <button className="ll-button-secondary" onClick={removeActiveHighlight}>Remove highlight</button>}
           {activePassage.notes.length > 0 && <div className={styles.activeNotes}>{activePassage.notes.map((note) => <MarkdownText key={note.id} text={note.markdown} />)}</div>}
-          {onExplain && <button className="ll-button-secondary" onClick={() => { clearSelection(); onExplain(activePassage, contents?.book.archived ?? false); }}>Explain this passage</button>}
-          <button className="ll-button-secondary" onClick={() => { onOpenInBook?.(activePassage.id); setActiveHighlight(undefined); }}>Open in book</button>
-          {!contents?.book.archived && <><button className="ll-button-secondary" onClick={() => { setNote(""); setActiveHighlight((value) => value ? { ...value, note: true } : value); }}>Add reflection</button><button className="ll-button-secondary" onClick={() => void removeActiveHighlight()}>Remove highlight</button></>}
         </>}
-        <button className="ll-button-secondary" onClick={() => setActiveHighlight(undefined)}>Cancel</button>
       </div>}
       {selected && !optionsOpen && <div ref={selectionActions} data-reader-selection className={styles.selection} role={addingNote ? "dialog" : "toolbar"} aria-label={addingNote ? "Reflection for selected text" : "Selected text actions"} style={{ left: selected.left, top: selected.top }} onMouseDown={(event) => { if (!addingNote) event.preventDefault(); }} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); clearSelection(); } }}>
         {addingNote ? <><label className="ll-label">Reflection<textarea autoFocus className="ll-field" rows={3} maxLength={10000} value={note} onChange={(event) => setNote(event.target.value)} /></label><button className="ll-button" disabled={savingHighlight} onClick={() => void createHighlight()}>Save highlight and reflection</button></> : <>
-          {!contents?.book.archived && <><button className="ll-button-secondary" disabled={savingHighlight} onClick={() => void createHighlight()}>{savingHighlight ? "Saving…" : "Highlight"}</button><button className="ll-button-secondary" onClick={() => { selectionLocked.current = true; setAddingNote(true); }}>Add reflection</button></>}
+          {/* One press saves the highlight in the colour pressed; no second step to recolour it. */}
+          {!contents?.book.archived && <><HighlightSwatches current={lastColour} palette={swatches} label="Highlight in a colour" busy={savingHighlight} onChoose={(colour) => void createHighlight(false, colour)} /><button className="ll-button-secondary" onClick={() => { selectionLocked.current = true; setAddingNote(true); }}>Add reflection</button></>}
           {onExplain && !contents?.book.archived && <button className="ll-button-secondary" disabled={savingHighlight} onClick={() => void createHighlight(true)}>Save &amp; explain</button>}
           {isDictionaryWord(selected.text) && <button className="ll-button-secondary" onClick={() => { window.dispatchEvent(new CustomEvent("leaflogue:reader-define", { detail: selected.text })); clearSelection(); }}>Define</button>}
         </>}
-        <button className="ll-button-secondary" disabled={savingHighlight} onClick={clearSelection}>Cancel</button>
+        {addingNote && <button className="ll-button-secondary" disabled={savingHighlight} onClick={clearSelection}>Cancel</button>}
       </div>}
       {optionsOpen && !calibreOpen && <div className={styles.overlay} onClick={(event) => { if (event.target === event.currentTarget) setOptionsOpen(false); }}>
         <div ref={options} role="dialog" aria-label="Reader options" tabIndex={-1} className={styles.options} onKeyDown={(event) => {

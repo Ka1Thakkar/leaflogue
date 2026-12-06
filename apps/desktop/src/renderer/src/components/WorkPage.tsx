@@ -15,9 +15,10 @@ import { useContainedWorks, type ContainedEntry } from "./contained-works";
 import { formatDuration, WorkForm } from "./WorkForm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions, useWorkOrganization } from "./work-shelf";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, Loading, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
+import { WorkSkeleton } from "./skeletons";
 import sheet from "./work.module.css";
 import { onAnnotationsChanged } from "./annotations-changed";
 
@@ -57,7 +58,7 @@ export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
   useCrumb(work?.title, holder ? { label: holder.title, href: href.page(holder) } : undefined);
 
   if (contents === undefined) {
-    if (!loadFailed) return <Loading>Opening…</Loading>;
+    if (!loadFailed) return <WorkSkeleton />;
     return (
       <div className="ll-empty">
         <h1 className="ll-title">This couldn't be opened</h1>

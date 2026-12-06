@@ -14,10 +14,11 @@ import { NoteCard, NoteForm } from "./PassageForms";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions } from "./work-shelf";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, Loading, statusLabel, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
 import { formatDay } from "./local-days";
 import styles from "./knowledge.module.css";
+import { WorkSkeleton } from "./skeletons";
 import sheet from "./book.module.css";
 import layout from "./work.module.css";
 import { RelatedWorks, WritingPanel } from "./WorkPage";
@@ -227,7 +228,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const chosenCandidate = mergeCandidates.find((candidate) => candidate.id === mergeCandidateId) ?? mergeCandidates[0];
 
   if (contents === undefined) {
-    if (!loadFailed && !refreshFailed) return <Loading>Opening your book…</Loading>;
+    if (!loadFailed && !refreshFailed) return <WorkSkeleton label="Opening your book…" />;
     return (
       <div className="ll-empty">
         <h1 className="ll-title">This book couldn't be opened</h1>

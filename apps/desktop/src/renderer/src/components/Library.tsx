@@ -1,16 +1,17 @@
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Tags } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
-import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, statusLabel } from "./shared";
+import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, statusLabel } from "./shared";
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
+import { Bone, DailyQuoteSkeleton, ShelfSkeleton } from "./skeletons";
 import sheet from "./library.module.css";
 import { AddToLibrary } from "./AddToLibrary";
 import { DailyQuote } from "./DailyQuote";
@@ -19,6 +20,7 @@ import { listAllWorkLinks } from "./work-links";
 import { useContainedDisplay } from "./library-display";
 import { orderShelf, shelfPlacements, type ShelfPlacement, type ShelfSort } from "./shelf-order";
 import { CollectionManager, TagManager } from "./Organization";
+import { scheduleDelete } from "./undo";
 
 type StatusTab = "all" | ReadingStatus;
 type MediumTab = "all" | WorkMedium;
@@ -73,6 +75,12 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [mediumTab, setMediumTab] = useState<MediumTab>("all");
   const [layout, setLayout] = useShelfLayout();
+  // Archived items can be chosen together, to restore or delete them at once.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<BookId>>(new Set());
+  const [removing, setRemoving] = useState<ReadonlySet<BookId>>(new Set());
+  const [bulkPending, setBulkPending] = useState(false);
+  useEffect(() => { setSelecting(false); setSelected(new Set()); }, [shelf]);
 
   // The overview and duplicate check read the whole library, so they wait for the shelf to show first.
   const shelfShown = books !== undefined;
@@ -131,16 +139,60 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     return () => { active = false; };
   }, [shelf, version, display]);
 
+  function toggle(id: BookId) {
+    setSelected((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+  }
+  const chosenWorks = () => (books ?? []).filter(({ id }) => selected.has(id));
+
+  async function restoreSelected() {
+    const works = chosenWorks();
+    setBulkPending(true);
+    let failed = 0;
+    for (const work of works) {
+      try { await window.leaflogue.library.setBookArchived({ id: work.id, archived: false, expectedRevision: work.revision }); }
+      catch { failed += 1; }
+    }
+    setBulkPending(false);
+    setSelected(new Set());
+    setSelecting(false);
+    setError(failed ? `${countOf(failed, "item")} changed before ${failed === 1 ? "it" : "they"} could be restored. Reload and try again.` : "");
+    refresh();
+  }
+
+  // Deleting goes at once with an Undo; the deletes are sent once the Undo has gone.
+  function deleteSelected() {
+    const works = chosenWorks();
+    const ids = new Set(works.map(({ id }) => id));
+    setSelected(new Set());
+    setSelecting(false);
+    scheduleDelete({
+      message: `${countOf(works.length, "item")} deleted`,
+      hide: () => setRemoving((current) => new Set([...current, ...ids])),
+      restore: () => setRemoving((current) => new Set([...current].filter((id) => !ids.has(id)))),
+      commit: async () => {
+        let failed = 0;
+        for (const work of works) {
+          try { await window.leaflogue.library.deleteBook({ id: work.id, expectedRevision: work.revision }); }
+          catch { failed += 1; }
+        }
+        refresh();
+        if (failed) throw new Error(`${failed} not deleted`);
+      },
+      failed: "Some items changed before they could be deleted, so they were kept.",
+    });
+  }
+
   const needle = search.trim().toLocaleLowerCase();
   const [filtersOpen, setFiltersOpen] = useState(Boolean(initialCollectionId || initialTagId));
   const panelId = useId();
   const activeFilters = [collection, tag, shelf === "archived"].filter(Boolean).length;
   const matching = useMemo(() => books?.filter((book) => {
+    if (removing.has(book.id)) return false;
     const organization = organizations.get(book.id);
     return `${book.title} ${book.authors.join(" ")}`.toLocaleLowerCase().includes(needle) &&
       (!collection || organization?.collectionIds.includes(collection)) &&
       (!tag || organization?.tagIds.includes(tag));
-  }), [books, organizations, needle, collection, tag]);
+  }), [books, organizations, needle, collection, tag, removing]);
   const inMedium = useMemo(() => matching?.filter((work) => mediumTab === "all" || work.medium === mediumTab), [matching, mediumTab]);
   const filtered = useMemo(() => inMedium && orderShelf(inMedium.filter((book) => statusTab === "all" || book.status === statusTab), sort, placements), [inMedium, statusTab, sort, placements]);
   const pageKey = JSON.stringify([shelf, needle, collection, tag, mediumTab, statusTab, sort]);
@@ -282,7 +334,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       </div>
       <InlineError>{error}</InlineError>
       {books === undefined ? (
-        <Loading>Loading your library…</Loading>
+        <ShelfSkeleton />
       ) : books.length === 0 ? (
         shelf === "archived" ? (
           <Empty title="Nothing archived">
@@ -306,11 +358,33 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       ) : (
         <>
           <p className="ll-muted sr-only" role="status">{countOf(filtered?.length ?? 0, "work")}</p>
-          <div className={layout === "covers" ? sheet.posters : sheet.books}>
+          {shelf === "archived" && <div className={sheet.bulk} role="toolbar" aria-label="Archived items">
+            {selecting ? <>
+              <p role="status">{selected.size ? `${countOf(selected.size, "item")} selected` : "Choose items to restore or delete"}</p>
+              <button type="button" className="ll-text-button" onClick={() => setSelected(selected.size === filtered?.length ? new Set() : new Set(filtered?.map(({ id }) => id)))}>
+                {selected.size === filtered?.length ? "Select none" : `Select all ${filtered?.length.toLocaleString()}`}
+              </button>
+              <span className={sheet.bulkActions}>
+                <button type="button" className="ll-button-secondary" disabled={!selected.size || bulkPending} onClick={() => void restoreSelected()}>Restore</button>
+                <button type="button" className="ll-button-secondary ll-danger" disabled={!selected.size || bulkPending} onClick={deleteSelected}>Delete permanently</button>
+                <button type="button" className="ll-button-secondary" onClick={() => { setSelecting(false); setSelected(new Set()); }}>Done</button>
+              </span>
+            </> : <>
+              <p>Archived items keep their quotes and reflections until you delete them.</p>
+              <span className={sheet.bulkActions}><button type="button" className="ll-button-secondary" onClick={() => setSelecting(true)}>Select…</button></span>
+            </>}
+          </div>}
+          <div className={layout === "covers" ? sheet.posters : sheet.books} data-selecting={selecting ? "" : undefined}>
             {visibleBooks?.map((book, index) => {
               const counted = perBook.get(book.id);
+              // While choosing, a card is a checkbox: clicking it picks it rather than opening it.
+              const choice = selecting ? {
+                role: "checkbox", "aria-checked": selected.has(book.id), "aria-label": `Select ${book.title}`, "data-selected": selected.has(book.id) ? "" : undefined,
+                onClick: (event: ReactMouseEvent) => { event.preventDefault(); toggle(book.id); },
+                onKeyDown: (event: ReactKeyboardEvent) => { if (event.key === " ") { event.preventDefault(); toggle(book.id); } },
+              } : {};
               if (layout === "covers") return (
-                <a className={sheet.poster} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
+                <a className={sheet.poster} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`} {...choice}>
                   <Cover book={book} />
                   <div>
                     <h2>{book.title}</h2>
@@ -320,7 +394,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                 </a>
               );
               return (
-                <a className={`ui-panel ${sheet.book}`} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`}>
+                <a className={`ui-panel ${sheet.book}`} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`} {...choice}>
                   <Cover book={book} />
                   <div>
                     <h2>{book.title}</h2>
@@ -353,13 +427,13 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       <div className={sheet.page}>
       <TitleRow
         title={shelf === "archived" ? "Archived" : "Your library"}
-        meta={books && (
+        meta={books ? (
           <dl className={sheet.counts} aria-label="Library counts">
             <div><dt>{books.length === 1 ? "Work" : "Works"}</dt><dd>{books.length.toLocaleString()}</dd></div>
             {((quotes) => <div><dt>{quotes === 1 ? "Quote" : "Quotes"}</dt><dd>{quotes.toLocaleString()}</dd></div>)(books.reduce((sum, work) => sum + work.highlightCount, 0))}
             {statistics && <div><dt>{statistics.totals.threads === 1 ? "Thread" : "Threads"}</dt><dd>{statistics.totals.threads.toLocaleString()}</dd></div>}
           </dl>
-        )}
+        ) : <Bone w="210px" h="14px" />}
         actions={(
           <>
             <Dialog label="Add to library" title="Add to your library" icon={Plus} triggerRef={addTrigger}>
@@ -376,7 +450,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           </>
         )}
       />
-      {shelf === "active" && books && <DailyQuote works={books} version={version} />}
+      {shelf === "active" && (books ? <DailyQuote works={books} version={version} /> : <DailyQuoteSkeleton />)}
       {shelfSection}
       <ExportLibrary />
       </div>

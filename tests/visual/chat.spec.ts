@@ -7,7 +7,7 @@ test("empty chat keeps model controls and its composer visible through a convers
   const panel = page.getByRole("complementary", { name: "Reading context" });
   const draft = panel.getByRole("textbox", { name: "Message Assistant", exact: true });
   await expect(draft).toBeVisible();
-  await expect(panel.getByRole("combobox", { name: "AI model", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: /^Answer with: / })).toBeVisible();
   // AI is switched on in one place, Settings; do what saving it there does.
   await page.evaluate(async () => {
     const ai = (window as unknown as { leaflogue: { ai: { describe(): Promise<{ selectedConnection?: string; connections: { id: string }[] }>; save(input: { enabled: boolean; selectedConnection: string }): Promise<unknown> } } }).leaflogue.ai;

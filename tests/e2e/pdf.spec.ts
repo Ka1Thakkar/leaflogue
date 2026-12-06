@@ -83,7 +83,7 @@ test("reads PDF pages and shares highlights and notes with the library", async (
       const doc = element.ownerDocument; const range = doc.createRange(); range.selectNodeContents(element);
       doc.getSelection()!.removeAllRanges(); doc.getSelection()!.addRange(range); element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
-    await page.getByRole("toolbar", { name: "Selected text actions", exact: true }).getByRole("button", { name: "Highlight", exact: true }).click();
+    await page.getByRole("toolbar", { name: "Selected text actions", exact: true }).getByRole("button", { name: "Highlight yellow", exact: true }).click();
     await expect.poll(async () => page.evaluate(async (id) => (await window.leaflogue.library.getBookContents(id))!.highlights.length, saved.bookId)).toBe(2);
     await expect.poll(async () => page.evaluate(async (id) => (await window.leaflogue.reader!.open(id))?.position.chapter, saved.bookId)).toBe(1);
     await session.close(); session = await launch(profile); page = session.page;
