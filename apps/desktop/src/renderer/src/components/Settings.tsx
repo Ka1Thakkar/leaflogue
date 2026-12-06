@@ -23,6 +23,7 @@ import type {
   RemoteDatabaseStatus,
   SystemCapabilities,
   UpdateStatus,
+  UpdateChannelName,
 } from "@leaflogue/contracts";
 import { activateAppearance } from "../appearance";
 import { useDesktop, useHost } from "../host";
@@ -524,10 +525,14 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
 
 const RELEASES_URL = "https://github.com/Ka1Thakkar/leaflogue/releases";
 
-function updateMessage(status: UpdateStatus): string {
+const CHANNEL_NAMES: Readonly<Record<UpdateChannelName, string>> = { stable: "stable", beta: "beta" };
+
+function updateMessage(status: UpdateStatus, channel: UpdateChannelName): string {
   switch (status.state) {
     case "up-to-date": return `Leaflogue ${status.currentVersion} is the latest version.`;
-    case "available": return `Leaflogue ${status.version} is available.`;
+    case "available": return status.downgrade
+      ? `Leaflogue ${status.version} is the current ${CHANNEL_NAMES[channel]} release. It is older than this version.`
+      : `Leaflogue ${status.version} is available.`;
     case "failed": return status.problem === "network"
       ? "Leaflogue could not reach GitHub to check for updates. Try again later."
       : "An update was found, but it did not pass Leaflogue's signature check, so it was not used.";
@@ -547,11 +552,13 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [automatic, setAutomatic] = useState<boolean>();
+  const [channel, setChannel] = useState<UpdateChannelName>();
   useEffect(() => {
     let active = true;
     window.leaflogue.updates.describe().then((settings) => {
       if (!active) return;
       setAutomatic(settings.automaticCheck);
+      if (!settings.channelLocked) setChannel(settings.channel);
       if (settings.availableVersion) {
         setStatus({ state: "available", currentVersion, version: settings.availableVersion, releasedAt: "", notesUrl: `${RELEASES_URL}/tag/v${settings.availableVersion}` });
       }
@@ -575,6 +582,25 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
             Check for updates automatically once a day
           </label>
         )}
+        {channel && (
+          <div className={styles.row}>
+            <div><label htmlFor="settings-update-channel">Update channel</label><small className="ui-sub">Stable gets finished releases. Beta gets new features a few weeks early, with rougher edges.</small></div>
+            <Select id="settings-update-channel" {...settingAnchor("updates-channel")} className="ll-field" aria-label="Update channel" value={channel} disabled={pending}
+              onValueChange={async (value) => {
+                const next = value as UpdateChannelName;
+                setPending(true); setError("");
+                try {
+                  const result = await window.leaflogue.updates.setChannel(next);
+                  setChannel(result.settings.channel);
+                  setStatus(result.status);
+                } catch { setError("Leaflogue couldn't switch channel. Wait for any check or update to finish, then try again."); }
+                finally { setPending(false); }
+              }}>
+              <SelectItem value="stable">Stable</SelectItem>
+              <SelectItem value="beta">Beta</SelectItem>
+            </Select>
+          </div>
+        )}
         <div className={styles.buttons}>
           <button {...settingAnchor("updates-check")} className="ll-button-secondary" disabled={pending} onClick={async () => {
             setPending(true); setError("");
@@ -584,7 +610,11 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
           }}><RefreshCw size={16} aria-hidden="true" />Check for updates</button>
           {status?.state === "available" && (
             <button className="ll-button-secondary" disabled={pending} onClick={async () => {
-              if (!await confirm({
+              if (!await confirm(status.downgrade ? {
+                title: `Go back to Leaflogue ${status.version}?`,
+                message: "Leaflogue downloads it, checks that it was signed by Leaflogue, and restarts. An older version may not open a library this version has already upgraded. If it can't, restore the backup Leaflogue saved before the upgrade, or switch back to this channel.",
+                confirmLabel: "Install and restart",
+              } : {
                 title: `Install Leaflogue ${status.version}?`,
                 message: "Leaflogue downloads the update, checks that it was signed by Leaflogue, and restarts. Your library stays in its data folder. A newer version may upgrade its format; back up first.",
                 confirmLabel: "Install and restart",
@@ -600,7 +630,7 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
             }}>{status.state === "available" ? "What's new" : "Open releases"}</button>
           )}
         </div>
-        <p role="status" className={styles.status}>{pending && status?.state === "available" ? "Downloading and checking the update…" : status ? updateMessage(status) : ""}</p>
+        <p role="status" className={styles.status}>{pending && status?.state === "available" ? "Downloading and checking the update…" : status ? updateMessage(status, channel ?? "stable") : ""}</p>
         <InlineError>{error}</InlineError>
         {confirmDialog}
       </div>

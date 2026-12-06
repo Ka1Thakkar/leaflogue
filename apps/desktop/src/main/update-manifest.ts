@@ -177,6 +177,8 @@ export interface VerifiedUpdate {
   readonly manifest: UpdateManifest;
   /** True when the manifest's version is newer than the running app. */
   readonly newer: boolean;
+  /** True when it is older, which only an allowOlder check returns. */
+  readonly older: boolean;
 }
 
 /**
@@ -184,7 +186,8 @@ export interface VerifiedUpdate {
  * the exact manifest bytes before any field is trusted; then the manifest must
  * name the expected channel and architecture. A manifest that is not newer is
  * still returned (as up to date), but one older than the running app is a
- * rollback attempt and is refused.
+ * rollback attempt and is refused, unless the caller allows an older release
+ * (another channel's, which may sit behind this build).
  */
 export function verifyUpdateManifest(input: {
   readonly manifestBytes: Uint8Array;
@@ -194,6 +197,7 @@ export function verifyUpdateManifest(input: {
   readonly architecture: UpdateArchitecture;
   readonly currentVersion: string;
   readonly platform?: UpdatePlatform;
+  readonly allowOlder?: boolean;
 }): VerifiedUpdate {
   const signature = parseUpdateSignature(input.signatureBytes);
   const key = input.trustedKeys
@@ -217,8 +221,8 @@ export function verifyUpdateManifest(input: {
     throw new UpdateVerificationError("The stable channel offered a pre-release", "version");
   }
   const order = compareVersions(manifest.version, input.currentVersion);
-  if (order < 0) {
+  if (order < 0 && !input.allowOlder) {
     throw new UpdateVerificationError("The update offered an older version than the one installed", "version");
   }
-  return { manifest, newer: order > 0 };
+  return { manifest, newer: order > 0, older: order < 0 };
 }

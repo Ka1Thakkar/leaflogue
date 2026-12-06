@@ -28,6 +28,7 @@ export interface ConfigFile extends Record<string, unknown> {
   readonly appearance?: unknown;
   readonly updates?: {
     readonly automaticCheck?: unknown;
+    readonly channel?: unknown;
   };
   readonly dashboards?: unknown;
   readonly widgets?: unknown;

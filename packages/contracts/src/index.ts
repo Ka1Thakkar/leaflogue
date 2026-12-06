@@ -1581,14 +1581,31 @@ export type UpdateStatus =
       readonly version: string;
       readonly releasedAt: string;
       readonly notesUrl: string;
+      /** The chosen channel's release is older than this build: offered only right after a deliberate channel switch. */
+      readonly downgrade?: true;
     }
   | { readonly state: "failed"; readonly currentVersion: string; readonly problem: "network" | "verification" };
+
+/** Where updates come from: finished releases, or the betas before them. */
+export type UpdateChannelName = "stable" | "beta";
 
 export interface UpdateSettings {
   /** Check once shortly after launch and then daily; off unless turned on. */
   readonly automaticCheck: boolean;
   /** A verified newer version found by the last check, if any. */
   readonly availableVersion?: string;
+  /** The channel checks use: the saved choice, or the build's own. */
+  readonly channel: UpdateChannelName;
+  /** The channel this build came from, read from its version. */
+  readonly buildChannel: UpdateChannelName;
+  /** Set when the channel can't be changed here: flatpak when Flathub updates this copy. */
+  readonly channelLocked?: "flatpak";
+}
+
+/** What a deliberate channel switch saved, and what the new channel offers. */
+export interface UpdateChannelSwitch {
+  readonly settings: UpdateSettings;
+  readonly status: UpdateStatus;
 }
 
 /** The two pages whose overview the reader can rearrange. */
@@ -2547,6 +2564,7 @@ export const UPDATES_CHECK_CHANNEL = "updates:check";
 export const UPDATES_INSTALL_CHANNEL = "updates:install";
 export const UPDATES_DESCRIBE_CHANNEL = "updates:describe";
 export const UPDATES_SET_AUTOMATIC_CHANNEL = "updates:set-automatic";
+export const UPDATES_SET_CHANNEL_CHANNEL = "updates:set-channel";
 export const UPDATES_AVAILABLE_CHANNEL = "updates:available";
 /** Main tells the window whether it is in full screen, where macOS hides its traffic lights. */
 export const WINDOW_FULL_SCREEN_CHANNEL = "window:full-screen";
@@ -2906,6 +2924,8 @@ export interface LeaflogueBridge {
     install(): Promise<void>;
     describe(): Promise<UpdateSettings>;
     setAutomaticCheck(enabled: boolean): Promise<UpdateSettings>;
+    /** Save another channel and check it at once; refused while a check or install runs. */
+    setChannel(channel: UpdateChannelName): Promise<UpdateChannelSwitch>;
     /** Called when an automatic check finds a verified newer version. */
     onAvailable(listener: (version: string) => void): () => void;
   };
@@ -3063,7 +3083,7 @@ export const BRIDGE_CHANNELS = {
   statistics: { get: LIBRARY_STATISTICS_CHANNEL },
   dashboards: { describe: DASHBOARDS_DESCRIBE_CHANNEL, save: DASHBOARDS_SAVE_CHANNEL },
   widgets: { save: WIDGETS_SAVE_CHANNEL, delete: WIDGETS_DELETE_CHANNEL, evaluate: WIDGETS_EVALUATE_CHANNEL, export: WIDGETS_EXPORT_CHANNEL, import: WIDGETS_IMPORT_CHANNEL },
-  updates: { check: UPDATES_CHECK_CHANNEL, install: UPDATES_INSTALL_CHANNEL, describe: UPDATES_DESCRIBE_CHANNEL, setAutomaticCheck: UPDATES_SET_AUTOMATIC_CHANNEL },
+  updates: { check: UPDATES_CHECK_CHANNEL, install: UPDATES_INSTALL_CHANNEL, describe: UPDATES_DESCRIBE_CHANNEL, setAutomaticCheck: UPDATES_SET_AUTOMATIC_CHANNEL, setChannel: UPDATES_SET_CHANNEL_CHANNEL },
   remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
   works: {
     list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,

@@ -169,8 +169,9 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
     updates: {
       check: () => desktopOnly("Checking for updates"),
       install: () => desktopOnly("Installing updates"),
-      describe: async () => ({ automaticCheck: false }),
+      describe: async () => ({ automaticCheck: false, channel: "stable", buildChannel: "stable" }),
       setAutomaticCheck: () => desktopOnly("Checking for updates"),
+      setChannel: () => desktopOnly("Choosing an update channel"),
       onAvailable: () => () => undefined,
     },
     remote: {

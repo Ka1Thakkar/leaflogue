@@ -108,6 +108,24 @@ describe("desktop remote configuration", () => {
     }
   });
 
+  it("saves the update channel beside the automatic check, each kept when the other changes", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-update-config-"));
+    const path = join(directory, "config.json");
+    const load = () => loadUpdatePreferences({ defaultConfigPath: path, environment: {}, platform: "linux" });
+    try {
+      writeUpdatePreferences(path, { automaticCheck: true }, "linux");
+      expect(writeUpdatePreferences(path, { channel: "beta" }, "linux")).toEqual({ automaticCheck: true, channel: "beta" });
+      writeUpdatePreferences(path, { automaticCheck: false }, "linux");
+      expect(load()).toEqual({ automaticCheck: false, channel: "beta" });
+      expect(() => writeUpdatePreferences(path, { channel: "nightly" } as never, "linux")).toThrow(/invalid/);
+      // A hand-edited channel the app doesn't know is ignored rather than trusted.
+      writeFileSync(path, JSON.stringify({ version: 1, updates: { automaticCheck: true, channel: "nightly" } }), { mode: 0o600 });
+      expect(load()).toEqual({ automaticCheck: true });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("loads a PostgreSQL URL from the environment and only exposes a redacted summary", () => {
     const config = loadRemoteConfig({
       defaultConfigPath: "/does/not/exist",

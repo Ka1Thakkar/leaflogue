@@ -423,8 +423,9 @@ beforeEach(() => {
     updates: {
       check: vi.fn().mockResolvedValue({ state: "up-to-date", currentVersion: "0.1.0" }),
       install: vi.fn(),
-      describe: vi.fn().mockResolvedValue({ automaticCheck: false }),
-      setAutomaticCheck: vi.fn().mockImplementation(async (enabled: boolean) => ({ automaticCheck: enabled })),
+      describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "stable" }),
+      setAutomaticCheck: vi.fn().mockImplementation(async (enabled: boolean) => ({ automaticCheck: enabled, channel: "stable", buildChannel: "stable" })),
+      setChannel: vi.fn(),
       onAvailable: vi.fn().mockReturnValue(() => undefined),
     },
     appearance: {
@@ -734,6 +735,37 @@ describe("settings", () => {
     expect(confirmation()?.textContent).toContain("checks that it was signed by Leaflogue");
     await click(button("Cancel", confirmation()));
     expect(install).not.toHaveBeenCalled();
+  });
+
+  it("switches update channel, checks the new one at once, and warns before going back to an older version", async () => {
+    const setChannel = vi.fn().mockResolvedValue({
+      settings: { automaticCheck: false, channel: "stable", buildChannel: "beta" },
+      status: { state: "available", currentVersion: "1.1.0-beta.1", version: "1.0.0", releasedAt: "2026-12-01T00:00:00.000Z", notesUrl: "https://github.com/Ka1Thakkar/leaflogue/releases/tag/v1.0.0", downgrade: true },
+    });
+    const install = vi.fn();
+    override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "beta", buildChannel: "beta" }), setChannel, install } });
+    await render("#/settings");
+    await choose(labelledSelect("Update channel"), "stable");
+    expect(setChannel).toHaveBeenCalledWith("stable");
+    expect(document.body.textContent).toContain("Leaflogue 1.0.0 is the current stable release. It is older than this version.");
+    await click(button("Install and restart"));
+    expect(confirmation()?.textContent).toContain("Go back to Leaflogue 1.0.0?");
+    expect(confirmation()?.textContent).toContain("may not open a library this version has already upgraded");
+    await click(button("Cancel", confirmation()));
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("leaves the channel to Flathub in a Flathub copy", async () => {
+    override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "stable", channelLocked: "flatpak" }) } });
+    await render("#/settings");
+    expect(document.querySelector("[aria-label='Update channel']")).toBeNull();
+  });
+
+  it("explains when a channel can't be switched yet", async () => {
+    override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "stable" }), setChannel: vi.fn().mockRejectedValue(new Error("busy")) } });
+    await render("#/settings");
+    await choose(labelledSelect("Update channel"), "beta");
+    expect(document.body.textContent).toContain("Leaflogue couldn't switch channel. Wait for any check or update to finish, then try again.");
   });
 
   it("saves and applies a built-in appearance as soon as it is chosen", async () => {

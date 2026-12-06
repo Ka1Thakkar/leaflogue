@@ -60,9 +60,23 @@ export function writeSetupCompletion(path: string, version = CURRENT_SETUP_VERSI
   writeConfigDocument(path, { ...document, version: 1, setup: { completedVersion: version } });
 }
 
-/** Update preferences (ADR 0007). Automatic checks are off unless the reader turns them on. */
+export const UPDATE_CHANNELS = ["stable", "beta"] as const;
+export type SavedUpdateChannel = (typeof UPDATE_CHANNELS)[number];
+
+/**
+ * Update preferences (ADR 0007). Automatic checks are off unless the reader
+ * turns them on. With no saved channel, the build's own channel is used.
+ */
 export interface UpdatePreferences {
   readonly automaticCheck: boolean;
+  readonly channel?: SavedUpdateChannel;
+}
+
+const isUpdateChannel = (value: unknown): value is SavedUpdateChannel => UPDATE_CHANNELS.includes(value as SavedUpdateChannel);
+
+function readUpdatePreferences(document: ReturnType<typeof readConfigDocument>): UpdatePreferences {
+  const channel = document?.updates?.channel;
+  return { automaticCheck: document?.updates?.automaticCheck === true, ...(isUpdateChannel(channel) ? { channel } : {}) };
 }
 
 export function loadUpdatePreferences(options: {
@@ -72,16 +86,19 @@ export function loadUpdatePreferences(options: {
 }): UpdatePreferences {
   const environment = options.environment ?? process.env;
   const path = environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath;
-  const document = readConfigDocument(path, options.platform ?? process.platform);
-  return { automaticCheck: document?.updates?.automaticCheck === true };
+  return readUpdatePreferences(readConfigDocument(path, options.platform ?? process.platform));
 }
 
-/** Replace only the `updates` section, keeping every other setting. */
-export function writeUpdatePreferences(path: string, input: UpdatePreferences, platform: NodeJS.Platform = process.platform): UpdatePreferences {
-  if (typeof input?.automaticCheck !== "boolean") throw new Error("Update preferences are invalid");
+/** Change the given update preferences, keeping the others and every other setting. */
+export function writeUpdatePreferences(path: string, input: Partial<UpdatePreferences>, platform: NodeJS.Platform = process.platform): UpdatePreferences {
+  if (typeof input !== "object" || input === null || Object.keys(input).some((key) => key !== "automaticCheck" && key !== "channel") ||
+      ("automaticCheck" in input && typeof input.automaticCheck !== "boolean") || ("channel" in input && !isUpdateChannel(input.channel))) {
+    throw new Error("Update preferences are invalid");
+  }
   const document = readConfigDocument(path, platform) ?? {};
-  writeConfigDocument(path, { ...document, version: 1, updates: { automaticCheck: input.automaticCheck } });
-  return { automaticCheck: input.automaticCheck };
+  const next: UpdatePreferences = { ...readUpdatePreferences(document), ...input };
+  writeConfigDocument(path, { ...document, version: 1, updates: next });
+  return next;
 }
 
 /** Where the reader's own OpenSubtitles key may also come from, for a key kept outside config.json. */

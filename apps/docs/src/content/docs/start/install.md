@@ -102,16 +102,36 @@ checks should say `OK`. Do not run a file whose checksum differs.
 
 ## Updates
 
-Back up your library, then open **Settings → Updates → Check for updates**.
-On Mac apps installed in Applications, Windows per-user installer builds, and
-Linux AppImages, choose **Install and restart** when a newer beta is available.
-Leaflogue verifies the update manifest signature, platform, architecture, size,
-and file hash before installing. You do not need to download another installer.
-Your library stays in its separate data folder; a newer app may migrate its format.
+Back up your library, then open **Settings → Backups and your data →
+Updates** and choose **Check for updates**. On Mac apps installed in
+Applications, Windows per-user installer builds, and Linux AppImages, choose
+**Install and restart** when a newer version is available. Leaflogue verifies
+the update's signature, platform, architecture, size, and file hash before
+installing. You do not need to download another installer. Your library stays
+in its separate data folder; a newer app may migrate its format.
 
 The optional daily check is off by default. Enabling it checks and notifies;
-installation still requires your choice. Beta builds check the signed beta feed.
-A network or verification failure leaves the installed version in place.
+installation still requires your choice. A network or verification failure
+leaves the installed version in place.
+
+### Stable or beta
+
+**Update channel** chooses where updates come from:
+
+- **Stable** gets finished releases. Every stable release has been a beta
+  first, so it has already been used for a while.
+- **Beta** gets new features a few weeks earlier, with rougher edges.
+
+When you change channel, Leaflogue checks the new channel straight away. You
+can't change it while a check or update is running. Moving from beta back to
+stable can offer a version older than the one you have: Leaflogue says so and
+asks before installing it. An older version may not open a library a newer one
+has already upgraded. If that happens, restore the backup Leaflogue saved just
+before the upgrade, or switch back to beta. Only a channel change offers an
+older version; ordinary checks never go backwards.
+
+Copies installed from Flathub are kept up to date by your software centre, so
+they don't show these settings.
 
 On Mac, move the app from its disk image into Applications before updating.
 The Mac app keeps your previous version until the new one has opened your

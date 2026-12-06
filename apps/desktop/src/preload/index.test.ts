@@ -134,7 +134,7 @@ describe("preload IPC bridge", () => {
     expect(Object.isFrozen(bridge.daily)).toBe(true);
     expect(Object.isFrozen(bridge.covers)).toBe(true);
     expect(Object.isFrozen(bridge.updates)).toBe(true);
-    expect(Object.keys(bridge.updates).sort()).toEqual(["check", "describe", "install", "onAvailable", "setAutomaticCheck"]);
+    expect(Object.keys(bridge.updates).sort()).toEqual(["check", "describe", "install", "onAvailable", "setAutomaticCheck", "setChannel"]);
     expect(Object.isFrozen(bridge.dashboards)).toBe(true);
     expect(Object.keys(bridge.dashboards).sort()).toEqual(["describe", "save"]);
     expect(Object.isFrozen(bridge.widgets)).toBe(true);

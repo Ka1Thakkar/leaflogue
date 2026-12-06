@@ -115,6 +115,9 @@ import {
   UPDATES_INSTALL_CHANNEL,
   UPDATES_DESCRIBE_CHANNEL,
   UPDATES_SET_AUTOMATIC_CHANNEL,
+  UPDATES_SET_CHANNEL_CHANNEL,
+  type UpdateChannelSwitch,
+  type UpdateSettings,
   DASHBOARDS_DESCRIBE_CHANNEL,
   DASHBOARDS_SAVE_CHANNEL,
   UPDATES_AVAILABLE_CHANNEL,
@@ -249,6 +252,8 @@ import { createSyncStatusTracker } from "./sync-status";
 import { rendererContentPolicyForRequest, validateDevelopmentRendererUrl } from "./content-policy";
 import { TRUSTED_UPDATE_KEYS } from "./update-keys";
 import { DesktopUpdater } from "./update-service";
+import { switchUpdateChannel } from "./update-channel";
+import type { UpdateChannel } from "./update-manifest";
 import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate, markNativeUpdateHealthy, nativeUpdateNoticeText, nativeUpdateUnavailable, readNativeUpdateNotice } from "./update-native";
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
@@ -1184,11 +1189,21 @@ void app.whenReady().then(async () => {
   });
   // Update checks run only when the reader asks (ADR 0007).
   const nativeUpdateOptions = { platform: process.platform, executable: process.execPath, args: process.argv.slice(1), quit: () => app.quit(), healthDirectory: desktopPaths.stateDirectory };
+  const updatePreferences = () => {
+    try {
+      return loadUpdatePreferences({ defaultConfigPath: remoteConfigPath() });
+    } catch {
+      return { automaticCheck: false };
+    }
+  };
+  // The version names the build's channel; the reader may save another.
+  const buildChannel: UpdateChannel = app.getVersion().includes("-") ? "beta" : "stable";
   const updater = new DesktopUpdater({
     currentVersion: app.getVersion(),
     architecture: process.arch,
     platform: process.platform === "darwin" ? "mac" : process.platform === "win32" ? "windows" : "linux",
-    channel: app.getVersion().includes("-") ? "beta" : "stable",
+    channel: updatePreferences().channel ?? buildChannel,
+    buildChannel,
     temporaryDirectory: app.getPath("temp"),
     nativeUnavailableReason: process.platform === "linux" ? undefined : () => nativeUpdateUnavailable(nativeUpdateOptions),
     installNative: (download, manifest) => installNativeUpdate(download, manifest, nativeUpdateOptions),
@@ -1209,14 +1224,11 @@ void app.whenReady().then(async () => {
     availableVersion = status.state === "available" ? status.version : undefined;
     return status;
   };
-  const automaticCheck = () => {
-    try {
-      return loadUpdatePreferences({ defaultConfigPath: remoteConfigPath() }).automaticCheck;
-    } catch {
-      return false;
-    }
-  };
-  const describeUpdates = () => ({ automaticCheck: automaticCheck(), ...(availableVersion ? { availableVersion } : {}) });
+  const automaticCheck = () => updatePreferences().automaticCheck;
+  const describeUpdates = (): UpdateSettings => ({
+    automaticCheck: automaticCheck(), channel: updater.channel(), buildChannel, ...(availableVersion ? { availableVersion } : {}),
+    ...(updater.unavailableReason() === "flatpak" ? { channelLocked: "flatpak" as const } : {}),
+  });
   stopAutomaticUpdateChecks = scheduleAutomaticUpdateChecks({
     enabled: () => !updater.unavailableReason() && automaticCheck(),
     check: checkForUpdates,
@@ -1228,6 +1240,15 @@ void app.whenReady().then(async () => {
     if (typeof enabled !== "boolean") throw new Error("Update preference is invalid");
     writeUpdatePreferences(activeConfigPath(), { automaticCheck: enabled });
     return describeUpdates();
+  });
+  handle(UPDATES_SET_CHANNEL_CHANNEL, async (channel: unknown): Promise<UpdateChannelSwitch> => {
+    if (channel !== "stable" && channel !== "beta") throw new Error("Update channel is invalid");
+    // The restart an install ends with must not race a backup, restore or sync.
+    if (fileOperationInProgress) throw new Error("Wait for the library file operation to finish before switching channel");
+    availableVersion = undefined;
+    const status = await switchUpdateChannel(updater, channel, (saved) => { writeUpdatePreferences(activeConfigPath(), { channel: saved }); });
+    availableVersion = status.state === "available" ? status.version : undefined;
+    return { settings: describeUpdates(), status };
   });
   handle(DASHBOARDS_DESCRIBE_CHANNEL, () => {
     return loadDashboardLayouts({ defaultConfigPath: remoteConfigPath() });

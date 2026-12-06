@@ -2,7 +2,7 @@ import { CONVEX_SCHEMA_VERSION, validateShortcutOverrides, type ShortcutOverride
 import { previewReader } from "./preview-reader";
 import { AiFailure, aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider, markAiFailure } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
-import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AssistantProgress, AssistantStep, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work, WorkMedium } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AssistantProgress, AssistantStep, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, UpdateChannelName, Work, WorkMedium } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
 import { previewMediaStatistics } from "./preview-statistics";
@@ -125,6 +125,7 @@ export function installPreviewBridge(): void {
   }];
   let previewDashboards: DashboardLayouts = previewCustomDashboards(new URLSearchParams(window.location.search));
   let previewAutomaticUpdates = false;
+  let previewUpdateChannel: UpdateChannelName = "stable";
   const previewConnection = (connection: Omit<AiConnectionSummary, "label" | "removable"> & Partial<Pick<AiConnectionSummary, "label" | "removable">>): AiConnectionSummary =>
     ({ label: aiProviderName(connection.provider), removable: true, ...connection });
   let previewAiConfig: AiConfigurationSummary = {
@@ -834,10 +835,17 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
       updates: Object.freeze({
         check: async () => ({ state: "unavailable" as const, reason: "development" as const, currentVersion: "0.0.0-preview" }),
         install: async () => undefined,
-        describe: async () => ({ automaticCheck: previewAutomaticUpdates }),
+        describe: async () => ({ automaticCheck: previewAutomaticUpdates, channel: previewUpdateChannel, buildChannel: "stable" as const }),
         setAutomaticCheck: async (enabled: boolean) => {
           previewAutomaticUpdates = enabled;
-          return { automaticCheck: enabled };
+          return { automaticCheck: enabled, channel: previewUpdateChannel, buildChannel: "stable" as const };
+        },
+        setChannel: async (channel: UpdateChannelName) => {
+          previewUpdateChannel = channel;
+          return {
+            settings: { automaticCheck: previewAutomaticUpdates, channel, buildChannel: "stable" as const },
+            status: { state: "unavailable" as const, reason: "development" as const, currentVersion: "0.0.0-preview" },
+          };
         },
         onAvailable: () => () => undefined,
       }),

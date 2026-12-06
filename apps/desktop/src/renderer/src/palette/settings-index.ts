@@ -66,6 +66,7 @@ export const SETTINGS = [
   { id: "export", label: "Export your library", section: "settings-data", keywords: "markdown json obsidian download", host: "desktop" },
   { id: "updates-check", label: "Check for updates", section: "settings-data", keywords: "version upgrade release new", host: "desktop" },
   { id: "updates-automatic", label: "Check for updates automatically", section: "settings-data", keywords: "daily version upgrade", host: "desktop" },
+  { id: "updates-channel", label: "Update channel", section: "settings-data", keywords: "beta stable early preview release track", host: "desktop" },
   { id: "storage-locations", label: "Storage locations", section: "settings-data", keywords: "config library cache state paths files folders", host: "desktop" },
 ] as const satisfies readonly SettingDefinition[];
 
