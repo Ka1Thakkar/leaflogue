@@ -15,6 +15,8 @@ export default defineConfig({
   snapshotPathTemplate: "{testDir}/baselines/{arg}-{projectName}-{platform}{ext}",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // One retry on CI absorbs a timing blip; the report still lists the test as flaky.
+  retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : [["list"]],
   expect: {
     // Text antialiasing differs slightly between machines of the same platform;

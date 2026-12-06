@@ -6,6 +6,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { verifyReleaseArtifacts } from "./release-artifacts.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 
 const SCRIPT_DIRECTORY = dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIRECTORY = resolve(SCRIPT_DIRECTORY, "..");
@@ -99,6 +100,28 @@ function isAuditReport(value) {
   );
 }
 
+/**
+ * npm audit asks the registry, which sometimes answers with an error instead
+ * of a report. A missing report is retried twice; a report with findings is
+ * returned as it is.
+ */
+async function auditWithRetry(commandRunner, retryDelayMs) {
+  for (let attempt = 1; ; attempt += 1) {
+    const result = await commandRunner("npm", ["audit", "--omit=dev", "--audit-level=high", "--json"], {
+      allowFailure: true,
+      cwd: REPOSITORY_DIRECTORY
+    });
+    try {
+      if (isAuditReport(JSON.parse(result.stdout))) return result;
+    } catch {
+      // Not a report; retried below.
+    }
+    if (attempt === 3) return result;
+    process.stderr.write(`npm audit returned no report (attempt ${attempt}); retrying\n`);
+    await delay(retryDelayMs * attempt);
+  }
+}
+
 function readSourceDateEpoch(value) {
   if (value === undefined) return null;
   if (!/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value))) {
@@ -114,7 +137,7 @@ function readSourceDateEpoch(value) {
  */
 export async function generateReleaseEvidence(
   { artifactDirectory, architecture },
-  { commandRunner = run } = {}
+  { commandRunner = run, retryDelayMs = 5000 } = {}
 ) {
   const { manifestPath } = await verifyReleaseArtifacts({ artifactDirectory, architecture });
   const identity = await readPackageIdentity();
@@ -126,10 +149,7 @@ export async function generateReleaseEvidence(
     commandRunner("npm", ["sbom", "--package-lock-only", "--sbom-format", "cyclonedx", "--sbom-type", "application"], {
       cwd: REPOSITORY_DIRECTORY
     }),
-    commandRunner("npm", ["audit", "--omit=dev", "--audit-level=high", "--json"], {
-      allowFailure: true,
-      cwd: REPOSITORY_DIRECTORY
-    })
+    auditWithRetry(commandRunner, retryDelayMs)
   ]);
 
   let parsedSbom;

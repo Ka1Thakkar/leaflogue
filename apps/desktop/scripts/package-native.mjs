@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { listPackage } from "@electron/asar";
 import { verifyManualReleasePolicy } from "./release-policy.mjs";
+import { setTimeout as delay } from "node:timers/promises";
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const root = resolve(desktop, "../..");
@@ -43,6 +44,17 @@ function run(command, args, allowFailure = false) {
       else { process.stderr.write(result.stdout + result.stderr); reject(new Error(`${command} failed (${code})`)); }
     });
   });
+}
+// npm audit asks the registry, which sometimes answers with an error instead of
+// a report. A missing report is retried; a report with findings is final.
+async function auditWithRetry(npm) {
+  for (let attempt = 1; ; attempt += 1) {
+    const result = await npm(["audit", "--omit=dev", "--audit-level=high", "--json"], true);
+    try { if (JSON.parse(result.stdout).metadata?.vulnerabilities) return result; } catch { /* not a report */ }
+    if (attempt === 3) return result;
+    process.stderr.write(`npm audit returned no report (attempt ${attempt}); retrying\n`);
+    await delay(5000 * attempt);
+  }
 }
 async function digest(file) {
   const hash = createHash("sha256");
@@ -78,7 +90,7 @@ export async function packageNative(platform, architecture = process.arch) {
   if (platform === "mac") await run("/usr/bin/hdiutil", ["verify", join(directory, `${base}.dmg`)]);
   const [sbom, audit] = await Promise.all([
     npm(["sbom", "--package-lock-only", "--omit=dev", "--sbom-format", "cyclonedx", "--sbom-type", "application"]),
-    npm(["audit", "--omit=dev", "--audit-level=high", "--json"], true),
+    auditWithRetry(npm),
   ]);
   JSON.parse(sbom.stdout);
   const auditReport = JSON.parse(audit.stdout);

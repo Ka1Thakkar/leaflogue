@@ -249,6 +249,12 @@ checksums, production dependency audit, CycloneDX SBOM and source-input hashes.
 Native CI also drives the desktop workflow, dictionary and packaged security
 boundary against temporary profiles. No real personal library is used.
 
+The Quality workflow runs these native builds, and the Linux ARM64 release
+packages, for pull requests into `main`, version tags and manual runs. Feature
+pull requests into other branches skip them and test the Linux app from an
+unpacked build instead of the AppImage, so they finish in about ten minutes.
+Every release build still runs all of it before anything is published.
+
 ### Candidate workflow
 
 `release-build.yml` runs the quality gate and production audit, creates one
