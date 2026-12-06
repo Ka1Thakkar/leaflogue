@@ -952,7 +952,9 @@ describe("settings", () => {
     const lookupWord = vi.fn(async (word: string) => ({ word, definitions: [{ partOfSpeech: "noun" as const, definition: `Meaning of ${word}`, synonyms: ["shelter"] }] }));
     override({ system: { lookupWord } }); await render();
     await click(document.querySelector('button[aria-label="Open context panel"]'));
-    expect(document.querySelector("#context-reader-tab")?.getAttribute("aria-selected")).toBe("true");
+    // The library is not a work's page, so it offers no Reader: the Assistant leads.
+    expect(document.querySelector("#context-reader-tab")).toBeNull();
+    expect(document.querySelector("#context-assistant-tab")?.getAttribute("aria-selected")).toBe("true");
     await selectSidebar("dictionary");
     await type(document.querySelector('#dictionary-word'), "haven");
     await click(button("Define", document.querySelector('#context-dictionary')!));
@@ -3139,11 +3141,12 @@ describe("explaining a passage with AI", () => {
     expect(panel?.querySelector("[data-panel-art-stage]")).toBeNull();
     await click(button("Restore split view"));
 
-    // On a page with no work of its own, the panel keeps its work's art, behind the panel alone.
+    // On a page with no work of its own, neither the page nor the panel wears any art.
     await visit("#/highlights");
     await act(async () => { await tick(); await tick(); });
     expect(workspace?.style.getPropertyValue("--art")).toBe("");
-    expect(panel?.querySelector<HTMLElement>("[data-panel-art-stage]")?.style.getPropertyValue("--art")).toBe('url("leaflogue-cover://piranesi")');
+    expect(panel?.querySelector("[data-panel-art-stage]")).toBeNull();
+    expect(panel?.querySelector("[data-shared-art-stage]")).toBeNull();
   });
 
   it("reflects saved AI settings in the Assistant tab without claiming a configured provider is disabled", async () => {

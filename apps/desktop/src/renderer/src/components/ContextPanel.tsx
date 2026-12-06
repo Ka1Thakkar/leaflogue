@@ -6,10 +6,9 @@ import { Icon, KeyHint, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
 import { useAppStateContribution } from "../app-state";
-import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type ResolvedCoverImage, type Work, type WorkSourceView } from "@leaflogue/contracts";
+import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type Work, type WorkSourceView } from "@leaflogue/contracts";
 import { BookOpen } from "./icons";
 import { Cover } from "./shared";
-import { PanelArtwork } from "./ArtworkWorkspace";
 import { Reader } from "./Reader";
 import { WorkSourcePanel, type SourceTarget } from "./WorkSourcePanel";
 import { getWorkAdapter } from "@leaflogue/domain";
@@ -37,9 +36,11 @@ const SOURCE_ICONS: Readonly<Record<WorkSourceView, IconName>> = {
  * library page shows the Reader again. The dictionary needs a host that can
  * look words up.
  */
-function panelTabs(sourceWork: Work | undefined): readonly TabItem[] {
+/** Only a work's own page offers its Reader or source; other pages offer the Assistant and Dictionary alone. */
+function panelTabs(sourceWork: Work | undefined, workPage: boolean): readonly TabItem[] {
   const source = sourceWork && getWorkAdapter(sourceWork.medium).source;
-  const lead = source && source.view !== "reader"
+  const lead = !workPage ? []
+    : source && source.view !== "reader"
     ? [{ id: "source" as const, label: source.label, icon: SOURCE_ICONS[source.view] }]
     : [READER_TAB];
   return [...lead, ASSISTANT_TAB, ...(window.leaflogue.system.lookupWord ? [DICTIONARY_TAB] : [])];
@@ -106,14 +107,21 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     }).catch(() => undefined);
     return () => { active = false; };
   }, [routeBookId]);
-  const latest = useRef({ open, route: route.name });
-  useEffect(() => { latest.current = { open, route: route.name }; });
+  const pageWorkId = routeBookId ?? (route.name === "work" ? route.workId : undefined);
+  const latest = useRef({ open, route: route.name, pageWorkId });
+  useEffect(() => { latest.current = { open, route: route.name, pageWorkId }; });
+  // The Reader and a work's source live on that work's page, so opening one
+  // from anywhere else (Writing, a reflection's link) goes to the page first.
+  const toPageOf = (id: BookId, medium: boolean, highlightId?: HighlightId) => {
+    if (latest.current.pageWorkId !== id) navigate(medium ? href.work(id) : href.book(id, highlightId));
+  };
   const actions = useMemo<WorkspaceActions>(() => ({
     setExpanded,
     showDictionary: (word = "") => { setDictionaryTarget({ word, requestId: ++dictionaryRequest.current }); setTab("dictionary"); setOpen(true); },
     newChat: () => { setPassage(undefined); setChatId(value => value + 1); setTab("assistant"); },
     // A book's passage opens in the reader; any other work's quote, at its line in the work's own source.
     showPassage: (highlight) => {
+      toPageOf(highlight.bookId, Boolean(highlight.medium), highlight.id);
       if (highlight.medium) {
         setSourceTarget({ workId: highlight.bookId, highlightId: highlight.id, text: highlight.text, location: highlight.location, requestId: ++readerRequest.current });
         setTab("source");
@@ -124,8 +132,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
       }
       setOpen(true);
     },
-    showReader: (id, title) => { setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
-    showReaderAt: (id, title, highlightId) => { setBook({ id, title }); setReaderTarget({ highlightId, requestId: ++readerRequest.current }); setTab("reader"); setOpen(true); },
+    showReader: (id, title) => { toPageOf(id, false); setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
+    showReaderAt: (id, title, highlightId) => { toPageOf(id, false, highlightId); setBook({ id, title }); setReaderTarget({ highlightId, requestId: ++readerRequest.current }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
     show: (next) => { setTab(next); setOpen(true); },
@@ -178,15 +186,14 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   const [width, setWidth] = useState(initialWidth);
   const [ai, setAi] = useState<AiConfigurationSummary>();
   const work = useOpenWork(context?.book?.id);
-  // The panel's work's art, from its title's cover, for while the page beside it has none.
-  const [panelArt, setPanelArt] = useState<ResolvedCoverImage>();
   const route = parseRoute(useHash());
   const onOtherMedium = route.name === "work";
   const routeWorkId = route.name === "work" ? route.workId : undefined;
   const routeWork = useOpenWork(routeWorkId);
   // The page's own work, once read: the source tab follows the page.
   const sourceWork = routeWork && routeWork.id === routeWorkId && getWorkAdapter(routeWork.medium).source.view !== "reader" ? routeWork : undefined;
-  const tabs = panelTabs(sourceWork);
+  const workPage = route.name === "book" || route.name === "work";
+  const tabs = panelTabs(sourceWork, workPage);
   useEffect(() => {
     if (!context?.open) return;
     let active = true;
@@ -220,7 +227,8 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   const { open, book, passage, readerTarget, sourceTarget, expanded } = context;
   // A remembered tab that this page doesn't offer shows the nearest one that it does.
   const sourcePending = Boolean(routeWorkId) && routeWork?.id !== routeWorkId;
-  const tab: Tab = context.tab === "source" && !sourceWork && !sourcePending ? "reader"
+  const tab: Tab = !workPage && (context.tab === "reader" || context.tab === "source") ? "assistant"
+    : context.tab === "source" && !sourceWork && !sourcePending ? "reader"
     : context.tab === "reader" && sourceWork ? "source" : context.tab;
   const titled = tab === "source" ? sourceWork : work;
   const resize = (value: number) => setWidth(Math.min(640, Math.max(300, value)));
@@ -235,7 +243,6 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(event.currentTarget.parentElement!.getBoundingClientRect().right - event.clientX); }}
       onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     />
-    <PanelArtwork art={titled ? panelArt : undefined} />
     <header className={styles.header}>
       {expanded && sidebarToggle}
       <div role="tablist" aria-label="Context views" className={styles.tabs} onKeyDown={(event) => {
@@ -258,7 +265,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       </div>
       {/* The work title appears when the panel expands over the work page. */}
       {titled && <span className={styles.contextTitle} data-context-title {...(expanded ? {} : { "aria-hidden": true })}>
-        <Cover book={titled} onArt={setPanelArt} />
+        <Cover book={titled} />
         <b>{titled.title}</b>
       </span>}
       {tab === "assistant" && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
