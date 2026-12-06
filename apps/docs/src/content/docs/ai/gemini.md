@@ -97,6 +97,11 @@ may do**. Each switch starts on, and each is yours to turn off:
   card under its answer; nothing changes until you choose **Confirm**, and
   **Dismiss** leaves everything as it was.
 
+While it works, you can watch what it's doing: each thing it looks up, and,
+when your model shares them, short notes on what it's thinking. Once it
+answers, these fold into one line above the reply, such as "Thought for 12s ·
+3 lookups". Click it to read them again.
+
 With every switch off, the Assistant answers general questions about books,
 films, music and games without reading your library. This works the same with an
 API key or your Claude or Codex subscription. A custom agent you set up yourself

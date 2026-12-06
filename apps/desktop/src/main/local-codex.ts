@@ -24,6 +24,16 @@ export function codexMcpArguments(request: LocalCliRequest): string[] {
   ];
 }
 
+/** A reasoning summary Codex reported on one line, when the model gave one. */
+export function codexThought(line: string): string | undefined {
+  try {
+    const event = JSON.parse(line) as unknown;
+    if (typeof event !== "object" || event === null || !("type" in event) || event.type !== "item.completed" || !("item" in event)) return undefined;
+    const item = event.item as Record<string, unknown> | null;
+    return item?.type === "reasoning" && typeof item.text === "string" && item.text.trim() ? item.text : undefined;
+  } catch { return undefined; }
+}
+
 /** Reuse the bounded, cancellable CLI process with a Codex-specific wire adapter. */
 export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCliRequest): Promise<string> {
   const command = locateLocalCli("codex", runtime.command);
@@ -37,11 +47,13 @@ export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCl
     "-c", "features.code_mode=false", "-c", "features.code_mode_only=false", "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "features.browser_use=false",
     "-c", "features.computer_use=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
     "-c", "web_search=\"disabled\"", ...codexMcpArguments(request), "-c", `model_reasoning_effort=${toml(request.effort ?? "low")}`,
+    ...(request.onThought ? ["-c", "model_reasoning_summary=\"auto\""] : []),
     ...(runtime.model === "default" ? [] : ["--model", runtime.model]), "-",
   ];
   const { stdout, stderr, exitCode } = await runLocalCliProcess(command, args, {
     input: `${request.system}\n\n${request.prompt}`, timeoutMs: request.timeoutMs ?? 120_000,
     ...(request.signal ? { signal: request.signal } : {}), providerName: "Codex subscription", environment,
+    ...(request.onThought ? { onLine: (line: string) => { const thought = codexThought(line); if (thought) request.onThought?.(thought); } } : {}),
   });
   let answer: string | undefined;
   let completed = false;

@@ -3,16 +3,38 @@ import {
   CHAT_OUT_OF_SCOPE, chatAgentRequest, chatRequest, chatScopeRequest, companionInScope, CUSTOM_AGENT_PROVIDER_ID, isLocalAiProvider,
   parseCompanionAnswer, runAiAgent, type AiEffort, type AiRuntime, type AiRuntimeProvider, type AiTool, type ChatAccess,
 } from "@leaflogue/ai";
-import { MAX_ASSISTANT_STEPS, type AiChatRequest, type AssistantAccess, type AssistantStep, type PassageExplanation } from "@leaflogue/contracts";
+import { boundedThought, MAX_ASSISTANT_STEPS, type AiChatRequest, type AssistantAccess, type AssistantStep, type PassageExplanation } from "@leaflogue/contracts";
 import { createAssistantSession } from "./assistant-session";
 import { allowedTools, describeToolCall, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "./library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-type Generate = (runtime: AiRuntime, request: { readonly system: string; readonly prompt: string; readonly maxOutputTokens?: number; readonly effort?: AiEffort; readonly signal: AbortSignal; readonly mcp?: LocalCliMcp }) => Promise<{ readonly provider: string; readonly model: string; readonly text: string }>;
+type Generate = (runtime: AiRuntime, request: { readonly system: string; readonly prompt: string; readonly maxOutputTokens?: number; readonly effort?: AiEffort; readonly signal: AbortSignal; readonly mcp?: LocalCliMcp; readonly onThought?: (text: string) => void }) => Promise<{ readonly provider: string; readonly model: string; readonly text: string }>;
 
 /** Each tool's arguments as JSON Schema, for providers that take tools over their API. */
 const schemaOf = (tool: LibraryTool) => z.toJSONSchema(z.object(tool.input)) as Record<string, unknown>;
+
+/**
+ * The answer's way so far: its look-ups and thoughts in the order they
+ * happened, told to the reader whenever one is added. Steps recorded
+ * elsewhere, such as by a CLI's MCP server, join in by time.
+ */
+function stepTrail(onSteps: ((steps: readonly AssistantStep[]) => void) | undefined, recorded: () => readonly AssistantStep[] = () => []) {
+  const own: AssistantStep[] = [];
+  let shown = 0;
+  const steps = () => [...recorded(), ...own].sort((a, b) => a.at - b.at).slice(0, MAX_ASSISTANT_STEPS);
+  const report = () => {
+    const current = steps();
+    if (current.length !== shown) { shown = current.length; onSteps?.(current); }
+    return current;
+  };
+  const add = (step: AssistantStep) => { if (own.length < MAX_ASSISTANT_STEPS) own.push(step); report(); };
+  return {
+    tool: (tool: string, title: string) => add({ tool, title, at: Date.now() }),
+    thought: (text: string) => { const kept = boundedThought(text); if (kept) add({ kind: "thought", text: kept, at: Date.now() }); },
+    report,
+  };
+}
 
 /**
  * One Assistant answer with what the reader allowed it. An API provider looks
@@ -64,19 +86,17 @@ export async function answerWithAssistant(deps: {
     const tools = allowedTools(permissions);
     const collector = { ...proposalCollector(permissions.appState ? request.appState : undefined), ...(deps.hasReaderFile ? { hasReaderFile: deps.hasReaderFile } : {}) };
     const offered: AiTool[] = tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: schemaOf(tool) }));
-    const steps: AssistantStep[] = [];
-    const answer = await runAiAgent(runtime as AiRuntimeProvider, { system: prompt.system, prompt: prompt.prompt, tools: offered, maxOutputTokens: 2_000, signal }, async ({ name, arguments: args }) => {
+    const trail = stepTrail(deps.onSteps);
+    const answer = await runAiAgent(runtime as AiRuntimeProvider, { system: prompt.system, prompt: prompt.prompt, tools: offered, maxOutputTokens: 2_000, signal, onThought: trail.thought }, async ({ name, arguments: args }) => {
       const tool = tools.find((candidate) => candidate.name === name);
       if (!tool) return JSON.stringify({ error: `There is no tool called ${name}.` });
       const parsed = z.object(tool.input).safeParse(args);
       if (!parsed.success) return JSON.stringify({ error: "Those arguments do not fit this tool.", issues: parsed.error.issues.slice(0, 5).map((issue) => issue.message) });
-      if (steps.length < MAX_ASSISTANT_STEPS) {
-        steps.push({ tool: name, title: describeToolCall(deps.library, name, parsed.data), at: Date.now() });
-        deps.onSteps?.([...steps]);
-      }
+      trail.tool(name, describeToolCall(deps.library, name, parsed.data));
       try { return JSON.stringify(tool.run(deps.library, parsed.data, collector)); }
       catch (error) { return JSON.stringify({ error: error instanceof Error ? error.message : "The tool could not run." }); }
     }, deps.fetch);
+    const steps = trail.report();
     return { providerId: answer.provider, model: answer.model, explanation: parseCompanionAnswer(answer.text), saveable: false, proposals: collector.cards(), lookups: answer.toolCalls, ...(steps.length ? { steps } : {}) };
   }
 
@@ -88,17 +108,12 @@ export async function answerWithAssistant(deps: {
   }
 
   const session = createAssistantSession({ root: deps.sessions, ...(request.appState ? { appState: request.appState } : {}), permissions, mcp: deps.mcp() });
-  // The CLI's server writes each step into the session; read them as it works.
-  let shown = 0;
-  const report = () => {
-    const steps = session.steps();
-    if (steps.length !== shown) { shown = steps.length; deps.onSteps?.(steps); }
-    return steps;
-  };
-  const watch = deps.onSteps ? setInterval(report, deps.stepPollMs ?? 400) : undefined;
+  // The CLI's server writes each look-up into the session, read as it works; its thoughts come from the CLI itself.
+  const trail = stepTrail(deps.onSteps, session.steps);
+  const watch = deps.onSteps ? setInterval(trail.report, deps.stepPollMs ?? 400) : undefined;
   try {
-    const response = await deps.generate(runtime, { system: prompt.system, prompt: prompt.prompt, signal, mcp: session.mcp });
-    const steps = report();
+    const response = await deps.generate(runtime, { system: prompt.system, prompt: prompt.prompt, signal, mcp: session.mcp, onThought: trail.thought });
+    const steps = trail.report();
     return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false, proposals: session.proposals(), ...(steps.length ? { steps } : {}) };
   } finally {
     if (watch) clearInterval(watch);

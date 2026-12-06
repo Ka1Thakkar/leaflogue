@@ -53,6 +53,16 @@ describe.skipIf(process.platform === "win32")("Codex subscription adapter", () =
     expect(args).toEqual(expect.arrayContaining(["features.shell_tool=false", "read-only"]));
   });
 
+  it("passes on Codex's reasoning summaries when it gives them, and asks for them only then", async () => {
+    const cli = await fakeCodex('console.log(JSON.stringify({type:"item.completed", item:{type:"reasoning",text:"**Searching**\\n\\nThe sea."}})); console.log(JSON.stringify({type:"item.completed", item:{type:"reasoning",text:" "}})); console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message",text:"Two."}})); console.log(JSON.stringify({type:"turn.completed"}));');
+    const onThought = vi.fn();
+    await expect(runLocalCodex({ id: "codex-local", command: cli.command, model: "default" }, { system: "s", prompt: "p", onThought })).resolves.toBe("Two.");
+    expect(onThought.mock.calls).toEqual([["**Searching**\n\nThe sea."]]);
+    expect((JSON.parse(await readFile(cli.record, "utf8")) as { args: string[] }).args).toContain('model_reasoning_summary="auto"');
+    await runLocalCodex({ id: "codex-local", command: cli.command, model: "default" }, { system: "s", prompt: "p" });
+    expect((JSON.parse(await readFile(cli.record, "utf8")) as { args: string[] }).args).not.toContain('model_reasoning_summary="auto"');
+  });
+
   it("defaults to the OS user's Codex account and passes an explicit model", async () => {
     const cli = await fakeCodex('console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message",text:"OK"}})); console.log(JSON.stringify({type:"turn.completed"}));');
     vi.stubEnv("CODEX_HOME", "/inherited-other-account");

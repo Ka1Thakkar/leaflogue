@@ -17,6 +17,8 @@ export interface LocalCliRequest {
   readonly mcp?: LocalCliMcp;
   /** How hard the CLI's model thinks; brief when the reader has not chosen. */
   readonly effort?: AiEffort;
+  /** Told each summary of the model's reasoning as the CLI reports it. */
+  readonly onThought?: (text: string) => void;
 }
 
 /** How to start Leaflogue as an MCP server: the same command an outside agent is given. */
@@ -56,7 +58,10 @@ export function baseCliEnvironment(): NodeJS.ProcessEnv {
   return environment;
 }
 
-export function runLocalCliProcess(command: string, args: readonly string[], options: { readonly input?: string; readonly signal?: AbortSignal; readonly timeoutMs: number; readonly providerName: string; readonly environment: NodeJS.ProcessEnv }): Promise<ProcessOutput> {
+/** Each whole line of a CLI's output as it arrives, for one that reports events as it works. */
+export type OutputLines = (line: string) => void;
+
+export function runLocalCliProcess(command: string, args: readonly string[], options: { readonly input?: string; readonly signal?: AbortSignal; readonly timeoutMs: number; readonly providerName: string; readonly environment: NodeJS.ProcessEnv; readonly onLine?: OutputLines }): Promise<ProcessOutput> {
   if (options.signal?.aborted) return Promise.reject(new AiFailure("cancelled", "The AI request was cancelled"));
   const workingDirectory = mkdtempSync(join(tmpdir(), "leaflogue-ai-"));
   return new Promise<ProcessOutput>((resolve, reject) => {
@@ -83,9 +88,17 @@ export function runLocalCliProcess(command: string, args: readonly string[], opt
     const onAbort = () => stop(new AiFailure("cancelled", "The AI request was cancelled"));
     const timer = setTimeout(() => stop(new AiFailure("timeout", `${options.providerName} took too long to answer`)), options.timeoutMs);
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    let lineStart = 0;
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       stdout += chunk;
-      if (stdout.length > MAX_OUTPUT_CHARACTERS) stop(new Error(`${options.providerName} sent an answer too large to use`));
+      if (stdout.length > MAX_OUTPUT_CHARACTERS) { stop(new Error(`${options.providerName} sent an answer too large to use`)); return; }
+      if (!options.onLine) return;
+      for (let end = stdout.indexOf("\n", lineStart); end !== -1; end = stdout.indexOf("\n", lineStart)) {
+        const line = stdout.slice(lineStart, end).trim();
+        lineStart = end + 1;
+        // A listener's mistake must never cost the answer.
+        if (line) try { options.onLine(line); } catch { /* ignored */ }
+      }
     });
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => { if (stderr.length < MAX_ERROR_CHARACTERS) stderr += chunk; });
     child.on("error", (error: NodeJS.ErrnoException) => finish(() => reject(error.code === "ENOENT" || error.code === "EACCES"

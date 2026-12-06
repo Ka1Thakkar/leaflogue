@@ -686,6 +686,12 @@
 .chatSteps li[data-latest] > span { background: linear-gradient(90deg, var(--pencil) 0%, var(--ink) 50%, var(--pencil) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: chat-step-shimmer 1.6s linear infinite; }
 @keyframes chat-step-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .chatSteps li[data-latest] > span { animation: none; color: var(--ink); background: none; } }
+/* A thought: the model's own summary of its reasoning, quieter than the reply and set off by a rule. */
+.chatSteps li.chatThought { display: block; margin-left: 6px; padding: 0 0 0 12px; border-left: 2px solid var(--ui-line-strong); line-height: 1.5; }
+.chatThought :global(.ui-companion-markdown) { color: inherit; font-size: var(--text-sm); }
+.chatThought :global(.ui-companion-markdown) > * { margin: 0; }
+.chatThought :global(.ui-companion-markdown) > * + * { margin-top: 6px; }
+.chatThought :global(.ui-companion-markdown) strong { color: var(--ink); font-weight: 600; }
 .chatStepGroup { margin: 0 0 10px; }
 .chatStepGroup .chatSteps { margin: 8px 0 0 22px; }
 .chatStepSummary { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 2px 0; border: 0; background: none; color: var(--pencil); font: inherit; font-size: var(--text-sm); cursor: pointer; }

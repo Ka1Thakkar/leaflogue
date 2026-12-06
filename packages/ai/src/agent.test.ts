@@ -66,6 +66,75 @@ describe("answering with tools", () => {
     expect(parameters).not.toContain("format");
   });
 
+  const thinkingCases: { id: AiProviderId; model: string; first: unknown; second: unknown; asked: (body: Record<string, unknown>) => unknown }[] = [
+    {
+      id: "anthropic", model: "claude-opus-5-5",
+      first: { stop_reason: "tool_use", content: [{ type: "thinking", thinking: "I should search for the sea.", signature: "s" }, { type: "tool_use", id: "toolu_1", name: "search_passages", input: { query: "sea" } }] },
+      second: { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "", signature: "s" }, { type: "thinking", thinking: "Two results fit.", signature: "s" }, { type: "text", text: "Two quotes mention the sea." }] },
+      asked: (body) => body.thinking,
+    },
+    {
+      id: "openai", model: "gpt-5.5",
+      first: { output: [{ type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "I should search for the sea." }] }, { type: "function_call", call_id: "call_1", name: "search_passages", arguments: "{\"query\":\"sea\"}" }] },
+      second: { output: [{ type: "reasoning", id: "rs_2", summary: [{ type: "summary_text", text: "Two results fit." }] }, { type: "message", content: [{ type: "output_text", text: "Two quotes mention the sea." }] }] },
+      asked: (body) => (body.reasoning as Record<string, unknown> | undefined)?.summary,
+    },
+    {
+      id: "gemini", model: "gemini-3-pro",
+      first: { candidates: [{ content: { role: "model", parts: [{ text: "I should search for the sea.", thought: true }, { functionCall: { name: "search_passages", args: { query: "sea" } } }] } }] },
+      second: { candidates: [{ content: { role: "model", parts: [{ text: "Two results fit.", thought: true }, { text: "Two quotes mention the sea." }] } }] },
+      asked: (body) => (body.generationConfig as Record<string, unknown>).thinkingConfig,
+    },
+    {
+      id: "deepseek", model: "deepseek-reasoner",
+      first: { choices: [{ message: { role: "assistant", content: null, reasoning_content: "I should search for the sea.", tool_calls: [{ id: "call_1", type: "function", function: { name: "search_passages", arguments: "{\"query\":\"sea\"}" } }] } }] },
+      second: { choices: [{ message: { role: "assistant", content: "Two quotes mention the sea.", reasoning_content: "Two results fit." } }] },
+      asked: () => "unasked",
+    },
+  ];
+  for (const { id, model, first, second, asked } of thinkingCases) {
+    it(`passes on ${id}'s reasoning between look-ups, never as the answer`, async () => {
+      const { fetch, bodies } = scripted(first, second);
+      const thoughts: string[] = [];
+      const answer = await runAiAgent({ id, model, apiKey: "key" }, { ...request, onThought: (text) => thoughts.push(text) }, vi.fn().mockResolvedValue("{}"), fetch);
+      expect(thoughts).toEqual(["I should search for the sea.", "Two results fit."]);
+      expect(answer.text).toBe("Two quotes mention the sea.");
+      expect(asked(bodies[0]!)).toBeTruthy();
+    });
+  }
+
+  it("asks for reasoning only when it is shown, and only from models that give it", async () => {
+    const quiet = scripted(cases[0]!.second, cases[0]!.second);
+    await runAiAgent({ id: "anthropic", model: "claude-opus-5-5", apiKey: "key" }, request, vi.fn(), quiet.fetch);
+    expect(quiet.bodies[0]!.thinking).toBeUndefined();
+    const older = scripted(cases[0]!.second, cases[0]!.second);
+    await runAiAgent({ id: "anthropic", model: "claude-opus-4-5", apiKey: "key" }, { ...request, onThought: vi.fn() }, vi.fn(), older.fetch);
+    expect(older.bodies[0]!.thinking).toBeUndefined();
+    const flash = scripted(cases[2]!.second, cases[2]!.second);
+    await runAiAgent({ id: "gemini", model: "gemini-2.0-flash", apiKey: "key" }, { ...request, onThought: vi.fn() }, vi.fn(), flash.fetch);
+    expect((flash.bodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig).toBeUndefined();
+  });
+
+  it("answers without reasoning when the provider refuses to give it", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      const reasoning = body.reasoning as Record<string, unknown> | undefined;
+      return reasoning?.summary ? new Response("{}", { status: 400 }) : json({ output_text: "An answer." });
+    });
+    const answer = await runAiAgent({ id: "openai", model: "gpt-5.5", apiKey: "key", effort: "low" }, { ...request, onThought: vi.fn() }, vi.fn(), fetch);
+    expect(answer.text).toBe("An answer.");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]!.reasoning).toEqual({ effort: "low" });
+  });
+
+  it("does not hide other failures behind the reasoning retry", async () => {
+    const fetch = vi.fn(async () => new Response("{}", { status: 401 }));
+    await expect(runAiAgent({ id: "openai", model: "gpt-5.5", apiKey: "key" }, { ...request, onThought: vi.fn() }, vi.fn(), fetch)).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("tells a model that keeps looking to answer, and gives up on one that will not", async () => {
     const asking = cases[0]!.first;
     const fetch = vi.fn(async () => json(asking));

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fitCompanionHistory } from "@leaflogue/ai";
-import type { AssistantProposalCard, AssistantStep } from "@leaflogue/contracts";
+import { isThoughtStep, type AssistantProposalCard, type AssistantStep } from "@leaflogue/contracts";
 import { Icon } from "@leaflogue/ui";
 import { ArrowRight, BookOpen, Check, ChevronRight, Copy, Network, Search, Sparkles, type AppIcon } from "./icons";
 import { MarkdownText } from "./MarkdownText";
@@ -124,7 +124,7 @@ export function ChatTranscript({ session, thinking, actions }: {
         <div key={message.id} className={styles.message} data-role={message.role}>
           {/* Your words sit in a bubble on the right; a reply is plain text. Each is named for a screen reader. */}
           <article className={message.role === "companion" ? styles.reply : styles.question} aria-label={message.role === "companion" ? "Assistant" : "You"}>
-            {message.steps?.length ? <ChatSteps steps={message.steps} /> : null}
+            {message.steps?.length ? <ChatSteps steps={message.steps} {...(message.tookMs !== undefined ? { tookMs: message.tookMs } : {})} /> : null}
             <MarkdownText className="ui-companion-markdown" text={message.text} />
             {message.role === "companion" && actions?.(message)}
           </article>
@@ -146,31 +146,46 @@ function stepIcon(tool: string): AppIcon {
   return BookOpen;
 }
 
+/** The folded line: what the thinking took and how many look-ups, or the one look-up itself. */
+function stepSummary(steps: readonly AssistantStep[], tookMs: number | undefined): { readonly text: string; readonly icon: AppIcon; readonly opens: boolean } {
+  const lookups = steps.filter((step) => !isThoughtStep(step));
+  if (lookups.length === steps.length) {
+    const only = lookups.length === 1 ? lookups[0] : undefined;
+    return only ? { text: only.title, icon: stepIcon(only.tool), opens: false } : { text: `Looked through your library · ${steps.length} steps`, icon: Search, opens: true };
+  }
+  const thought = tookMs === undefined ? "Thought it through" : `Thought for ${formatTook(tookMs)}`;
+  return { text: lookups.length ? `${thought} · ${lookups.length} ${lookups.length === 1 ? "lookup" : "lookups"}` : thought, icon: Sparkles, opens: true };
+}
+
 /**
- * What the Assistant did on the way to a reply, one quiet line each. While it
- * works the lines arrive as it goes; once it has answered they fold into one
- * summary line that opens on click, as a coding agent's steps do.
+ * What the Assistant thought and did on the way to a reply. Look-ups are one
+ * quiet line each; thoughts are the model's own summary of its reasoning, set
+ * off by a rule. While it works they arrive as it goes; once it has answered
+ * they fold into one summary line that opens on click, as a coding agent's do.
  */
-export function ChatSteps({ steps, live = false }: { readonly steps: readonly AssistantStep[]; readonly live?: boolean }) {
+export function ChatSteps({ steps, live = false, tookMs }: { readonly steps: readonly AssistantStep[]; readonly live?: boolean; readonly tookMs?: number }) {
   const [open, setOpen] = useState(false);
   const rows = (
     <ol className={styles.chatSteps}>
       {steps.map((step, index) => {
+        const latest = live && index === steps.length - 1 ? "" : undefined;
+        if (isThoughtStep(step)) return <li key={`${step.at}-${index}`} className={styles.chatThought} data-latest={latest}><MarkdownText className="ui-companion-markdown" text={step.text} /></li>;
         const StepIcon = stepIcon(step.tool);
-        return <li key={`${step.at}-${index}`} data-latest={live && index === steps.length - 1 ? "" : undefined}><StepIcon size={14} aria-hidden="true" /><span>{step.title}</span></li>;
+        return <li key={`${step.at}-${index}`} data-latest={latest}><StepIcon size={14} aria-hidden="true" /><span>{step.title}</span></li>;
       })}
     </ol>
   );
   if (live) return <div role="status" aria-label="Working">{rows}</div>;
-  const summary = steps.length === 1 ? steps[0]!.title : `Looked through your library · ${steps.length} steps`;
+  const summary = stepSummary(steps, tookMs);
+  const SummaryIcon = summary.icon;
   return (
     <div className={styles.chatStepGroup} data-open={open ? "" : undefined}>
-      <button type="button" className={styles.chatStepSummary} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {steps.length === 1 ? (() => { const StepIcon = stepIcon(steps[0]!.tool); return <StepIcon size={14} aria-hidden="true" />; })() : <Search size={14} aria-hidden="true" />}
-        <span>{summary}</span>
-        {steps.length > 1 && <ChevronRight size={14} aria-hidden="true" className={styles.chatStepChevron} />}
+      <button type="button" className={styles.chatStepSummary} aria-expanded={summary.opens ? open : undefined} onClick={() => setOpen((value) => !value)}>
+        <SummaryIcon size={14} aria-hidden="true" />
+        <span>{summary.text}</span>
+        {summary.opens && <ChevronRight size={14} aria-hidden="true" className={styles.chatStepChevron} />}
       </button>
-      {open && steps.length > 1 && rows}
+      {open && summary.opens && rows}
     </div>
   );
 }

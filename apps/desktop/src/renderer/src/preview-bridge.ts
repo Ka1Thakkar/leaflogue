@@ -2,7 +2,7 @@ import { CONVEX_SCHEMA_VERSION, validateShortcutOverrides, type ShortcutOverride
 import { previewReader } from "./preview-reader";
 import { AiFailure, aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider, markAiFailure } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
-import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work, WorkMedium } from "@leaflogue/contracts";
+import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AssistantProgress, AssistantStep, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, Work, WorkMedium } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
 import { previewMediaStatistics } from "./preview-statistics";
@@ -153,7 +153,7 @@ export function installPreviewBridge(): void {
   // The browser preview can open in any theme: ?theme=nord&mode=light.
   const previewQuery = new URLSearchParams(window.location.search);
 /** Listeners for the preview Assistant's steps as it "works". */
-const chatProgress = new Set<(progress: { readonly requestId: string; readonly steps: readonly { readonly tool: string; readonly title: string; readonly at: number }[] }) => void>();
+const chatProgress = new Set<(progress: AssistantProgress) => void>();
   let previewAppearance: AppearanceConfiguration = appearanceConfiguration({
     themeId: previewQuery.get("theme") ?? "rose-pine",
     mode: previewQuery.get("mode") === "light" ? "light" : "dark",
@@ -669,11 +669,17 @@ const chatProgress = new Set<(progress: { readonly requestId: string; readonly s
       ai: Object.freeze({
         chat: async (request: { readonly requestId: string }) => {
           // ?ai-steps=1: the Assistant looks things up first, step by step, as a library-reading answer does.
-          const steps = previewQuery.get("ai-steps") === "1" ? [
+          // ?ai-thoughts=1 adds the model's thoughts between its look-ups.
+          const thoughts = previewQuery.get("ai-thoughts") === "1";
+          const thought = (text: string): AssistantStep[] => thoughts ? [{ kind: "thought", text, at: Date.now() }] : [];
+          const steps: AssistantStep[] = previewQuery.get("ai-steps") === "1" || thoughts ? [
+            ...thought("**Finding the book**\n\nThe reader is asking about a quote about gods. I'll check what they have open, then find the book."),
             { tool: "get_app_state", title: "Checked what you have open", at: Date.now() },
             { tool: "list_works", title: "Searched your books for “the gate of the feral gods”", at: Date.now() },
+            ...thought("The Gate of the Feral Gods is in the library. Searching its saved quotes for “gods” should find the passage."),
             { tool: "get_work", title: "Read about The Gate of the Feral Gods", at: Date.now() },
             { tool: "search_passages", title: "Searched quotes in The Gate of the Feral Gods for “gods”", at: Date.now() },
+            ...thought("One quote matches closely. I'll quote it and link it to the reader."),
           ] : [];
           const pause = Number(previewQuery.get("ai-step-ms") ?? 350);
           for (let index = 0; index < steps.length; index++) {
@@ -692,7 +698,7 @@ const chatProgress = new Set<(progress: { readonly requestId: string; readonly s
           ] : undefined;
           return { providerId: "anthropic", model: "preview", explanation: proposals ? "Here are two things you could do with **Piranesi**." : "A **preview reply**. This conversation contains only your messages.", saveable: false, ...(proposals ? { proposals } : {}) };
         },
-        onChatProgress: (listener: (progress: { readonly requestId: string; readonly steps: readonly { readonly tool: string; readonly title: string; readonly at: number }[] }) => void) => {
+        onChatProgress: (listener: (progress: AssistantProgress) => void) => {
           chatProgress.add(listener);
           return () => { chatProgress.delete(listener); };
         },

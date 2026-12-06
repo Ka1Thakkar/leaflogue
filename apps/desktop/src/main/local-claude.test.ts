@@ -1,7 +1,7 @@
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir, userInfo } from "node:os";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findLocalClaude, runLocalClaude } from "./local-claude";
 
 /**
@@ -88,6 +88,44 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     await runLocalClaude({ command: claude.command, model: "claude-opus-5-5" }, { system: "s", prompt: "p", effort: "high" });
     const { argv } = await claude.recorded();
     expect(argv[argv.indexOf("--effort") + 1]).toBe("high");
+  });
+
+  it("passes on Claude Code's thinking summaries as they stream, before it has answered", async () => {
+    const claude = await fakeClaude(`
+const line = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
+line({ type: "system", subtype: "init" });
+line({ type: "assistant", message: { content: [{ type: "thinking", thinking: "I should check what is open." }, { type: "tool_use", name: "mcp__leaflogue__get_app_state" }] } });
+line({ type: "assistant", message: { content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Writing." }] } });
+setTimeout(() => line({ type: "result", subtype: "success", is_error: false, result: "You are on Writing." }), 300);`);
+    const thoughts: { text: string; at: number }[] = [];
+    const started = Date.now();
+    const text = await runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p", onThought: (thought) => thoughts.push({ text: thought, at: Date.now() - started }) });
+    expect(text).toBe("You are on Writing.");
+    expect(thoughts.map(({ text }) => text)).toEqual(["I should check what is open."]);
+    // It arrived while Claude Code was still working, not with the answer.
+    expect(thoughts[0]!.at).toBeLessThan(Date.now() - started - 150);
+    const { argv } = await claude.recorded();
+    expect(argv[argv.indexOf("--output-format") + 1]).toBe("stream-json");
+    expect(argv).toContain("--verbose");
+    expect(argv[argv.indexOf("--thinking-display") + 1]).toBe("summarized");
+  });
+
+  it("still answers, without thoughts, from a Claude Code too old to show them", async () => {
+    const claude = await fakeClaude(`
+if (process.argv.includes("--thinking-display")) { process.stderr.write("error: unknown option '--thinking-display'\\n"); process.exit(1); }
+process.stdout.write(JSON.stringify({ type: "result", is_error: false, result: "OK" }) + "\\n");`);
+    const onThought = vi.fn();
+    await expect(runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p", onThought })).resolves.toBe("OK");
+    expect((await claude.recorded()).argv).not.toContain("--thinking-display");
+    expect(onThought).not.toHaveBeenCalled();
+  });
+
+  it("asks for no thinking display when nothing shows it", async () => {
+    const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ is_error: false, result: "OK" }));`);
+    await runLocalClaude({ command: claude.command, model: "default" }, { system: "s", prompt: "p" });
+    const { argv } = await claude.recorded();
+    expect(argv).not.toContain("--thinking-display");
+    expect(argv).not.toContain("--verbose");
   });
 
   it("reports Claude Code's own error instead of passing it off as an answer", async () => {

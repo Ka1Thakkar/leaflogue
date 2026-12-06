@@ -46,14 +46,34 @@ export const MAX_APP_STATE_FILTERS = 12;
 export const MAX_ASSISTANT_PROPOSALS = 8;
 
 /** One thing the Assistant did while answering, as the reader reads it: "Searched quotes for “tides”". */
-export interface AssistantStep {
+export interface AssistantToolStep {
+  readonly kind?: "tool";
   /** The tool it used, e.g. `search_passages`. */
   readonly tool: string;
   readonly title: string;
   readonly at: number;
 }
-/** At most this many steps are kept for one answer. */
-export const MAX_ASSISTANT_STEPS = 40;
+/** What the model said it was thinking, in the provider's own summary. */
+export interface AssistantThoughtStep {
+  readonly kind: "thought";
+  readonly text: string;
+  readonly at: number;
+}
+/** The Assistant's way to a reply: its thoughts and look-ups, in the order they happened. */
+export type AssistantStep = AssistantToolStep | AssistantThoughtStep;
+export const isThoughtStep = (step: AssistantStep): step is AssistantThoughtStep => step.kind === "thought";
+/** At most this many steps are kept for one answer, thoughts included. */
+export const MAX_ASSISTANT_STEPS = 60;
+/** The longest one thought may be; a longer one is cut at a word. */
+export const MAX_THOUGHT_CHARACTERS = 4_000;
+/** A thought as kept: trimmed and bounded, or nothing when it is empty. */
+export function boundedThought(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length <= MAX_THOUGHT_CHARACTERS) return trimmed;
+  const cut = trimmed.slice(0, MAX_THOUGHT_CHARACTERS);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), MAX_THOUGHT_CHARACTERS / 2))}…`;
+}
 /** The steps so far of the answer `requestId` asked for, sent while it works. */
 export interface AssistantProgress {
   readonly requestId: string;

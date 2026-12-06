@@ -207,7 +207,8 @@ function parseText(provider: AiProviderId, payload: unknown): string {
   if (provider === "gemini") {
     if (!Array.isArray(payload.candidates)) return "";
     return payload.candidates.flatMap((candidate) => isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [])
-      .map((part) => isRecord(part) && typeof part.text === "string" ? part.text : "").filter(Boolean).join("\n");
+      // A thinking model's thoughts are parts too, marked as such; they are never the answer.
+      .map((part) => isRecord(part) && typeof part.text === "string" && part.thought !== true ? part.text : "").filter(Boolean).join("\n");
   }
   const choice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
   if (!isRecord(choice) || !isRecord(choice.message)) return "";

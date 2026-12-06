@@ -1,6 +1,6 @@
 import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { MAX_ASSISTANT_PROPOSALS, MAX_ASSISTANT_STEPS, type AppStateSnapshot, type AssistantProposal, type AssistantStep } from "@leaflogue/contracts";
+import { MAX_ASSISTANT_PROPOSALS, MAX_ASSISTANT_STEPS, type AppStateSnapshot, type AssistantProposal, type AssistantToolStep } from "@leaflogue/contracts";
 import { allowedTools, type ToolPermissions, type ToolSession } from "./library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { readProposalCards } from "./proposal-cards";
@@ -32,8 +32,8 @@ export function createAssistantSession(input: {
 }): {
   readonly mcp: LocalCliMcp;
   readonly proposals: ReturnType<typeof readProposalCards>;
-  /** What the agent has done so far, read from the session as it works. */
-  readonly steps: () => AssistantStep[];
+  /** What the agent has looked up so far, read from the session as it works. */
+  readonly steps: () => AssistantToolStep[];
   readonly dispose: () => void;
 } {
   const now = input.now ?? Date.now();
@@ -58,15 +58,15 @@ export function createAssistantSession(input: {
   };
 }
 
-/** The steps a session's server wrote, each checked: a damaged line is skipped, never shown. */
-export function readSteps(file: string): AssistantStep[] {
+/** The look-ups a session's server wrote, each checked: a damaged line is skipped, never shown. */
+export function readSteps(file: string): AssistantToolStep[] {
   let text: string;
   try { text = readFileSync(file, "utf8"); } catch { return []; }
-  const steps: AssistantStep[] = [];
+  const steps: AssistantToolStep[] = [];
   for (const line of text.split("\n")) {
     if (!line.trim() || steps.length >= MAX_ASSISTANT_STEPS) continue;
     try {
-      const value = JSON.parse(line) as Partial<AssistantStep>;
+      const value = JSON.parse(line) as Partial<AssistantToolStep>;
       if (typeof value.tool === "string" && typeof value.title === "string" && typeof value.at === "number") {
         steps.push({ tool: value.tool.slice(0, 80), title: value.title.slice(0, 300), at: value.at });
       }

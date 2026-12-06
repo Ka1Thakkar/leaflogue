@@ -45,10 +45,13 @@ const DEFAULT_TIMEOUT_MS = 120_000;
  * hooks, skills or MCP servers from the reader's setup, and no saved session.
  * A passage can contain instructions, so Claude must have nothing to act with.
  */
-function sandboxArguments(claude: LocalClaude, request: LocalCliRequest): string[] {
+function sandboxArguments(claude: LocalClaude, request: LocalCliRequest, thoughts: boolean): string[] {
   const { mcp } = request;
   return [
-    "--print", "--output-format", "json",
+    // To show its reasoning as it goes, Claude Code reports each event on a line of its own,
+    // with readable thinking summaries rather than the empty blocks it sends by default.
+    "--print", ...(request.onThought ? ["--output-format", "stream-json", "--verbose"] : ["--output-format", "json"]),
+    ...(thoughts ? ["--thinking-display", "summarized"] : []),
     "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
     "--tools", "",
     // With the library: only Leaflogue's own server, and only its tools by name.
@@ -77,24 +80,44 @@ function parseObject(stdout: string): Record<string, unknown> | undefined {
 
 const firstLine = (text: string) => text.trim().split("\n")[0]?.trim().slice(0, 200) || "no details";
 
+const isResult = (event: unknown): event is Record<string, unknown> =>
+  typeof event === "object" && event !== null && "type" in event && event.type === "result";
+
+/** The result event, from one JSON object, an array of events, or one event per line. */
+function readResult(stdout: string): Record<string, unknown> | undefined {
+  const whole = parseObject(stdout);
+  if (whole) return whole;
+  try {
+    const events: unknown = JSON.parse(stdout);
+    if (Array.isArray(events)) return events.findLast(isResult);
+  } catch { /* One event per line, read below. */ }
+  return stdout.split("\n").map((line) => parseObject(line.trim())).findLast(isResult);
+}
+
+/** The readable thinking in one streamed event, if it is the assistant's. */
+function thoughtsIn(line: string): string[] {
+  const event = parseObject(line);
+  if (event?.type !== "assistant" || typeof event.message !== "object" || event.message === null) return [];
+  const content = (event.message as Record<string, unknown>).content;
+  return Array.isArray(content)
+    ? content.flatMap((block: unknown) => typeof block === "object" && block !== null && "type" in block && block.type === "thinking" && "thinking" in block && typeof block.thinking === "string" && block.thinking.trim() ? [block.thinking] : [])
+    : [];
+}
+
 /** Ask the reader's own signed-in Claude Code, so their Claude plan pays for the answer. */
 export async function runLocalClaude(claude: LocalClaude, request: LocalCliRequest): Promise<string> {
-  const { stdout, stderr } = await runLocalCliProcess(claude.command, sandboxArguments(claude, request), {
+  const run = (thoughts: boolean) => runLocalCliProcess(claude.command, sandboxArguments(claude, request, thoughts), {
     input: request.prompt,
     ...(request.signal ? { signal: request.signal } : {}),
     timeoutMs: request.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     providerName: "Claude subscription", environment: claudeEnvironment(claude),
+    ...(request.onThought ? { onLine: (line: string) => { for (const thought of thoughtsIn(line)) request.onThought?.(thought); } } : {}),
   });
-  let result = parseObject(stdout);
-  if (!result) {
-    try {
-      const events: unknown = JSON.parse(stdout);
-      if (Array.isArray(events)) {
-        result = events.findLast((event: unknown): event is Record<string, unknown> =>
-          typeof event === "object" && event !== null && "type" in event && event.type === "result");
-      }
-    } catch { /* The bounded CLI diagnostic below explains malformed output. */ }
-  }
+  const thoughts = request.onThought !== undefined && !claude.model.startsWith("claude-haiku-4");
+  let { stdout, stderr } = await run(thoughts);
+  // An older Claude Code without the thinking display still answers, only without its thoughts.
+  if (thoughts && !readResult(stdout) && /unknown option.{0,8}--thinking-display/iu.test(stderr)) ({ stdout, stderr } = await run(false));
+  const result = readResult(stdout);
   if (!result) throw new Error(`Claude subscription stopped without an answer (${firstLine(stderr)}). Update Claude Code and try again.`);
   // Claude Code reports a missing or expired sign-in in its own words; this adapter is the one place that reads them.
   if (result.is_error !== false && typeof result.result === "string" && /not logged in|failed to authenticate|cannot be renewed|token.{0,30}expired/iu.test(result.result)) {

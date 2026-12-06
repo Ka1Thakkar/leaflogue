@@ -2219,7 +2219,7 @@ async function answerInScope(provider: AiRuntime, signal: AbortSignal, task: {
 }
 
 type LocalRuntime = Exclude<AiRuntime, AiRuntimeProvider>;
-type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal; readonly mcp?: LocalCliMcp; readonly effort?: AiEffort };
+type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal; readonly mcp?: LocalCliMcp; readonly effort?: AiEffort; readonly onThought?: (text: string) => void };
 /** The program that answers for each provider that runs on this computer. */
 const LOCAL_RUNNERS: { readonly [R in LocalRuntime as R["id"]]: (runtime: R, request: LocalRequest) => Promise<string> } = {
   [CUSTOM_AGENT_PROVIDER_ID]: runCustomAgent,
@@ -2231,12 +2231,12 @@ const LOCAL_RUNNERS: { readonly [R in LocalRuntime as R["id"]]: (runtime: R, req
   },
 };
 
-async function generateText(provider: AiRuntime, request: AiTextRequest & { readonly mcp?: LocalCliMcp }): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
+async function generateText(provider: AiRuntime, request: AiTextRequest & { readonly mcp?: LocalCliMcp; readonly onThought?: (text: string) => void }): Promise<Omit<AiTextResponse, "provider"> & { readonly provider: string }> {
   if (!isLocalRuntime(provider)) return generateAiText(provider, request);
   // Every program on this computer gets the same request: instructions, prompt, a way to stop,
   // and, when the Assistant may use the library, Leaflogue's own MCP server for this answer.
   const effort = effectiveAiEffort(provider.id, provider.model, request.effort, "effort" in provider ? provider.effort : undefined);
-  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}), ...(request.mcp ? { mcp: request.mcp } : {}), ...(effort ? { effort } : {}) };
+  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}), ...(request.mcp ? { mcp: request.mcp } : {}), ...(effort ? { effort } : {}), ...(request.onThought ? { onThought: request.onThought } : {}) };
   const run = LOCAL_RUNNERS[provider.id] as (runtime: LocalRuntime, request: LocalRequest) => Promise<string>;
   return { provider: provider.id, model: provider.model, text: await run(provider, local) };
 }
