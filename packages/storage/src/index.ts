@@ -1470,6 +1470,17 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     ).all(id, options.limit, options.offset) as unknown as NoteRow[]).map(mapNote);
   }
 
+  /** One quote by its id, with the work it belongs to; nothing for a deleted or archived one. */
+  getQuote(id: HighlightId): { readonly id: HighlightId; readonly bookId: BookId; readonly bookTitle: string; readonly medium: WorkMedium; readonly text: string; readonly revision: number } | undefined {
+    if (!isUuid(id)) return undefined;
+    const row = this.#database.prepare(
+      `SELECT highlights.id, highlights.book_id, highlights.text, highlights.revision, books.title AS book_title, books.medium
+       FROM highlights JOIN books ON books.id = highlights.book_id
+       WHERE highlights.id = ? AND highlights.archived = 0 AND highlights.deleted = 0 AND books.archived = 0 AND books.deleted_at IS NULL`,
+    ).get(id) as { id: HighlightId; book_id: BookId; text: string; revision: number; book_title: string; medium: WorkMedium } | undefined;
+    return row && { id: row.id, bookId: row.book_id, bookTitle: row.book_title, medium: row.medium, text: row.text, revision: row.revision };
+  }
+
   /** Reflections on whole works, newest first, from works still on the shelf. */
   listReflections(query: ReflectionQuery): ReflectionPage {
     const limit = query.limit ?? 20;

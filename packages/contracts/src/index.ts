@@ -3020,5 +3020,6 @@ export type BridgeChannelResult<C extends BridgeChannel> = {
 export type BridgeInvokers<N extends keyof BridgeTable> = Pick<NonNullable<LeaflogueBridge[N]>, keyof BridgeTable[N] & keyof NonNullable<LeaflogueBridge[N]>>;
 
 export * from "./works";
+export * from "./assistant";
 export * from "./sources";
 export * from "./shortcuts";

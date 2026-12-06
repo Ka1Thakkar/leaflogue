@@ -1,0 +1,43 @@
+import type { BookId, HighlightId, ReadingStatus, ThreadId, WorkMedium } from "./index";
+import type { QuoteLocation } from "./works";
+
+/**
+ * What the reader is looking at when they ask the Assistant something: names
+ * and ids only. Any text the Assistant needs it fetches with library tools,
+ * so a question never carries more of the library than it uses.
+ */
+export interface AppStateSnapshot {
+  /** The page: "library", "work", "writing", "threads", "statistics", "settings"… */
+  readonly page: string;
+  /** The work open on the page, if any. */
+  readonly work?: { readonly id: BookId; readonly title: string; readonly medium: WorkMedium };
+  /** The quote the reader has in hand: focused, selected or opened. */
+  readonly quoteId?: HighlightId;
+  /** Where the side-panel reader is, in the book open there. */
+  readonly reader?: { readonly workId: BookId; readonly title: string; readonly chapter?: string };
+  /** The page's tab, search and filters, as the reader set them. */
+  readonly filters?: Readonly<Record<string, string>>;
+}
+
+/**
+ * A change the Assistant suggests. Nothing is written until the reader
+ * confirms its card; the app then carries it out with its usual checks.
+ */
+export type AssistantProposal =
+  | { readonly kind: "keep_quote"; readonly workId: BookId; readonly workTitle: string; readonly text: string; readonly location?: QuoteLocation; readonly reflection?: string }
+  | { readonly kind: "add_to_thread"; readonly highlightId: HighlightId; readonly excerpt: string; readonly threadId?: ThreadId; readonly threadName: string }
+  | { readonly kind: "tag_quote"; readonly highlightId: HighlightId; readonly excerpt: string; readonly tagName: string }
+  | { readonly kind: "set_status"; readonly workId: BookId; readonly workTitle: string; readonly medium: WorkMedium; readonly status: ReadingStatus }
+  | { readonly kind: "open"; readonly workId: BookId; readonly workTitle: string; readonly medium: WorkMedium; readonly highlightId?: HighlightId };
+
+/** A proposal as the reader sees it: an id to confirm or dismiss by. */
+export interface AssistantProposalCard {
+  readonly id: string;
+  readonly proposal: AssistantProposal;
+}
+
+/** The longest an app-state value may be, and how many filters travel. */
+export const MAX_APP_STATE_TEXT = 300;
+export const MAX_APP_STATE_FILTERS = 12;
+/** At most this many suggestions come back from one answer. */
+export const MAX_ASSISTANT_PROPOSALS = 8;

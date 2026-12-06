@@ -62,6 +62,15 @@ describe("local works", () => {
     expect(() => library.listReflections({ limit: 101 })).toThrow("Reflection query is invalid");
   });
 
+  it("finds a quote by its id alone, with its work, and not once it is deleted", () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    const quote = library.createHighlight({ bookId: film.id, text: "Language is the foundation of civilisation." });
+    expect(library.getQuote(quote.id)).toEqual({ id: quote.id, bookId: film.id, bookTitle: "Arrival", medium: "film", text: "Language is the foundation of civilisation.", revision: quote.revision });
+    library.deleteHighlight({ id: quote.id, bookId: film.id, expectedRevision: quote.revision });
+    expect(library.getQuote(quote.id)).toBeUndefined();
+  });
+
   it("lists each quote with the moment or scene it was marked at", () => {
     using library = new LocalLibrary(":memory:");
     const film = library.createWork({ medium: "film", title: "Arrival" });
