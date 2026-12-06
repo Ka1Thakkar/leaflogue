@@ -94,62 +94,68 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Activate the pinned npm version with Corepack
-        run: |
-          corepack enable npm
-          corepack install
-          test "$(npm --version)" = "12.0.2"
-
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
 
       - name: Build and exercise the documentation site
         run: |
           npx playwright install --with-deps chromium
           npm run test:docs
 
+  # npm run check, split so its parts run side by side; locally it stays one command.
   quality:
-    name: Quality gate
+    name: Quality gate (${{ matrix.check }})
     needs: changes
     if: needs.changes.outputs.product == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [lint, typecheck, desktop tests, other tests, build]
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
         with:
-          node-version-file: .nvmrc
-          cache: npm
+          save: ${{ matrix.check == 'lint' }}
 
-      - name: Activate the pinned npm version with Corepack
-        run: |
-          corepack enable npm
-          corepack install
-          test "$(npm --version)" = "12.0.2"
-
-      - name: Install locked dependencies
-        run: npm ci
-
-      - name: Run full quality gate
+      - name: Check formatting, lint, and audit production dependencies
+        if: matrix.check == 'lint'
         # Typed ESLint loads every workspace project at once. Node 22 defaults to
         # a 2 GB heap here, and the graph has outgrown 4 GB; the runner has 16 GB.
         env:
           NODE_OPTIONS: --max-old-space-size=8192
-        run: npm run check
+        run: |
+          npm run check:format
+          npm run lint
+          bash scripts/audit-production.sh
 
-      - name: Audit production dependencies
-        run: bash scripts/audit-production.sh
+      - name: Typecheck every project
+        if: matrix.check == 'typecheck'
+        run: npm run typecheck
+
+      - name: Run the desktop unit tests
+        if: matrix.check == 'desktop tests'
+        run: npm run test --workspace @leaflogue/desktop
+
+      # Everything npm test runs, except the desktop workspace above.
+      - name: Run the other unit tests
+        if: matrix.check == 'other tests'
+        run: |
+          set -euo pipefail
+          node --test scripts/*.test.mjs
+          npm run test:convex
+          npm query .workspace | node -e 'const names = JSON.parse(require("fs").readFileSync(0, "utf8")).map(w => w.name).filter(n => n !== "@leaflogue/desktop"); console.log(names.join("\n"))' |
+            while read -r workspace; do npm run test --if-present --workspace "$workspace"; done
+
+      - name: Build every workspace
+        if: matrix.check == 'build'
+        run: npm run build
 
   security:
     name: Security scans
@@ -191,20 +197,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Activate the pinned npm version with Corepack
-        run: |
-          corepack enable npm
-          corepack install
-          test "$(npm --version)" = "12.0.2"
-
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
 
       - name: Install Chromium and its Linux runtime libraries
         run: npx playwright install --with-deps chromium
@@ -224,20 +218,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Activate the pinned npm version with Corepack
-        run: |
-          corepack enable npm
-          corepack install
-          test "$(npm --version)" = "12.0.2"
-
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
 
       - name: Install Chromium and its Linux runtime libraries
         run: npx playwright install --with-deps chromium
@@ -261,20 +243,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Activate the pinned npm version with Corepack
-        run: |
-          corepack enable npm
-          corepack install
-          test "$(npm --version)" = "12.0.2"
-
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
 
       # npm does not run Electron's install script, so fetch the runtime before
       # the suite starts; the suite itself denies all network access.
@@ -297,6 +267,25 @@ jobs:
           path: test-results/e2e
           retention-days: 7
           if-no-files-found: ignore
+
+  # The packaged app runs in its own job, beside the source-build suite above.
+  desktop-packaged:
+    name: Linux packaged desktop
+    needs: changes
+    if: needs.changes.outputs.product == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
+
+      - name: Download the Electron runtime
+        run: node node_modules/electron/install.js
 
       # Feature pull requests test the same hardened app unpacked, which takes
       # under a minute; full runs build, verify and extract the AppImage users get.
@@ -331,6 +320,15 @@ jobs:
         env:
           LEAFLOGUE_E2E_NO_SANDBOX: "1"
         run: xvfb-run -a npm run test:e2e:packaged
+
+      - name: Keep the packaged failure snapshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packaged-e2e-results
+          path: test-results/e2e
+          retention-days: 7
+          if-no-files-found: ignore
 
   native-beta:
     name: Native beta (${{ matrix.platform }}, ${{ matrix.architecture }})
@@ -398,20 +396,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Activate the pinned npm version with Corepack
-        run: |
-          corepack enable npm
-          corepack install
-          test "$(npm --version)" = "12.0.2"
-
-      - name: Install locked dependencies
-        run: npm ci
+      - name: Install dependencies
+        uses: ./.github/actions/install-dependencies
 
       - name: Build verified release packages
         run: npm run package:linux:${{ matrix.architecture }} --workspace @leaflogue/desktop
@@ -462,6 +448,7 @@ jobs:
         visual-regression,
         web-e2e,
         desktop-e2e,
+        desktop-packaged,
         native-beta,
         release-version,
         release-packages,
@@ -482,6 +469,7 @@ jobs:
           VISUAL_RESULT: ${{ needs.visual-regression.result }}
           WEB_RESULT: ${{ needs.web-e2e.result }}
           DESKTOP_RESULT: ${{ needs.desktop-e2e.result }}
+          PACKAGED_RESULT: ${{ needs.desktop-packaged.result }}
           NATIVE_RESULT: ${{ needs.native-beta.result }}
           VERSION_RESULT: ${{ needs.release-version.result }}
           RELEASE_PACKAGES_RESULT: ${{ needs.release-packages.result }}
@@ -512,6 +500,7 @@ jobs:
             require_success "Linux browser regression" "$VISUAL_RESULT"
             require_success "Web app end-to-end" "$WEB_RESULT"
             require_success "Linux desktop end-to-end" "$DESKTOP_RESULT"
+            require_success "Linux packaged desktop" "$PACKAGED_RESULT"
             require_success "Release version contract" "$VERSION_RESULT"
 
             if [[ "$FULL_RUN" == "true" ]]; then

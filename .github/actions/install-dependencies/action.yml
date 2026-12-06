@@ -1,0 +1,47 @@
+name: Install dependencies
+description: Set up the pinned Node and npm, then restore node_modules for this lockfile or install it.
+inputs:
+  save:
+    description: Save node_modules after a fresh install. One job per workflow saves, so parallel jobs don't race for the same key.
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+      with:
+        node-version-file: .nvmrc
+
+    - name: Activate the pinned npm version with Corepack
+      shell: bash
+      run: |
+        corepack enable npm
+        corepack install
+        test "$(npm --version)" = "12.0.2"
+
+    # npm blocks install scripts here, so node_modules depends only on the
+    # lockfile, Node version and runner; restoring it is faster than npm ci.
+    - name: Restore node_modules for this lockfile
+      id: modules
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
+
+    - name: Install locked dependencies
+      if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+
+    - name: Save node_modules for the next run
+      if: inputs.save == 'true' && steps.modules.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: ${{ steps.modules.outputs.cache-primary-key }}
