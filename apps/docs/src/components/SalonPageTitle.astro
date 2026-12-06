@@ -1,16 +1,22 @@
 ---
+import { readingTimeMinutes } from '../markdown/pages';
+
 const { entry } = Astro.locals.starlightRoute;
+const blog = entry.data.blog;
 const section = entry.id.split('/')[0];
 const sections: Record<string, string> = { start: 'Getting started', library: 'Your library', widgets: 'Widgets', sync: 'Sync', ai: 'Reading companion', web: 'The web app', help: 'Help' };
-const words = entry.body?.split(/\s+/).length ?? 0;
-const minutes = Math.max(1, Math.ceil(words / 220));
+const crumbs = blog?.crumbs ?? [{ label: 'Guides', href: '/start/install/' }, { label: sections[section] ?? 'Leaflogue' }];
 ---
 <div class="salon-guide-opening">
   <div>
-    <nav class="salon-crumbs" aria-label="Breadcrumb"><a href="/start/install/">Guides</a><span>·</span><span>{sections[section] ?? 'Leaflogue'}</span></nav>
+    <nav class="salon-crumbs" aria-label="Breadcrumb">{crumbs.map((crumb, index) => <>{index > 0 && <span>·</span>}{crumb.href ? <a href={crumb.href}>{crumb.label}</a> : <span>{crumb.label}</span>}</>)}</nav>
     <h1 id="_top">{entry.data.title}</h1>
     {entry.data.description && <p class="salon-dek">{entry.data.description}</p>}
-    <p class="salon-facts"><span><b>{minutes} min</b> read</span><span>Leaflogue companion guide</span><span>Preview 0.1.0</span></p>
+    {blog
+      ? blog.facts.length > 0 && <p class="salon-facts">{blog.facts.map(fact => <span>{fact}</span>)}</p>
+      : <p class="salon-facts"><span><b>{readingTimeMinutes(entry.body)} min</b> read</span><span>Leaflogue companion guide</span><span>Preview 0.1.0</span></p>}
   </div>
-  <figure><div class="salon-engraving"><img src="/salon/martini-1785-wall.webp" width="1400" height="749" alt="Engraving of the end wall of the Salon of 1785, with paintings hung in rows from the dado to the cornice." /></div><figcaption>Pietro Antonio Martini, <i>View of the Salon of 1785</i></figcaption></figure>
+  {blog?.hero
+    ? <figure><div class="salon-engraving"><img src={blog.hero.src} alt={blog.hero.alt} /></div></figure>
+    : <figure><div class="salon-engraving"><img src="/salon/martini-1785-wall.webp" width="1400" height="749" alt="Engraving of the end wall of the Salon of 1785, with paintings hung in rows from the dado to the cornice." /></div><figcaption>Pietro Antonio Martini, <i>View of the Salon of 1785</i></figcaption></figure>}
 </div>

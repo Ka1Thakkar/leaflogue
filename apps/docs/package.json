@@ -9,7 +9,8 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "postbuild": "pagefind --site dist"
+    "postbuild": "pagefind --site dist",
+    "test": "vitest run --dir src"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "^0.4.2",
@@ -22,6 +23,7 @@
     "astro": "^7.3.5",
     "pagefind": "^1.5.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "satteri": "^0.10.5"
   }
 }

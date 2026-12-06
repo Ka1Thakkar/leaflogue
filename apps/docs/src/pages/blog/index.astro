@@ -1,0 +1,43 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { blogHref, getBlog } from "../../blog/collection";
+import { formatPostDate } from "../../blog/content";
+
+const { posts } = await getBlog();
+---
+<StarlightPage
+  hasSidebar={false}
+  frontmatter={{
+    title: "Blog",
+    description: "Stories about Leaflogue: why it exists, how it's made, and what's coming next.",
+    pagefind: false,
+    tableOfContents: false,
+    blog: { crumbs: [{ label: "Leaflogue", href: "/" }] },
+  }}
+>
+  {posts.length === 0 ? <p class="blog-empty">Nothing here yet. The first post is on its way.</p> : (
+    <ul class="blog-posts not-content">
+      {posts.map(post => (
+        <li>
+          <a href={blogHref(post.id)}>
+            <span class="blog-post-title">{post.title}</span>
+            <span class="blog-post-meta">{[post.date && formatPostDate(post.date), `${post.minutes} min read`, ...post.tags].filter(Boolean).join(" · ")}</span>
+            {post.excerpt && <span class="blog-post-excerpt">{post.excerpt}</span>}
+          </a>
+        </li>
+      ))}
+    </ul>
+  )}
+</StarlightPage>
+
+<style>
+  .blog-empty { font: 400 19px/1.5 var(--read); color: var(--ink-2); }
+  .blog-posts { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+  .blog-posts a { display: grid; gap: 8px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); text-decoration: none; box-shadow: var(--shadow); transition: transform .15s ease; }
+  .blog-posts a:hover { transform: translateY(-2px); }
+  .blog-posts a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .blog-post-title { font: 400 28px/1.15 var(--display); }
+  .blog-post-meta { font: 500 12px/1.4 var(--sans); color: var(--ink-3); }
+  .blog-post-excerpt { font: 400 17px/1.5 var(--read); color: var(--ink-2); }
+  @media (prefers-reduced-motion: reduce) { .blog-posts a { transition: none; } .blog-posts a:hover { transform: none; } }
+</style>

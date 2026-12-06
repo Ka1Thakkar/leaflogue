@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 for (const mode of ["light", "dark"] as const) {
   test(`marketing and guides share the UI in ${mode}`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: mode });
-    for (const path of ["/", "/start/install/", "/widgets/plugins/", "/web/convex/"]) {
+    for (const path of ["/", "/start/install/", "/widgets/plugins/", "/web/convex/", "/blog/"]) {
       await page.goto(path);
       await page.evaluate(() => document.fonts.ready);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
@@ -23,6 +23,24 @@ for (const mode of ["light", "dark"] as const) {
     }
   });
 }
+
+test("the blog is in the header and keeps drafts unpublished", async ({ page }) => {
+  await page.goto("/start/install/");
+  await expect(page.locator('header nav a[href="/blog/"]')).toHaveText("Blog");
+  await page.goto("/");
+  await expect(page.locator('header nav a[href="/blog/"]')).toHaveText("Blog");
+  await page.goto("/blog/");
+  await expect(page.getByRole("heading", { level: 1, name: "Blog" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /An example post/ })).toHaveCount(0);
+  expect((await page.goto("/blog/example-post/"))!.status()).toBe(404);
+});
+
+test("guides suggest related guides from the same section", async ({ page }) => {
+  await page.goto("/sync/convex/");
+  const related = page.getByRole("complementary", { name: "Related guides" });
+  await expect(related.getByRole("link")).toHaveCount(3);
+  for (const link of await related.getByRole("link").all()) expect(await link.getAttribute("href")).toMatch(/^\/sync\//);
+});
 
 test("guide search and theme selection remain usable", async ({ page }) => {
   await page.goto("/start/install/");

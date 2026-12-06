@@ -2,6 +2,7 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import react from "@astrojs/react";
 import { satteri } from "@astrojs/markdown-satteri";
+import { markdownExtras } from "./src/markdown/extras.ts";
 
 // Vercel exposes the production hostname at build time. Set SITE_URL to
 // override it when the site moves to its own host.
@@ -20,7 +21,7 @@ export default defineConfig({
         context.setProperty(node, "rel", ["noopener", "noreferrer"]);
       }
     } },
-  }] }) },
+  }, markdownExtras] }) },
   integrations: [
     react(),
     starlight({
@@ -39,6 +40,7 @@ export default defineConfig({
         ThemeSelect: "./src/components/ThemeSelect.astro",
         SocialIcons: "./src/components/SocialIcons.astro",
         EditLink: "./src/components/EditLink.astro",
+        Footer: "./src/components/SalonFooter.astro",
       },
       sidebar: [
         { label: "Start here", items: ["start/install", "start/first-library", "start/navigation", "start/files-and-settings", "start/release-notes"] },
