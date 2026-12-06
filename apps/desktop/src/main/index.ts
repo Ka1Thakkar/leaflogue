@@ -253,6 +253,7 @@ import { rendererContentPolicyForRequest, validateDevelopmentRendererUrl } from 
 import { TRUSTED_UPDATE_KEYS } from "./update-keys";
 import { DesktopUpdater } from "./update-service";
 import { switchUpdateChannel } from "./update-channel";
+import { readUpdatePolicy, updatePolicyEffects, updatePolicyPath } from "./update-policy";
 import type { UpdateChannel } from "./update-manifest";
 import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate, markNativeUpdateHealthy, nativeUpdateNoticeText, nativeUpdateUnavailable, readNativeUpdateNotice } from "./update-native";
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
@@ -1198,12 +1199,17 @@ void app.whenReady().then(async () => {
   };
   // The version names the build's channel; the reader may save another.
   const buildChannel: UpdateChannel = app.getVersion().includes("-") ? "beta" : "stable";
+  // Read once at start: a packager's or workplace policy, failing closed.
+  const policy = updatePolicyEffects(readUpdatePolicy(updatePolicyPath(process.platform, process.env)));
   const updater = new DesktopUpdater({
     currentVersion: app.getVersion(),
     architecture: process.arch,
     platform: process.platform === "darwin" ? "mac" : process.platform === "win32" ? "windows" : "linux",
     channel: updatePreferences().channel ?? buildChannel,
     buildChannel,
+    disabledByPolicy: policy.disabled,
+    ...(policy.allowedChannels ? { allowedChannels: policy.allowedChannels } : {}),
+    ...(policy.feedUrl ? { feedUrl: policy.feedUrl } : {}),
     temporaryDirectory: app.getPath("temp"),
     nativeUnavailableReason: process.platform === "linux" ? undefined : () => nativeUpdateUnavailable(nativeUpdateOptions),
     installNative: (download, manifest) => installNativeUpdate(download, manifest, nativeUpdateOptions),
@@ -1211,7 +1217,7 @@ void app.whenReady().then(async () => {
     packaged: app.isPackaged,
     flatpak: Boolean(process.env.FLATPAK_ID) || existsSync("/.flatpak-info"),
     trustedKeys: TRUSTED_UPDATE_KEYS,
-    transport: createUpdateTransport(app.getVersion()),
+    transport: createUpdateTransport(app.getVersion(), undefined, policy.feedUrl),
     relaunch: (appImagePath) => {
       // quit() rather than exit() so the library closes before the restart.
       app.relaunch({ execPath: appImagePath, args: process.argv.slice(1) });
@@ -1224,9 +1230,10 @@ void app.whenReady().then(async () => {
     availableVersion = status.state === "available" ? status.version : undefined;
     return status;
   };
-  const automaticCheck = () => updatePreferences().automaticCheck;
+  const automaticCheck = () => policy.automaticCheck(updatePreferences().automaticCheck);
   const describeUpdates = (): UpdateSettings => ({
     automaticCheck: automaticCheck(), channel: updater.channel(), buildChannel, ...(availableVersion ? { availableVersion } : {}),
+    ...policy.settings,
     ...(updater.unavailableReason() === "flatpak" ? { channelLocked: "flatpak" as const } : {}),
   });
   stopAutomaticUpdateChecks = scheduleAutomaticUpdateChecks({
@@ -1238,6 +1245,7 @@ void app.whenReady().then(async () => {
   handle(UPDATES_DESCRIBE_CHANNEL, () => describeUpdates());
   handle(UPDATES_SET_AUTOMATIC_CHANNEL, (enabled: unknown) => {
     if (typeof enabled !== "boolean") throw new Error("Update preference is invalid");
+    if (policy.settings.automaticCheckLocked) throw new Error("This computer's update policy decides automatic checks");
     writeUpdatePreferences(activeConfigPath(), { automaticCheck: enabled });
     return describeUpdates();
   });
@@ -1245,8 +1253,10 @@ void app.whenReady().then(async () => {
     if (channel !== "stable" && channel !== "beta") throw new Error("Update channel is invalid");
     // The restart an install ends with must not race a backup, restore or sync.
     if (fileOperationInProgress) throw new Error("Wait for the library file operation to finish before switching channel");
-    availableVersion = undefined;
-    const status = await switchUpdateChannel(updater, channel, (saved) => { writeUpdatePreferences(activeConfigPath(), { channel: saved }); });
+    const status = await switchUpdateChannel(updater, channel, (saved) => {
+      writeUpdatePreferences(activeConfigPath(), { channel: saved });
+      availableVersion = undefined;
+    });
     availableVersion = status.state === "available" ? status.version : undefined;
     return { settings: describeUpdates(), status };
   });

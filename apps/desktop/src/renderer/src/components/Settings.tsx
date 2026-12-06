@@ -24,6 +24,7 @@ import type {
   SystemCapabilities,
   UpdateStatus,
   UpdateChannelName,
+  UpdateSettings,
 } from "@leaflogue/contracts";
 import { activateAppearance } from "../appearance";
 import { useDesktop, useHost } from "../host";
@@ -541,6 +542,7 @@ function updateMessage(status: UpdateStatus, channel: UpdateChannelName): string
       if (status.reason === "not-appimage") return "This copy cannot update itself. Download new versions from the releases page.";
       if (status.reason === "unsupported-installation") return "For in-app updates, move Leaflogue to Applications on Mac or use the Windows installer. Portable archives use manual updates.";
       if (status.reason === "development") return "Updates are turned off in development builds.";
+      if (status.reason === "policy") return "Updates are turned off on this computer.";
       return "This build cannot check for updates.";
   }
 }
@@ -554,11 +556,13 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
   const [automatic, setAutomatic] = useState<boolean>();
   const [channel, setChannel] = useState<UpdateChannelName>();
   const [buildChannel, setBuildChannel] = useState<UpdateChannelName>();
+  const [managed, setManaged] = useState<Pick<UpdateSettings, "policy" | "automaticCheckLocked">>({});
   useEffect(() => {
     let active = true;
     window.leaflogue.updates.describe().then((settings) => {
       if (!active) return;
       setAutomatic(settings.automaticCheck);
+      setManaged({ policy: settings.policy, automaticCheckLocked: settings.automaticCheckLocked });
       if (!settings.channelLocked) { setChannel(settings.channel); setBuildChannel(settings.buildChannel); }
       if (settings.availableVersion) {
         setStatus({ state: "available", currentVersion, version: settings.availableVersion, releasedAt: "", notesUrl: `${RELEASES_URL}/tag/v${settings.availableVersion}` });
@@ -572,9 +576,14 @@ function UpdatesPanel({ currentVersion }: { readonly currentVersion: string }) {
       <div>
         <h2>Updates</h2>
         <p className={styles.status}>Version {currentVersion}</p>
+        {managed.policy && (
+          <p className={styles.status}>{managed.policy === "invalid"
+            ? "Updates are off because this computer's update policy couldn't be read."
+            : "Updates on this computer are managed by your organisation or whoever installed Leaflogue."}</p>
+        )}
         {automatic !== undefined && (
           <label className={styles.checkRow}>
-            <input type="checkbox" {...settingAnchor("updates-automatic")} checked={automatic} onChange={async (event) => {
+            <input type="checkbox" {...settingAnchor("updates-automatic")} checked={automatic} disabled={managed.automaticCheckLocked} onChange={async (event) => {
               const enabled = event.target.checked;
               setError("");
               try { setAutomatic((await window.leaflogue.updates.setAutomaticCheck(enabled)).automaticCheck); }

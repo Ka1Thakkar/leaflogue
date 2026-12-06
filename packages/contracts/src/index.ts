@@ -1571,8 +1571,8 @@ export type UpdateStatus =
   | {
       readonly state: "unavailable";
       readonly currentVersion: string;
-      /** development: an unpackaged build; not-appimage: the tarball; unconfigured: no trusted key; flatpak: Flathub updates it. */
-      readonly reason: "development" | "not-appimage" | "unconfigured" | "flatpak" | "unsupported-installation";
+      /** development: an unpackaged build; not-appimage: the tarball; unconfigured: no trusted key; flatpak: Flathub updates it; policy: a managed policy turned updates off. */
+      readonly reason: "development" | "not-appimage" | "unconfigured" | "flatpak" | "unsupported-installation" | "policy";
     }
   | { readonly state: "up-to-date"; readonly currentVersion: string }
   | {
@@ -1598,8 +1598,12 @@ export interface UpdateSettings {
   readonly channel: UpdateChannelName;
   /** The channel this build came from, read from its version. */
   readonly buildChannel: UpdateChannelName;
-  /** Set when the channel can't be changed here: flatpak when Flathub updates this copy. */
-  readonly channelLocked?: "flatpak";
+  /** Set when the channel can't be changed here: Flathub updates this copy, or a managed policy decides. */
+  readonly channelLocked?: "flatpak" | "policy";
+  /** A managed policy decides whether the daily check runs. */
+  readonly automaticCheckLocked?: true;
+  /** A managed update policy applies; "invalid" when it couldn't be read, so updates are off. */
+  readonly policy?: "managed" | "invalid";
 }
 
 /** What a deliberate channel switch saved, and what the new channel offers. */

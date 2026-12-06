@@ -51,8 +51,9 @@ Only in these cases, each of which you turn on or start:
 - **Web articles**, when you choose **Preview article** for an address you
   pasted. Only that page is fetched, without scripts or images.
 - **Updates**, when you choose **Check for updates**, or if you enable the
-  optional daily check. Leaflogue asks GitHub Releases for version metadata;
-  it downloads an update only when you choose to install it.
+  optional daily check. Leaflogue asks GitHub Releases for version metadata
+  (or the mirror a [managed policy](/help/managed-updates/) names); it
+  downloads an update only when you choose to install it.
 - **Links** in reflections open in your web browser, after Leaflogue shows you the
   full address and you confirm.
 

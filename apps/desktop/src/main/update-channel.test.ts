@@ -125,6 +125,47 @@ describe("switching update channels", () => {
     await expect(instance.install()).rejects.toMatchObject({ code: "state" });
   });
 
+  it("turns updates off under an 'off' policy without touching the network", async () => {
+    const { transport, requested } = github("1.1.0", "1.2.0-beta.1");
+    const instance = updater("1.0.0", "stable", transport, { disabledByPolicy: true });
+    await expect(instance.check()).resolves.toEqual({ state: "unavailable", reason: "policy", currentVersion: "1.0.0" });
+    await expect(switchUpdateChannel(instance, "beta", vi.fn())).rejects.toMatchObject({ code: "state" });
+    expect(requested).toEqual([]);
+  });
+
+  it("keeps a beta-blocked install on stable, even when it was saved as beta", async () => {
+    const { transport } = github("1.1.0", "1.2.0-beta.1");
+    const instance = updater("1.0.0", "beta", transport, { allowedChannels: ["stable"] });
+    expect(instance.channel()).toBe("stable");
+    const save = vi.fn();
+    await expect(switchUpdateChannel(instance, "beta", save)).rejects.toMatchObject({ code: "state" });
+    expect(save).not.toHaveBeenCalled();
+    await expect(instance.check()).resolves.toMatchObject({ state: "available", version: "1.1.0" });
+  });
+
+  it("reads a policy's mirror, which must still be signed by a compiled-in key", async () => {
+    const { transport, requested } = github("1.1.0", "1.2.0-beta.1");
+    const mirror = "https://mirror.example.org/leaflogue";
+    const instance = updater("1.0.0", "stable", transport, { feedUrl: mirror });
+    await expect(instance.check()).resolves.toMatchObject({ state: "available", version: "1.1.0" });
+    await instance.install();
+    expect(requested).toEqual([
+      `${mirror}/leaflogue-update-stable-x64.json`,
+      `${mirror}/leaflogue-update-stable-x64.json.sig`,
+      `${mirror}/Leaflogue-1.1.0-x86_64.AppImage`,
+    ]);
+    const stranger = generateKeyPairSync("ed25519");
+    const untrusted = updater("1.0.0", "stable", transport, { feedUrl: mirror, trustedKeys: [{ channel: "stable", publicKeyPem: pem(stranger) }] });
+    await expect(untrusted.check()).resolves.toMatchObject({ state: "failed", problem: "verification" });
+  });
+
+  it("checks a mirror's beta folder without asking GitHub for its release list", async () => {
+    const { transport, requested } = github("1.1.0", "1.2.0-beta.1");
+    const instance = updater("1.0.0", "beta", transport, { feedUrl: "https://mirror.example.org/leaflogue" });
+    await expect(instance.check()).resolves.toMatchObject({ state: "available", version: "1.2.0-beta.1" });
+    expect(requested).not.toContain(BETA_RELEASES_API);
+  });
+
   it("keeps the updater off in Flathub builds, whatever the channel", async () => {
     const { transport, requested } = github("1.0.0", "1.1.0-beta.1");
     const instance = updater("1.0.0", "stable", transport, { flatpak: true });

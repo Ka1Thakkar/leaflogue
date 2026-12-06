@@ -47,7 +47,7 @@ export default defineConfig({
         { label: "Sync (optional)", items: ["sync/overview", "sync/convex", "sync/postgresql", "sync/conflicts"] },
         { label: "AI and agents (optional)", items: ["ai/gemini", "ai/mcp"] },
         { label: "Web app (optional)", items: ["web/overview", "web/postgresql", "web/convex"] },
-        { label: "Help", items: ["help/troubleshooting", "help/privacy", "help/support"] },
+        { label: "Help", items: ["help/troubleshooting", "help/privacy", "help/support", "help/managed-updates"] },
       ],
     }),
   ],

@@ -43,6 +43,12 @@ export interface DesktopUpdaterOptions {
   readonly channel?: UpdateChannel;
   /** The channel this build came from, read from its version. Defaults to `channel`. */
   readonly buildChannel?: UpdateChannel;
+  /** A managed policy turned updates off (or couldn't be read). */
+  readonly disabledByPolicy?: boolean;
+  /** Channels a managed policy allows; the first is used when the saved one isn't allowed. */
+  readonly allowedChannels?: readonly UpdateChannel[];
+  /** A managed policy's HTTPS mirror. Its manifests still need a compiled-in key. */
+  readonly feedUrl?: string;
   /** Private per-user directory used only for verified native update downloads. */
   readonly temporaryDirectory?: string;
   readonly nativeUnavailableReason?: () => "unsupported-installation" | undefined;
@@ -79,8 +85,10 @@ export class DesktopUpdater {
 
   constructor(options: DesktopUpdaterOptions) {
     this.#options = options;
-    this.#channel = options.channel ?? "stable";
-    this.#buildChannel = options.buildChannel ?? this.#channel;
+    const wanted = options.channel ?? "stable";
+    this.#buildChannel = options.buildChannel ?? wanted;
+    const allowed = options.allowedChannels ?? ["stable", "beta"];
+    this.#channel = allowed.includes(wanted) ? wanted : allowed[0] ?? "stable";
   }
 
   /** The channel checks and installs use. */
@@ -101,6 +109,10 @@ export class DesktopUpdater {
   setChannel(channel: UpdateChannel): void {
     if (this.busy()) throw new UpdateInstallError("Wait for the update check or install to finish", "state");
     if (this.#options.flatpak) throw new UpdateInstallError("Your software centre keeps this copy up to date", "state");
+    if (this.#options.disabledByPolicy) throw new UpdateInstallError("Updates are turned off on this computer", "state");
+    if (this.#options.allowedChannels && !this.#options.allowedChannels.includes(channel)) {
+      throw new UpdateInstallError(`The ${channel} channel is turned off on this computer`, "state");
+    }
     if (channel === this.#channel) return;
     this.#channel = channel;
     this.#verified = undefined;
@@ -110,6 +122,7 @@ export class DesktopUpdater {
   unavailableReason(): Extract<UpdateStatus, { state: "unavailable" }>["reason"] | undefined {
     const { packaged, flatpak, appImagePath, trustedKeys, architecture } = this.#options;
     if (flatpak) return "flatpak";
+    if (this.#options.disabledByPolicy) return "policy";
     if (!packaged) return "development";
     const platform = this.#options.platform ?? "linux";
     if (platform === "linux" && !appImagePath) return "not-appimage";
@@ -146,7 +159,11 @@ export class DesktopUpdater {
     let manifestBytes: Uint8Array;
     let signatureBytes: Uint8Array;
     try {
-      const feed = await discoverUpdateFeed(this.#options.transport, channel, architecture, platform, signal);
+      // A mirror is one folder holding every channel's manifests and the files
+      // they name; nothing about it is trusted until the signature checks out.
+      const feed = this.#options.feedUrl
+        ? { base: this.#options.feedUrl, version: undefined }
+        : await discoverUpdateFeed(this.#options.transport, channel, architecture, platform, signal);
       expectedVersion = feed.version;
       const latest = feed.base;
       [manifestBytes, signatureBytes] = await Promise.all([
@@ -216,7 +233,9 @@ export class DesktopUpdater {
       const hash = createHash("sha512");
       let size = 0;
       try {
-        const url = `${UPDATE_RELEASES_BASE}/download/v${manifest.version}/${manifest.artifact.name}`;
+        const url = this.#options.feedUrl
+          ? `${this.#options.feedUrl}/${manifest.artifact.name}`
+          : `${UPDATE_RELEASES_BASE}/download/v${manifest.version}/${manifest.artifact.name}`;
         await this.#options.transport.download(url, manifest.artifact.size, async (chunk) => {
           size += chunk.byteLength;
           if (size > manifest.artifact.size) throw new UpdateInstallError("The update is larger than its signed size", "verification");

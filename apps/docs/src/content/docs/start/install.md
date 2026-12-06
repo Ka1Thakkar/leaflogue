@@ -136,7 +136,8 @@ channel is stable." You'll move over with that channel's next release that's
 newer than yours.
 
 Copies installed from Flathub are kept up to date by your software centre, so
-they don't show these settings.
+they don't show these settings. At work, or in a packaged copy, updates may be
+[managed for the whole computer](/help/managed-updates/).
 
 On Mac, move the app from its disk image into Applications before updating.
 The Mac app keeps your previous version until the new one has opened your

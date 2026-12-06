@@ -766,6 +766,25 @@ describe("settings", () => {
     expect(document.body.textContent).not.toContain("This build is");
   });
 
+  it("locks what a managed update policy decides and says who decides it", async () => {
+    override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: true, channel: "stable", buildChannel: "stable", policy: "managed", channelLocked: "policy", automaticCheckLocked: true }) } });
+    await render("#/settings");
+    expect(document.querySelector("[aria-label='Update channel']")).toBeNull();
+    const automatic = Array.from(document.querySelectorAll("label")).find((label) => label.textContent?.includes("Check for updates automatically"))?.querySelector("input");
+    expect(automatic?.checked).toBe(true);
+    expect(automatic?.disabled).toBe(true);
+    expect(document.body.textContent).toContain("Updates on this computer are managed by your organisation or whoever installed Leaflogue.");
+  });
+
+  it("says updates are off when the update policy can't be read", async () => {
+    const check = vi.fn().mockResolvedValue({ state: "unavailable", reason: "policy", currentVersion: "1.0.0" });
+    override({ updates: { check, describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "stable", policy: "invalid", channelLocked: "policy", automaticCheckLocked: true }) } });
+    await render("#/settings");
+    expect(document.body.textContent).toContain("Updates are off because this computer's update policy couldn't be read.");
+    await click(button("Check for updates"));
+    expect(document.body.textContent).toContain("Updates are turned off on this computer.");
+  });
+
   it("leaves the channel to Flathub in a Flathub copy", async () => {
     override({ updates: { describe: vi.fn().mockResolvedValue({ automaticCheck: false, channel: "stable", buildChannel: "stable", channelLocked: "flatpak" }) } });
     await render("#/settings");
