@@ -72,7 +72,10 @@ your library before testing a beta.
 
 ### Updates
 
-- Choose the stable or beta channel in **Settings → Updates**.
+- Choose the stable or beta channel in **Settings → Backups and your data →
+  Updates**.
+- If you installed 1.0.0-beta.1, install 1.0.0-beta.2 or later by hand once.
+  beta.1 can't find newer betas by itself; later betas update in the app.
 - Organisations can set the channel with a
   [managed policy file](/help/managed-updates/).
 
@@ -86,7 +89,7 @@ target Apple Silicon and Intel as DMG and ZIP; Windows builds target x64 as a
 per-user installer and ZIP. Each release carries the matching Convex backend
 bundle, checksums, dependency audit, SBOM and build metadata. Mac app bundles,
 Windows installer builds and Linux AppImages install signed updates from
-**Settings → Updates**; Windows ZIP and Linux tarball copies update manually.
+**Settings → Backups and your data → Updates**; Windows ZIP and Linux tarball copies update manually.
 
 This release uses local SQLite schema **25**, PostgreSQL schema **20**, and
 Convex schema **19**, mutation contract **26**. The desktop requires the current

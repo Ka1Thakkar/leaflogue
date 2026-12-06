@@ -4,7 +4,7 @@ Notable changes to Leaflogue are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 the policy in [`docs/releasing.md#release-process`](docs/releasing.md#release-process).
 
-Current experimental beta: `v0.1.1-beta.6`. Release gates are in
+Current betas: `v1.0.0-beta.N` (newest on GitHub Releases). Release gates are in
 [`docs/releasing.md`](docs/releasing.md#stable-releases).
 
 ## 1.0.0 (unreleased; betas as 1.0.0-beta.N)
