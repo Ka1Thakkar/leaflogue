@@ -5,6 +5,7 @@ import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaf
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
+import { useAppStateContribution } from "../app-state";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { Pencil, Plus, Shapes, StickyNote } from "./icons";
 import { NoteCard, NoteForm } from "./PassageForms";
@@ -56,6 +57,8 @@ export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
   const work = contents?.work;
   const holder = useHolder(work);
   useCrumb(work?.title, holder ? { label: holder.title, href: href.page(holder) } : undefined);
+  // The Assistant, when the reader lets it, knows which work "this" is.
+  useAppStateContribution(work ? { work: { id: work.id, title: work.title, medium: work.medium } } : undefined);
 
   if (contents === undefined) {
     if (!loadFailed) return <WorkSkeleton />;

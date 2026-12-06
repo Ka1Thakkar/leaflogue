@@ -7,6 +7,7 @@ import { getWorkAdapter, statusLabelFor, suggestStatusChanges, workLabel } from 
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href } from "../router";
+import { useAppStateContribution } from "../app-state";
 import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, statusLabel } from "./shared";
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
@@ -81,6 +82,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const [layout, setLayout] = useShelfLayout();
   // Back from a work, the shelf opens where the reader was, once its covers are there.
   useRestoredScroll(`library.${shelf}`, books !== undefined);
+  useAppStateContribution({ filters: { shelf, tab: mediumTab, status: statusTab, search, sort } });
   // Archived items can be chosen together, to restore or delete them at once.
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<BookId>>(new Set());

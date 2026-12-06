@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fitCompanionHistory } from "@leaflogue/ai";
+import type { AssistantProposalCard } from "@leaflogue/contracts";
 import { Icon } from "@leaflogue/ui";
 import { ArrowRight, Sparkles } from "./icons";
 import { MarkdownText } from "./MarkdownText";
@@ -12,10 +13,12 @@ export interface ChatMessage {
   /** Whether a reply may be kept as a reflection. */
   readonly saveable?: boolean;
   readonly saved?: boolean;
+  /** Changes the Assistant suggested with this reply, for the reader to confirm. */
+  readonly proposals?: readonly AssistantProposalCard[];
 }
 
 /** How one kind of conversation answers: general chat and a quote's explanation differ only here. */
-export type ChatSend = (question: string, history: readonly ChatMessage[], requestId: string) => Promise<{ readonly text: string; readonly saveable?: boolean }>;
+export type ChatSend = (question: string, history: readonly ChatMessage[], requestId: string) => Promise<{ readonly text: string; readonly saveable?: boolean; readonly proposals?: readonly AssistantProposalCard[] }>;
 
 /**
  * One conversation: its messages, the reply in flight, stopping it, and a
@@ -40,7 +43,7 @@ export function useChatSession(send: ChatSend) {
     try {
       const answer = await send(question, fitCompanionHistory(history, question), requestId);
       if (request.current !== requestId) return;
-      setMessages((current) => [...current, { id: crypto.randomUUID(), role: "companion", text: answer.text, saveable: answer.saveable !== false }]);
+      setMessages((current) => [...current, { id: crypto.randomUUID(), role: "companion", text: answer.text, saveable: answer.saveable !== false, ...(answer.proposals?.length ? { proposals: answer.proposals } : {}) }]);
     } catch (cause) {
       if (request.current !== requestId) return;
       setError(cause instanceof Error && cause.message ? cause.message : "That answer couldn't be finished.");

@@ -643,6 +643,14 @@
 /* Focus is the caret and a firmer edge, never a new fill. */
 .companionComposer textarea:focus { outline: 0; border-color: var(--ui-field-edge-hover); }
 .companionBar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+/* What the Assistant suggested: a card each, waiting for the reader. */
+.proposals { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.proposal { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-panel); }
+.proposal > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.proposal > div:first-child > span { overflow-wrap: anywhere; font-size: var(--ui-text-sm); }
+.proposal[data-state="done"], .proposal[data-state="dismissed"] { opacity: 0.75; }
+.proposal p { margin: 0; font-size: var(--ui-text-sm); }
+.proposalActions { display: flex; gap: 6px; }
 .companionBar > a { flex: none; width: 28px; height: 28px; color: var(--ui-dim); }
 .companionFooter { margin: 8px 0 0; color: var(--ui-dim); font: var(--ui-text-xs)/1.4 var(--ui-font); }
 

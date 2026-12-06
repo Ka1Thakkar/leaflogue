@@ -5,6 +5,7 @@ import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
 import { Icon, KeyHint, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
+import { useAppStateContribution } from "../app-state";
 import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type ResolvedCoverImage, type Work, type WorkSourceView } from "@leaflogue/contracts";
 import { BookOpen } from "./icons";
 import { Cover } from "./shared";
@@ -79,6 +80,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
   const [dictionaryTarget, setDictionaryTarget] = useState<DictionaryTarget>();
   const dictionaryRequest = useRef(0);
   const [book, setBook] = useState<Workspace["book"]>();
+  // The book open in the side reader is part of what the reader is looking at.
+  useAppStateContribution(book ? { reader: { workId: book.id, title: book.title } } : undefined);
   const [chatId, setChatId] = useState(0);
   const [passage, setPassage] = useState<PassageSelection>();
   const [readerTarget, setReaderTarget] = useState<Workspace["readerTarget"]>();

@@ -8,6 +8,8 @@ import { ChatComposer, ChatTranscript, useChatSession } from "./chat-session";
 import { Icon } from "@leaflogue/ui";
 import { href } from "../router";
 import { useDesktop } from "../host";
+import { currentAppState } from "../app-state";
+import { ProposalCards } from "./ProposalCards";
 import styles from "./knowledge.module.css";
 
 /**
@@ -22,8 +24,10 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
   const ready = Boolean(summary?.enabled && consented);
   const session = useChatSession(async (question, history, requestId) => {
     if (!choice) throw new Error("Choose who answers first.");
-    const answer = await window.leaflogue.ai.chat({ requestId, choice, question, history: history.map(({ role, text }) => ({ role, text })) });
-    return { text: answer.explanation, saveable: false };
+    // The reader's view goes only when they let the Assistant see it.
+    const appState = summary?.assistant.appState ? currentAppState() : undefined;
+    const answer = await window.leaflogue.ai.chat({ requestId, choice, question, history: history.map(({ role, text }) => ({ role, text })), ...(appState ? { appState } : {}) });
+    return { text: answer.explanation, saveable: false, ...(answer.proposals ? { proposals: answer.proposals } : {}) };
   });
 
   const empty = <div><h2>What stayed with you?</h2><p className="ll-muted">Ask a question, or choose Explain on a quote to talk it through here.</p></div>;
@@ -36,6 +40,9 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
         : !consented && <div>
           <p className="ll-muted">
             {aiConnectionName(connection)} will receive your messages here, and any quote you choose to explain.
+            {summary.assistant.library ? " It can also look things up in your library when a question needs it." : ""}
+            {summary.assistant.appState ? " It's told which page and work you're on." : ""}
+            {summary.assistant.suggestions ? " It can suggest changes; nothing changes until you confirm." : ""}
             {aiTrainsOnFreeTier(connection.provider) ? " On its free tier, what you send may be used to improve the provider's products." : ""}
           </p>
           <button type="button" className="ll-button-secondary" onClick={async () => {
@@ -53,7 +60,8 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
         <a className="ll-icon-button" href={href.settings()} aria-label="Manage connections" title="Manage connections · chats aren't kept"><Icon name="settings" size={15} /></a>
       </div>
     </>}>
-      {session.messages.length ? <ChatTranscript session={session} thinking="Thinking…" /> : empty}
+      {session.messages.length ? <ChatTranscript session={session} thinking={summary?.assistant.library ? "Looking through your library…" : "Thinking…"}
+        actions={(message) => message.proposals && <ProposalCards cards={message.proposals} />} /> : empty}
       {session.error && <ChatError message={session.error} actions={session.retry && <button type="button" className="ll-button-secondary" onClick={session.retry}>Try again</button>} />}
     </ChatFrame>
   );

@@ -76,6 +76,33 @@ else from the conversation is saved. In 0.1.1, switching tabs or collapsing
 the context panel preserves the session; conversations do not survive an app
 restart. In 0.1.0, closing the side sheet stops a request still running.
 
+## Ask about your library
+
+In the desktop app, the **Assistant** tab in the side panel can look things up
+in your library and help you organise it. Ask "which of my quotes mention the
+sea?", "what have I kept from this film?" or "put these in a thread about
+grief".
+
+You decide what it may do, under **Settings → Optional AI → What the Assistant
+may do**. Each switch starts on, and each is yours to turn off:
+
+- **Look things up in your library.** It reads your works, quotes, reflections
+  and threads when a question needs them, and only the parts it looks up are
+  sent to your AI provider.
+- **Know what you're looking at.** It's told the page you're on, the work open
+  there and the quote in hand, so "this" means what you see. Only names are
+  sent this way, never your quotes.
+- **Suggest changes.** It can suggest keeping a quote, adding one to a thread,
+  tagging it, setting a status or opening a page. Each suggestion appears as a
+  card under its answer; nothing changes until you choose **Confirm**, and
+  **Dismiss** leaves everything as it was.
+
+With every switch off, the Assistant answers general questions about books,
+films, music and games without reading your library. This works the same with an
+API key or your Claude or Codex subscription. A custom agent you set up yourself
+never gets your library; it's only told what you're looking at, if you allow
+that.
+
 ## Other providers and local servers
 
 Leaflogue supports Anthropic, OpenAI, Gemini, and OpenAI-compatible providers.

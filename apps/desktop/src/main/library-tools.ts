@@ -149,7 +149,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
     const quote = library.getQuote(highlightId as HighlightId);
     if (!quote) return { notFound: true };
     const existing = threadId ? library.listThreads().find(item => item.id === threadId) : library.listThreads().find(item => item.name.toLocaleLowerCase() === threadName.toLocaleLowerCase());
-    return suggest(session, { kind: "add_to_thread", bookId: quote.bookId, highlightId: quote.id, excerpt: excerptOf(quote.text), ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }) });
+    return suggest(session, { kind: "add_to_thread", bookId: quote.bookId, highlightId: quote.id, highlightRevision: quote.revision, excerpt: excerptOf(quote.text), ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }) });
   } }),
   tool({ name: "propose_tag_quote", kind: "suggest", description: "Suggest tagging a saved quote, with an existing tag or a new one. The reader confirms first.", input: { highlightId: uuid, tagName: z.string().trim().min(1).max(100) }, run: (library, { highlightId, tagName }, session) => {
     const quote = library.getQuote(highlightId as HighlightId);

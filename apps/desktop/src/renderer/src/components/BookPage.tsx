@@ -9,6 +9,7 @@ import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
 import { useEditsEveryMedium } from "../host";
 import { href, navigate } from "../router";
+import { useAppStateContribution } from "../app-state";
 import { AddHighlight, HighlightBrowser } from "./Highlights";
 import { NoteCard, NoteForm } from "./PassageForms";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
@@ -181,6 +182,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const shelf = useShelfActions(book && { ...book, medium: "book" }, { noun: "book", onRestored: refreshBook, onError: setError });
   const { setShelf } = shelf;
   useCrumb(book?.title);
+  useAppStateContribution(book ? { work: { id: book.id, title: book.title, medium: "book" } } : undefined);
   const addHighlightTrigger = useRef<HTMLButtonElement>(null);
   const addNoteTrigger = useRef<HTMLButtonElement>(null);
   const metadataTrigger = useRef<HTMLButtonElement>(null);

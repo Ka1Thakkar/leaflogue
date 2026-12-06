@@ -15,6 +15,7 @@ import { listAllWorks } from "./works-list";
 import { useRestoredScroll, useSessionState } from "./session-state";
 import { useSearchMarks } from "./search-marks";
 import { href, navigate } from "../router";
+import { useAppStateContribution } from "../app-state";
 import { aiAvailable } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import { scheduleDelete } from "./undo";
@@ -324,6 +325,8 @@ export function HighlightList({
   const scrolledTo = useRef("");
   const loaded = useRef(0);
   const [activeId, setActiveId] = useState<HighlightId | undefined>(focusHighlightId);
+  // The quote in hand: the one focused or opened, for "this quote" to mean it.
+  useAppStateContribution(activeId ? { quoteId: activeId } : undefined);
   const query: HighlightQuery = {
     ...(bookId ?? filters.bookId ? { bookId: bookId ?? filters.bookId } : {}),
     ...(bookId && contained ? { includeContained: true } : {}),
@@ -565,6 +568,7 @@ export function HighlightBrowser({
   const [books, setBooks] = useState<readonly Work[]>();
   // Back from a work, Writing opens where the reader was, once its works are known.
   useRestoredScroll(remembered, books !== undefined);
+  useAppStateContribution(fixedBookId ? undefined : { filters: { tab: filters.medium ?? "any", search: filters.search, sort: filters.sort } });
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [aiEnabled, setAiEnabled] = useState(false);
   useEffect(() => {

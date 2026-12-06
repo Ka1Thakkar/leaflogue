@@ -24,7 +24,7 @@ describe("library tools", () => {
     expect(run(library, "propose_keep_quote", { workId: film.id, text: "Now is now.", reflection: "Hirayama's rule." }, session)).toMatchObject({ proposed: true });
     expect(session.cards().map(({ proposal }) => proposal)).toEqual([
       { kind: "set_status", workId: film.id, workTitle: "Arrival", medium: "film", status: "finished" },
-      { kind: "add_to_thread", bookId: film.id, highlightId: quote.id, excerpt: "Language is the foundation of civilisation.", threadName: "Language" },
+      { kind: "add_to_thread", bookId: film.id, highlightId: quote.id, highlightRevision: quote.revision, excerpt: "Language is the foundation of civilisation.", threadName: "Language" },
       { kind: "keep_quote", workId: film.id, workTitle: "Arrival", text: "Now is now.", reflection: "Hirayama's rule." },
     ]);
     // Nothing was written: the film keeps its status, no thread exists, the quote stands alone.

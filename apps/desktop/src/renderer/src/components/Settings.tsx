@@ -745,6 +745,22 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
               <button className="ll-button-secondary" disabled={pending || !chosen || !choice.model}>Save AI settings</button>
             </div>
           </form>
+          {desktop && window.leaflogue.ai.saveAssistantAccess && (
+            <fieldset className={styles.fields} aria-label="What the Assistant may do">
+              <legend className="ll-label">What the Assistant may do</legend>
+              {([
+                ["library", "assistant-library", "Look things up in your library", "Reads your works, quotes, reflections and threads when a question needs them."],
+                ["appState", "assistant-app-state", "Know what you're looking at", "Is told the page, the work and the quote in hand, so \"this\" means what you see. Names and ids only."],
+                ["suggestions", "assistant-suggestions", "Suggest changes", "Can suggest keeping a quote, adding to a thread, tagging, a status or opening a page. Nothing changes until you confirm."],
+              ] as const).map(([key, anchor, label, detail]) => (
+                <label key={key} className={styles.switchRow}>
+                  <span><strong>{label}</strong><small>{detail}</small></span>
+                  <input type="checkbox" role="switch" {...settingAnchor(anchor)} aria-label={label} checked={config.assistant[key]} disabled={pending}
+                    onChange={(event) => void run(() => window.leaflogue.ai.saveAssistantAccess!({ ...config.assistant, [key]: event.target.checked }), "Saved.")} />
+                </label>
+              ))}
+            </fieldset>
+          )}
           <ul className={styles.connections} aria-label="AI connections" tabIndex={-1} {...settingAnchor("ai-connections")}>
             {config.connections.map((connection) => (
               <li key={connection.id} className={styles.connection}>

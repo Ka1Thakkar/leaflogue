@@ -2917,7 +2917,7 @@ describe("explaining a passage with AI", () => {
     const textarea = document.querySelector<HTMLTextAreaElement>("#assistant-draft")!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "A question"); textarea.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
     await click(button("Send question"));
-    expect(chat).toHaveBeenCalledWith({ requestId: expect.any(String), choice: { connectionId: "gemini", model: "model-b" }, question: "A question", history: [] });
+    expect(chat).toHaveBeenCalledWith({ requestId: expect.any(String), choice: { connectionId: "gemini", model: "model-b" }, question: "A question", history: [], appState: expect.objectContaining({ page: "writing" }) });
     // A failed reply keeps the question in the conversation and offers to try it again.
     expect(document.querySelector("#context-assistant")?.textContent).toContain("Offline");
     await click(button("Try again"));
@@ -2925,6 +2925,61 @@ describe("explaining a passage with AI", () => {
     await click(button("New chat"));
     expect(document.querySelector("#context-assistant")?.textContent).not.toContain("An answer");
     expect(aiPicker()?.textContent).toContain("model-b");
+  });
+
+  const filmId = "5f0c2a5e-8f0d-4a39-9d7a-2b6f3c1e9a41" as BookId;
+  const perfectDays = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "unread", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 } as Work;
+  async function ask(question: string) {
+    await click(button("Open context panel"));
+    await selectSidebar("assistant");
+    const textarea = document.querySelector<HTMLTextAreaElement>("#assistant-draft")!;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, question); textarea.dispatchEvent(new Event("input", { bubbles: true })); await tick(); });
+    await click(button("Send question"));
+    await act(async () => { await tick(); await tick(); });
+  }
+
+  it("tells the Assistant which work the reader is on, and turns its suggestions into cards they confirm", async () => {
+    const connection = { ...enabledAi.connections[0]!, consented: true };
+    const setStatus = vi.fn().mockResolvedValue({ changed: true, work: { ...perfectDays, status: "finished", revision: 2 } });
+    const chat = vi.fn().mockResolvedValue({ explanation: "I suggested marking it watched.", providerId: "gemini", model: "gemini-3.8-flash", proposals: [
+      { id: "proposal-1", proposal: { kind: "set_status", workId: filmId, workTitle: "Perfect Days", medium: "film", status: "finished" } },
+      { id: "proposal-2", proposal: { kind: "open", workId: filmId, workTitle: "Perfect Days", medium: "film" } },
+    ] });
+    override({
+      ai: { ...statefulAi({ ...enabledAi, connections: [connection] } as AiConfigurationSummary), chat },
+      works: { get: vi.fn().mockResolvedValue(perfectDays), getContents: vi.fn().mockResolvedValue({ work: perfectDays, highlights: [], standaloneNotes: [] }), setStatus },
+    });
+    await render(`#/works/${filmId}`);
+    await ask("Mark this as watched");
+    expect(chat).toHaveBeenCalledWith(expect.objectContaining({ appState: expect.objectContaining({ page: "work", work: { id: filmId, title: "Perfect Days", medium: "film" } }) }));
+    const cards = () => document.querySelector<HTMLElement>("[aria-label='Suggested changes']")!;
+    expect(cards().textContent).toContain("Mark Perfect Days as watched");
+    // Nothing changes until the reader confirms.
+    expect(setStatus).not.toHaveBeenCalled();
+    await click(button("Confirm", cards()));
+    expect(setStatus).toHaveBeenCalledWith({ id: filmId, status: "finished", expectedRevision: 1 });
+    expect(cards().textContent).toContain("Marked Perfect Days as watched");
+    await click(button("Dismiss", cards()));
+    expect(cards().textContent).toContain("Dismissed.");
+  });
+
+  it("keeps the reader's view from the Assistant when they switch that off, and saves the switch", async () => {
+    const connection = { ...enabledAi.connections[0]!, consented: true };
+    const chat = vi.fn().mockResolvedValue({ explanation: "An answer", providerId: "gemini", model: "gemini-3.8-flash" });
+    const closed = { ...enabledAi, connections: [connection], assistant: { library: true, appState: false, suggestions: true } } as AiConfigurationSummary;
+    const saveAssistantAccess = vi.fn().mockResolvedValue({ ...closed, assistant: { library: true, appState: false, suggestions: false } });
+    override({
+      ai: { ...statefulAi(closed), chat, saveAssistantAccess },
+      works: { get: vi.fn().mockResolvedValue(perfectDays), getContents: vi.fn().mockResolvedValue({ work: perfectDays, highlights: [], standaloneNotes: [] }) },
+    });
+    await render(`#/works/${filmId}`);
+    await ask("What is this?");
+    expect(chat.mock.calls[0]![0]).not.toHaveProperty("appState");
+    await visit("#/settings");
+    const suggest = document.querySelector<HTMLInputElement>("input[aria-label='Suggest changes']");
+    expect(suggest?.checked).toBe(true);
+    await click(suggest);
+    expect(saveAssistantAccess).toHaveBeenCalledWith({ library: true, appState: false, suggestions: false });
   });
 
   it("requires consent separately when switching between named instances of a provider", async () => {
@@ -4043,7 +4098,7 @@ describe("command palette", () => {
   it("marks every setting the palette lists on the Settings page", async () => {
     const { SETTINGS } = await import("./palette/settings-index");
     override({
-      ai: { describe: vi.fn().mockResolvedValue(enabledAi) },
+      ai: { describe: vi.fn().mockResolvedValue(enabledAi), saveAssistantAccess: vi.fn().mockResolvedValue(enabledAi) },
       remote: { describe: vi.fn().mockResolvedValue({ configured: true, provider: "convex", host: "example.convex.cloud", deployment: "example", source: "file", transport: "tls", syncKeySaved: true }) },
     });
     await render("#/settings");
