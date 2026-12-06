@@ -22,25 +22,43 @@ back. Open an archived item and choose **Restore** from its **⋯** menu to brin
 back.
 
 To remove an item for good, open it from **Archived**, then choose
-**⋯ → Delete permanently**. Confirm the title before deleting.
-Cancel leaves the item archived. Only archived items can be deleted; restore an
-item instead if you want to keep working on it.
+**⋯ → Delete permanently** and confirm. Only archived items can be deleted;
+restore an item instead if you want to keep working on it.
 
-Deletion removes the item and its passages and reflections from the library, including
-synced copies. It cannot be undone in the app. Original EPUB/PDF files remain on
-disk. Sync tombstones and import history remain for reconciliation. Collections,
-tags and threads already have their own delete actions.
+Deletion removes the item and its quotes and reflections from the library,
+including synced copies. Your original EPUB and PDF files stay on disk.
+Collections, tags and threads have their own delete actions.
+
+### Change several at once
+
+Choose **Select several** above your shelf, then pick the works you want, or
+**Select all**. On your shelf you can **Set status** for all of them (each one
+takes it in its own words, such as Watched for a film) or **Archive** them.
+Under **Archived** you can **Restore** them or **Delete permanently**. Each
+change comes with **Undo** for a few seconds, and a delete only happens once
+that message goes.
+
+### Tidy statuses
+
+When a work's status doesn't match what you've written, a **Tidy statuses**
+button appears above your shelf with a dot. It suggests, for example, that an
+unread book you've quoted from is in progress, or that a book you haven't
+touched in a long while is paused. Change or leave out any suggestion before
+you apply them.
+
+Leaflogue remembers your shelf, tab, search and sort while it's open, and
+takes you back to where you'd scrolled. Writing keeps its filters the same way.
 
 ## Read a local EPUB
 
-In 0.1.1, choose **Read** on a desktop book page to link a
-DRM-free EPUB or a Calibre-managed file. See [Read an EPUB](/library/epub/)
-and [Link your Calibre library](/library/calibre/) for page controls,
-highlights, reflections, and local-file limits. These features require 0.1.1 or later.
+Choose **Read** on a desktop book page to link a DRM-free EPUB or PDF, or a
+Calibre-managed file. See [Read an EPUB](/library/epub/) and
+[Link your Calibre library](/library/calibre/) for page controls, highlights,
+reflections, and local-file limits.
 
 ## Work with a passage
 
-Passages use the full width of the page, on a book's page and in Highlights.
+Passages use the full width of the page, on a work's page and in Writing.
 Point at a passage (or move to it with <kbd>Tab</kbd>) and a small row of
 buttons appears at its right:
 
@@ -86,8 +104,11 @@ The **Threads** page opens with a few numbers: how many threads you have,
 how many passages are in them, how many books they connect, and your largest
 thread. Below, **Your threads** lists each thread with its passage and book
 counts and when you last added to it. Choose one to read it beside the list:
-its description, the books it draws from, and every passage with its book and
-date. On each passage, the arrow opens it in its book, and **×** takes it out
+its description, the works it draws from, and every passage with its work and
+date. When a thread draws on more than one work, their covers sit along the
+top, each with a count of its quotes: choose a cover to show only that work's
+quotes, and choose it again to see them all. On each passage, its cover opens
+it in its work, and **×** takes it out
 of the thread (the passage stays in your library). **Edit** renames a thread or
 changes its description; the bin deletes the thread, never its passages.
 
@@ -95,8 +116,9 @@ changes its description; the bin deletes the thread, never its passages.
 
 The desktop app includes an [offline English dictionary](/library/dictionary/)
 based on WordNet 3.1. Select
-one word in a passage and choose **Define**, or open **Offline dictionary**
-(the book icon in the header) to search for a word or short phrase.
+one word in a passage and choose **Define**, or open the side panel's
+**Dictionary** tab (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>3</kbd>) to search for a word
+or short phrase.
 
 Definitions, parts of speech, and synonyms are bundled with the app. Lookup
 works without an account, AI key, or internet connection, and sends no text
@@ -105,7 +127,7 @@ away. If a word has no entry, try its singular or base form. Press
 
 ## Get passages back
 
-- **Search** sits at the top of every page. Press <kbd>⌘</kbd>+<kbd>K</kbd>
+- **Search** is the first button at the top right of every page. Press <kbd>⌘</kbd>+<kbd>K</kbd>
   (<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux) and type a word you remember: books,
   films, shows, music and games in your library, and the best quotes and
   reflections from any of them, show as you type. The last row opens Writing
@@ -115,6 +137,7 @@ away. If a word has no entry, try its singular or base form. Press
   whole work sit among them by date; a search or filter shows quotes only. The tabs along the top
   show one kind at a time, with how many quotes each holds. **Filters** narrows
   them by work, tag, whether they have reflections, where they came from, and date.
+  When you search, the words that matched are marked in each card.
   Choose a card to open its work's page, where that quote or reflection lights
   up for a moment; edit, pin or tag it there. For a book whose file is linked,
   the book also opens beside the page at that passage. Selecting text in a

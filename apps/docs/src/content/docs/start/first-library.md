@@ -14,18 +14,21 @@ You do not need sync to import, read, edit, search, or back up your library.
 
 ## 2. Bring in your books
 
-Choose **Import** on the library page. Pick your e-reader's highlights file,
-review what Leaflogue found, name the source, and confirm the import. The
-[importing guide](/library/importing/) shows where each reader keeps its files.
+Choose **Import** in the sidebar (on a phone, it's at the top of your library).
+Pick your e-reader's highlights file, review what Leaflogue found, name the
+source, and confirm the import. The [importing guide](/library/importing/)
+shows where each reader keeps its files.
 
-You can also choose **Add book** and enter its title and author manually.
-In 0.1.1, **Search books online** finds editions by title,
-author, or ISBN. Search starts after you type at least two characters and
-pause briefly; **Search books** or Enter searches immediately. Queries go to
-Google Books, with Open Library as a fallback. Choose an edition, review its
-details, and save. Manual entry remains available offline.
+You can also choose **Add to library → Book** and enter its title and author
+yourself. **Search books online** finds editions by title, author, or ISBN.
+Search starts after you type at least two characters and pause briefly;
+**Search books** or Enter searches immediately. Queries go to Google Books,
+with Open Library as a fallback. Choose an edition, review its details, and
+save. Manual entry remains available offline. Films, shows, music and games
+are added the same way; see
+[Films, shows, music and games](/library/films-shows-music-games/).
 
-In the desktop app, **Read** on a desktop book page opens the
+In the desktop app, **Read** on a book's page opens the
 [EPUB reader](/library/epub/). Link your file directly or
 [choose it from Calibre](/library/calibre/); no duplicate EPUB is created.
 
@@ -42,10 +45,10 @@ it to passages from other books. See [Read and organise](/library/reading/).
 
 ## 4. Find it again
 
-Click the search bar or press <kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux
-(<kbd>⌘</kbd>+<kbd>K</kbd> on a Mac). Type a title, an author, a phrase, or the
-name of an action. Choosing the last search row opens Highlights with all
-matching passages and reflections.
+Choose **Search**, the first button in the header, or press
+<kbd>Ctrl</kbd>+<kbd>K</kbd> on Windows and Linux (<kbd>⌘</kbd>+<kbd>K</kbd> on
+a Mac). Type a title, an author, a phrase, or the name of an action. Choosing
+the last search row opens Writing with all matching passages and reflections.
 
 [Search and keyboard shortcuts](/start/navigation/) explains the command
 palette, sidebar, and keyboard controls.

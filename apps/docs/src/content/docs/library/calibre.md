@@ -3,9 +3,8 @@ title: Link your Calibre library
 description: Read Calibre-managed EPUB, KEPUB and PDF files without copying them or changing your Calibre library.
 ---
 
-Calibre linking is included in the experimental **0.1.1-beta.6** desktop
-release. See the [release notes](/start/release-notes/).
-
+If Calibre manages your books, the desktop app can open them straight from
+your Calibre library.
 
 :::note[Choose a format]
 Use **Book format** to choose EPUB or
@@ -69,4 +68,5 @@ exports. Keep a separate backup of your Calibre library, and link books again
 on another computer. The [backup guide](/library/backups/#epub-files-and-reading-positions)
 explains how to preserve Leaflogue's local reader state too.
 
-PDF format selection is included in beta.6; see [Read local PDFs](/library/pdf/).
+To read a Calibre PDF, choose **PDF** under **Book format**; see
+[Read local PDFs](/library/pdf/).

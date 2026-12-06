@@ -6,9 +6,13 @@ description: Choose, move, and resize the widgets on the Statistics page.
 ## Arrange your overview
 
 Your library opens on its covers: a few counts beside its title, today's
-quote, then your shelf. Today's quote is the same one Statistics shows. If you
-keep quotes from more than one kind of work, such as books and films, the covers
-beside it each hold that kind's own quote of the day; choose a cover to read it.
+quote, then your shelf. Today's quote is the same one Statistics shows. It
+names the work and what kind of work it is, and says where the line comes
+from, such as a page, a timestamp or an episode, or who made the work when it
+has no place marked. **Open book** (or film, show, and so on) takes you to the work, and the thread button
+adds the quote to a thread. If you keep quotes from more than one kind of
+work, such as books and films, the covers beside it each hold that kind's own
+quote of the day; choose a cover to read it.
 **Settings** decides which kinds the daily quote draws from. The numbers and charts live on the **Statistics**
 page, made of widgets: the small number cards along the top and the panels
 below them, including **Today's highlight**. To change what you see, choose

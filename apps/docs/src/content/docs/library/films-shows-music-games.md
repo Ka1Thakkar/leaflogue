@@ -16,16 +16,20 @@ An anime works like any other show, with episodes and the same statuses, but
 it's labelled **Anime**. To change a show you already added, edit its details
 and set **Format** to **Anime**.
 
-To save typing, type the title under **Look it up online** and choose
-**Look up**. Pick the right match and Leaflogue fills in who made it, the
+To save typing, start typing the title under **Search online** and matches
+appear as you go. Pick the right one and Leaflogue fills in who made it, the
 year, the running time, the cast and a cover. Check the details before you
 save; you can change any of them. The lookup uses Wikidata and sends only
 what you typed.
 
-For a show, tick **Also add its episodes from TVmaze** when it appears, and
-its episodes are added by season once the show is saved. Only the show's
-TVmaze number is sent. Episodes that haven't aired yet are left out; add
-them again later to pick them up.
+For a show, **Also add its episodes from TVmaze** is ticked for you, so its
+episodes are added by season once the show is saved, each with the show's
+cover. Only the show's TVmaze number is sent. Episodes that haven't aired yet
+are left out; add them again later to pick them up.
+
+For an album, **Also add its songs from MusicBrainz** is ticked too. Choose
+the release you have, and its songs are added in order, with the album's
+artist, cover and year. Only the album's title and artist are sent.
 
 Only the title is required. You can also fill in:
 
@@ -59,13 +63,15 @@ Artwork** sets how strongly.
   who stars in it, from the credits you added.
 - Below, the lines you kept and your reflections sit together under **All**,
   or on their own under **Quotes** and **Reflections**, each tab with its count. Choose **Add quote** at the top to keep a new line, and
-  mark where it comes from if you like:
+  mark where it comes from if you like. Every part is optional, so you can
+  name who says it without a time or scene:
   - For a film or an episode, choose **Time** and enter the moment it's said,
     like `2:15` or `1:02:15`, and who says it. Or choose **Scene** and name the
     scene and the character.
   - For a song, enter the moment and who sings it.
-  - For a show, enter the scene. For an album, enter the track. For a game,
-    enter the scene or level.
+  - For a show, enter the episode, like `S2E5` or its title. For an album,
+    enter the track. For a game, enter the scene or level.
+  - For a book, you can name who says it.
 
   The mark shows next to the quote. To change or remove it, edit the quote and
   change or empty the fields.
@@ -75,16 +81,21 @@ Artwork** sets how strongly.
   pinned quote too.
 - **Write reflection** keeps your thoughts on the whole work.
 - **Episodes**, on a show's page, lists its episodes by season, with how many
-  you've watched. Tick an episode's box to mark it watched. Choose
+  you've watched. Tick an episode's box to mark it watched, or tick
+  **All watched** to mark every episode at once. Choose
   **Add episode** to add the next one: it suggests the season and number. Or
   choose **Add from TVmaze**, check the show it finds is the right one, and
   choose **Add episodes**. Episodes you already have are kept as they are, so
-  you can add from TVmaze again whenever new ones air. Each episode has its
-  own page for its quotes, marked by time or scene, and says which show it's
-  part of. Episodes stay off your library shelf; the show is there.
+  you can add from TVmaze again whenever new ones air. A long list gets a
+  search box: type a title, or a number like `S2E5`. Each episode has its
+  own page for its quotes, marked by time or scene, with the show's name and
+  cover at the top. Episodes and songs live on their show's or album's page;
+  to see them on your library shelf too, change **Settings → Library →
+  Episodes and songs**.
 - **A show keeps up with its episodes.** Watching an episode of a show you
   want to watch moves the show to **Watching**. Watching its last episode
-  moves it to **Watched**, even from **On hold**. Leaflogue never moves a show
+  moves it to **Watched**, even from **On hold**. Marking the show itself
+  **Watched** ticks off all its episodes. Leaflogue never moves a show
   back: unticking an episode leaves the show as it is, so change the show's
   status yourself if you're starting again.
 - **Quotes and reflections from its episodes or songs** show on a show's or
@@ -118,8 +129,15 @@ page.
 
 ### Lyrics and transcripts
 
-Leaflogue doesn't fetch lyrics or subtitles. Bring your own:
+Find them online, or bring your own:
 
+- **Find online**, on a song, looks up timed lyrics on LRCLIB by the song's
+  title and artist.
+- **Find subtitles**, on a film or episode, searches OpenSubtitles in your
+  language and lets you choose which ones to use. OpenSubtitles needs your own
+  free API key from opensubtitles.com/consumers: paste it under **Settings →
+  Library**, where you also choose the language. It's kept in your protected
+  settings and only ever sent to OpenSubtitles.
 - **Import file** takes lyrics as `.lrc` or `.txt`, and subtitles or a
   transcript as `.srt`, `.vtt` or `.txt`.
 - **Paste lyrics** (or **Paste transcript**) takes text you copied. Timed
@@ -127,8 +145,10 @@ Leaflogue doesn't fetch lyrics or subtitles. Bring your own:
 
 Timed lines show their time beside them. Once there's one, use **Replace from
 file** or **Paste instead** to swap it, or the bin to remove it. Your quotes
-stay either way. Lyrics and transcripts stay on this computer; they aren't
-synced or sent anywhere.
+stay either way. Lyrics and transcripts stay on this computer and are never
+synced. If you'd rather not keep what's found online, turn off **Settings →
+Library → Keep them on this computer**: lyrics are then fetched each time you
+open them. Anything you import or paste is always kept.
 
 **Keep a line as a quote.** Select words in the lyrics or transcript, then
 choose **Keep as quote**. The quote form opens with the words and, for timed
@@ -185,10 +205,12 @@ quotes.
 
 ## Album tracks
 
-Open an album and use **Tracks → Add song**. Choose **New song**, or
+Open an album and use **Tracks → Add from MusicBrainz** to add its whole
+tracklist, or **Add song** for one at a time. Choose **New song**, or
 **From library** to attach a song you already saved. Set its disc and track
 number; the list sorts by those numbers. New songs inherit the album’s artist
-and cover, which you can change on the song’s own page.
+and cover, which you can change on the song’s own page. A song's page names its
+album at the top.
 
 Use **Edit track** to change its disc or position. **Remove** takes it off the album but
 keeps the song: it stays in your library with its quotes and reflections.

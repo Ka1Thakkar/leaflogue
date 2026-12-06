@@ -13,20 +13,24 @@ a separate download, account, internet connection, or AI key.
 1. Select a single word in a passage or reflection. Double-clicking a word
    is a quick way to select it.
 2. Choose **Define “word”** beside your selection.
-3. Read its meanings and synonyms in the Dictionary sidebar.
-4. Switch back to Reader or Assistant, or collapse the sidebar. Your reading position and conversation stay in place.
+3. Read its meanings and synonyms in the side panel's **Dictionary** tab.
+4. Switch back to another tab, or close the side panel. Your reading position
+   and conversation stay in place.
 
-The same lookup works on the book page, Highlights, and thematic threads.
+The same lookup works on a work's page, in Writing, and in thematic threads.
+In the reader, a single-word selection offers **Define** among its actions.
 Selecting text in an editing field does not show the lookup button.
 
 ## Search directly
 
-Open the right sidebar, choose **Dictionary**, and enter a word
-or short phrase. Use the tool picker or **+** to switch tools. Press <kbd>Enter</kbd> or choose **Define**.
+Open the side panel with the header's rightmost button, choose the
+**Dictionary** tab (<kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>3</kbd>, or
+<kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>3</kbd> on Windows and Linux), and enter a
+word or short phrase. Press <kbd>Enter</kbd> or choose **Define**.
 
 You can also press <kbd>⌘</kbd>+<kbd>K</kbd> on Mac, or
-<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux, search for **offline dictionary**, and
-choose **Open offline dictionary**.
+<kbd>Ctrl</kbd>+<kbd>K</kbd> on Windows and Linux, search for **offline
+dictionary**, and choose **Open offline dictionary**.
 
 Word case does not matter. Short phrases such as `free will` and `look up`
 work too. Where possible, regular plurals and inflected forms resolve to a

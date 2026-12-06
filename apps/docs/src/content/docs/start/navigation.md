@@ -3,16 +3,31 @@ title: Search and keyboard shortcuts
 description: Find books, passages, settings, and actions from the command palette.
 ---
 
+## Find your way around
+
+The sidebar on the left opens Library, Writing, Threads, Statistics, Import,
+and Settings. On a phone they become a floating bar of icons along the bottom.
+
+The buttons at the top right of every page are, in order: **Search**,
+**Capture** (see [below](#capture-from-anywhere)), your sync status, the bell,
+and the side panel. The sync icon shows whether your library is only on this
+computer, syncing, up to date, or needs a look. The bell collects finished
+imports, synced changes to review, available updates, and suggestions from
+[outside agents](/ai/mcp/) waiting for you to confirm.
+
+Hold <kbd>⌘</kbd> (<kbd>Ctrl</kbd> on Windows and Linux) for a moment and each
+place in the sidebar and each button in the header shows its keyboard
+shortcut. Hold <kbd>⇧</kbd> or <kbd>⌥</kbd> as well to see only the shortcuts
+that use them.
+
 ## Search and commands
 
-The icons down the left side open Library, Highlights, Threads, Statistics,
-Import, and Settings. In a narrow window they move to a bar along the bottom.
+The quickest way to get anywhere is **Search**. Click it, or press
+<kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on Windows and Linux),
+and start typing. Before you type, it shows the covers of what you're reading,
+watching or playing right now. One list finds:
 
-The quickest way to get anywhere is the search bar at the top of every page.
-Click it, or press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd> <kbd>K</kbd> on
-Windows and Linux), and start typing. One list finds:
-
-- **Books**, by title, author, or series.
+- **Works**, by title, author, or series.
 - **Passages and reflections** that contain the words you type.
 - **Tags, threads, and collections.** A tag opens its passages; a collection
   opens its books.
@@ -44,17 +59,18 @@ To narrow it, start with one of these:
 The last row always searches all your highlights for the words you typed. Your
 searches and recent choices stay on this computer (or in this browser).
 
-The sidebar starts as a column of icons. To see their names as well, choose
-the sidebar button at the top of the sidebar, or press <kbd>⌘</kbd> <kbd>B</kbd> (<kbd>Ctrl</kbd> <kbd>B</kbd> on
-Windows and Linux). Drag the sidebar's right edge to make it wider or
-narrower; drag it most of the way closed, or double-click the edge, to fold
-it back to icons. Leaflogue remembers your choice.
+To hide the sidebar, choose the sidebar button at its top, or press
+<kbd>⌘</kbd> <kbd>B</kbd> (<kbd>Ctrl</kbd> <kbd>B</kbd> on Windows and Linux).
+It leaves the window entirely, and its button moves to the start of the page
+header so you can bring it back. Drag the sidebar's right edge to make it
+wider or narrower; drag it most of the way closed to hide it. Leaflogue
+remembers your choice.
 
 ## Reader and Assistant panel
 
-In 0.1.1, the header's rightmost button opens or closes a
-right-hand context panel with **Reader** and **Assistant** tabs. **Read** on
-a desktop book opens the Reader; **Explain this passage** opens the Assistant.
+The header's rightmost button opens or closes the side panel. On a book it has
+**Reader**, **Assistant** and **Dictionary** tabs. **Read** on a desktop book
+opens the Reader; **Explain this passage** opens the Assistant.
 On a film, show, album, song or game, the
 panel leads with that work's own tab instead, such as **Lyrics** or
 **Transcript** (see [Films, shows, music and games](/library/films-shows-music-games/#the-side-panel)).

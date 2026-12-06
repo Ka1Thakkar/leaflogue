@@ -3,8 +3,9 @@ title: The optional reading companion
 description: Choose a provider, review what is sent, and keep an explanation as a reflection.
 ---
 
-The desktop companion explains a passage you choose. It is off by default.
-Turning it on does not send your library to a provider.
+The Assistant explains passages you choose and answers questions about your
+reading. It is off by default. Turning it on does not send your library to a
+provider.
 
 ## Set up a connection
 
@@ -12,13 +13,14 @@ A connection is one way to reach a model: a provider plus your sign-in or key
 for it. You can keep several, even for the same provider, such as a personal
 and a work Claude account.
 
-1. Open **Settings → Optional AI** and enable **AI features**.
-2. Choose which connection and model answer by default, then choose
-   **Save AI settings**.
-3. To add a key or change a model, choose **Edit** next to a connection. To add
-   another, choose **Add connection**. Saved keys stay in your
+1. Open **Settings → Optional AI** and turn on **Enable AI features**.
+2. Choose **Add connection**, pick a provider and fill in its key or folder,
+   then choose **Save connection**. **Check connection** confirms it works.
+   To change one later, choose **Edit** next to it. Saved keys stay in your
    [protected settings file](/start/files-and-settings/) and are never shown
    again.
+3. Choose the model that answers from the Assistant tab in the side panel.
+   That choice applies everywhere until you change it.
 
 For Gemini, create a key in [Google AI Studio](https://aistudio.google.com/apikey).
 You can instead set `GEMINI_API_KEY` before launching Leaflogue and leave the
@@ -34,16 +36,21 @@ Claude account (Claude Code's `CLAUDE_CONFIG_DIR`), add a connection for each an
 give it the matching **Claude folder**. Settings shows whether each one is signed
 in; if it isn't, run `claude` in a terminal and sign in there.
 
-Claude gets no tools when Leaflogue asks it: it can only read the passage you
-send and reply. Anthropic meters this use separately from chatting with Claude,
-with a monthly allowance that depends on your plan.
+When Leaflogue asks Claude, Claude can't touch your files, run commands or
+browse the web. The only tools it gets are the Leaflogue lookups you allow
+under **What the Assistant may do**. Anthropic meters this use separately from
+chatting with Claude, with a monthly allowance that depends on your plan.
+To answer with a ChatGPT plan instead, choose **Codex subscription**:
+Leaflogue runs your own Codex on this computer in a read-only sandbox.
 
 ### Switch models while you read
 
-When you have more than one connection, the companion shows which connection
-and model are answering. Change them for the conversation you are in; your
-default stays as it is. The first time you use a connection, the companion asks
-before sending anything to it.
+The button below the Assistant's message box shows the model that will answer.
+Click it to pick another model or account, search across them, or press
+<kbd>⌘1</kbd>–<kbd>⌘9</kbd> for one of the first nine. Models that can think
+harder also offer **Effort**: Auto, Low, Medium or High. The first time you use
+a connection, the Assistant asks before sending anything to it. See
+[Choose who answers](/library/epub/#choose-who-answers) for the details.
 
 Gemini's free-tier consent notice explains that what you send may be used to
 improve Google's products. Read it before agreeing. A paid key or another
@@ -52,8 +59,9 @@ provider may have different terms.
 ## Explain a passage
 
 Point at a passage, or focus its controls with <kbd>Tab</kbd>, then choose
-**Explain this passage** to open the reading companion. In 0.1.1 it opens in the right context panel's **Assistant** tab; 0.1.0 uses a
-side sheet. After any required consent, the explanation starts.
+**Explain this passage**. It opens in the side panel's **Assistant** tab, and
+after any required consent the explanation starts. In the reader, choose
+**Explain** in a highlight's actions, or **Save & explain** on a new selection.
 
 The first time you use a connection, the companion shows exactly what would be sent
 before anything leaves your computer. Review it and choose **Send to** the
@@ -72,9 +80,8 @@ passage get a short refusal instead of an answer.
 
 Choose **Save as reflection** under any answer to keep it beside the passage. The
 reflection is labelled as AI-generated and becomes part of your library. Nothing
-else from the conversation is saved. In 0.1.1, switching tabs or collapsing
-the context panel preserves the session; conversations do not survive an app
-restart. In 0.1.0, closing the side sheet stops a request still running.
+else from the conversation is saved. Switching tabs or closing the side panel
+keeps the conversation; it doesn't survive closing the app.
 
 ## Ask about your library
 

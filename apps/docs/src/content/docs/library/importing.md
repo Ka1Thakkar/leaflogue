@@ -176,7 +176,7 @@ Import-source profiles and their record mappings currently stay on the computer
 that performed the import. A second computer can have synced books, highlights,
 and reflections without that local import history.
 
-Starting in **0.1.1-beta.4**, the desktop adds a review of matching books before a desktop import.
+Before a desktop import, Leaflogue shows which books already match.
 Under **Import into**, choose **Keep existing** to reuse a book already in your
 library, or **Create a separate book** when you intend another copy. A unique
 source quotation/date match, ISBN, or title/author candidate is suggested; when several copies match, choose

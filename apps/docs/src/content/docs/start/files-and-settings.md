@@ -29,9 +29,27 @@ To use a settings file somewhere else, start Leaflogue with
 `LEAFLOGUE_CONFIG_FILE=/path/to/config.json`. Settings then shows that path
 and cannot move it.
 
+## Settings
+
+**Settings** opens over the page you're on, with its sections down the left:
+Appearance, Keyboard shortcuts, Library, Sync, Agent access, Optional AI, and
+Backups and your data. Close it with <kbd>Esc</kbd> or the close button and
+you're back where you were. A change you haven't saved yet stays put while
+you look at another section. On a phone, Settings opens as its own page.
+
 ## Themes
 
 **Settings → Appearance** chooses a theme and light, dark, or system mode.
+**Leaflogue** is the default theme: paper and ink, with blue, red, yellow,
+green and purple accents that match its highlight colours. If you liked the
+earlier look, choose **Leaflogue Legacy**. Everforest, Catppuccin, Rosé Pine,
+Tokyo Night and Nord are built in too.
+
+**Accent** picks the colour for main buttons and links from the ones your
+theme offers. The first is the theme's own.
+
+**Frosted bars**, on by default, lets the artwork and page show softly through
+the header and sidebar. Turn it off for solid bars in your theme's colours.
 
 **Artwork** sets how much a book cover or film poster colours the page around
 it. **Subtle**, the default, adds a soft wash behind the top of the page.

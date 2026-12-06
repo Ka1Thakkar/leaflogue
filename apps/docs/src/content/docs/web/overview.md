@@ -39,7 +39,7 @@ Statistics.
   computer. With PostgreSQL, the browser shows your books.
 
 - **Search and commands.** Press <kbd>⌘</kbd> <kbd>K</kbd> (<kbd>Ctrl</kbd>
-  <kbd>K</kbd>) or click the search bar at the top to find books, passages,
+  <kbd>K</kbd>) or choose **Search** at the top to find works, passages,
   reflections, tags, threads, pages, and settings, and to run actions such as adding
   a book, importing a file, switching theme, or signing out. Only what works
   in a browser is offered. See [getting around](/start/navigation/).
@@ -48,9 +48,11 @@ Statistics.
   day, and place widgets below your books. Your layout is kept with your
   account, so it is the same in every browser you sign in from. It is separate
   from the layout on your computers.
-- **Highlight colours.** Choose yellow, green, blue, pink or purple in a passage’s actions. Its date and hover bar use the choice, adapted to the theme. Choices sync with other clients connected to the same library, while each device adapts the shades to its theme.
-- **Themes.** All the built-in themes, light and dark. The choice is kept in
-  this browser.
+- **Highlight colours.** Choose yellow, green, blue, pink or purple in a
+  passage's actions. Its date and hover bar use the choice, in the theme's
+  own shades. Colours sync with the rest of your library.
+- **Themes.** All the built-in themes, light and dark, with the same accent
+  colours and frosted bars. The choice is kept in this browser.
 
 ## What is different
 
