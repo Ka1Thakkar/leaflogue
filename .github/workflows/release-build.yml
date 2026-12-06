@@ -1,0 +1,256 @@
+name: Build a release
+
+# Shared by the scheduled beta and stable promotion; never run on its own.
+# Builds one exact commit at one version on every platform, signs the update
+# feeds, and publishes a beta (a prerelease, never "latest") or leaves a
+# stable release as a draft for its human acceptance gates.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release version without the v, such as 1.0.0-beta.3 or 1.0.0
+        required: true
+        type: string
+      sha:
+        description: The exact commit to build
+        required: true
+        type: string
+      channel:
+        description: beta or stable
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TAG: v${{ inputs.version }}
+
+jobs:
+  preflight:
+    name: Validate the exact source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Refuse a version that doesn't match its channel
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANNEL" == beta ]]; then [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          elif [[ "$CHANNEL" == stable ]]; then [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          else exit 1; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+      - run: |
+          corepack enable npm
+          corepack install
+          test "$(npm --version)" = "12.0.2"
+          npm ci
+      - run: npm run check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - run: npm audit --omit=dev --audit-level=high
+
+  draft:
+    name: Create the draft release
+    needs: preflight
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ inputs.sha }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "$TAG already exists" >&2; exit 1; fi
+          prerelease=()
+          if [[ "$CHANNEL" == beta ]]; then prerelease=(--prerelease); fi
+          gh release create "$TAG" --draft "${prerelease[@]}" --target "$SHA" --title "Leaflogue $VERSION" \
+            --notes "INCOMPLETE until every build, test and signing job succeeds. Source: $SHA."
+
+  linux:
+    name: Linux x64 and ARM64 plus backend
+    needs: draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-release-files
+        with:
+          version: ${{ inputs.version }}
+      # Build provenance lets anyone confirm a download came from this workflow.
+      - name: Attest the Linux packages
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-files/*/Leaflogue-*.AppImage
+            release-files/*/Leaflogue-*.tar.gz
+      - name: Upload the validated Linux and backend files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find release-files -type f -print | sort)
+          gh release upload "$TAG" "${assets[@]}" --clobber
+
+  native:
+    name: ${{ matrix.platform }} (${{ matrix.architecture }})
+    needs: draft
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: mac
+            architecture: arm64
+            runner: macos-15
+          - platform: mac
+            architecture: x64
+            runner: macos-15-intel
+          - platform: windows
+            architecture: x64
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/build-native-beta
+        with:
+          platform: ${{ matrix.platform }}
+          architecture: ${{ matrix.architecture }}
+          version: ${{ inputs.version }}
+      - name: Attest the native packages
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            apps/desktop/dist/beta-${{ matrix.platform }}-${{ matrix.architecture }}/Leaflogue-*.dmg
+            apps/desktop/dist/beta-${{ matrix.platform }}-${{ matrix.architecture }}/Leaflogue-*.zip
+            apps/desktop/dist/beta-${{ matrix.platform }}-${{ matrix.architecture }}/Leaflogue-*.exe
+      - name: Upload only checksum-listed native files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NATIVE_PLATFORM: ${{ matrix.platform }}
+          NATIVE_ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          set -euo pipefail
+          directory="apps/desktop/dist/beta-$NATIVE_PLATFORM-$NATIVE_ARCHITECTURE"
+          sums="$directory/SHA256SUMS-$NATIVE_PLATFORM-$NATIVE_ARCHITECTURE.txt"
+          assets=("$sums")
+          while read -r checksum name; do
+            test -n "$checksum"
+            assets+=("$directory/$name")
+          done < "$sums"
+          gh release upload "$TAG" "${assets[@]}" --clobber
+
+  # Every release carries beta feeds, so beta installs move up to a stable
+  # release too. Each key lives in its own environment.
+  sign-beta:
+    name: Sign the beta update feeds
+    needs: [linux, native]
+    runs-on: ubuntu-24.04
+    environment: beta-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+      - name: Sign the exact uploaded files with the beta key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LEAFLOGUE_UPDATE_SIGNING_KEY: ${{ secrets.LEAFLOGUE_BETA_UPDATE_SIGNING_KEY }}
+        run: bash scripts/sign-release-feeds.sh beta
+
+  sign-stable:
+    name: Sign the stable update feeds
+    if: inputs.channel == 'stable'
+    needs: [linux, native]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+      - name: Sign the exact uploaded files with the stable key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LEAFLOGUE_UPDATE_SIGNING_KEY: ${{ secrets.LEAFLOGUE_UPDATE_SIGNING_KEY }}
+        run: bash scripts/sign-release-feeds.sh stable
+
+  publish:
+    name: Publish the beta, or mark stable ready for acceptance
+    needs: [draft, linux, native, sign-beta, sign-stable]
+    if: ${{ !cancelled() && needs.sign-beta.result == 'success' && (needs.sign-stable.result == 'success' || (inputs.channel == 'beta' && needs.sign-stable.result == 'skipped')) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ inputs.sha }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          notes="$(mktemp)"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ "$CHANNEL" == beta ]]; then
+            cat > "$notes" <<EOF_NOTES
+          Leaflogue $VERSION, a scheduled beta built from $SHA.
+
+          Betas get new features first and may have rough edges. Choose **Beta** under Settings → Backups and your data → Updates → Update channel to receive them. Mac packages are ad-hoc signed and not notarized; Windows packages are unsigned. Update feeds are signed with Leaflogue's beta key.
+
+          Workflow: $run_url
+          EOF_NOTES
+            gh release edit "$TAG" --notes-file "$notes" --draft=false --prerelease --latest=false
+          else
+            cat > "$notes" <<EOF_NOTES
+          Leaflogue $VERSION, promoted from the beta built at $SHA. Stable and beta update feeds are signed.
+
+          This release stays a DRAFT until its human acceptance gates in docs/releasing.md are recorded. Replace these notes with the release notes, then publish it as the latest release.
+
+          Workflow: $run_url
+          EOF_NOTES
+            gh release edit "$TAG" --notes-file "$notes"
+          fi

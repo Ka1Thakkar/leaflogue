@@ -14,7 +14,10 @@ for architecture in x64 arm64; do
     "apps/desktop/dist/Leaflogue-$version-$architecture.supply-chain.cdx.json" \
     "apps/desktop/dist/SHA256SUMS-$architecture.txt" "$directory/"
 done
-if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+if [[ -n "${LEAFLOGUE_RELEASE_VERSION:-}" ]]; then
+  # A scheduled beta or stable promotion names its version before the tag exists.
+  backend_version="$LEAFLOGUE_RELEASE_VERSION"
+elif [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
   backend_version="${GITHUB_REF_NAME#v}"
 else
   backend_version="0.0.0-ci.${GITHUB_SHA:0:12}"

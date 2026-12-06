@@ -1,5 +1,10 @@
 name: Build and validate release files
 description: Build both Linux formats and the Convex bundle, validate locally, and leave files for direct draft-release upload.
+inputs:
+  version:
+    description: Release version to stamp into the desktop package before building (scheduled betas and stable promotion). Empty keeps the checked-in version.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -15,8 +20,19 @@ runs:
         corepack install
         test "$(npm --version)" = "12.0.2"
         npm ci
+    - name: Stamp the release version
+      if: inputs.version != ''
+      shell: bash
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        npm version "$RELEASE_VERSION" --workspace @leaflogue/desktop --no-git-tag-version --allow-same-version --ignore-scripts
+        node scripts/verify-release-version.mjs "v$RELEASE_VERSION"
     - name: Build both architectures and retain their evidence
       shell: bash
+      env:
+        LEAFLOGUE_RELEASE_VERSION: ${{ inputs.version }}
       run: bash scripts/build-release-files.sh
     - name: Validate both architectures on the build runner
       shell: bash
