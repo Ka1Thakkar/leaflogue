@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { readZipEntries } from "./zip-archive";
 import { SaxesParser } from "saxes";
-import type { ReaderDocument } from "@leaflogue/contracts";
+import type { ReaderDocument, ReaderTocEntry } from "@leaflogue/contracts";
 
 const MAX_FILE = 50 * 1024 * 1024;
 const MAX_EXPANDED = 100 * 1024 * 1024;
@@ -104,8 +104,9 @@ export async function parseEpub(bytes: Buffer): Promise<ReaderDocument> {
   xml(get("META-INF/container.xml"), { open(name, attrs) {
     if (name === "rootfile" && attrs["media-type"] === "application/oebps-package+xml" && !packagePath) packagePath = attrs["full-path"] ?? "";
   } });
-  const manifest = new Map<string, { href: string; media: string }>();
+  const manifest = new Map<string, { href: string; media: string; properties: string }>();
   const spine: string[] = [];
+  let ncx = "";
   const identifiers = new Map<string, string>();
   let uniqueIdentifier = "";
   let identifier: { id: string; text: string } | undefined;
@@ -113,7 +114,8 @@ export async function parseEpub(bytes: Buffer): Promise<ReaderDocument> {
     open(name, attrs) {
       if (name === "package") uniqueIdentifier = attrs["unique-identifier"] ?? "";
       if (name === "identifier") identifier = { id: attrs.id ?? "", text: "" };
-      if (name === "item") manifest.set(attrs.id ?? "", { href: attrs.href ?? "", media: attrs["media-type"] ?? "" });
+      if (name === "item") manifest.set(attrs.id ?? "", { href: attrs.href ?? "", media: attrs["media-type"] ?? "", properties: attrs.properties ?? "" });
+      if (name === "spine") ncx = attrs.toc ?? "";
       if (name === "itemref" && attrs.linear !== "no") spine.push(attrs.idref ?? "");
     },
     text(value) { if (identifier) identifier.text += value; },
@@ -136,5 +138,47 @@ export async function parseEpub(bytes: Buffer): Promise<ReaderDocument> {
     const formatted = formatEpubChapter(get(path), path, files, media, budget, `article[data-chapter="${index}"]`);
     return { id: path, title: formatted.text.split("\n")[0]?.slice(0, 120) || `Chapter ${index + 1}`, ...formatted };
   });
-  return { format: "epub", sha256: createHash("sha256").update(bytes).digest("hex"), chapters, position: { chapter: 0, paragraph: 0 } };
+  const nav = [...manifest.values()].find((item) => item.properties.split(/\s+/u).includes("nav")) ?? manifest.get(ncx);
+  const navPath = nav && pathOf(nav.href);
+  const navSource = navPath ? files.get(navPath)?.toString("utf8") : undefined;
+  let toc: ReaderTocEntry[] = [];
+  // A malformed contents page costs the book its table of contents, never its text.
+  if (navPath && navSource) try { toc = epubToc(navSource, navPath, new Map(chapters.map((chapter, index) => [chapter.id, index]))); } catch { toc = []; }
+  const titled = chapters.map((chapter, index) => ({ ...chapter, title: toc.find((entry) => entry.chapter === index)?.title ?? chapter.title }));
+  return { format: "epub", sha256: createHash("sha256").update(bytes).digest("hex"), chapters: titled, ...(toc.length ? { toc } : {}), position: { chapter: 0, paragraph: 0 } };
+}
+
+/** The table of contents from an EPUB 3 nav document or an EPUB 2 NCX, mapped to spine chapters. */
+export function epubToc(source: string, navPath: string, chapterOf: ReadonlyMap<string, number>): ReaderTocEntry[] {
+  type Raw = { href: string; title: string; depth: number };
+  const navs: { toc: boolean; entries: Raw[] }[] = []; const ncx: Raw[] = [];
+  let nav: (typeof navs)[number] | undefined; let depth = -1; let points = -1;
+  let capture: Raw | undefined; let label = ""; let labelling = false;
+  // NCX files name their public DTD; one without an internal subset defines no entities.
+  xml(source.replace(/<!DOCTYPE\s+ncx\b[^[>]*>/iu, ""), {
+    open(name, attrs) {
+      if (name === "nav" && !nav) { nav = { toc: /\btoc\b/u.test(attrs["epub:type"] ?? attrs.role ?? ""), entries: [] }; navs.push(nav); depth = -1; }
+      if (nav && name === "ol") depth++;
+      if (nav && name === "a") capture = { href: attrs.href ?? "", title: "", depth: Math.max(depth, 0) };
+      if (name === "navpoint") points++;
+      if (name === "navlabel") { label = ""; labelling = true; }
+      if (name === "content" && points >= 0) ncx.push({ href: attrs.src ?? "", title: label, depth: points });
+    },
+    text(value) { if (capture) capture.title += value; else if (labelling) label += value; },
+    close(name) {
+      if (name === "a" && capture) { nav?.entries.push(capture); capture = undefined; }
+      if (nav && name === "ol") depth--;
+      if (name === "nav") nav = undefined;
+      if (name === "navpoint") points--;
+      if (name === "navlabel") labelling = false;
+    },
+  });
+  const raw = ncx.length ? ncx : (navs.find((item) => item.toc) ?? navs[0])?.entries ?? [];
+  return raw.slice(0, 2000).flatMap((entry) => {
+    let path: string;
+    try { path = posix.normalize(posix.join(posix.dirname(navPath), decodeURIComponent(entry.href.split("#")[0]!))); } catch { return []; }
+    const chapter = chapterOf.get(path);
+    const title = entry.title.replace(/\s+/gu, " ").trim().slice(0, 200);
+    return chapter === undefined || !title ? [] : [{ title, chapter, depth: Math.min(entry.depth, 4) }];
+  });
 }

@@ -16,7 +16,7 @@ import { matchReaderHighlight, matchReaderLocation, parseReaderLocation, readerH
 import { createPageEstimate, measureChapter, pagesBefore, resetPageEstimate, totalPages } from "./reader-pages";
 import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BookId, HighlightId, ReaderDocument, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
+import type { BookId, HighlightId, ReaderDocument, ReaderTocEntry, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
 import { InlineError } from "./shared";
 import styles from "./epub-reader.module.css";
 import { ipcErrorMessage } from "../ipc-error";
@@ -29,6 +29,14 @@ const GAP = 48;
 /** One chapter as reading markup. Paragraph numbers are chapter-scoped, as saved positions and anchors expect. */
 const splitParagraphs = new WeakMap<ReaderDocument["chapters"][number], readonly string[]>();
 /** A chapter's paragraphs, split once per chapter however often the reader asks. */
+/** The contents entry the reader is in: the last one starting at or before this chapter (or PDF page). */
+function tocAt(toc: readonly ReaderTocEntry[], chapter: number): number {
+  let found = -1;
+  toc.forEach((entry, index) => { if (entry.chapter <= chapter && (found < 0 || entry.chapter >= toc[found]!.chapter)) found = index; });
+  return Math.max(found, 0);
+}
+const sectionTitle = (book: ReaderDocument, chapter: number): string | undefined =>
+  book.toc?.length && book.toc[0]!.chapter <= chapter ? book.toc[tocAt(book.toc, chapter)]!.title : book.chapters[chapter]?.title;
 const chapterParagraphs = (item: ReaderDocument["chapters"][number]): readonly string[] => {
   if (item.paragraphs) return item.paragraphs;
   let paragraphs = splitParagraphs.get(item);
@@ -813,12 +821,12 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
           <div hidden={optionsTab !== "Book"} className={styles.bookTab}>
           <section className={styles.whereabouts} aria-label="Where you are">
             <span className="ui-label">Now reading</span>
-            <strong>{book.chapters[chapter]?.title || `Section ${chapter + 1}`}</strong>
+            <strong>{sectionTitle(book, chapter) || `Section ${chapter + 1}`}</strong>
             <div className={styles.progress}><span>Page {page + 1} of {count}</span><span>{Math.round((page + 1) / count * 100)}%</span></div>
             <progress className={styles.progressBar} value={page + 1} max={count} aria-label="Reading progress" />
           </section>
           <div className={styles.goTo}>
-            <label className={styles.field}><span className="ui-label">Go to</span><Select aria-label="Chapter" value={String(chapter)} onValueChange={(value) => { jump.current(Number(value)); setOptionsOpen(false); }}>{book.chapters.map((item, index) => <SelectItem value={String(index)} key={item.id}>{index + 1}. {item.title}</SelectItem>)}</Select></label>
+            <label className={styles.field}><span className="ui-label">Go to</span><Select aria-label="Chapter" value={String(book.toc ? tocAt(book.toc, chapter) : chapter)} onValueChange={(value) => { jump.current(book.toc ? book.toc[Number(value)]!.chapter : Number(value)); setOptionsOpen(false); }}>{book.toc ? book.toc.map((item, index) => <SelectItem value={String(index)} key={index}>{"\u2003".repeat(item.depth)}{item.title}</SelectItem>) : book.chapters.map((item, index) => <SelectItem value={String(index)} key={item.id}>{index + 1}. {item.title}</SelectItem>)}</Select></label>
             <label className={styles.field}><span className="ui-label">Find in this book</span><input ref={findField} className="ll-field" type="search" aria-label="Search this book" placeholder="A word or phrase" value={query} maxLength={200} onChange={(event) => setQuery(event.target.value)} /></label>
             {query.trim() && <p role="status" className="ll-muted">{results.length === 100 ? "First 100 matches — narrow your search for more" : results.length === 1 ? "1 match" : `${results.length} matches`}</p>}
             {query.trim() && results.length > 0 && <ol className={styles.locationList}>{results.map((result) => <li key={`${result.chapter}:${result.paragraph}:${result.offset}`}><button className="ll-button-secondary" onClick={() => visit(result, result.length)}><strong>{book.chapters[result.chapter]?.title}</strong><span>{result.excerpt}</span></button></li>)}</ol>}
@@ -868,7 +876,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
         </div>
       </div>}
       {(preferences.progress || preferences.chapter || preferences.clock) && <div className={styles.readingInfo} aria-label="Reading information">
-        {preferences.chapter && <span>{book.chapters[chapter]?.title}</span>}
+        {preferences.chapter && <span>{sectionTitle(book, chapter)}</span>}
         {preferences.progress && <span>{page + 1} / {count} · {Math.round((page + 1) / count * 100)}%</span>}
         {preferences.clock && <time>{clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>}
       </div>}

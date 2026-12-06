@@ -2591,6 +2591,9 @@ export type ReaderRelocation =
   | { readonly status: "different-edition" }
   | { readonly status: "relinked"; readonly document: ReaderDocument };
 
+/** One table-of-contents entry: a title, the chapter (a PDF page) it starts in, and how deeply it is nested. */
+export interface ReaderTocEntry { readonly title: string; readonly chapter: number; readonly depth: number }
+
 export interface ReaderDocument {
   readonly format: "epub" | "pdf" | "article";
   readonly source?: { readonly url: string; readonly capturedAt: number };
@@ -2600,6 +2603,8 @@ export interface ReaderDocument {
   readonly calibre?: boolean;
   readonly sha256: string;
   readonly chapters: readonly { readonly id: string; readonly title: string; readonly text: string; readonly html?: string; readonly styles?: string; readonly paragraphs?: readonly string[] }[];
+  /** The book's own table of contents (PDF outline, EPUB nav or NCX, or detected headings), in reading order. */
+  readonly toc?: readonly ReaderTocEntry[];
   readonly position: { readonly chapter: number; readonly paragraph: number; readonly offset?: number };
 }
 

@@ -30,6 +30,22 @@ describe("local EPUB reader", () => {
     expect(result.chapters[0]!.text).toBe("First chapter\n\nOne & two.\n\nThree.");
     expect(JSON.stringify(result)).not.toMatch(/evil|tracker|onclick/u);
   });
+  it("takes chapter names and nesting from the EPUB 3 contents page", async () => {
+    const opf = files["OPS/book.opf"].replace("<manifest>", '<manifest><item id="nav" href="nav/toc.xhtml" properties="nav" media-type="application/xhtml+xml"/>');
+    const nav = '<!DOCTYPE html><html><body><nav epub:type="landmarks"><ol><li><a href="../second.xhtml">Landmark</a></li></ol></nav><nav epub:type="toc"><ol><li><a href="../first.xhtml">The <em>Beginning</em></a><ol><li><a href="../first.xhtml#part">A part</a></li></ol></li><li><a href="../second.xhtml">The End</a></li><li><a href="../missing.xhtml">Gone</a></li></ol></nav></body></html>';
+    const result = await parseEpub(zip({ ...files, "OPS/book.opf": opf, "OPS/nav/toc.xhtml": nav }));
+    expect(result.toc).toEqual([{ title: "The Beginning", chapter: 0, depth: 0 }, { title: "A part", chapter: 0, depth: 1 }, { title: "The End", chapter: 1, depth: 0 }]);
+    expect(result.chapters.map((chapter) => chapter.title)).toEqual(["The Beginning", "The End"]);
+  });
+  it("reads an EPUB 2 NCX, and opens without contents when it is malformed", async () => {
+    const opf = files["OPS/book.opf"].replace("<manifest>", '<manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>').replace("<spine>", '<spine toc="ncx">');
+    const ncx = '<?xml version="1.0"?><!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd"><ncx><docTitle><text>Book</text></docTitle><navMap><navPoint><navLabel><text>Opening</text></navLabel><content src="first.xhtml"/><navPoint><navLabel><text>Inner</text></navLabel><content src="first.xhtml#x"/></navPoint></navPoint><navPoint><navLabel><text>Closing</text></navLabel><content src="second.xhtml"/></navPoint></navMap></ncx>';
+    expect((await parseEpub(zip({ ...files, "OPS/book.opf": opf, "OPS/toc.ncx": ncx }))).toc).toEqual([
+      { title: "Opening", chapter: 0, depth: 0 }, { title: "Inner", chapter: 0, depth: 1 }, { title: "Closing", chapter: 1, depth: 0 },
+    ]);
+    const broken = await parseEpub(zip({ ...files, "OPS/book.opf": opf, "OPS/toc.ncx": "<ncx><navMap>" }));
+    expect(broken.toc).toBeUndefined(); expect(broken.chapters).toHaveLength(2);
+  });
   it("opens a book whose manifest names a file with a stray percent sign", async () => {
     const opf = files["OPS/book.opf"] as string;
     const odd = opf.replace("<manifest>", '<manifest><item id="art" href="images/100%.jpg" media-type="image/jpeg"/>');
