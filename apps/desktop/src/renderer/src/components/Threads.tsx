@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { onAnnotationsChanged } from "./annotations-changed";
 import { Network, Pencil, Plus, Trash2, X } from "../components/icons";
 import type { BookId, Thread, ThreadDetails, ThreadId, ThreadPassage, Work } from "@leaflogue/contracts";
 import { listAllWorks } from "./works-list";
@@ -56,6 +57,8 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
     setTotalPassages(shelf?.reduce((sum, work) => sum + work.highlightCount, 0));
   }, [setError]);
   useEffect(() => { void load(); }, [load]);
+  // A quote joining a thread elsewhere (such as a confirmed Assistant suggestion) shows here too.
+  useEffect(() => onAnnotationsChanged(() => { void load(); }), [load]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -212,6 +215,8 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
     }
   }, [threadId, setError]);
   useEffect(() => { void load(); }, [load]);
+  // A quote joining a thread elsewhere (such as a confirmed Assistant suggestion) shows here too.
+  useEffect(() => onAnnotationsChanged(() => { void load(); }), [load]);
   useCrumb(thread?.thread.name);
 
   async function save(event: FormEvent<HTMLFormElement>) {

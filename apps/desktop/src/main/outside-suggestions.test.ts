@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { LocalLibrary } from "@leaflogue/storage";
 import { createLocalMcpServer } from "./mcp-server";
 import { saveMcpAccess } from "./mcp-access";
-import { listOutsideSuggestions, outsideSuggestionsFile, removeOutsideSuggestion } from "./outside-suggestions";
+import { listOutsideSuggestions, MAX_PENDING_SUGGESTIONS, outsideSuggestionSession, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
 
 async function connect(file: string, access: string) {
   const server = createLocalMcpServer(file, access, "0.1.0");
@@ -35,7 +35,7 @@ describe("suggestions from outside agents", () => {
       expect((await suggesting.listTools()).tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(["propose_set_status", "list_works"]));
       expect((await suggesting.listTools()).tools.map((tool) => tool.name)).not.toContain("get_app_state");
       expect((await suggesting.callTool({ name: "propose_set_status", arguments: { workId: film.id, status: "finished" } })).isError).not.toBe(true);
-      const waiting = listOutsideSuggestions(outsideSuggestionsFile(access));
+      const waiting = listOutsideSuggestions(outsideSuggestionsFolder(access));
       expect(waiting.map(({ proposal }) => proposal)).toEqual([{ kind: "set_status", workId: film.id, workTitle: "Arrival", medium: "film", status: "finished" }]);
       const reopened = new LocalLibrary(file, { readOnly: true });
       expect(reopened.getWork(film.id)?.status).toBe("unread");
@@ -46,19 +46,52 @@ describe("suggestions from outside agents", () => {
       expect(JSON.stringify(await suggesting.callTool({ name: "propose_set_status", arguments: { workId: film.id, status: "unread" } }))).toContain("switched off");
       await suggesting.close();
 
-      removeOutsideSuggestion(outsideSuggestionsFile(access), waiting[0]!.id);
-      expect(listOutsideSuggestions(outsideSuggestionsFile(access))).toEqual([]);
+      removeOutsideSuggestion(outsideSuggestionsFolder(access), waiting[0]!.id);
+      expect(listOutsideSuggestions(outsideSuggestionsFolder(access))).toEqual([]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   });
 
-  it("are never allowed without reading access", () => {
+  it("are never allowed without reading access", async () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-outside-"));
+    const file = join(directory, "library.sqlite"), access = join(directory, "mcp-access.json");
+    const library = new LocalLibrary(file);
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    library.close();
     try {
-      const access = join(directory, "mcp-access.json");
+      // Suggestions asked for while reading is off are stored as off.
       saveMcpAccess(access, false, true);
-      expect(createLocalMcpServer(join(directory, "library.sqlite"), access, "0.1.0")).toBeDefined();
+      const client = await connect(file, access);
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(names.some((name) => name.startsWith("propose_"))).toBe(false);
+      const read = await client.callTool({ name: "list_works", arguments: {} }).catch((cause: unknown) => ({ isError: true, cause }));
+      expect(read.isError).toBe(true);
+      const proposed = await client.callTool({ name: "propose_set_status", arguments: { workId: film.id, status: "finished" } }).catch((cause: unknown) => ({ isError: true, cause }));
+      expect(proposed.isError).toBe(true);
+      expect(listOutsideSuggestions(outsideSuggestionsFolder(access))).toEqual([]);
+      await client.close();
     } finally { rmSync(directory, { recursive: true, force: true }); }
+  });
+
+  it("keeps each suggestion apart, so resolving one never loses another and a large one hides nothing", () => {
+    const folder = join(mkdtempSync(join(tmpdir(), "leaflogue-outside-")), "agent-suggestions");
+    try {
+      let clock = 1;
+      const session = outsideSuggestionSession(folder, () => clock++);
+      const open = (title: string) => ({ kind: "open" as const, workId: "w" as never, workTitle: title, medium: "film" as const });
+      const first = session.propose(open("Arrival"));
+      session.propose({ kind: "keep_quote", workId: "w" as never, workTitle: "Long", text: "q".repeat(20_000), reflection: "r".repeat(20_000) });
+      // Another agent adds one while the reader resolves the first.
+      session.propose(open("Solaris"));
+      removeOutsideSuggestion(folder, first);
+      expect(listOutsideSuggestions(folder).map(({ proposal }) => "workTitle" in proposal ? proposal.workTitle : "")).toEqual(["Long", "Solaris"]);
+
+      expect(() => session.propose({ kind: "keep_quote", workId: "w" as never, workTitle: "Huge", text: "q".repeat(70_000) })).toThrow("too long");
+      // Unreadable files still count, so junk cannot lift the limit.
+      for (let index = readdirSync(folder).length; index < MAX_PENDING_SUGGESTIONS; index += 1) writeFileSync(join(folder, `${crypto.randomUUID()}.json`), "not json");
+      expect(() => session.propose(open("One more"))).toThrow("Too many");
+      expect(() => removeOutsideSuggestion(folder, "../mcp-access")).toThrow("invalid");
+    } finally { rmSync(join(folder, ".."), { recursive: true, force: true }); }
   });
 });

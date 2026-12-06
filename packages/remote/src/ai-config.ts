@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { userInfo } from "node:os";
 import { statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
-import { aiProvider, aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
-import { DEFAULT_ASSISTANT_ACCESS, type AiChoice, type AiConfigurationSummary, type AiConnectionInput, type AiConnectionSaved, type AiConnectionSummary, type AiProviderOption, type AiSettingsInput, type AssistantAccess } from "@leaflogue/contracts";
+import { aiProvider, aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, effectiveAiEffort, isAiEffort, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
+import { DEFAULT_ASSISTANT_ACCESS, type AiChoice, type AiEffort, type AiConfigurationSummary, type AiConnectionInput, type AiConnectionSaved, type AiConnectionSummary, type AiProviderOption, type AiSettingsInput, type AssistantAccess } from "@leaflogue/contracts";
 import { activeConfigPath, ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, type ConfigFile } from "./config-file";
 
 /**
@@ -29,6 +29,8 @@ const BUILT_IN_CONNECTIONS: readonly string[] = [...Object.keys(PROVIDER_DEFAULT
 /** The `ai` keys this module writes; any others are kept as they are. */
 const OWNED_AI_KEYS = new Set(["enabled", "selectedConnection", "connections", "providers", "selectedProvider", "selectedModels", "assistant"]);
 
+const NO_ASSISTANT_ACCESS: AssistantAccess = Object.freeze({ library: false, appState: false, suggestions: false });
+
 /** What the Assistant may do, as stored: each switch the reader set, the default where they have not. */
 function parseAssistantAccess(value: unknown): AssistantAccess {
   if (value === undefined) return DEFAULT_ASSISTANT_ACCESS;
@@ -48,6 +50,7 @@ interface Connection {
   readonly models: readonly string[];
   readonly defaultModel: string;
   readonly model?: string;
+  readonly effort?: AiEffort;
   readonly capabilities: readonly string[];
   readonly endpoint?: string;
   readonly apiKey?: string;
@@ -74,6 +77,12 @@ interface AiDocument {
   readonly assistant: AssistantAccess;
   /** Whether the reader has set any switch, so an untouched file stays untouched. */
   readonly assistantStored: boolean;
+  /**
+   * A connection was accepted before the Assistant could read the library,
+   * so that acceptance never covered it: everything stays off until the
+   * reader is asked.
+   */
+  readonly assistantUnasked: boolean;
 }
 
 interface ConfigLocation {
@@ -127,7 +136,7 @@ function validateAiEndpoint(value: unknown): string {
 
 /** The reader's own Claude Code: no key, no endpoint, Claude Code's model aliases. */
 function parseLocalClaude(raw: RawConnection): Omit<Connection, "label" | "model"> {
-  if (Object.keys(raw).some((key) => !["provider", "label", "model", "claudeCommand", "claudeConfigDirectory", "consentAcceptedAt"].includes(key))) throw new Error("AI connection configuration is invalid");
+  if (Object.keys(raw).some((key) => !["provider", "label", "model", "effort", "claudeCommand", "claudeConfigDirectory", "consentAcceptedAt"].includes(key))) throw new Error("AI connection configuration is invalid");
   const consentAcceptedAt = consentRecord(raw.consentAcceptedAt);
   return {
     provider: LOCAL_CLAUDE_PROVIDER_ID,
@@ -141,7 +150,7 @@ function parseLocalClaude(raw: RawConnection): Omit<Connection, "label" | "model
 }
 
 function parseLocalCodex(raw: RawConnection): Omit<Connection, "label" | "model"> {
-  if (Object.keys(raw).some((key) => !["provider", "label", "model", "codexCommand", "codexConfigDirectory", "consentAcceptedAt"].includes(key))) throw new Error("AI connection configuration is invalid");
+  if (Object.keys(raw).some((key) => !["provider", "label", "model", "effort", "codexCommand", "codexConfigDirectory", "consentAcceptedAt"].includes(key))) throw new Error("AI connection configuration is invalid");
   const consentAcceptedAt = consentRecord(raw.consentAcceptedAt);
   return {
     provider: LOCAL_CODEX_PROVIDER_ID, models: LOCAL_CODEX_MODELS, defaultModel: "default", capabilities: ["chat"],
@@ -197,7 +206,7 @@ function parseApiProvider(provider: string, raw: RawConnection): Omit<Connection
 }
 
 /** How each provider that runs on this computer stores its connection; API providers share one shape. */
-const LOCAL_PARSERS: Readonly<Record<string, (raw: RawConnection) => Omit<Connection, "label" | "model">>> = {
+const LOCAL_PARSERS: Readonly<Record<string, (raw: RawConnection) => Omit<Connection, "label" | "model" | "effort">>> = {
   [CUSTOM_AGENT_PROVIDER_ID]: parseCustomAgent, [LOCAL_CODEX_PROVIDER_ID]: parseLocalCodex, [LOCAL_CLAUDE_PROVIDER_ID]: parseLocalClaude,
 };
 
@@ -206,7 +215,8 @@ function parseConnection(id: string, raw: RawConnection): Connection {
   const parse = LOCAL_PARSERS[raw.provider];
   const parsed = parse ? parse(raw) : parseApiProvider(raw.provider, raw);
   if (raw.model !== undefined && (typeof raw.model !== "string" || !parsed.models.includes(raw.model))) throw new Error("Selected AI model is unavailable");
-  return { ...parsed, label: label(raw.label, raw.provider), ...(typeof raw.model === "string" ? { model: raw.model } : {}) };
+  if (raw.effort !== undefined && !isAiEffort(raw.effort)) throw new Error("AI effort is invalid");
+  return { ...parsed, label: label(raw.label, raw.provider), ...(typeof raw.model === "string" ? { model: raw.model } : {}), ...(isAiEffort(raw.effort) ? { effort: raw.effort } : {}) };
 }
 
 /** Connections as stored, converting a file written before connections existed. */
@@ -238,7 +248,12 @@ function parseAiDocument(value: unknown): AiDocument {
   for (const id of BUILT_IN_CONNECTIONS) if (!connections.has(id)) connections.set(id, parseConnection(id, { provider: id }));
   if (selectedConnection !== undefined && (typeof selectedConnection !== "string" || !connections.has(selectedConnection))) throw new Error("Selected AI connection is unavailable");
   const rest = Object.fromEntries(Object.entries(ai).filter(([key]) => !OWNED_AI_KEYS.has(key)));
-  return { enabled: ai.enabled === true, ...(typeof selectedConnection === "string" ? { selectedConnection } : {}), connections, raw, rest, assistant: parseAssistantAccess(ai.assistant), assistantStored: ai.assistant !== undefined };
+  const assistantStored = ai.assistant !== undefined;
+  const assistantUnasked = !assistantStored && [...connections.values()].some(({ consentAcceptedAt }) => consentAcceptedAt !== undefined);
+  return {
+    enabled: ai.enabled === true, ...(typeof selectedConnection === "string" ? { selectedConnection } : {}), connections, raw, rest,
+    assistant: assistantUnasked ? NO_ASSISTANT_ACCESS : parseAssistantAccess(ai.assistant), assistantStored, assistantUnasked,
+  };
 }
 
 function readAiDocument(path: string, platform: NodeJS.Platform): { document: ConfigFile; ai: AiDocument } {
@@ -296,6 +311,7 @@ function summarize(ai: AiDocument, environment: NodeJS.ProcessEnv): AiConfigurat
     models: connection.models,
     defaultModel: connection.defaultModel,
     selectedModel: connection.model ?? connection.defaultModel,
+    ...(connection.effort ? { selectedEffort: connection.effort } : {}),
     ...(connection.agentCommand ? { agentCommand: connection.agentCommand, agentArgs: connection.agentArgs ?? [] } : {}),
     ...(connection.endpoint ? { endpoint: connection.endpoint } : {}),
     capabilities: connection.capabilities,
@@ -307,7 +323,7 @@ function summarize(ai: AiDocument, environment: NodeJS.ProcessEnv): AiConfigurat
     ...(connection.claudeCommand ? { claudeCommand: connection.claudeCommand } : {}),
     ...(connection.claudeConfigDirectory ? { claudeConfigDirectory: connection.claudeConfigDirectory } : {}),
   }));
-  return { enabled: ai.enabled, ...(ai.selectedConnection ? { selectedConnection: ai.selectedConnection } : {}), connections, providers: providerOptions(ai), assistant: ai.assistant };
+  return { enabled: ai.enabled, ...(ai.selectedConnection ? { selectedConnection: ai.selectedConnection } : {}), connections, providers: providerOptions(ai), assistant: ai.assistant, ...(ai.assistantUnasked ? { assistantUnasked: true } : {}) };
 }
 
 export function summarizeAiConfig(options: ConfigLocation): AiConfigurationSummary {
@@ -332,7 +348,11 @@ function update(
   const { document, ai } = readAiDocument(path, process.platform);
   const next = change(ai);
   const selected = next.selectedConnection === undefined ? ai.selectedConnection : next.selectedConnection ?? undefined;
-  const assistant = next.assistant ?? (ai.assistantStored ? ai.assistant : undefined);
+  // Accepting a connection agrees to the switches as they stand, so they are kept from then on;
+  // switches never offered to an earlier acceptance stay unwritten until the reader chooses.
+  // The first acceptance is given with the switches as they stand, so from then they are written down.
+  const firstAcceptance = !ai.assistantStored && !ai.assistantUnasked && Object.values(next.raw).some((raw) => raw.consentAcceptedAt !== undefined);
+  const assistant = next.assistant ?? (ai.assistantStored || firstAcceptance ? ai.assistant : undefined);
   const stored: Record<string, unknown> = {
     ...ai.rest,
     enabled: next.enabled ?? ai.enabled,
@@ -418,6 +438,11 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
     if (input.agentArgs !== undefined) stored.agentArgs = [...input.agentArgs];
     stored.label = label(input.label, input.provider);
     stored.model = input.model;
+    if (input.effort === null) delete stored.effort;
+    else if (input.effort !== undefined) {
+      if (!isAiEffort(input.effort)) throw new Error("AI effort is invalid");
+      stored.effort = input.effort;
+    }
     if (apiKey) stored.apiKey = apiKey;
     if (input.clearSavedApiKey) delete stored.apiKey;
     // A subscription CLI's program and account folder, under the keys its catalog entry names; null clears one.
@@ -464,6 +489,9 @@ export function loadAiRuntime(options: ConfigLocation, choice?: AiChoice): AiRun
   const connection = ai.connections.get(connectionId);
   if (!connection) throw new Error("That AI connection is unavailable");
   const model = choice?.model ?? connection.model ?? connection.defaultModel;
+  // The choice's effort, else the connection's; a model without the setting gets none.
+  const chosenEffort = effectiveAiEffort(connection.provider, model, choice?.effort, connection.effort);
+  const effort = chosenEffort ? { effort: chosenEffort } : {};
   if (!connection.models.includes(model)) throw new Error("Selected AI model is unavailable");
   if (!connection.capabilities.includes("chat")) throw new Error("That AI connection does not enable text generation");
   // Defence in depth: nothing leaves this process through a connection whose
@@ -473,7 +501,7 @@ export function loadAiRuntime(options: ConfigLocation, choice?: AiChoice): AiRun
     return { id: CUSTOM_AGENT_PROVIDER_ID, model, command: connection.agentCommand!, args: connection.agentArgs ?? [] };
   }
   if (connection.provider === LOCAL_CODEX_PROVIDER_ID) {
-    return { id: LOCAL_CODEX_PROVIDER_ID, model,
+    return { id: LOCAL_CODEX_PROVIDER_ID, model, ...effort,
       ...(connection.codexCommand ? { command: connection.codexCommand } : {}),
       ...(connection.codexConfigDirectory ? { configDirectory: connection.codexConfigDirectory } : {}) };
   }
@@ -481,11 +509,12 @@ export function loadAiRuntime(options: ConfigLocation, choice?: AiChoice): AiRun
     return {
       id: LOCAL_CLAUDE_PROVIDER_ID,
       model,
+      ...effort,
       ...(connection.claudeCommand ? { command: connection.claudeCommand } : {}),
       ...(connection.claudeConfigDirectory ? { configDirectory: connection.claudeConfigDirectory } : {}),
     };
   }
   const apiKey = connection.apiKey?.trim() || (connection.apiKeyEnv ? environment[connection.apiKeyEnv]?.trim() : undefined);
   if (!apiKey) throw new Error("That AI connection has no key yet");
-  return { id: connection.provider as AiRuntimeProvider["id"], model, apiKey, ...(connection.endpoint ? { endpoint: connection.endpoint } : {}) };
+  return { id: connection.provider as AiRuntimeProvider["id"], model, apiKey, ...(connection.endpoint ? { endpoint: connection.endpoint } : {}), ...effort };
 }

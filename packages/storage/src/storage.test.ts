@@ -326,7 +326,10 @@ describe("SQLite migrations", () => {
       library.setBookCollectionMembership({ bookId: secondBook.id, collectionId: collection.id, included: true });
       library.setBookTagMembership({ bookId: book.id, tagId: tag.id, included: true });
       library.setBookTagMembership({ bookId: secondBook.id, tagId: tag.id, included: true });
-      library.setHighlightTagMembership({ bookId: book.id, highlightId: highlight.id, tagId: tag.id, included: true });
+      // A suggestion made before the quote changed is refused rather than tagging what the reader didn't see.
+      expect(() => library.setHighlightTagMembership({ bookId: book.id, highlightId: highlight.id, tagId: tag.id, included: true, expectedHighlightRevision: highlight.revision + 1 }))
+        .toThrow("Highlight changed elsewhere or no longer exists");
+      library.setHighlightTagMembership({ bookId: book.id, highlightId: highlight.id, tagId: tag.id, included: true, expectedHighlightRevision: highlight.revision });
       expect(library.getBookOrganization(book.id)).toEqual({
         bookId: book.id,
         collectionIds: [collection.id],

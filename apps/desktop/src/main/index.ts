@@ -1,6 +1,6 @@
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
-import { AiFailure, aiProviderName, aiTrainsOnFreeTier, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
+import { AiFailure, aiProviderName, effectiveAiEffort, aiTrainsOnFreeTier, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type AiEffort, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
 import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
@@ -24,11 +24,11 @@ import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARC
 import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
-import { listOutsideSuggestions, outsideSuggestionsFile, removeOutsideSuggestion } from "./outside-suggestions";
+import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
 import { serveLocalMcp } from "./mcp-server";
-import type { LocalCliMcp } from "./local-cli";
+import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
-import type { McpCommand } from "./assistant-session";
+import { assistantSessionsRoot } from "./assistant-session";
 import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -698,10 +698,10 @@ void app.whenReady().then(async () => {
     saveMcpAccess(file, enabled, suggestions ?? readMcpAccess(file).suggestions);
     return describeMcp();
   });
-  handle(AGENT_SUGGESTIONS_LIST_CHANNEL, () => listOutsideSuggestions(outsideSuggestionsFile(mcpAccessFile(desktopPaths.configDirectory))).map(({ id, proposal }) => ({ id, proposal })));
+  handle(AGENT_SUGGESTIONS_LIST_CHANNEL, () => listOutsideSuggestions(outsideSuggestionsFolder(mcpAccessFile(desktopPaths.configDirectory))).map(({ id, proposal }) => ({ id, proposal })));
   handle(AGENT_SUGGESTIONS_RESOLVE_CHANNEL, (id: unknown) => {
     if (typeof id !== "string" || !isUuid(id)) throw new Error("That suggestion is unknown");
-    removeOutsideSuggestion(outsideSuggestionsFile(mcpAccessFile(desktopPaths.configDirectory)), id);
+    removeOutsideSuggestion(outsideSuggestionsFolder(mcpAccessFile(desktopPaths.configDirectory)), id);
   });
   handle(SHORTCUTS_DESCRIBE_CHANNEL, () => loadShortcutOverrides({ defaultConfigPath: remoteConfigPath() }));
   handle(SHORTCUTS_SAVE_CHANNEL, (overrides: unknown) => writeShortcutOverrides(activeConfigPath(), overrides));
@@ -1289,7 +1289,7 @@ void app.whenReady().then(async () => {
     // What the Assistant may do is the reader's call, from their settings, read fresh for every answer.
     return withAiRequest(request.requestId, async signal => answerWithAssistant({
       runtime: provider, access: describeAi().assistant, request, signal, library: reader,
-      generate: (runtime, call) => generateText(runtime, call), mcp: mcpCommand,
+      generate: (runtime, call) => generateText(runtime, call), mcp: mcpCommand, sessions: assistantSessionsRoot(desktopPaths.configDirectory),
     }));
   });
   handle(AI_SAVE_ASSISTANT_ACCESS_CHANNEL, (input: unknown) => {
@@ -1602,11 +1602,14 @@ function validateMembership(value: unknown, kind: "collection" | "tag"): SetBook
 function validateHighlightMembership(value: unknown): SetHighlightTagMembership {
   const input = organizationRecord(value);
   if (typeof input.included !== "boolean") throw new Error("Organisation membership state is invalid");
+  const revision = input.expectedHighlightRevision;
+  if (revision !== undefined && (!Number.isSafeInteger(revision) || (revision as number) < 0)) throw new Error("Organisation membership state is invalid");
   return {
     bookId: organizationIdField(input, "bookId") as BookId,
     highlightId: organizationIdField(input, "highlightId") as HighlightId,
     tagId: organizationIdField(input, "tagId") as TagId,
     included: input.included,
+    ...(typeof revision === "number" ? { expectedHighlightRevision: revision } : {}),
   };
 }
 
@@ -2202,7 +2205,7 @@ async function answerInScope(provider: AiRuntime, signal: AbortSignal, task: {
 }
 
 type LocalRuntime = Exclude<AiRuntime, AiRuntimeProvider>;
-type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal; readonly mcp?: LocalCliMcp };
+type LocalRequest = { readonly system: string; readonly prompt: string; readonly signal?: AbortSignal; readonly mcp?: LocalCliMcp; readonly effort?: AiEffort };
 /** The program that answers for each provider that runs on this computer. */
 const LOCAL_RUNNERS: { readonly [R in LocalRuntime as R["id"]]: (runtime: R, request: LocalRequest) => Promise<string> } = {
   [CUSTOM_AGENT_PROVIDER_ID]: runCustomAgent,
@@ -2218,7 +2221,8 @@ async function generateText(provider: AiRuntime, request: AiTextRequest & { read
   if (!isLocalRuntime(provider)) return generateAiText(provider, request);
   // Every program on this computer gets the same request: instructions, prompt, a way to stop,
   // and, when the Assistant may use the library, Leaflogue's own MCP server for this answer.
-  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}), ...(request.mcp ? { mcp: request.mcp } : {}) };
+  const effort = effectiveAiEffort(provider.id, provider.model, request.effort, "effort" in provider ? provider.effort : undefined);
+  const local = { system: request.system ?? "", prompt: request.prompt, ...(request.signal ? { signal: request.signal } : {}), ...(request.mcp ? { mcp: request.mcp } : {}), ...(effort ? { effort } : {}) };
   const run = LOCAL_RUNNERS[provider.id] as (runtime: LocalRuntime, request: LocalRequest) => Promise<string>;
   return { provider: provider.id, model: provider.model, text: await run(provider, local) };
 }

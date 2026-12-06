@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
-  MAX_ASSISTANT_PROPOSALS, WORK_MEDIA,
-  type AppStateSnapshot, type AssistantProposal, type Book, type BookId, type HighlightId, type HighlightListEntry,
+  MAX_ASSISTANT_PROPOSALS, MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH, WORK_MEDIA,
+  type AppStateSnapshot, type AssistantAccess, type AssistantProposal, type Book, type BookId, type HighlightId, type HighlightListEntry,
   type LibraryRepository, type Note, type ReadingStatus, type ThreadId, type Work, type WorkId,
 } from "@leaflogue/contracts";
 import { describeQuoteLocation, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
@@ -15,7 +15,7 @@ import type { LocalLibrary } from "@leaflogue/storage";
  * tools suggest a change the reader then confirms. None of them writes.
  */
 export type ToolReader = Pick<LibraryRepository, "listBooks" | "getBook" | "listHighlights" | "listThreads" | "getThread" | "listTags">
-  & Pick<LocalLibrary, "listStandaloneNotes" | "listWorks" | "getWork" | "listWorkLinks" | "getQuote">;
+  & Pick<LocalLibrary, "listStandaloneNotes" | "listAllWorks" | "getWork" | "listWorkLinks" | "getQuote">;
 
 /** What an in-app Assistant turn carries beside the library: the reader's view, and a place for suggestions. */
 export interface ToolSession {
@@ -26,32 +26,32 @@ export interface ToolSession {
 
 /** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
 export type ToolKind = "read" | "state" | "suggest";
+/** The switch, of the reader's three, that allows each kind of tool. */
+const SWITCH: Readonly<Record<ToolKind, keyof ToolPermissions>> = { read: "library", state: "appState", suggest: "suggestions" };
 
 export interface LibraryTool {
   readonly name: string;
   readonly description: string;
   readonly input: z.ZodRawShape;
   readonly kind: ToolKind;
-  readonly run: (library: ToolReader, args: never, session: ToolSession | undefined) => unknown;
+  /** Checks `args` against `input` (applying its defaults) before running; throws on arguments that do not fit. */
+  readonly run: (library: ToolReader, args: unknown, session: ToolSession | undefined) => unknown;
 }
 
-/** What the reader allows an agent, from their settings. Nothing beyond it is ever offered. */
-export interface ToolPermissions {
-  readonly read: boolean;
-  readonly state: boolean;
-  readonly suggest: boolean;
-}
+/** What the reader allows an agent, from their settings, in the Assistant's own words. Nothing beyond it is ever offered. */
+export type ToolPermissions = AssistantAccess;
 
 /** The tools these permissions allow, in the list's order. */
 export function allowedTools(permissions: ToolPermissions): readonly LibraryTool[] {
-  return LIBRARY_TOOLS.filter((tool) => permissions[tool.kind]);
+  return LIBRARY_TOOLS.filter((tool) => permissions[SWITCH[tool.kind]]);
 }
 
 function tool<S extends z.ZodRawShape>(definition: {
   readonly name: string; readonly description: string; readonly input: S; readonly kind?: ToolKind;
   readonly run: (library: ToolReader, args: z.infer<z.ZodObject<S>>, session: ToolSession | undefined) => unknown;
 }): LibraryTool {
-  return { ...definition, kind: definition.kind ?? "read", run: definition.run as LibraryTool["run"] };
+  const schema = z.object(definition.input);
+  return { ...definition, kind: definition.kind ?? "read", run: (library, args, session) => definition.run(library, schema.parse(args ?? {}), session) };
 }
 
 const pagination = { limit: z.number().int().min(1).max(50).default(20), offset: z.number().int().min(0).max(100000).default(0) };
@@ -77,16 +77,6 @@ const work = (item: Work) => ({
   ...(item.status ? { status: statusLabelFor(item.medium, item.status) ?? item.status } : {}),
   description: clip(item.description), details: item.details, archived: item.archived,
 });
-/** Every work, read in bounded pages; the library keeps its own limits per page. */
-function allWorks(library: ToolReader): Work[] {
-  const items: Work[] = [];
-  for (let offset = 0; offset < 100_000; offset += 200) {
-    const page = library.listWorks({ limit: 200, offset });
-    items.push(...page.items);
-    if (!page.hasMore || page.items.length === 0) break;
-  }
-  return items;
-}
 /** A suggestion is only made inside the app, about something that is really there. */
 function suggest(session: ToolSession | undefined, proposal: AssistantProposal) {
   if (!session) return { error: "Suggestions are only available inside Leaflogue." };
@@ -110,7 +100,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   } }),
   tool({ name: "list_works", description: "List everything in the local library: books, films, shows, episodes, albums, songs and games. Optionally filter by medium or by title and makers.", input: { ...pagination, query: search, medium: medium.optional() }, run: (library, { limit, offset, query, medium: only }) => {
     const needle = query?.toLocaleLowerCase();
-    const matching = allWorks(library).filter(item => (!only || item.medium === only) && (!needle || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(needle)));
+    const matching = library.listAllWorks(only ? { medium: only } : {}).filter(item => (!needle || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(needle)));
     return { works: matching.slice(offset, offset + limit).map(work), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
   } }),
   tool({ name: "get_work", description: "Read any work's details and credits, a bounded page of its standalone notes, and what it contains (a show's episodes, an album's songs) or is part of.", input: { workId: uuid, ...pagination }, run: (library, { workId, offset, limit }) => {
@@ -147,17 +137,17 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
     if (!target || target.archived) return { notFound: true };
     return suggest(session, { kind: "keep_quote", workId: target.id, workTitle: target.title, text, ...(reflection ? { reflection } : {}) });
   } }),
-  tool({ name: "propose_add_to_thread", kind: "suggest", description: "Suggest adding a saved quote to a thematic thread, an existing one by id or a new one by name. The reader confirms first.", input: { highlightId: uuid, threadId: uuid.optional(), threadName: z.string().trim().min(1).max(200) }, run: (library, { highlightId, threadId, threadName }, session) => {
+  tool({ name: "propose_add_to_thread", kind: "suggest", description: "Suggest adding a saved quote to a thematic thread, an existing one by id or a new one by name. The reader confirms first.", input: { highlightId: uuid, threadId: uuid.optional(), threadName: z.string().trim().min(1).max(MAX_THREAD_NAME_LENGTH) }, run: (library, { highlightId, threadId, threadName }, session) => {
     const quote = library.getQuote(highlightId as HighlightId);
     if (!quote) return { notFound: true };
     const existing = threadId ? library.listThreads().find(item => item.id === threadId) : library.listThreads().find(item => item.name.toLocaleLowerCase() === threadName.toLocaleLowerCase());
     return suggest(session, { kind: "add_to_thread", bookId: quote.bookId, highlightId: quote.id, highlightRevision: quote.revision, excerpt: excerptOf(quote.text), ...(existing ? { threadId: existing.id, threadName: existing.name } : { threadName }) });
   } }),
-  tool({ name: "propose_tag_quote", kind: "suggest", description: "Suggest tagging a saved quote, with an existing tag or a new one. The reader confirms first.", input: { highlightId: uuid, tagName: z.string().trim().min(1).max(100) }, run: (library, { highlightId, tagName }, session) => {
+  tool({ name: "propose_tag_quote", kind: "suggest", description: "Suggest tagging a saved quote, with an existing tag or a new one. The reader confirms first.", input: { highlightId: uuid, tagName: z.string().trim().min(1).max(MAX_TAG_NAME_LENGTH) }, run: (library, { highlightId, tagName }, session) => {
     const quote = library.getQuote(highlightId as HighlightId);
     if (!quote) return { notFound: true };
     const existing = library.listTags().find(item => item.name.toLocaleLowerCase() === tagName.toLocaleLowerCase());
-    return suggest(session, { kind: "tag_quote", bookId: quote.bookId, highlightId: quote.id, excerpt: excerptOf(quote.text), tagName: existing?.name ?? tagName });
+    return suggest(session, { kind: "tag_quote", bookId: quote.bookId, highlightId: quote.id, highlightRevision: quote.revision, excerpt: excerptOf(quote.text), tagName: existing?.name ?? tagName });
   } }),
   tool({ name: "propose_set_status", kind: "suggest", description: "Suggest changing a work's status, such as reading, finished or unread (watched, played, listened in the work's own words). The reader confirms first.", input: { workId: uuid, status: z.enum(["unread", "reading", "finished", "paused"]) }, run: (library, { workId, status }, session) => {
     const target = requireWork(library, workId);

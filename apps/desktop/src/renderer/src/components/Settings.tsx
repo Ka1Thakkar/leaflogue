@@ -656,7 +656,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
     const chosen = chosenAiConnection(result);
     setConfig(result);
     setEnabled(result.enabled);
-    setChoice({ connectionId: chosen?.id ?? "", model: chosen?.selectedModel ?? "" });
+    setChoice({ connectionId: chosen?.id ?? "", model: chosen?.selectedModel ?? "", ...(chosen?.selectedEffort ? { effort: chosen.selectedEffort } : {}) });
   }, []);
   useEffect(() => {
     void window.leaflogue.ai.describe().then(apply, () => {
@@ -667,7 +667,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
   const chosen = config ? chosenAiConnection(config, choice.connectionId) : undefined;
   useEffect(() => {
     const saved = config ? chosenAiConnection(config) : undefined;
-    onDirtyChange(Boolean(draft || (config && (enabled !== config.enabled || choice.connectionId !== (saved?.id ?? "") || choice.model !== (saved?.selectedModel ?? "")))));
+    onDirtyChange(Boolean(draft || (config && (enabled !== config.enabled || choice.connectionId !== (saved?.id ?? "") || choice.model !== (saved?.selectedModel ?? "") || choice.effort !== saved?.selectedEffort))));
     return () => onDirtyChange(false);
   }, [choice, config, draft, enabled, onDirtyChange]);
 
@@ -691,7 +691,7 @@ function AiSection({ onDirtyChange }: { readonly onDirtyChange: (dirty: boolean)
       message: `${providerName(chosen.provider)} may use free-tier prompts and responses to improve its products, and free-tier requests are rate limited.`,
       confirmLabel: `Continue with ${providerName(chosen.provider)}`,
     })) return;
-    await run(() => saveAiChoice(chosen, choice.model, enabled), "AI preferences saved.");
+    await run(() => saveAiChoice(chosen, choice.model, enabled, choice.effort), "AI preferences saved.");
   }
 
   async function saveDraft(next: ConnectionDraft): Promise<void> {

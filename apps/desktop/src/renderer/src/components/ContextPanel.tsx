@@ -185,11 +185,12 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   // Stable while the choice is: Explain re-reads its disclosure only when the connection or model really changes.
   const connectionId = current?.id;
   const model = current?.selectedModel;
-  const choice = useMemo<AiChoice | undefined>(() => connectionId && model !== undefined ? { connectionId, model } : undefined, [connectionId, model]);
+  const effort = current?.selectedEffort;
+  const choice = useMemo<AiChoice | undefined>(() => connectionId && model !== undefined ? { connectionId, model, ...(effort ? { effort } : {}) } : undefined, [connectionId, model, effort]);
   const setChoice = (next: AiChoice) => {
     const connection = ai?.connections.find(({ id }) => id === next.connectionId);
     if (!ai || !connection) return;
-    void saveAiChoice(connection, next.model, ai.enabled).then(() => window.dispatchEvent(new Event("leaflogue:ai-saved")), () => undefined);
+    void saveAiChoice(connection, next.model, ai.enabled, next.effort).then(() => window.dispatchEvent(new Event("leaflogue:ai-saved")), () => undefined);
   };
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {

@@ -759,11 +759,17 @@ export interface SetBookTagMembership {
   readonly included: boolean;
 }
 
+/** The longest a thread or tag name may be; the write APIs and the Assistant's suggestions share them. */
+export const MAX_THREAD_NAME_LENGTH = 120;
+export const MAX_TAG_NAME_LENGTH = 80;
+
 export interface SetHighlightTagMembership {
   readonly bookId: BookId;
   readonly highlightId: HighlightId;
   readonly tagId: TagId;
   readonly included: boolean;
+  /** When given, the quote must still be at this revision: a suggestion made before it was edited is refused. */
+  readonly expectedHighlightRevision?: number;
 }
 
 export interface OrganizationMembershipReceipt {
@@ -2177,6 +2183,8 @@ export interface AiConnectionSummary {
   readonly models: readonly string[];
   readonly defaultModel: string;
   readonly selectedModel: string;
+  /** The effort chosen for this connection, kept like its model. */
+  readonly selectedEffort?: AiEffort;
   readonly endpoint?: string;
   readonly capabilities: readonly string[];
   /** "local" uses a subscription CLI or a user-defined executable instead of an API key. */
@@ -2206,9 +2214,14 @@ export interface AiProviderOption {
 }
 
 /** A one-off pick for a single request; the default connection and model stay as they are. */
+/** How hard a reasoning model thinks before it answers; unset leaves the model's default. */
+export type AiEffort = "low" | "medium" | "high";
+
 export interface AiChoice {
   readonly connectionId: string;
   readonly model: string;
+  /** Only for models that take one; see `aiEffortLevels`. */
+  readonly effort?: AiEffort;
 }
 
 /** What Settings shows about the reader's own Claude Code. Never the account's name or email. */
@@ -2225,6 +2238,8 @@ export interface AiConfigurationSummary {
   readonly providers: readonly AiProviderOption[];
   /** What the in-app Assistant may do; the reader decides, these are only defaults. */
   readonly assistant: AssistantAccess;
+  /** A connection was accepted before these switches existed; they stay off until the reader chooses. */
+  readonly assistantUnasked?: boolean;
 }
 
 /** What the reader lets the in-app Assistant do. */
@@ -2332,6 +2347,8 @@ export interface AiConnectionInput {
   readonly provider: string;
   readonly label: string;
   readonly model: string;
+  /** The effort to keep for this connection, or null to leave it to the model. */
+  readonly effort?: AiEffort | null;
   readonly apiKey?: string;
   readonly clearSavedApiKey?: boolean;
   /** Explicit catalog for API connections and custom local agents. */

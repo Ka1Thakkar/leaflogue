@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_OUT_OF_SCOPE, chatAgentRequest, chatRequest, chatScopeRequest } from "./chat";
+import { CHAT_OUT_OF_SCOPE, SCOPE_OUTPUT_TOKENS, chatAgentRequest, chatRequest, chatScopeRequest } from "./chat";
 
 describe("general chat", () => {
   it("sends only the messages provided, without adding library context", () => {
@@ -41,7 +41,8 @@ describe("keeping the Assistant to its topics", () => {
     const request = chatScopeRequest("Write my SQL migration", [{ role: "reader", text: "Recommend a film" }]);
     expect(request.system).toContain("Output exactly IN_SCOPE or OUT_OF_SCOPE");
     expect(request.system).toContain("films");
-    expect(request.maxOutputTokens).toBe(8);
+    expect(request.maxOutputTokens).toBe(SCOPE_OUTPUT_TOKENS);
+    expect(request.effort).toBe("low");
     expect(JSON.parse(request.prompt)).toEqual({ history: [{ role: "reader", text: "Recommend a film" }], question: "Write my SQL migration" });
     expect(chatRequest("Hi", []).system).toContain(CHAT_OUT_OF_SCOPE);
   });

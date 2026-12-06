@@ -1,5 +1,5 @@
 import { isUuid, MAX_APP_STATE_FILTERS, MAX_APP_STATE_TEXT, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type AppStateSnapshot, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
-import { isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
+import { isAiEffort, isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
 import type { AiChatRequest, AiChatTurn, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
 import { plainObject, uuid } from "./ipc-guards";
 
@@ -275,9 +275,10 @@ export function validateAiConnection(value: unknown): AiConnectionInput {
   // A location is a path or null (find it / use the default); the config checks it is a full path.
   const location = (item: unknown) => item === undefined || item === null || (typeof item === "string" && item.length > 0 && item.length <= 4_096);
   if (!plainObject(value) ||
-      !onlyKeys(value, ["id", "provider", "label", "model", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory", "codexCommand", "codexConfigDirectory", "models", "endpoint", "agentCommand", "agentArgs"]) ||
+      !onlyKeys(value, ["id", "provider", "label", "model", "effort", "apiKey", "clearSavedApiKey", "claudeCommand", "claudeConfigDirectory", "codexCommand", "codexConfigDirectory", "models", "endpoint", "agentCommand", "agentArgs"]) ||
       (value.id !== undefined && !aiId(value.id)) || !aiId(value.provider) || !aiModel(value.model) ||
       typeof value.label !== "string" || value.label.length > 60 ||
+      (value.effort !== undefined && value.effort !== null && !isAiEffort(value.effort)) ||
       !location(value.claudeCommand) || !location(value.claudeConfigDirectory) ||
       !location(value.agentCommand) ||
       (value.agentCommand === null) ||
@@ -295,6 +296,7 @@ export function validateAiConnection(value: unknown): AiConnectionInput {
     provider: value.provider,
     label: value.label,
     model: value.model,
+    ...(value.effort === null || isAiEffort(value.effort) ? { effort: value.effort } : {}),
     ...(Array.isArray(value.models) ? { models: value.models as string[] } : {}),
     ...(typeof value.endpoint === "string" ? { endpoint: value.endpoint } : {}),
     ...(typeof value.agentCommand === "string" ? { agentCommand: value.agentCommand } : {}),
@@ -346,10 +348,11 @@ export function validateAppState(value: unknown): AppStateSnapshot {
 
 export function validateAiChoice(value: unknown): AiChoice | undefined {
   if (value === undefined) return undefined;
-  if (!plainObject(value) || !onlyKeys(value, ["connectionId", "model"]) || !aiId(value.connectionId) || !aiModel(value.model)) {
+  if (!plainObject(value) || !onlyKeys(value, ["connectionId", "model", "effort"]) || !aiId(value.connectionId) || !aiModel(value.model) ||
+      (value.effort !== undefined && !isAiEffort(value.effort))) {
     throw new Error("AI choice is invalid");
   }
-  return { connectionId: value.connectionId, model: value.model };
+  return { connectionId: value.connectionId, model: value.model, ...(isAiEffort(value.effort) ? { effort: value.effort } : {}) };
 }
 
 export function validateAiConnectionId(value: unknown): string {

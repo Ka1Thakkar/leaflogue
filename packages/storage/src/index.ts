@@ -1,4 +1,5 @@
 import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSource, WorkReference, WorkSource, WorkSourceRepository } from "@leaflogue/contracts";
+import { MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH } from "@leaflogue/contracts";
 import type {
   AddEpisodes, AddTracks, TracksAdded, SetContainedStatus, ContainedStatusChange,
   EpisodesAdded,
@@ -684,7 +685,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   createThread(input: NewThread): Thread {
     const id = randomUUID() as ThreadId;
-    const name = organizationName(input.name, "Thread", 120);
+    const name = organizationName(input.name, "Thread", MAX_THREAD_NAME_LENGTH);
     const description = organizationOptionalText(input.description, "Thread description", 1_000);
     const now = Date.now();
     this.#database.exec("BEGIN IMMEDIATE");
@@ -711,7 +712,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   updateThread(input: UpdateThread): Thread {
     requireRevision(input.expectedRevision, "Thread");
-    const name = organizationName(input.name, "Thread", 120);
+    const name = organizationName(input.name, "Thread", MAX_THREAD_NAME_LENGTH);
     const description = organizationOptionalText(input.description, "Thread description", 1_000);
     const result = this.#database.prepare(
       `UPDATE threads
@@ -1009,7 +1010,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   createTag(input: NewTag): Tag {
     const id = randomUUID() as TagId;
-    const name = organizationName(input.name, "Tag", 80);
+    const name = organizationName(input.name, "Tag", MAX_TAG_NAME_LENGTH);
     const color = organizationOptionalText(input.color, "Tag color", 32);
     const normalizedName = normalizeOrganizationName(name);
     if (this.#database.prepare(
@@ -1025,7 +1026,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   updateTag(input: UpdateTag): Tag {
     requireRevision(input.expectedRevision, "Tag");
-    const name = organizationName(input.name, "Tag", 80);
+    const name = organizationName(input.name, "Tag", MAX_TAG_NAME_LENGTH);
     const color = organizationOptionalText(input.color, "Tag color", 32);
     const normalizedName = normalizeOrganizationName(name);
     if (this.#database.prepare(
@@ -1137,6 +1138,11 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     try {
       this.#requireActiveBook(input.bookId);
       this.#requireHighlight(input.bookId, input.highlightId);
+      if (input.expectedHighlightRevision !== undefined) {
+        const current = this.#database.prepare("SELECT revision FROM highlights WHERE id = ? AND book_id = ? AND deleted = 0")
+          .get(input.highlightId, input.bookId) as { revision: number } | undefined;
+        if (current?.revision !== input.expectedHighlightRevision) throw new Error("Highlight changed elsewhere or no longer exists");
+      }
       this.#requireTag(input.tagId);
       if (input.included) this.#requireMembershipCapacity(
         "highlight_tags", "highlight_id", input.highlightId, "tag_id", input.tagId, "tags",

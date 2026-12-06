@@ -221,7 +221,7 @@ export function ExplainPassage({ highlight, connections, choice, onChoiceChange 
 
   const answeredBy = aiConnectionName({ label: disclosure.connectionLabel, provider: disclosure.providerId });
   const picker = desktop && connections.some(({ credential }) => credential !== "missing") && (
-    <AiChoicePicker compact connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model }} disabled={session.pending} onChange={onChoiceChange} />
+    <AiChoicePicker compact connections={connections} value={{ connectionId: disclosure.connectionId, model: disclosure.model, ...(choice?.effort && choice.connectionId === disclosure.connectionId ? { effort: choice.effort } : {}) }} disabled={session.pending} onChange={onChoiceChange} />
   );
   // Before a connection's first use the reader sees exactly what would be sent, and sends it themselves.
   const firstUse = !disclosure.consented && (

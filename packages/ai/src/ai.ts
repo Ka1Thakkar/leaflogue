@@ -1,4 +1,5 @@
 import { AiFailure } from "./failure";
+import { effectiveAiEffort, type AiEffort } from "./effort";
 export type AiProviderId = "openai" | "anthropic" | "gemini" | "mistral" | "xai" | "deepseek" | "openai-compatible";
 
 export interface AiRuntimeProvider {
@@ -6,6 +7,8 @@ export interface AiRuntimeProvider {
   readonly model: string;
   readonly apiKey: string;
   readonly endpoint?: string;
+  /** The reader's chosen effort for this connection; sent only to models that take one. */
+  readonly effort?: AiEffort;
 }
 
 export interface AiTextRequest {
@@ -14,6 +17,8 @@ export interface AiTextRequest {
   readonly maxOutputTokens?: number;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  /** Overrides the connection's effort for this request, such as a quick scope check. */
+  readonly effort?: AiEffort;
 }
 
 export interface AiTextResponse {
@@ -170,10 +175,20 @@ function validateRequest(provider: AiRuntimeProvider, request: AiTextRequest): v
   else if (provider.endpoint !== undefined) throw new Error("Built-in AI provider endpoints cannot be overridden");
 }
 
+/** The provider's own words for how hard to think: OpenAI's reasoning effort, Anthropic's output effort. */
+export function effortFields(provider: AiRuntimeProvider, override?: AiEffort): Record<string, unknown> {
+  const effort = effectiveAiEffort(provider.id, provider.model, override, provider.effort);
+  if (!effort) return {};
+  if (provider.id === "openai") return { reasoning: { effort } };
+  if (provider.id === "anthropic") return { output_config: { effort } };
+  return {};
+}
+
 function serializeRequest(provider: AiRuntimeProvider, request: AiTextRequest, maxOutputTokens: number): { url: string; headers: Record<string, string>; body: unknown } {
   const { url, headers, family } = providerTarget(provider);
-  if (family === "openai") return { url, headers, body: { model: provider.model, input: request.prompt, ...(request.system ? { instructions: request.system } : {}), max_output_tokens: maxOutputTokens } };
-  if (family === "anthropic") return { url, headers, body: { model: provider.model, messages: [{ role: "user", content: request.prompt }], ...(request.system ? { system: request.system } : {}), max_tokens: maxOutputTokens } };
+  const effort = effortFields(provider, request.effort);
+  if (family === "openai") return { url, headers, body: { model: provider.model, input: request.prompt, ...(request.system ? { instructions: request.system } : {}), max_output_tokens: maxOutputTokens, ...effort } };
+  if (family === "anthropic") return { url, headers, body: { model: provider.model, messages: [{ role: "user", content: request.prompt }], ...(request.system ? { system: request.system } : {}), max_tokens: maxOutputTokens, ...effort } };
   if (family === "gemini") return { url, headers, body: { contents: [{ role: "user", parts: [{ text: request.prompt }] }], ...(request.system ? { systemInstruction: { parts: [{ text: request.system }] } } : {}), generationConfig: { maxOutputTokens } } };
   return { url, headers, body: { model: provider.model, messages: [...(request.system ? [{ role: "system", content: request.system }] : []), { role: "user", content: request.prompt }], max_tokens: maxOutputTokens } };
 }

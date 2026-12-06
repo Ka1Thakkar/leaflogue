@@ -298,6 +298,7 @@ export function HighlightList({
   empty,
   works,
   contained,
+  onLoaded,
 }: {
   readonly bookId?: BookId;
   /** With `bookId`, the works inside it whose quotes are listed too, and each one's place label. */
@@ -312,12 +313,16 @@ export function HighlightList({
   readonly version?: number;
   /** What an unfiltered empty list shows instead of the book invitation. */
   readonly empty?: ReactNode;
+  /** Told once the first page of quotes is on screen, e.g. to put the scroll back. */
+  readonly onLoaded?: () => void;
 }) {
   const search = useDeferredValue(filters.search.trim());
   // The words the search matched are marked in each passage and reflection it found.
   const listRef = useRef<HTMLDivElement>(null);
   useSearchMarks(listRef, search);
   const [results, setResults] = useState<readonly HighlightListEntry[]>();
+  const shown = results !== undefined;
+  useEffect(() => { if (shown) onLoaded?.(); }, [shown, onLoaded]);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
@@ -566,8 +571,10 @@ export function HighlightBrowser({
     ...(initialBookId && !fixedBookId ? { bookId: initialBookId } : {}),
   }), isHighlightFilters);
   const [books, setBooks] = useState<readonly Work[]>();
-  // Back from a work, Writing opens where the reader was, once its works are known.
-  useRestoredScroll(remembered, books !== undefined);
+  // Back from a work, Writing opens where the reader was, once its quotes are there to scroll to.
+  const [listLoaded, setListLoaded] = useState(false);
+  const markListLoaded = useCallback(() => setListLoaded(true), []);
+  useRestoredScroll(remembered, books !== undefined && listLoaded);
   useAppStateContribution(fixedBookId ? undefined : { filters: { tab: filters.medium ?? "any", search: filters.search, sort: filters.sort } });
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -698,6 +705,7 @@ export function HighlightBrowser({
           tags={tags}
           version={version}
           empty={empty}
+          onLoaded={markListLoaded}
           {...(worksById ? { works: worksById } : {})}
         />
       )}

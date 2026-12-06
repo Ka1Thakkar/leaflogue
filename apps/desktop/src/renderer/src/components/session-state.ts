@@ -37,15 +37,16 @@ export const oneOf = <T extends string>(choices: readonly T[]) => (value: unknow
  * there to scroll (`ready`). The position is kept as the page unmounts.
  */
 export function useRestoredScroll(key: string | undefined, ready: boolean): void {
-  const restored = useRef(false);
+  // Which key was put back: a page whose key changes (Library's two shelves) restores each in turn.
+  const restored = useRef<string | undefined>(undefined);
   const remember = useCallback(() => {
     if (key === undefined) return;
     try { sessionStorage.setItem(`${key}:scroll`, String(Math.round(window.scrollY))); } catch { /* this session only */ }
   }, [key]);
   useEffect(() => remember, [remember]);
   useEffect(() => {
-    if (key === undefined || !ready || restored.current) return;
-    restored.current = true;
+    if (key === undefined || !ready || restored.current === key) return;
+    restored.current = key;
     let saved: number | undefined;
     try { saved = Number(sessionStorage.getItem(`${key}:scroll`) ?? "0"); } catch { return; }
     if (saved && Number.isFinite(saved)) requestAnimationFrame(() => window.scrollTo?.({ top: saved }));

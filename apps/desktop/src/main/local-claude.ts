@@ -60,7 +60,7 @@ function sandboxArguments(claude: LocalClaude, request: LocalCliRequest): string
     // passage that tries to steer Claude cannot make it run long on the reader's plan.
     // Looking things up takes a few turns more, still capped.
     "--max-turns", String(mcp ? LOOKUP_TURNS : 1),
-    ...(claude.model.startsWith("claude-haiku-4-5") ? [] : ["--effort", "low"]),
+    ...(claude.model.startsWith("claude-haiku-4") ? [] : ["--effort", request.effort ?? "low"]),
     "--system-prompt", request.system,
     ...(claude.model === "default" ? [] : ["--model", claude.model]),
   ];

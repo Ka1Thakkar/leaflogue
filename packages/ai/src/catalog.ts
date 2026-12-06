@@ -1,4 +1,5 @@
 import type { AiProviderId, AiRuntimeProvider } from "./ai";
+import type { AiEffort } from "./effort";
 
 /** How a connection reaches its model: a provider's API with a key, a subscription CLI the reader signed in to, or the reader's own program. */
 export type AiProviderKind = "api" | "subscription" | "agent";
@@ -117,6 +118,7 @@ export interface LocalClaudeRuntime {
   readonly model: string;
   readonly command?: string;
   readonly configDirectory?: string;
+  readonly effort?: AiEffort;
 }
 
 export interface LocalCodexRuntime {
@@ -124,6 +126,7 @@ export interface LocalCodexRuntime {
   readonly model: string;
   readonly command?: string;
   readonly configDirectory?: string;
+  readonly effort?: AiEffort;
 }
 export interface CustomAgentRuntime {
   readonly id: typeof CUSTOM_AGENT_PROVIDER_ID;

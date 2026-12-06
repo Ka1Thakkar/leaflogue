@@ -139,7 +139,10 @@ export function installPreviewBridge(): void {
       { id: "gemini", models: ["gemini-2.5-flash", "gemini-2.5-flash-lite"], defaultModel: "gemini-2.5-flash" },
       { id: "claude-local", models: ["default", "sonnet", "opus", "haiku"], defaultModel: "default" },
     ],
-    assistant: { library: true, appState: true, suggestions: true },
+    // ?ai-assistant=unasked: a reader who accepted terms before the Assistant could look things up.
+    ...(new URLSearchParams(window.location.search).get("ai-assistant") === "unasked"
+      ? { assistant: { library: false, appState: false, suggestions: false }, assistantUnasked: true }
+      : { assistant: { library: true, appState: true, suggestions: true } }),
   };
   const updatePreviewConnection = (id: string, change: (connection: AiConnectionSummary) => AiConnectionSummary) => {
     previewAiConfig = { ...previewAiConfig, connections: previewAiConfig.connections.map((connection) => connection.id === id ? change(connection) : connection) };
@@ -604,7 +607,8 @@ export function installPreviewBridge(): void {
           items: [{ ...previewBook, medium: "book", details: {} }, ...previewWorks].filter((work) => !query?.medium || work.medium === query.medium),
           hasMore: false,
         }),
-        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {} } : previewWorks.find((work) => work.id === id),
+        // `?edge` pins the book's quote too, so its page lays out a pinned quote beside the split reader.
+        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {}, ...(edgeQuote && previewContents.highlights[0] ? { pinnedHighlightId: previewContents.highlights[0].id } : {}) } : previewWorks.find((work) => work.id === id),
         getContents: async (id: string) => {
           if (id === previewBook.id) return { ...previewContents, work: { ...previewBook, medium: "book", details: {} } };
           const work = previewWorks.find((candidate) => candidate.id === id);
@@ -653,7 +657,21 @@ export function installPreviewBridge(): void {
         }),
       }),
       ai: Object.freeze({
-        chat: async () => { await new Promise(resolve => setTimeout(resolve, 300)); return { providerId: "anthropic", model: "preview", explanation: "A **preview reply**. This conversation contains only your messages.", saveable: false }; },
+        chat: async () => {
+          await new Promise(resolve => setTimeout(resolve, 300));
+          // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
+          const proposals = previewQuery.get("ai-proposals") === "1" ? [
+            { id: "proposal-1", proposal: { kind: "keep_quote" as const, workId: previewBook.id, workTitle: previewBook.title, text: "The Beauty of the House is immeasurable; its Kindness infinite.", reflection: "You keep returning to how the House provides; this line is the plainest statement of that trust, and worth setting beside the tides passage." } },
+            { id: "proposal-2", proposal: { kind: "set_status" as const, workId: previewBook.id, workTitle: previewBook.title, medium: "book" as const, status: "finished" as const } },
+          ] : undefined;
+          return { providerId: "anthropic", model: "preview", explanation: proposals ? "Here are two things you could do with **Piranesi**." : "A **preview reply**. This conversation contains only your messages.", saveable: false, ...(proposals ? { proposals } : {}) };
+        },
+        saveAssistantAccess: async (assistant: AiConfigurationSummary["assistant"]) => {
+          const next: { -readonly [K in keyof AiConfigurationSummary]: AiConfigurationSummary[K] } = { ...previewAiConfig, assistant };
+          delete next.assistantUnasked;
+          previewAiConfig = next;
+          return previewAiConfig;
+        },
         describe: async () => previewAiConfig,
         acceptTerms: async (connectionId: string) => {
           updatePreviewConnection(connectionId, (connection) => ({ ...connection, consented: true }));
@@ -695,12 +713,14 @@ export function installPreviewBridge(): void {
           const connectionId = input.id ?? `${input.provider}-${previewAiConfig.connections.length}`;
           const option = previewAiConfig.providers.find(({ id }) => id === input.provider)!;
           const existing = previewAiConfig.connections.find(({ id }) => id === connectionId);
-          const saved: AiConnectionSummary = {
+          const saved: { -readonly [K in keyof AiConnectionSummary]: AiConnectionSummary[K] } = {
             ...(existing ?? previewConnection({ id: connectionId, provider: input.provider, models: option.models, defaultModel: option.defaultModel, selectedModel: input.model, capabilities: ["chat"], credential: isLocalAiProvider(input.provider) ? "local" : "missing", consented: false })),
             label: input.label,
             selectedModel: input.model,
+            ...(input.effort ? { selectedEffort: input.effort } : {}),
             ...(input.apiKey ? { credential: "saved" as const } : input.clearSavedApiKey ? { credential: "missing" as const } : {}),
           };
+          if (input.effort === null) delete saved.selectedEffort;
           previewAiConfig = { ...previewAiConfig, connections: existing ? previewAiConfig.connections.map((connection) => connection.id === connectionId ? saved : connection) : [...previewAiConfig.connections, saved] };
           return { connectionId, summary: previewAiConfig };
         },

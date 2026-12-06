@@ -483,6 +483,9 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 @media (max-width: 640px) {
   .ui-title-row > :last-child:not(:first-child):not(.ui-sub):has(> :nth-child(3)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; margin-left: 0; gap: 8px; }
   .ui-title-row > :last-child:not(:first-child):not(.ui-sub):has(> :nth-child(3)) > * { justify-content: center; }
+  /* With icon-only buttons among them: one row, the icons kept square and the labelled buttons sharing the rest. */
+  .ui-title-row > :last-child:not(:first-child):not(.ui-sub):has(> :nth-child(3)):has(> .ll-button-square) { display: flex; flex-wrap: nowrap; }
+  .ui-title-row > :last-child:not(:first-child):not(.ui-sub):has(> :nth-child(3)):has(> .ll-button-square) > :not(.ll-button-square) { flex: 1 1 0; min-width: 0; }
 }
 
 /* --- charts --------------------------------------------------------------- */

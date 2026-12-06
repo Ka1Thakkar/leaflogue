@@ -12,6 +12,7 @@
 .triggerText > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .triggerAccount { font-size: 11px; color: var(--ui-dim); }
 .triggerModel { font-weight: 500; }
+.triggerEffort { color: var(--ui-dim); font-weight: 400; }
 
 .compact { min-height: 28px; padding: 3px 6px; gap: 6px; border-color: transparent; background: transparent; font-size: 12px; }
 .compact:hover:not(:disabled) { background: var(--ui-accent-wash); }
@@ -65,4 +66,15 @@
 .check { flex: none; color: var(--ui-text); }
 .shortcut { flex: none; min-width: 26px; color: var(--ui-dim); font: inherit; font-size: 11px; text-align: right; }
 .empty { margin: 0; padding: 14px 8px; color: var(--ui-dim); font-size: 13px; }
-@media (pointer: coarse) { .option { min-height: 44px; } .shortcut { display: none; } }
+
+/* How hard the chosen model thinks: one row under the list, for models that have the setting. */
+.effort { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-top: 1px solid var(--ui-line); }
+.effortLabel { margin-right: auto; color: var(--ui-dim); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; }
+.effortOption {
+  min-height: 26px; padding: 0 9px; border: 0; border-radius: var(--ui-radius-sm);
+  background: transparent; color: var(--ui-dim); font: inherit; font-size: 12px; cursor: pointer;
+}
+.effortOption:hover { background: color-mix(in srgb, var(--ui-text) 7%, transparent); color: var(--ui-text); }
+.effortOption[aria-checked="true"] { background: color-mix(in srgb, var(--ui-text) 11%, transparent); color: var(--ui-text); font-weight: 500; }
+.effortOption:focus-visible { outline: 2px solid var(--ui-focus, var(--ui-text)); outline-offset: -2px; }
+@media (pointer: coarse) { .option { min-height: 44px; } .effortOption { min-height: 36px; } .shortcut { display: none; } }

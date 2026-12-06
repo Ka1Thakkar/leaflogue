@@ -63,7 +63,7 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
 
   it("reaches only Leaflogue's own MCP server and tools when the Assistant may look things up", async () => {
     const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "Two quotes mention the sea." }));`);
-    const mcp = { command: "/Applications/Leaflogue.app/Contents/MacOS/Leaflogue", args: ["--mcp", "--assistant-session=/tmp/leaflogue-assistant-1"], tools: ["search_passages", "get_app_state"] };
+    const mcp = { command: "/Applications/Leaflogue.app/Contents/MacOS/Leaflogue", args: ["--mcp", "--assistant-session=session-a1B2c3"], tools: ["search_passages", "get_app_state"] };
     await runLocalClaude({ command: claude.command, model: "default" }, { system: "Answer.", prompt: "Which quotes mention the sea?", mcp });
     const { argv } = await claude.recorded();
     expect(JSON.parse(argv[argv.indexOf("--mcp-config") + 1]!)).toEqual({ mcpServers: { leaflogue: { command: mcp.command, args: mcp.args } } });
@@ -81,6 +81,13 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     expect(argv[argv.indexOf("--model") + 1]).toBe("claude-haiku-4-5-20251001");
     expect(argv).not.toContain("--effort");
     expect(argv).toContain("--max-turns");
+  });
+
+  it("passes the reader's chosen effort on", async () => {
+    const claude = await fakeClaude(`process.stdout.write(JSON.stringify({ is_error: false, result: "OK" }));`);
+    await runLocalClaude({ command: claude.command, model: "claude-opus-5-5" }, { system: "s", prompt: "p", effort: "high" });
+    const { argv } = await claude.recorded();
+    expect(argv[argv.indexOf("--effort") + 1]).toBe("high");
   });
 
   it("reports Claude Code's own error instead of passing it off as an answer", async () => {

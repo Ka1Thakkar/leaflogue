@@ -9,6 +9,9 @@ it("passes Codex account locations through the trusted AI connection boundary", 
   const connection = { provider: "codex-local", label: "Personal", model: "default", codexCommand: "/usr/local/bin/codex", codexConfigDirectory: "/Users/reader/.codex_personal" };
   expect(validateAiConnection(connection)).toEqual(connection);
   expect(() => validateAiConnection({ ...connection, codexCommand: 42 })).toThrow("AI connection is invalid");
+  expect(validateAiConnection({ ...connection, effort: "medium" })).toEqual({ ...connection, effort: "medium" });
+  expect(validateAiConnection({ ...connection, effort: null })).toEqual({ ...connection, effort: null });
+  expect(() => validateAiConnection({ ...connection, effort: "extreme" })).toThrow("AI connection is invalid");
 });
 
 it("validates general chat before any provider request", () => {
@@ -242,7 +245,8 @@ describe("main-process IPC security", () => {
   it("accepts a one-off connection and model choice, or none", () => {
     expect(validateAiChoice(undefined)).toBeUndefined();
     expect(validateAiChoice({ connectionId: "claude-local", model: "opus" })).toEqual({ connectionId: "claude-local", model: "opus" });
-    for (const invalid of [null, { connectionId: "claude-local" }, { connectionId: "x y", model: "m" }, { connectionId: "a", model: "m", more: 1 }]) {
+    expect(validateAiChoice({ connectionId: "claude-local", model: "opus", effort: "high" })).toEqual({ connectionId: "claude-local", model: "opus", effort: "high" });
+    for (const invalid of [null, { connectionId: "claude-local" }, { connectionId: "x y", model: "m" }, { connectionId: "a", model: "m", more: 1 }, { connectionId: "a", model: "m", effort: "max" }]) {
       expect(() => validateAiChoice(invalid)).toThrow(/AI choice is invalid/);
     }
   });

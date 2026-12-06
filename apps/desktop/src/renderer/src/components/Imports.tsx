@@ -368,7 +368,7 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
   readonly updateVersion?: string;
   /** Changes outside agents suggested, waiting for the reader to confirm or dismiss. */
   readonly agentSuggestions?: readonly AssistantProposalCard[];
-  readonly onAgentSuggestionSettled?: (id: string) => void;
+  readonly onAgentSuggestionSettled?: (id: string) => Promise<void> | void;
   /** Opening the bell is a good moment to look for anything new. */
   readonly onOpen?: () => void;
   readonly onDismiss: (id?: string) => void;

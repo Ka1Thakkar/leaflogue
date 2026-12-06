@@ -1,3 +1,4 @@
+import { announceAnnotationsChanged } from "./annotations-changed";
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import type { BookOrganization, Collection, CollectionId, Tag, TagId, WorkId, WorkMedium } from "@leaflogue/contracts";
 import { Menu, MenuItem } from "@leaflogue/ui";
@@ -50,7 +51,10 @@ export function useShelfActions(work: ShelvedWork | undefined, { noun, onRestore
       navigate(href.library());
       offerUndo({
         message: `Archived “${work.title}”`,
-        undo: async () => { await window.leaflogue.library.setBookArchived({ id: work.id, archived: false, expectedRevision: change.revision }); },
+        undo: async () => {
+          await window.leaflogue.library.setBookArchived({ id: work.id, archived: false, expectedRevision: change.revision });
+          announceAnnotationsChanged();
+        },
         failed: `“${work.title}” couldn't be restored. Find it under Archived in your library.`,
       });
     }, `This ${noun} changed before it could be moved. Reload it and try again.`);

@@ -22,6 +22,15 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
   const connection = summary?.connections.find((item) => item.id === choice?.connectionId);
   const consented = Boolean(connection && (connection.consented || accepted.has(connection.id)));
   const ready = Boolean(summary?.enabled && consented);
+  // Accepted before the Assistant could read the library: that acceptance never covered it, so ask once.
+  const [accessChosen, setAccessChosen] = useState(false);
+  async function chooseAccess(allow: boolean) {
+    try {
+      await window.leaflogue.ai.saveAssistantAccess?.({ library: allow, appState: allow, suggestions: allow });
+      setAccessChosen(true);
+      window.dispatchEvent(new Event("leaflogue:ai-saved"));
+    } catch { session.setError("Your choice couldn't be recorded. Try again, or choose in Settings."); }
+  }
   const session = useChatSession(async (question, history, requestId) => {
     if (!choice) throw new Error("Choose who answers first.");
     // The reader's view goes only when they let the Assistant see it.
@@ -37,6 +46,16 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
   const blocker = !summary ? <p className="ll-muted">Checking AI connections…</p>
     : !connection ? <p className="ll-muted">Add a connection in <a href={href.settings()}>Settings</a> to send messages.</p>
       : !summary.enabled ? <p className="ll-muted">AI is off. Turn it on in <a href={href.settings()}>Settings</a> to send messages.</p>
+        : consented && summary.assistantUnasked && !accessChosen ? <div>
+          <p className="ll-muted">
+            The Assistant can now look things up in your library, see the page you have open, and suggest changes you confirm.
+            {` ${aiConnectionName(connection)} receives what it looks up.`}
+          </p>
+          <div className={styles.proposalActions}>
+            <button type="button" className="ll-button" onClick={() => void chooseAccess(true)}>Allow</button>
+            <button type="button" className="ll-button-secondary" onClick={() => void chooseAccess(false)}>Not now</button>
+          </div>
+        </div>
         : !consented && <div>
           <p className="ll-muted">
             {aiConnectionName(connection)} will receive your messages here, and any quote you choose to explain.

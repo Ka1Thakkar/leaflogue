@@ -1,3 +1,4 @@
+import type { AiEffort } from "@leaflogue/ai";
 import { AiFailure } from "@leaflogue/ai";
 import { spawn } from "node:child_process";
 import { accessSync, constants, mkdtempSync, rmSync, statSync } from "node:fs";
@@ -14,12 +15,19 @@ export interface LocalCliRequest {
   readonly timeoutMs?: number;
   /** Leaflogue's own MCP server for this one answer, and the only tools the CLI may call. */
   readonly mcp?: LocalCliMcp;
+  /** How hard the CLI's model thinks; brief when the reader has not chosen. */
+  readonly effort?: AiEffort;
 }
 
-export interface LocalCliMcp {
+/** How to start Leaflogue as an MCP server: the same command an outside agent is given. */
+export interface McpCommand {
   readonly command: string;
   readonly args: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
+}
+
+/** Leaflogue's MCP server for one CLI answer, and the only tools that CLI may call. */
+export interface LocalCliMcp extends McpCommand {
   readonly tools: readonly string[];
 }
 

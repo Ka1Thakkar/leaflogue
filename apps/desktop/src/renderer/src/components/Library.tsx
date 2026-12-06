@@ -18,6 +18,7 @@ import { AddToLibrary } from "./AddToLibrary";
 import { DailyQuote } from "./DailyQuote";
 import { listAllWorks } from "./works-list";
 import { isString, oneOf, useRestoredScroll, useSessionState } from "./session-state";
+import { onAnnotationsChanged } from "./annotations-changed";
 import { listAllWorkLinks } from "./work-links";
 import { useContainedDisplay } from "./library-display";
 import { orderShelf, shelfPlacements, type ShelfPlacement, type ShelfSort } from "./shelf-order";
@@ -74,6 +75,8 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const [tag, setTag] = useState<TagId | "">(initialTagId ?? "");
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
+  // A change made elsewhere, such as a work restored by Undo, re-reads the shelf.
+  useEffect(() => onAnnotationsChanged(() => setVersion((current) => current + 1)), []);
   const refresh = useCallback(() => setVersion((current) => current + 1), []);
   const [duplicates, setDuplicates] = useState<LibraryDuplicates["books"]>([]);
   const [statistics, setStatistics] = useState<LibraryStatistics>();

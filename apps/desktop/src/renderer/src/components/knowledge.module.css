@@ -651,6 +651,12 @@
 .proposal[data-state="done"], .proposal[data-state="dismissed"] { opacity: 0.75; }
 .proposal p { margin: 0; font-size: var(--ui-text-sm); }
 .proposalActions { display: flex; gap: 6px; }
+/* The reflection a quote would be kept with, shown in full before the reader confirms. */
+.proposalReflection {
+  margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--ui-line-strong);
+  color: var(--ui-text); white-space: pre-wrap; max-height: 12em; overflow-y: auto;
+}
+.proposals:focus-visible { outline: 2px solid var(--ui-focus, var(--ui-text)); outline-offset: 2px; border-radius: var(--ui-radius); }
 .companionBar > a { flex: none; width: 28px; height: 28px; color: var(--ui-dim); }
 .companionFooter { margin: 8px 0 0; color: var(--ui-dim); font: var(--ui-text-xs)/1.4 var(--ui-font); }
 

@@ -1,4 +1,4 @@
-import { postProviderJson, providerTarget, readAiText, validateAiRequest, type AiRuntimeProvider, type AiTextResponse } from "./ai";
+import { effortFields, postProviderJson, providerTarget, readAiText, validateAiRequest, type AiRuntimeProvider, type AiTextResponse } from "./ai";
 import { AiFailure } from "./failure";
 
 /** A tool the model may call, described by a JSON Schema for its arguments. */
@@ -67,7 +67,7 @@ function dialect(provider: AiRuntimeProvider, request: AiAgentRequest, maxOutput
     const messages: unknown[] = [{ role: "user", content: request.prompt }];
     const tools = request.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters }));
     return {
-      body: () => ({ model: provider.model, system: request.system, messages, tools, max_tokens: maxOutputTokens }),
+      body: () => ({ model: provider.model, system: request.system, messages, tools, max_tokens: maxOutputTokens, ...effortFields(provider) }),
       calls: (payload) => isRecord(payload) && payload.stop_reason === "tool_use"
         ? list(payload.content).filter((block): block is Record<string, unknown> => isRecord(block) && block.type === "tool_use")
           .map((block) => ({ id: String(block.id), name: String(block.name), arguments: block.input ?? {} }))
@@ -82,7 +82,7 @@ function dialect(provider: AiRuntimeProvider, request: AiAgentRequest, maxOutput
     const input: unknown[] = [{ role: "user", content: request.prompt }];
     const tools = request.tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, parameters: tool.parameters }));
     return {
-      body: () => ({ model: provider.model, instructions: request.system, input, tools, max_output_tokens: maxOutputTokens }),
+      body: () => ({ model: provider.model, instructions: request.system, input, tools, max_output_tokens: maxOutputTokens, ...effortFields(provider) }),
       calls: (payload) => isRecord(payload)
         ? list(payload.output).filter((item): item is Record<string, unknown> => isRecord(item) && item.type === "function_call")
           .map((item) => ({ id: String(item.call_id), name: String(item.name), arguments: parsedArguments(item.arguments) }))

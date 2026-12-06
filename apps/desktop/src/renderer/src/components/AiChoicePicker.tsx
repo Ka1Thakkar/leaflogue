@@ -1,13 +1,18 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { aiModelName, aiProviderName } from "@leaflogue/ai";
-import type { AiChoice, AiConfigurationSummary, AiConnectionSummary } from "@leaflogue/contracts";
+import { aiEffortLevels, aiModelName, aiProviderName } from "@leaflogue/ai";
+import type { AiChoice, AiConfigurationSummary, AiConnectionSummary, AiEffort } from "@leaflogue/contracts";
 import { Icon, PickerPopover } from "@leaflogue/ui";
 import { ProviderIcon } from "./ProviderIcon";
 import styles from "./ai-choice-picker.module.css";
 
-/** Make a connection and model the library's AI choice: the model is kept on the connection, then the connection is selected. */
-export async function saveAiChoice(connection: AiConnectionSummary, model: string, enabled: boolean): Promise<AiConfigurationSummary> {
-  if (model !== connection.selectedModel) await window.leaflogue.ai.saveConnection({ id: connection.id, provider: connection.provider, label: connection.label, model });
+/**
+ * Make a connection, model and effort the library's AI choice: the model and
+ * effort are kept on the connection, then the connection is selected.
+ */
+export async function saveAiChoice(connection: AiConnectionSummary, model: string, enabled: boolean, effort: AiEffort | undefined = connection.selectedEffort): Promise<AiConfigurationSummary> {
+  if (model !== connection.selectedModel || effort !== connection.selectedEffort) {
+    await window.leaflogue.ai.saveConnection({ id: connection.id, provider: connection.provider, label: connection.label, model, effort: effort ?? null });
+  }
   return window.leaflogue.ai.save({ enabled, selectedConnection: connection.id });
 }
 
@@ -21,6 +26,8 @@ export function aiConnectionName(connection: Pick<AiConnectionSummary, "label" |
 function accountInitial(connection: AiConnectionSummary): string {
   return connection.label === aiProviderName(connection.provider) ? "" : (connection.label.trim()[0] ?? "").toLocaleUpperCase();
 }
+
+const EFFORT_NAMES: Readonly<Record<AiEffort, string>> = { low: "Low", medium: "Medium", high: "High" };
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -92,10 +99,17 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
     setOpen(next);
   }
 
+  // How hard the chosen model thinks, for a model that has the setting.
+  const efforts = current ? aiEffortLevels(current.provider, value.model) : [];
+  const effort = efforts.length ? value.effort ?? current?.selectedEffort : undefined;
+  const choose = (next: AiChoice) => onChange({ ...next, ...(next.effort ? { effort: next.effort } : {}) });
+
   function pick(row: Row | undefined) {
     if (!row) return;
     setOpen(false);
-    if (row.connection.id !== value.connectionId || row.model !== value.model) onChange({ connectionId: row.connection.id, model: row.model });
+    // A different connection brings its own effort; the same one keeps the reader's.
+    const kept = row.connection.id === value.connectionId ? effort : row.connection.selectedEffort;
+    if (row.connection.id !== value.connectionId || row.model !== value.model) choose({ connectionId: row.connection.id, model: row.model, ...(kept ? { effort: kept } : {}) });
   }
 
   function move(to: number) {
@@ -113,13 +127,13 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
     else if (event.key === "Enter" && (event.target as HTMLElement).getAttribute("role") === "combobox") { event.preventDefault(); pick(rows[active]); }
   }
 
-  const name = current ? `${aiConnectionName(current)}, ${aiModelName(value.model)}` : "Choose a model";
+  const name = current ? `${aiConnectionName(current)}, ${aiModelName(value.model)}${effort ? `, ${EFFORT_NAMES[effort]} effort` : ""}` : "Choose a model";
   const trigger = <button type="button" {...connectionProps} className={`${styles.trigger} ${compact ? styles.compact : ""}`} disabled={disabled || usable.length === 0}
     aria-label={`${label}: ${name}`} title={name} data-ai-choice="">
     {current && <ConnectionMark connection={current} badge={shared(current)} />}
     <span className={styles.triggerText}>
       {!compact && current && <span className={styles.triggerAccount}>{aiConnectionName(current)}</span>}
-      <span className={styles.triggerModel}>{current ? aiModelName(value.model) : "Choose a model"}</span>
+      <span className={styles.triggerModel}>{current ? aiModelName(value.model) : "Choose a model"}{effort && <span className={styles.triggerEffort}> · {EFFORT_NAMES[effort]}</span>}</span>
     </span>
     <Icon name="chevron-down" aria-hidden="true" />
   </button>;
@@ -159,6 +173,14 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
           })}
           {!rows.length && <p className={styles.empty}>No models match “{query.trim()}”.</p>}
         </div>
+        {efforts.length > 0 && current && <div className={styles.effort} role="radiogroup" aria-label={`Effort for ${aiModelName(value.model)}`}>
+          <span className={styles.effortLabel} aria-hidden="true">Effort</span>
+          {([undefined, ...efforts] as const).map((level) => <button type="button" key={level ?? "auto"} role="radio" aria-checked={effort === level}
+            className={styles.effortOption} title={level ? `${EFFORT_NAMES[level]} effort` : "The model's own default"}
+            onClick={() => { if (effort !== level) choose({ connectionId: value.connectionId, model: value.model, ...(level ? { effort: level } : {}) }); }}>
+            {level ? EFFORT_NAMES[level] : "Auto"}
+          </button>)}
+        </div>}
       </div>
     </div>
   </PickerPopover>;

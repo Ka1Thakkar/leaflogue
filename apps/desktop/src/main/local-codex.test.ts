@@ -34,15 +34,16 @@ describe.skipIf(process.platform === "win32")("Codex subscription adapter", () =
     expect(record.key).toBeUndefined();
     expect(record.args).toEqual(expect.arrayContaining(["exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "read-only", "--json", "features.shell_tool=false", "features.apps=false", "features.code_mode_host=false", "project_doc_max_bytes=0"]));
     expect(record.args).not.toContain("--model");
+    expect(record.args).toContain('model_reasoning_effort="low"');
   });
   it("gives Codex only Leaflogue's own MCP server and tools when the Assistant may look things up", async () => {
     const cli = await fakeCodex('console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message",text:"Two."}})); console.log(JSON.stringify({type:"turn.completed"}));');
-    const mcp = { command: "/opt/Leaflogue", args: ["--mcp", "--assistant-session=/tmp/leaflogue-assistant-1"], tools: ["search_passages"] };
+    const mcp = { command: "/opt/Leaflogue", args: ["--mcp", "--assistant-session=session-a1B2c3"], tools: ["search_passages"] };
     await runLocalCodex({ id: "codex-local", command: cli.command, model: "default" }, { system: "Answer", prompt: "Sea?", mcp });
     const { args } = JSON.parse(await readFile(cli.record, "utf8")) as { args: string[] };
     expect(args).toEqual(expect.arrayContaining([
       'mcp_servers.leaflogue.command="/opt/Leaflogue"',
-      'mcp_servers.leaflogue.args=["--mcp","--assistant-session=/tmp/leaflogue-assistant-1"]',
+      'mcp_servers.leaflogue.args=["--mcp","--assistant-session=session-a1B2c3"]',
       'mcp_servers.leaflogue.enabled_tools=["search_passages"]',
     ]));
     expect(args).not.toContain("mcp_servers={}");
@@ -52,10 +53,11 @@ describe.skipIf(process.platform === "win32")("Codex subscription adapter", () =
   it("defaults to the OS user's Codex account and passes an explicit model", async () => {
     const cli = await fakeCodex('console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message",text:"OK"}})); console.log(JSON.stringify({type:"turn.completed"}));');
     vi.stubEnv("CODEX_HOME", "/inherited-other-account");
-    await runLocalCodex({ id: "codex-local", command: cli.command, model: "gpt-6.2-sol" }, { system: "s", prompt: "p" });
+    await runLocalCodex({ id: "codex-local", command: cli.command, model: "gpt-6.2-sol" }, { system: "s", prompt: "p", effort: "high" });
     const record = JSON.parse(await readFile(cli.record, "utf8")) as { args: string[]; codexHome?: string; key?: string };
     expect(record.codexHome).toBeUndefined();
     expect(record.args.slice(-3)).toEqual(["--model", "gpt-6.2-sol", "-"]);
+    expect(record.args).toContain('model_reasoning_effort="high"');
   });
   it.each(['console.log(JSON.stringify({type:"turn.failed"}));', 'console.log("invalid");', 'process.exit(1);'])("rejects failed and malformed responses (%s)", async script => {
     const cli = await fakeCodex(script);

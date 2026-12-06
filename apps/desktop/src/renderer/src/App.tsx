@@ -211,9 +211,10 @@ function Application() {
     window.addEventListener("focus", refreshAgentSuggestions);
     return () => window.removeEventListener("focus", refreshAgentSuggestions);
   }, [refreshAgentSuggestions]);
-  const settleAgentSuggestion = useCallback((id: string) => {
+  // A card leaves the bell only once its suggestion is cleared, so it never comes back to be done twice.
+  const settleAgentSuggestion = useCallback(async (id: string) => {
+    await window.leaflogue.system.resolveAgentSuggestion?.(id);
     setAgentSuggestions((current) => current.filter((card) => card.id !== id));
-    void window.leaflogue.system.resolveAgentSuggestion?.(id).catch(() => undefined);
   }, []);
   // Import keeps its state while the library changes under it.
   // Threads keep their list while a different thread is opened beside it.

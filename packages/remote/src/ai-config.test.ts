@@ -4,6 +4,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, summarizeAiConfig, writeAiSettings, writeAssistantAccess } from "./ai-config";
+import type { AiChoice } from "@leaflogue/contracts";
 
 const GEMINI = {
   id: "gemini",
@@ -56,7 +57,7 @@ function withConfig(contents: unknown, run: (path: string, directory: string) =>
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
 const summary = (path: string, environment: NodeJS.ProcessEnv = {}) => summarizeAiConfig({ defaultConfigPath: path, environment, platform: "linux" });
-const runtime = (path: string, environment: NodeJS.ProcessEnv = {}, choice?: { connectionId: string; model: string }) =>
+const runtime = (path: string, environment: NodeJS.ProcessEnv = {}, choice?: AiChoice) =>
   loadAiRuntime({ defaultConfigPath: path, environment, platform: "linux" }, choice);
 
 describe("desktop AI connections", () => {
@@ -127,6 +128,41 @@ describe("desktop AI connections", () => {
       // Kept in the readable config file, beside the reader's connections.
       expect((JSON.parse(readFileSync(path, "utf8")) as { ai: { assistant: unknown } }).ai.assistant).toEqual({ library: true, appState: false, suggestions: false });
       expect(() => writeAssistantAccess(path, { library: "yes" } as never)).toThrow("Assistant access is invalid");
+    });
+  });
+
+  it("keeps the Assistant's new access off for a reader who accepted terms before it existed, until they choose", () => {
+    withConfig({ version: 1, ai: { enabled: true, providers: { anthropic: { apiKey: "secret", defaultModel: "claude-opus-5-5", models: ["claude-opus-5-5"], consentAcceptedAt: 1 } } } }, (path) => {
+      expect(summary(path)).toMatchObject({ assistant: { library: false, appState: false, suggestions: false }, assistantUnasked: true });
+      // Other changes leave the question open rather than answering it for them.
+      writeAiSettings(path, { enabled: true, selectedConnection: "anthropic" });
+      expect(summary(path).assistantUnasked).toBe(true);
+      expect(writeAssistantAccess(path, { library: true, appState: true, suggestions: false })).not.toHaveProperty("assistantUnasked");
+      expect(summary(path).assistant).toEqual({ library: true, appState: true, suggestions: false });
+    });
+  });
+
+  it("stores the defaults when a reader first accepts terms, so later answers keep them", () => {
+    withConfig({ version: 1 }, (path) => {
+      const saved = saveAiConnection(path, { provider: "anthropic", label: "Mine", model: "claude-opus-5-5", models: ["claude-opus-5-5"], apiKey: "secret" }, {});
+      acceptAiConnectionTerms(path, saved.connectionId, {}, 1);
+      expect((JSON.parse(readFileSync(path, "utf8")) as { ai: { assistant: unknown } }).ai.assistant).toEqual({ library: true, appState: true, suggestions: true });
+      expect(summary(path)).not.toHaveProperty("assistantUnasked");
+    });
+  });
+
+  it("remembers a connection's effort, sends it only to models that take one, and forgets it on null", () => {
+    withConfig({ version: 1 }, (path) => {
+      const saved = saveAiConnection(path, { provider: "anthropic", label: "Mine", model: "claude-opus-5-5", models: ["claude-opus-5-5", "claude-haiku-4-5"], apiKey: "secret", effort: "high" }, {});
+      acceptAiConnectionTerms(path, saved.connectionId, {}, 1);
+      writeAiSettings(path, { enabled: true, selectedConnection: saved.connectionId });
+      expect(summary(path).connections.find(({ id }) => id === saved.connectionId)?.selectedEffort).toBe("high");
+      expect(runtime(path)).toMatchObject({ id: "anthropic", effort: "high" });
+      expect(runtime(path, {}, { connectionId: saved.connectionId, model: "claude-opus-5-5", effort: "low" })).toMatchObject({ effort: "low" });
+      expect(runtime(path, {}, { connectionId: saved.connectionId, model: "claude-haiku-4-5" })).not.toHaveProperty("effort");
+      saveAiConnection(path, { id: saved.connectionId, provider: "anthropic", label: "Mine", model: "claude-opus-5-5", models: ["claude-opus-5-5"], effort: null }, {});
+      expect(summary(path).connections.find(({ id }) => id === saved.connectionId)).not.toHaveProperty("selectedEffort");
+      expect(runtime(path)).not.toHaveProperty("effort");
     });
   });
 

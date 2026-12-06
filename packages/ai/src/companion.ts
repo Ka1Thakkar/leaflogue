@@ -162,12 +162,14 @@ export function companionScopeRequest(input: CompanionInput): AiTextRequest {
   return {
     system: SCOPE_INSTRUCTIONS,
     prompt: `${context(input)}${conversationBlock(input.history)}\n\nReader request:\n<request>\n${input.prompt.trim()}\n</request>`,
-    maxOutputTokens: 8,
+    maxOutputTokens: 1_024,
+    effort: "low",
   };
 }
 
 export function companionInScope(answer: string): boolean {
-  return answer.trim().toUpperCase() === "IN_SCOPE";
+  // The one word, perhaps wrapped in Markdown, quotes or a full stop; never a sentence that merely contains it.
+  return answer.trim().replace(/^[\s*`"'“”]+|[\s*`"'“”.]+$/gu, "").toUpperCase() === "IN_SCOPE";
 }
 
 /** The companion's turn: the passages, the conversation so far, and the reader's message. */

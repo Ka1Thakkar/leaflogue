@@ -33,7 +33,7 @@ export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCl
     "-c", 'forced_login_method="chatgpt"', "-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false",
     "-c", "features.code_mode_host=false", "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "features.browser_use=false",
     "-c", "features.computer_use=false", "-c", "features.multi_agent=false", "-c", "features.multi_agent_v2=false",
-    "-c", "web_search=\"disabled\"", ...codexMcpArguments(request), "-c", "model_reasoning_effort=\"low\"",
+    "-c", "web_search=\"disabled\"", ...codexMcpArguments(request), "-c", `model_reasoning_effort=${toml(request.effort ?? "low")}`,
     ...(runtime.model === "default" ? [] : ["--model", runtime.model]), "-",
   ];
   const { stdout, stderr, exitCode } = await runLocalCliProcess(command, args, {
