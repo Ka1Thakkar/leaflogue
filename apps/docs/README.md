@@ -71,12 +71,10 @@ desktop and 64 pixels on phones. The postbuild step writes the Pagefind search i
 CLI, ensuring the shipped metadata is complete. Panels, fine rules, and quiet
 surfaces replace the former paper textures, tape, and handwritten type.
 
-Marketing screenshots in `public/images/` are actual renderer captures of a
-curated library of published books, with source texts and cover credits in
-`tests/marketing/`. They are separate from the intentionally artificial UI
-stress fixtures. Desktop and web use the same passages; the real statistics
-code calculates their counts. The library dashboard uses an ordinary saved
-layout that puts the books directly after the daily highlight.
+Landing-page screenshots are in `public/salon/app/`, one capture per accent
+and light/dark mode (`<name>-<accent>-<mode>.webp`). `AppShot.astro` puts every
+capture in the page and `landing.css` shows the one matching the visitor's
+accent and mode; the README reuses the red captures.
 
 The landing page uses an editorial layout, reading-face headlines, and larger
 product images. Guides keep their compact navigation. Screenshots follow the

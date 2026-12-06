@@ -4,8 +4,43 @@ Notable changes to Leaflogue are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 the policy in [`docs/releasing.md#release-process`](docs/releasing.md#release-process).
 
-Current experimental beta: `v0.1.1-beta.4`. Release
-gates are in [`docs/release-readiness.md`](docs/release-readiness.md).
+Current experimental beta: `v0.1.1-beta.6`. Release gates are in
+[`docs/releasing.md`](docs/releasing.md#stable-releases).
+
+## 1.0.0 (unreleased; betas as 1.0.0-beta.N)
+
+Every medium in one library. Full notes: [`docs/releases/1.0.0.md`](docs/releases/1.0.0.md).
+
+- Add films, shows, anime, albums, songs and games, with Wikidata lookup,
+  TVmaze episodes, album tracks, credits, pinned quotes and their own pages.
+- Mark where a quote comes from by moment, scene, episode or track; keep
+  lyrics, subtitles and transcripts beside a work; import Letterboxd exports.
+- Writing replaces Highlights; reflections can be about a whole work; Capture
+  (⇧⌘N) saves from anywhere; an Archived tab with Undo and bulk status changes.
+- Statistics, search, exports, backups and both sync providers cover every
+  medium. The Convex web app shows them read-only.
+- An Assistant that uses your library through tools you allow, on any API
+  provider or a Claude Code or Codex subscription; MCP agents can read every
+  medium and, if allowed, suggest changes.
+- A paper-and-ink Leaflogue theme with five accents, an Artwork setting,
+  frosted bars, customisable shortcuts, Settings over the current page, and
+  gentle motion with a Reduce motion setting.
+- Stable and beta update channels in Settings, and a managed policy file.
+- Compatibility: SQLite 25; PostgreSQL 20; Convex schema 19 / mutation
+  contract 26.
+
+## 0.1.1-beta.6 — 2026-11-17
+
+- Local PDF reading and Calibre PDF selection beside EPUB and KEPUB; text
+  highlights share library records, and scanned pages stay readable.
+- Book text search, local bookmarks, review of ambiguous highlight locations,
+  and optional reader AI actions after a confirmed selection.
+- Five per-highlight colours that sync between desktop and web and adapt to
+  each theme; backups and exports keep them.
+- Existing-series suggestions in metadata, fixes for blank PDF pages, square
+  glyphs and page-turn cleanup, and a static self-hostable Convex web UI.
+- Compatibility: SQLite 21; PostgreSQL 14; Convex schema 17 / mutation
+  contract 24. Beta.5 was an unpublished candidate.
 
 ## 0.1.1-beta.4 — 2026-11-12
 

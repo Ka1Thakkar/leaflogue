@@ -51,6 +51,10 @@ theme offers. The first is the theme's own.
 **Frosted bars**, on by default, lets the artwork and page show softly through
 the header and sidebar. Turn it off for solid bars in your theme's colours.
 
+**Reduce motion** stops pages, dialogs and menus from easing into view.
+Leaflogue already does this when your system asks for less motion; the
+switch is for when you want it here only.
+
 **Artwork** sets how much a book cover or film poster colours the page around
 it. **Subtle**, the default, adds a soft wash behind the top of the page.
 **Immersive** lets the artwork fill the top of the window. The reading panel

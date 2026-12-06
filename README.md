@@ -13,24 +13,27 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Leaflogue is an open-source, local-first library for your book highlights and
-reading notes. Bring passages from your e-reader, connect ideas across books,
-and return to what matters. Your desktop library works offline, without an
+Leaflogue is an open-source, local-first library for the quotes and
+reflections you keep from books, films, shows, music and games. Bring passages
+from your e-reader, connect ideas across everything you read and watch, and
+return to what matters. Your desktop library works offline, without an
 account. Sync and AI are optional.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/images/desktop-library-dark.webp">
-  <source media="(prefers-color-scheme: light)" srcset="apps/docs/public/images/desktop-library-light.webp">
-  <img src="apps/docs/public/images/desktop-library-light.webp" alt="Leaflogue desktop library in the paper theme, showing classic books, a daily passage from Walden, and reading activity" width="1440">
+  <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/app/library-red-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="apps/docs/public/salon/app/library-red-light.webp">
+  <img src="apps/docs/public/salon/app/library-red-light.webp" alt="The library: today's quote across the top, tabs for books, shows, albums and games, and a grid of covers including Brooklyn Nine-Nine, Dungeon Crawler Carl and East of Eden" width="1440">
 </picture>
 
 ## Make more of what you read
 
 - **Bring your highlights together.** Import from Kobo, Kindle, KOReader,
-  PocketBook, Tolino, Boox, or Leaflogue's portable JSON format. Review changes
-  and conflicts before applying an import.
-- **Give ideas a place to grow.** Add notes, organise books and passages with
-  collections and tags, and build threads that connect passages across books.
+  PocketBook, Tolino, Boox, Letterboxd, or Leaflogue's portable JSON format.
+  Review changes and conflicts before applying an import.
+- **Keep more than books.** Add films, shows, anime, albums, songs and games,
+  each with its own page, and mark the moment, episode or track a quote came from.
+- **Give ideas a place to grow.** Add reflections, organise works and quotes
+  with collections and tags, and build threads that connect quotes across works.
 - **Find your way back.** Search passages and notes, revisit a daily highlight,
   and explore your reading statistics.
 - **Look up a word offline.** The desktop's bundled English dictionary needs
@@ -39,34 +42,33 @@ account. Sync and AI are optional.
   built-in palettes, and a dashboard layout that suits your library.
 - **Keep control of your data.** Desktop backups and exports stay in your hands.
   Optionally sync through your own PostgreSQL database or Convex deployment.
-- **Explore a passage with AI, if you choose.** Configure your own provider and
-  key. AI is off by default and is not required for reading or organising notes.
+- **Ask the Assistant, if you choose.** Use your own provider key or a Claude
+  Code or Codex subscription, and decide which parts of your library it may
+  use. AI is off by default and is not required for reading or organising.
 
 <table>
   <tr>
-    <td width="50%"><strong>Passages and notes</strong></td>
-    <td width="50%"><strong>Offline English dictionary</strong></td>
+    <td width="50%"><strong>A page for every work</strong></td>
+    <td width="50%"><strong>Quotes and reflections</strong></td>
   </tr>
   <tr>
     <td valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/desktop-highlights-dark.webp">
-        <img src="apps/docs/public/salon/desktop-highlights-light.webp" alt="Highlights from Pride and Prejudice with a reader note, search, and book filters" width="720">
+        <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/app/work-red-dark.webp">
+        <img src="apps/docs/public/salon/app/work-red-light.webp" alt="The page for Piranesi by Susanna Clarke, its cover's blue across the top, above the book's quotes and details" width="720">
       </picture>
     </td>
     <td valign="top">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/dictionary-dark.webp">
-        <img src="apps/docs/public/salon/dictionary-light.webp" alt="Leaflogue's offline dictionary displaying the WordNet definition of deliberately" width="720">
+        <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/app/note-red-dark.webp">
+        <img src="apps/docs/public/salon/app/note-red-light.webp" alt="A line from The Hitchhiker's Guide to the Galaxy about the planning department in Alpha Centauri, with the reader's reflection beneath it" width="720">
       </picture>
     </td>
   </tr>
 </table>
 
-Screenshots use a curated library of real published books and illustrative
-reader notes, never a personal library. Sources and capture instructions are
-in [`tests/marketing`](tests/marketing/README.md); dictionary credits are in
-[`CREDITS.txt`](apps/docs/public/salon/CREDITS.txt).
+Screenshots show the desktop app in the Leaflogue theme with its red accent;
+the [website](https://leaflogue-docs.vercel.app/) has them in every accent.
 
 ## Get Leaflogue
 
@@ -97,15 +99,11 @@ server and supports file imports, backups, exports, connected-reader workflows,
 and the offline dictionary. With sync enabled, changes made offline sync when
 the connection returns; conflicting versions are retained for review.
 
-The **self-hosted web app** gives you browser access to the same synced library,
-including on smaller screens. It uses PostgreSQL through Leaflogue's API server,
-or a Convex deployment. It requires a connection and authentication; desktop
-file operations and the bundled dictionary remain desktop features.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/web-library-dark.webp">
-  <img src="docs/assets/readme/web-library-light.webp" alt="The browser app showing the same curated book library and reading dashboard" width="1440">
-</picture>
+The **self-hosted web app** gives you browser access to the same synced library
+in the same interface, including on smaller screens. It uses PostgreSQL through
+Leaflogue's API server, or a Convex deployment. It requires a connection and
+authentication; desktop file operations and the bundled dictionary remain
+desktop features.
 
 You host the sync backend and web app yourself. Start with the
 [sync guides](apps/docs/src/content/docs/sync/) or the
@@ -132,8 +130,11 @@ reviewed ambiguous matches and per-highlight theme-adapted colours are included.
 The opt-in read-only MCP server remains available; see the
 [agent setup guide](apps/docs/src/content/docs/ai/mcp.md).
 
-See the [versioned roadmap](docs/roadmap.md) and
-[reader plan](docs/releases/0.1.1.md) for the longer-term scope.
+**1.0.0** brings films, shows, music and games into the same library, a
+Writing page for every medium, and an Assistant that works with your library.
+Its betas publish as `1.0.0-beta.N`; see the [1.0.0 release notes](docs/releases/1.0.0.md).
+The [versioned roadmap](docs/roadmap.md) and [reader plan](docs/releases/0.1.1.md)
+cover the longer-term scope.
 
 ## Build and run
 
