@@ -260,7 +260,6 @@ export function ExplainPassage({ highlight, connections, choice, onChoiceChange 
     <ChatFrame revision={`${session.messages.length}:${session.pending}:${disclosure.consented}`} controls={<>
       <ChatComposer session={session} id={`ai-question-${highlight.id}`} label="Ask about this passage" placeholder="Ask a follow-up…" disabled={!disclosure.consented || session.messages.length === 0} />
       {picker}
-      <p className={styles.companionFooter}>Temporary chat · Check answers against the {source}</p>
     </>}>
       {disclosure.consented && <details className={chatStyles.source}><summary><span>Context · {highlight.bookTitle}</span><span className={chatStyles.sourcePreview}>{highlight.text}</span></summary><blockquote>{highlight.text}</blockquote></details>}
       <ChatTranscript session={session} thinking="Thinking about the passage…" actions={(message) => message.saveable && !readOnly && (

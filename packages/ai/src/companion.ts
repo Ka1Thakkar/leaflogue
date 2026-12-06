@@ -14,7 +14,12 @@ export const COMPANION_PROMPTS = Object.freeze({
   compare: "Compare these two passages. Focus on their shared themes, meaningful differences, and how each passage changes the reading of the other.",
 });
 
+/** How every Leaflogue assistant speaks: a well-read friend, not a chatbot. */
+export const ASSISTANT_VOICE = "Voice: calm, plain and direct, like a well-read friend. Never use emojis or emoticons. Skip greetings, filler and eager openers such as \"I'd be happy to help\" or \"Great question\"; start with the answer. Avoid exclamation marks.";
+
 export const COMPANION_SYSTEM_PROMPT = `You are Leaflogue's passage companion.
+
+${ASSISTANT_VOICE}
 
 Allowed scope:
 - Explain the meaning, wording, imagery, argument, tone, themes, or possible interpretations of the supplied passage or passages.

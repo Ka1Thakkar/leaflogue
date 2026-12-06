@@ -101,8 +101,8 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
         <div className={styles.actions} data-spot-actions>
           <a className="ll-button" href={open}>Open {label.toLocaleLowerCase()}</a>
           {editable && <>
-            <AddHighlight bookId={work.id} medium={work.medium} secondary onSaved={() => undefined} />
-            <Dialog label="Add to thread" title="Thematic threads" icon={Network} secondary>
+            <AddHighlight bookId={work.id} medium={work.medium} iconOnly onSaved={() => undefined} />
+            <Dialog label="Add to thread" title="Thematic threads" icon={Network} triggerClassName="ll-button-secondary ll-button-square" iconOnly>
               {() => current.entry ? <HighlightThreads highlight={current.entry} /> : <LeadThreads bookId={work.id} highlightId={quote.id} />}
             </Dialog>
           </>}

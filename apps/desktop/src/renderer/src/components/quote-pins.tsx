@@ -94,14 +94,14 @@ export function revealQuote(id: HighlightId): void {
   for (const animation of element?.getAnimations?.() ?? []) { animation.currentTime = 0; animation.play(); }
 }
 
-export function PinnedQuote({ pins, emptyHint, className }: {
+export function PinnedQuote({ pins, className }: {
   readonly pins: WorkPins;
-  readonly emptyHint?: string;
   readonly className?: string;
 }) {
   const { quote } = pins;
   const [quoteRef, quoteScroll] = useScrollFade<HTMLQuoteElement>(quote?.text);
-  if (!quote && emptyHint === undefined && !pins.error) return null;
+  // Nothing pinned, nothing shown: the pin on each quote says how.
+  if (!quote && !pins.error) return null;
   const classes = [styles.pull, className].filter(Boolean).join(" ");
   // The pinned quote is a way to its place in the list, where its own pin unpins it: one way to unpin.
   const reveal = () => { if (quote && window.getSelection()?.isCollapsed !== false) revealQuote(quote.id); };
@@ -113,12 +113,7 @@ export function PinnedQuote({ pins, emptyHint, className }: {
             <ChevronDown size={14} aria-hidden="true" />
           </button>
           <blockquote ref={quoteRef} className="font-reader" {...quoteScroll}>{quote.text}</blockquote>        </>
-      ) : (
-        <>
-          <div className={styles.head}><Pin size={12} aria-hidden="true" />No pinned quote</div>
-          {emptyHint && <p>{emptyHint}</p>}
-        </>
-      )}
+      ) : null}
       <InlineError>{pins.error}</InlineError>
     </figure>
   );

@@ -96,7 +96,10 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
   }, [dirty]);
   useEffect(() => {
     const element = dialog.current;
-    if (element && !element.open) element.showModal?.();
+    // On a phone Settings is a page among the others: the tab bar stays above it and in reach.
+    // Elsewhere it is a modal window over the page.
+    const phone = window.matchMedia?.("(max-width: 640px)").matches ?? false;
+    if (element && !element.open) { if (phone) element.show?.(); else element.showModal?.(); }
     // Start at the settings themselves, not on a ringed section button.
     pane.current?.focus({ preventScroll: true });
     return () => { if (element?.open) element.close(); };
@@ -125,6 +128,8 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
       aria-labelledby="settings-title"
       data-settings-overlay=""
       onCancel={(event) => { event.preventDefault(); onClose(); }}
+      // A dialog opened without a modal sends no cancel on Escape; close it the same way.
+      onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented && !event.currentTarget.matches(":modal")) { event.preventDefault(); onClose(); } }}
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
     >
       <div className={styles.frame}>

@@ -57,7 +57,7 @@
 .poster .status { margin: 0; }
 
 .layout { display: flex; gap: 2px; align-self: center; margin-bottom: 6px; padding: 2px; border: 1px solid var(--ui-line); border-radius: 6px; }
-.layout button { padding: 3px 10px; border: 0; border-radius: 4px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
+.layout button { display: inline-grid; place-items: center; padding: 3px 7px; border: 0; border-radius: 4px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
 .layout button:hover { color: var(--ui-text); }
 .layout button[aria-pressed="true"] { background: var(--ui-raised); color: var(--ui-text); }
 
@@ -94,7 +94,7 @@
 [data-selecting] > .poster:not([data-selected]) > div:first-child { opacity: 0.7; }
 [data-selecting] > .poster:hover > div:first-child { transform: none; }
 [data-selecting] > [data-selected] > div:first-child { outline: 2px solid var(--primary); outline-offset: 3px; opacity: 1; }
-.selectToggle { align-self: center; margin: 0 0 6px auto; padding: 3px 10px; border: 1px solid var(--ui-line); border-radius: 6px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
+.selectToggle { display: inline-grid; place-items: center; align-self: center; margin: 0 0 6px auto; padding: 4px 7px; border: 1px solid var(--ui-line); border-radius: 6px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
 .selectToggle:hover:not(:disabled) { color: var(--ui-text); background: color-mix(in srgb, var(--ui-text) 6%, transparent); }
 .selectToggle[aria-pressed="true"] { color: var(--ui-text); background: var(--ui-raised); }
 .selectToggle:disabled { opacity: 0.5; cursor: default; }

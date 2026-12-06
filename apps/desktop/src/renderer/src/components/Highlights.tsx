@@ -692,15 +692,15 @@ export function HighlightBrowser({
 export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: { readonly initialSearch?: string; readonly initialTagId?: TagId; readonly initialBookId?: BookId } = {}) {
   return (
     <div className={`${styles.knowledgePage} ${sheet.page}`}>
-      <TitleRow title="Writing" meta="Every quote and reflection, newest first" />
+      <TitleRow title="Writing" />
       <HighlightBrowser {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
     </div>
   );
 }
 
-export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef, secondary = false }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null>; readonly secondary?: boolean }) {
+export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef, secondary = false, iconOnly = false }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null>; readonly secondary?: boolean; readonly iconOnly?: boolean }) {
   return (
-    <Dialog label="Add quote" title="Keep a quote" icon={Plus} secondary={secondary} {...(triggerRef ? { triggerRef } : {})}>
+    <Dialog label="Add quote" title="Keep a quote" icon={Plus} secondary={secondary} {...(iconOnly ? { iconOnly, triggerClassName: "ll-button-secondary ll-button-square" } : {})} {...(triggerRef ? { triggerRef } : {})}>
       {(close) => <HighlightForm bookId={bookId} medium={medium} onClose={close} onSaved={onSaved} />}
     </Dialog>
   );

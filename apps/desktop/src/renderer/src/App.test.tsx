@@ -509,7 +509,6 @@ describe("application shell", () => {
     });
     await render("#/highlights");
     expect(document.querySelector("h1")?.textContent).toBe("Writing");
-    expect(document.body.textContent).toContain("Every quote and reflection, newest first");
     // Statistics live on their own page; Writing is for reading what you kept.
     expect(document.querySelector("aside[aria-label='Narrow passages']")).toBeNull();
     expect(listHighlights).toHaveBeenLastCalledWith(expect.objectContaining({ medium: "any", sort: "newest" }));
@@ -1322,7 +1321,7 @@ describe("library", () => {
     expect(Array.from(spotlight?.querySelectorAll("a") ?? []).find((link) => link.textContent === "Open film")?.getAttribute("href")).toBe(spotlight?.querySelector("a[aria-label='Open this quote in Perfect Days']")?.getAttribute("href"));
     // Where the line comes from, and what to do with it, as in the mockup.
     expect(spotlight?.querySelector("figcaption")?.textContent).toBe("1:02:15 · Hirayama");
-    expect(Array.from(spotlight?.querySelectorAll("[data-spot-actions] > a, [data-spot-actions] > button") ?? []).map((action) => action.textContent)).toEqual(["Open film", "Add quote", "Add to thread"]);
+    expect(Array.from(spotlight?.querySelectorAll("[data-spot-actions] > a, [data-spot-actions] > button") ?? []).map((action) => action.textContent || action.getAttribute("aria-label"))).toEqual(["Open film", "Add quote", "Add to thread"]);
   });
 
   it("keeps a single medium's quote of the day without covers to switch between", async () => {
@@ -1438,14 +1437,14 @@ describe("library", () => {
     expect(document.querySelector<HTMLElement>('[style*="--book-accent"]')?.style.getPropertyValue("--book-accent")).toBe("rgb(235 111 146)");
   });
 
-  it("lays a book out as a film's page is: its pinned quote and counts in the hero, its reading stats folded into the side", async () => {
+  it("lays a book out as a film's page is: counts in the hero, no empty pin card, its reading stats folded into the side", async () => {
     installLibrary();
     const piranesi: Work = { id: firstBookId, medium: "book", title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", details: {}, archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 1 };
     override({ works: { get: vi.fn().mockResolvedValue(piranesi) } });
     await render(`#/library/${firstBookId}`);
     const hero = document.querySelector("section[aria-label='About this book']");
     expect(hero?.querySelector("h1")?.textContent).toBe("Piranesi");
-    expect(hero?.querySelector("figure[aria-label='Pinned quote']")).not.toBeNull();
+    expect(hero?.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
     // Rankings and charts are there when wanted, not in the way.
     expect(hero?.textContent).not.toContain("Avg length");
     const stats = document.querySelector<HTMLDetailsElement>("details[aria-label='Reading stats']");
@@ -1499,7 +1498,8 @@ describe("library", () => {
       },
     });
     await render(`#/library/${firstBookId}`);
-    expect(document.querySelector("figure[aria-label='Pinned quote']")?.textContent).toContain("No pinned quote");
+    // Nothing pinned yet: no empty card, just the pin on each quote.
+    expect(document.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
     await click(button("Pin to the top of this page"));
     expect(pinQuote).toHaveBeenCalledWith({ workId: firstBookId, highlightId: quote.id, expectedRevision: 1 });
     expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
@@ -2146,7 +2146,7 @@ describe("work page", () => {
     });
     await render(`#/works/${filmId}`);
     const pull = () => document.querySelector("figure[aria-label='Pinned quote']");
-    expect(pull()?.textContent).toContain("No pinned quote");
+    expect(pull()).toBeNull();
     await click(button("Pin to the top of this page"));
     expect(pinQuote).toHaveBeenCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 1 });
     expect(pull()?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
@@ -2157,7 +2157,7 @@ describe("work page", () => {
     expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
     await click(button("Unpin from the top of this page"));
     expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: null, expectedRevision: 2 });
-    expect(pull()?.textContent).toContain("No pinned quote");
+    expect(pull()).toBeNull();
   });
 
   it("invites the first quote from a film without speaking of books or readers", async () => {
@@ -2965,7 +2965,6 @@ describe("explaining a passage with AI", () => {
       disclosureId: disclosure.disclosureId,
     }));
     expect(dialog.textContent).toContain("A house read as a presence.");
-    expect(dialog.textContent).toContain("Check answers against the book");
   });
 
   it("lists the book details it would send alongside the passage before a provider's first use", async () => {

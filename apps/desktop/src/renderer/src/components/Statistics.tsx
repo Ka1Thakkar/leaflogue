@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { LibraryStatistics, MediaStatistics, StatisticsPeriod, StatisticsScope } from "@leaflogue/contracts";
 import { statisticsPolicy } from "@leaflogue/domain";
 import { Dot, Select, SelectItem, TitleRow } from "@leaflogue/ui";
-import { useDesktop } from "../host";
 import { href } from "../router";
 import { Empty, InlineError } from "./shared";
 import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
@@ -61,7 +60,6 @@ export function StatisticsPage() {
   const [chosen, setChosen] = useState<StatisticsScope>("all");
   const [period, setPeriod] = useState<StatisticsPeriod>("year");
   const dashboard = useDashboard("statistics");
-  const desktop = useDesktop();
   const media = statistics?.media;
   const empty = media !== undefined && media.media.length === 0;
   useCommands(statistics && !empty && !dashboard.editing && dashboard.layout
@@ -94,7 +92,6 @@ export function StatisticsPage() {
     <div className={styles.page}>
       <TitleRow
         title={title}
-        meta={`${desktop ? "Drawn from your library on this computer." : "Drawn from your library as it is."} Nothing extra is tracked.`}
         actions={controls}
       />
       <InlineError>{error}</InlineError>

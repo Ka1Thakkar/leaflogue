@@ -1,5 +1,5 @@
 
-import { Select, SelectItem } from "@leaflogue/ui";
+import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Sparkles, Tags } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
@@ -324,12 +324,12 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             ))}
           </Select>
         )}
-        <button type="button" className={sheet.selectToggle} aria-pressed={selecting} disabled={!filtered?.length}
-          onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>{selecting ? "Done" : "Select"}</button>
+        <button type="button" className={sheet.selectToggle} aria-pressed={selecting} aria-label={selecting ? "Done" : "Select"} title={selecting ? "Done choosing" : "Select several"} disabled={!filtered?.length}
+          onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}><Icon name={selecting ? "check" : "check-all"} size={15} /></button>
         <div className={sheet.layout} role="group" aria-label="Layout">
           {(["covers", "cards"] as const).map((option) => (
-            <button key={option} type="button" aria-pressed={layout === option} onClick={() => setLayout(option)}>
-              {option === "covers" ? "Covers" : "Cards"}
+            <button key={option} type="button" aria-pressed={layout === option} aria-label={option === "covers" ? "Covers" : "Cards"} title={option === "covers" ? "Covers" : "Cards"} onClick={() => setLayout(option)}>
+              <Icon name={option === "covers" ? "category" : "rows"} size={15} />
             </button>
           ))}
         </div>
@@ -489,13 +489,13 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             <Dialog label="Add to library" title="Add to your library" icon={Plus} triggerRef={addTrigger}>
               {(close) => <AddToLibrary onClose={close} />}
             </Dialog>
-            {suggestions.length > 0 && <Dialog label={`Tidy statuses (${suggestions.length})`} title="Tidy statuses" icon={Sparkles} secondary>
+            {suggestions.length > 0 && <Dialog label={`Tidy statuses (${suggestions.length})`} title="Tidy statuses" icon={Sparkles} triggerClassName="ll-button-secondary ll-button-square ll-has-dot" iconOnly>
               {(close) => <TidyStatuses suggestions={suggestions} works={worksById} onDone={() => { refresh(); close(); }} />}
             </Dialog>}
-            <Dialog label="Collections" title="Manage collections" icon={Folder} secondary triggerRef={collectionsTrigger}>
+            <Dialog label="Collections" title="Manage collections" icon={Folder} triggerClassName="ll-button-secondary ll-button-square" iconOnly triggerRef={collectionsTrigger}>
               {() => <CollectionManager onChanged={refresh} />}
             </Dialog>
-            <Dialog label="Tags" title="Manage tags" icon={Tags} secondary triggerRef={tagsTrigger}>
+            <Dialog label="Tags" title="Manage tags" icon={Tags} triggerClassName="ll-button-secondary ll-button-square" iconOnly triggerRef={tagsTrigger}>
               {() => <TagManager onChanged={refresh} />}
             </Dialog>
             {/* The side rail has Import; phones hide that rail item, so the shelf offers it there instead. */}

@@ -4,18 +4,21 @@
   translate: -50% 0; display: grid; gap: 8px; justify-items: center; pointer-events: none;
 }
 @media (max-width: 640px) { .stack { bottom: calc(var(--ui-tabbar-height) + 8px); } }
+/* The theme's own popup surface, like menus and pickers, so it reads as part of the app. */
 .toast {
-  display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 14px; border-radius: 999px;
-  background: var(--ui-text); color: var(--ui-bg); font-size: var(--ui-text-sm); font-weight: 500;
-  box-shadow: 0 8px 28px -8px rgb(0 0 0 / 0.45); pointer-events: auto;
-  animation: undo-in 180ms ease-out;
+  display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-line-strong); background: var(--ui-panel); color: var(--ui-text);
+  font-size: var(--ui-text-sm); font-weight: 500;
+  box-shadow: 0 10px 30px -10px color-mix(in srgb, var(--ui-text) 28%, transparent);
+  pointer-events: auto; animation: undo-in 180ms ease-out;
 }
-.toast[data-kind="error"] { background: var(--destructive, var(--ui-text)); color: var(--ui-bg); }
+.toast[data-kind="error"] { border-color: color-mix(in srgb, var(--destructive) 55%, var(--ui-line-strong)); }
+.toast[data-kind="error"] > span { color: var(--destructive); }
 .action {
-  padding: 4px 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ui-bg) 16%, transparent);
-  color: inherit; font: inherit; font-weight: 700; cursor: pointer;
+  padding: 4px 10px; border: 0; border-radius: var(--ui-radius-sm); background: transparent;
+  color: var(--primary, var(--ui-text)); font: inherit; font-weight: 600; cursor: pointer;
 }
-.action:hover { background: color-mix(in srgb, var(--ui-bg) 26%, transparent); }
-.action:focus-visible { outline: 2px solid var(--ui-bg); outline-offset: 2px; }
+.action:hover { background: color-mix(in srgb, var(--primary, var(--ui-text)) 14%, transparent); }
+.action:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
 @keyframes undo-in { from { opacity: 0; translate: 0 8px; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

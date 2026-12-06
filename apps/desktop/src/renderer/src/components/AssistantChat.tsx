@@ -5,6 +5,7 @@ import { AiChoicePicker, aiConnectionName } from "./AiChoicePicker";
 import { ChatError } from "./ChatError";
 import { ChatFrame } from "./ChatFrame";
 import { ChatComposer, ChatTranscript, useChatSession } from "./chat-session";
+import { Icon } from "@leaflogue/ui";
 import { href } from "../router";
 import { useDesktop } from "../host";
 import styles from "./knowledge.module.css";
@@ -47,8 +48,10 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
     <ChatFrame revision={`${session.messages.length}:${session.pending}`} controls={<>
       {blocker}
       <ChatComposer session={session} id="assistant-draft" label="Message Assistant" placeholder="Message Assistant…" disabled={!ready} />
-      {summary && choice && <AiChoicePicker compact connections={summary.connections} value={choice} onChange={onChoice} disabled={session.pending} />}
-      <p className={styles.companionFooter}>Temporary chat · <a href={href.settings()}>Manage connections</a></p>
+      <div className={styles.companionBar}>
+        {summary && choice && <AiChoicePicker compact connections={summary.connections} value={choice} onChange={onChoice} disabled={session.pending} />}
+        <a className="ll-icon-button" href={href.settings()} aria-label="Manage connections" title="Manage connections · chats aren't kept"><Icon name="settings" size={15} /></a>
+      </div>
     </>}>
       {session.messages.length ? <ChatTranscript session={session} thinking="Thinking…" /> : empty}
       {session.error && <ChatError message={session.error} actions={session.retry && <button type="button" className="ll-button-secondary" onClick={session.retry}>Try again</button>} />}

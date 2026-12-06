@@ -167,9 +167,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 /* Selecting text marks it, the way everything else here is marked. */
 ::selection { background: var(--highlighter-wash); color: var(--foreground); }
 progress { accent-color: var(--accent); height: 0.4rem; }
+/* Important, so a component's own sizing (a full-width legend, say) can't stretch hidden text into a scrollbar. */
 .sr-only {
-  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;
+  overflow: hidden !important; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0 !important; float: none !important;
 }
 .font-reader { font-family: var(--font-reader); }
 code { overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 0.88em; }
@@ -370,6 +371,12 @@ textarea.ll-field {
 /* What to do about it sits clear of the words that explain it. */
 .ll-empty > p + :not(p) { margin-top: 12px; }
 .ll-inline-error { color: var(--destructive); line-height: 1.6; font-weight: 600; }
+
+/* A secondary action shown by its icon alone: square, the same height as its text neighbours. */
+.ll-button-square { aspect-ratio: 1; padding: 0 !important; justify-content: center; min-width: 30px; }
+/* Something is waiting behind this button. */
+.ll-has-dot { position: relative; }
+.ll-has-dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 2px var(--ui-bg); }
 
 .ll-dialog {
   width: min(640px, calc(100vw - 2rem));

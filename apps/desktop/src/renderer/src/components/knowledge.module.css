@@ -299,7 +299,7 @@
   padding: 0;
   border: 0;
 }
-.quoteMark > legend {
+.quoteMark > legend:not(:global(.sr-only)) {
   float: left;
   grid-column: 1 / -1;
   width: 100%;
@@ -642,6 +642,8 @@
 .companionComposer textarea { min-width: 0; max-height: 8rem; resize: vertical; padding: 8px 10px; color: var(--ui-text); background: var(--ui-bg); border: 1px solid var(--ui-control); border-radius: var(--ui-radius-sm); font: inherit; }
 /* Focus is the caret and a firmer edge, never a new fill. */
 .companionComposer textarea:focus { outline: 0; border-color: var(--ui-field-edge-hover); }
+.companionBar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.companionBar > a { flex: none; width: 28px; height: 28px; color: var(--ui-dim); }
 .companionFooter { margin: 8px 0 0; color: var(--ui-dim); font: var(--ui-text-xs)/1.4 var(--ui-font); }
 
 .catalogResults { display: grid; gap: 6px; max-height: 18rem; overflow-y: auto; margin-block: 10px 16px; }

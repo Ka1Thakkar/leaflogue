@@ -19,7 +19,13 @@
 .pane .sectionHeading { cursor: default; }
 .pane .sectionHeading::after { display: none; }
 @media (max-width: 640px) {
+  /* Not modal here: it sits under the floating tab bar, which stays usable. */
   .overlay { padding: 0; }
+  /* The strip beneath stays the page's own, where the floating tab bar sits. */
+  .overlay:not(:modal) { height: calc(100% - var(--ui-tabbar-height)); background: var(--ui-bg); }
+  .nav { scrollbar-width: none; }
+  :global(:root[data-platform="darwin"]:not([data-full-screen])) .nav { padding-left: 80px; -webkit-app-region: drag; }
+  :global(:root[data-platform="darwin"]) .nav > * { -webkit-app-region: no-drag; }
   .frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); width: 100%; height: 100%; border: 0; border-radius: 0; }
   .nav { flex-direction: row; padding: 8px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--ui-line); }
   .navNote { display: none; }

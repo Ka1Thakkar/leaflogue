@@ -151,7 +151,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <div className={sheet.actions}>
               {!readOnly && <>
                 <AddHighlight bookId={work.id} medium={work.medium} onSaved={() => undefined} />
-                <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} secondary>
+                <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} triggerClassName="ll-button-secondary ll-button-square" iconOnly>
                   {(close) => <NoteForm bookId={work.id} onClose={close} onSaved={() => undefined} />}
                 </Dialog>
               </>}
@@ -160,16 +160,14 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <InlineError>{shelfError}</InlineError>
             {shelf.confirmDialog}
           </div>
-          {pins && <PinnedQuote className={sheet.pull} pins={pins} {...(!readOnly && highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${work.title}.` } : {})} />}
+          {pins && <PinnedQuote className={sheet.pull} pins={pins} />}
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
             <section className={`ui-panel ${sheet.panel}`} aria-label="Quotes and reflections">
               <WritingPanel
-                noun={workLabel(work).toLocaleLowerCase()}
                 quoteCount={highlights.length + contained.quoteCount}
                 noteCount={standaloneNotes.length + contained.reflections.length}
-                readOnly={readOnly}
                 notes={<>
                   {standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
                   {contained.reflections.map((reflection) => (
@@ -272,9 +270,7 @@ type WritingTab = "all" | "quotes" | "notes";
  * writing is a quiet line, not a section. Writing a reflection is the hero's
  * action, so nothing here offers it a second time.
  */
-export function WritingPanel({ noun, quoteCount, noteCount, quotes, notes, empty, readOnly = false }: {
-  /** What the work is, for the reflections hint: "book", "film", "album". */
-  readonly noun: string;
+export function WritingPanel({ quoteCount, noteCount, quotes, notes, empty }: {
   readonly quoteCount: number;
   readonly noteCount: number;
   readonly quotes: ReactNode;
@@ -282,12 +278,11 @@ export function WritingPanel({ noun, quoteCount, noteCount, quotes, notes, empty
   readonly notes: ReactNode;
   /** What a work with no quotes and no reflections shows instead of the tabs. */
   readonly empty: ReactNode;
-  readonly readOnly?: boolean;
-}) {
+  }) {
   const [tab, setTab] = useState<WritingTab>("all");
   if (quoteCount + noteCount === 0) return <>{empty}</>;
   const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Reflections", noteCount]];
-  const hint = readOnly ? "No reflections." : `No reflections yet. Thoughts about the whole ${noun} belong here, and they don't need a quote.`;
+  const hint = "No reflections yet.";
   return (
     <>
       <div className={sheet.panelHead}>
@@ -297,7 +292,7 @@ export function WritingPanel({ noun, quoteCount, noteCount, quotes, notes, empty
           ))}
         </div>
       </div>
-      {tab !== "quotes" && (noteCount > 0 ? notes : <p className={sheet.emptyPart} data-compact={tab === "all" ? "" : undefined}>{hint}</p>)}
+      {tab !== "quotes" && (noteCount > 0 ? notes : tab === "notes" && <p className={sheet.emptyPart}>{hint}</p>)}
       {tab !== "notes" && (quoteCount > 0 ? quotes : <p className={sheet.emptyPart} data-compact={tab === "all" ? "" : undefined}>No quotes yet.</p>)}
     </>
   );
@@ -402,7 +397,7 @@ export function RelatedWorks({ work, readOnly = false }: { readonly work: Work; 
           {(close) => <LinkWorkForm work={work} onClose={close} onLinked={() => { setVersion((value) => value + 1); close(); }} />}
         </Dialog>}
       </div>
-      {related.length === 0 && <p className="ll-muted">Link a book and its film, a sequel, or another telling of the same story.</p>}
+      {related.length === 0 && <p className="ll-muted">None yet.</p>}
       <ul className={sheet.related}>
         {related.map(({ link, words, other }) => (
           <li key={link.id}>

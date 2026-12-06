@@ -84,7 +84,7 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
   return (
     <div className={styles.page}>
-      <TitleRow title="Threads" meta="Ideas you follow across your library" actions={threads === undefined ? <Bone w="124px" h="30px" /> : threads.length > 0 ? newButton : undefined} />
+      <TitleRow title="Threads" actions={threads === undefined ? <Bone w="124px" h="30px" /> : threads.length > 0 ? newButton : undefined} />
       {creating && <ThreadForm pending={pending} onSubmit={(event) => void create(event)} onCancel={() => setCreating(false)} />}
       <InlineError>{error}</InlineError>
       {threads === undefined ? (
@@ -295,7 +295,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
               {description && <MarkdownText className="ui-sub" text={description} />}
             </div>
             <div className={styles.headActions}>
-              <button type="button" className="ll-button-secondary" aria-label={`Edit ${name}`} disabled={pending} onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" />Edit</button>
+              <button type="button" className="ll-button-secondary ll-button-square" aria-label={`Edit ${name}`} title="Edit thread" disabled={pending} onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" /></button>
               <button type="button" className="ui-icon-btn" data-outline="" aria-label={`Delete ${name}`} title="Delete thread" disabled={pending} onClick={() => void remove()}><Trash2 size={15} aria-hidden="true" /></button>
             </div>
           </>

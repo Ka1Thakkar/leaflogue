@@ -200,17 +200,17 @@ describe("reflections on the book", () => {
     expect(text()).not.toContain("No pinned quote");
   });
 
-  it("keeps the reflections hint to one quiet line beside quotes, and offers writing one only in the hero", async () => {
+  it("says nothing about reflections beside quotes until asked, and offers writing one only in the hero", async () => {
     library.listHighlights!.mockResolvedValue({ entries: [passage], hasMore: false });
     library.getBookContents!.mockResolvedValue({ ...contents(), highlights: [passage] });
     await render();
     expect(text()).not.toContain("Notes without passages");
-    expect(text()).toContain("No reflections yet. Thoughts about the whole book");
-    // A visible text action in the hero, and no second one under the tabs.
-    expect(button("Write reflection").textContent).toContain("Write reflection");
+    expect(text()).not.toContain("No reflections yet");
+    // One action in the hero, an icon named for what it does, and no second one under the tabs.
+    expect(button("Write reflection")).toBeDefined();
     expect(Array.from(container.querySelectorAll("button")).some((candidate) => candidate.textContent?.includes("Write your first reflection"))).toBe(false);
     await click(Array.from(container.querySelectorAll<HTMLButtonElement>("[role='tab']")).find((tab) => tab.textContent?.startsWith("Reflections"))!);
-    expect(text()).toContain("Thoughts about the whole book belong here");
+    expect(text()).toContain("No reflections yet.");
   });
 
   it("lists existing reflections under the same heading", async () => {
@@ -218,6 +218,6 @@ describe("reflections on the book", () => {
     await render();
     const section = Array.from(container.querySelectorAll("h2")).find((candidate) => candidate.textContent === "Reflections")!.closest("section")!;
     expect(section.textContent).toContain("It made me slow down.");
-    expect(section.textContent).not.toContain("Thoughts about the whole book");
+    expect(section.textContent).not.toContain("No reflections yet");
   });
 });

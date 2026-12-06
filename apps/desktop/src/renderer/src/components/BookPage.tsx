@@ -316,7 +316,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
               <>
                 {/* Saving announces leaflogue:annotations-changed, which refreshes this page once. */}
                 <AddHighlight bookId={book.id} triggerRef={addHighlightTrigger} onSaved={() => undefined} />
-                <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} secondary triggerRef={addNoteTrigger}>
+                <Dialog label="Write reflection" title="Write a reflection" icon={StickyNote} triggerClassName="ll-button-secondary ll-button-square" iconOnly triggerRef={addNoteTrigger}>
                   {(close) => <NoteForm bookId={book.id} onClose={close} onSaved={() => undefined} />}
                 </Dialog>
               </>
@@ -325,7 +325,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
             <ShelfMenu archived={book.archived} actions={shelf} />
           </div>
         </div>
-        {pins && <PinnedQuote className={layout.pull} pins={pins} {...(worksEditable && contents.highlights.length > 0 ? { emptyHint: `Pin one of your quotes and it stays here, at the top of ${book.title}.` } : {})} />}
+        {pins && <PinnedQuote className={layout.pull} pins={pins} />}
       </section>
 
       {refreshFailed && (
@@ -341,10 +341,8 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
             <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its quotes and reflections.</p>
           )}
           <WritingPanel
-            noun="book"
             quoteCount={contents.highlights.length}
             noteCount={standaloneNotes.length}
-            readOnly={readOnly}
             notes={(
               <section className={styles.standaloneNotes} aria-labelledby="book-notes-title">
                 <h2 id="book-notes-title">Reflections</h2>
