@@ -59,7 +59,8 @@ export function buildWeb({ convexUrl, publicLinks, base }) {
       ...process.env,
       VITE_LEAFLOGUE_CONVEX_URL: convexUrl,
       LEAFLOGUE_WEB_BASE: base,
-      ...(publicLinks ? { VITE_LEAFLOGUE_PUBLIC_LINKS: publicLinks } : {}),
+      // Empty when not asked for, so an address left in the shell can't switch publishing on.
+      VITE_LEAFLOGUE_PUBLIC_LINKS: publicLinks ?? "",
     },
   });
   if (result.status !== 0) throw new Error("The web app did not build");

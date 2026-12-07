@@ -9,7 +9,11 @@ const STORAGE_KEY = "leaflogue:convex-deployment";
  */
 export function normalizeDeployment(input: string): string | undefined {
   const text = input.trim().replace(/\/+$/u, "");
-  const candidate = /^[a-z0-9-]+$/u.test(text) ? `https://${text}.convex.cloud` : text;
+  return httpsOrigin(/^[a-z0-9-]+$/u.test(text) ? `https://${text}.convex.cloud` : text);
+}
+
+/** The origin of a plain https address (no credentials, path, query or fragment), or nothing. */
+export function httpsOrigin(candidate: string): string | undefined {
   try {
     const url = new URL(candidate);
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) return undefined;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { HighlightListEntry, PassagePublication } from "@leaflogue/contracts";
 import { useConfirm } from "./Confirm";
 import { Copy } from "./icons";
@@ -11,8 +11,8 @@ const failure = (cause: unknown, fallback: string) => cause instanceof Error && 
 const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 /** The code a reader pastes into a page to show the passage there. */
-export function embedCode(linkBase: string, publicId: string, title: string): string {
-  return `<iframe src="${attribute(`${linkBase}/embed/${publicId}`)}" title="${attribute(`Shared passage from ${title}`)}" loading="lazy" style="width:100%;border:0;min-height:260px"></iframe>`;
+export function embedCode(src: string, title: string): string {
+  return `<iframe src="${attribute(src)}" title="${attribute(`Shared passage from ${title}`)}" loading="lazy" style="width:100%;border:0;min-height:260px"></iframe>`;
 }
 
 /**
@@ -33,12 +33,6 @@ export function PublishPassage({ publishing, highlight, onClose }: {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
 
-  const load = useCallback(async () => {
-    const next = await publishing.settings(highlight.id);
-    setSettings(next);
-    return next;
-  }, [publishing, highlight.id]);
-
   useEffect(() => {
     let active = true;
     void publishing.settings(highlight.id).then((next) => {
@@ -52,8 +46,14 @@ export function PublishPassage({ publishing, highlight, onClose }: {
   if (settings === undefined && error) return <InlineError>{error}</InlineError>;
   if (settings === undefined) return <Loading>Loading sharing details…</Loading>;
 
-  const live = settings?.active && !settings.needsReview ? settings.publicId : undefined;
-  const link = live ? `${publishing.linkBase}/p/${live}` : "";
+  // A passage edited since publishing keeps its link hidden, but can still be withdrawn.
+  const published = settings?.active ? settings.publicId : undefined;
+  const live = published && !settings?.needsReview ? published : undefined;
+  const link = live ? publishing.passageUrl(live) : "";
+
+  async function load() {
+    setSettings(await publishing.settings(highlight.id));
+  }
 
   async function publish() {
     setPending(true); setError(""); setCopied("");
@@ -119,13 +119,15 @@ export function PublishPassage({ publishing, highlight, onClose }: {
         <button className="ll-button" disabled={pending}>{pending ? "Publishing…" : live ? "Update public snapshot" : "Publish passage"}</button>
         <button type="button" className="ll-button-secondary" disabled={pending} onClick={onClose}>Done</button>
       </div>
-      {live && (
+      {published && (
         <section className={styles.publishedLink} aria-label="Public link">
-          <a href={link} target="_blank" rel="noopener noreferrer">{link}<span className="sr-only"> (opens in a new tab)</span></a>
+          {live && <a href={link} target="_blank" rel="noopener noreferrer">{link}<span className="sr-only"> (opens in a new tab)</span></a>}
           <div className={styles.actions}>
-            <button type="button" className="ll-button-secondary" onClick={() => void copy("link", link)}><Copy size={16} aria-hidden="true" />Copy link</button>
-            <button type="button" className="ll-button-secondary" onClick={() => void copy("embed", embedCode(publishing.linkBase, live, highlight.bookTitle))}><Copy size={16} aria-hidden="true" />Copy embed code</button>
-            <button type="button" className={`ll-button-secondary ${styles.danger}`} disabled={pending} onClick={() => void withdraw(live)}>Withdraw link</button>
+            {live && <>
+              <button type="button" className="ll-button-secondary" onClick={() => void copy("link", link)}><Copy size={16} aria-hidden="true" />Copy link</button>
+              <button type="button" className="ll-button-secondary" onClick={() => void copy("embed", embedCode(publishing.embedUrl(live), highlight.bookTitle))}><Copy size={16} aria-hidden="true" />Copy embed code</button>
+            </>}
+            <button type="button" className={`ll-button-secondary ${styles.danger}`} disabled={pending} onClick={() => void withdraw(published)}>Withdraw link</button>
           </div>
           {copied && <p role="status" className="ll-muted">{copied === "link" ? "Link copied." : "Embed code copied."}</p>}
         </section>

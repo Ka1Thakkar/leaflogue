@@ -19,7 +19,8 @@ let host: HTMLDivElement;
 let root: Root;
 let stored: PassagePublication | null;
 const publishing = {
-  linkBase: "https://libredex.example",
+  passageUrl: (id: string) => `https://libredex.example/p/${id}`,
+  embedUrl: (id: string) => `https://libredex.example/embed/${id}`,
   settings: vi.fn(async () => stored),
   publish: vi.fn(async () => { stored = { publicId: "abc123", active: true, noteIds: ["note-1"], needsReview: false }; return { publicId: "abc123" }; }),
   withdraw: vi.fn(async () => { stored = stored && { ...stored, active: false }; }),
@@ -72,11 +73,18 @@ it("hides a link whose passage changed until it is published again", async () =>
   await flush();
   expect(host.querySelector("[role=alert]")?.textContent).toContain("changed after you published it");
   expect(host.querySelector("a")).toBeNull();
+  expect(button("Copy link")).toBeUndefined();
   expect(button("Publish passage")).toBeDefined();
+  // It can still be taken down without publishing the changed version.
+  await act(async () => { button("Withdraw link")!.click(); });
+  await act(async () => { [...host.querySelectorAll("dialog button")].find((element) => element.textContent === "Withdraw link")!.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await flush();
+  expect(publishing.withdraw).toHaveBeenCalledWith("abc123");
+  expect(publishing.publish).not.toHaveBeenCalled();
 });
 
 it("escapes the title in embed code", () => {
-  expect(embedCode("https://libredex.example", "abc", 'A "B" & C')).toBe(
+  expect(embedCode("https://libredex.example/embed/abc", 'A "B" & C')).toBe(
     '<iframe src="https://libredex.example/embed/abc" title="Shared passage from A &quot;B&quot; &amp; C" loading="lazy" style="width:100%;border:0;min-height:260px"></iframe>',
   );
 });

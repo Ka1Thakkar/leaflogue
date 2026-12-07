@@ -2753,8 +2753,10 @@ export interface LeaflogueBridge {
    * Publish action is not shown.
    */
   readonly publishing?: {
-    /** Where the public pages live, such as https://libredex.example.com. */
-    readonly linkBase: string;
+    /** The host's public page for a published passage. */
+    passageUrl(publicId: string): string;
+    /** The host's embeddable page for a published passage. */
+    embedUrl(publicId: string): string;
     settings(highlightId: HighlightId): Promise<PassagePublication | null>;
     publish(input: { readonly highlightId: HighlightId; readonly noteIds: readonly string[]; readonly rightsConfirmed: boolean }): Promise<{ readonly publicId: string }>;
     withdraw(publicId: string): Promise<void>;
