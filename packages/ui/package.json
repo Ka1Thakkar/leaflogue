@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.tsx",
     "./ui.css": "./src/ui.css",
-    "./app-icons": "./src/app-icons.tsx"
+    "./app-icons": "./src/app-icons.tsx",
+    "./scrollbars": "./src/scrollbars.ts"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",

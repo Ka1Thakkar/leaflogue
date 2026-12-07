@@ -25,6 +25,17 @@ describe("scrollbar lane", () => {
     expect(onScrollbarLane(pane(), 120, 100)).toBe(false);
     expect(onScrollbarLane(pane(200), 294, 100)).toBe(false);
   });
+
+  it("covers the window's own scrollbar, which sits outside the root element's box", () => {
+    const root = document.documentElement;
+    const geometry = { clientWidth: 1428, clientHeight: 900, scrollWidth: 1428, scrollHeight: 5000 };
+    for (const [key, value] of Object.entries(geometry)) Object.defineProperty(root, key, { value, configurable: true });
+    Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 900, configurable: true });
+    root.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1428, bottom: 900, width: 1428, height: 900, x: 0, y: 0, toJSON: () => ({}) });
+    expect(onScrollbarLane(root, 1434, 400)).toBe(true);
+    expect(onScrollbarLane(root, 700, 400)).toBe(false);
+  });
 });
 
 describe("revealScrollbarsOnHover", () => {
