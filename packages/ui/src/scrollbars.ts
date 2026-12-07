@@ -6,10 +6,14 @@ export function onScrollbarLane(element: Element, x: number, y: number): boolean
   const scrollsDown = element.scrollHeight > element.clientHeight;
   const scrollsAcross = element.scrollWidth > element.clientWidth;
   if (!scrollsDown && !scrollsAcross) return false;
-  const box = element.getBoundingClientRect();
+  // The window's own scrollbar sits outside the root element's box, so the
+  // root measures against the viewport instead.
+  const view = element.ownerDocument.defaultView;
+  const isRoot = element === element.ownerDocument.documentElement && view !== null;
+  const box = isRoot ? { left: 0, top: 0, right: view.innerWidth, bottom: view.innerHeight } : element.getBoundingClientRect();
   if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) return false;
-  const contentRight = box.left + element.clientLeft + element.clientWidth;
-  const contentBottom = box.top + element.clientTop + element.clientHeight;
+  const contentRight = isRoot ? element.clientWidth : box.left + element.clientLeft + element.clientWidth;
+  const contentBottom = isRoot ? element.clientHeight : box.top + element.clientTop + element.clientHeight;
   return (scrollsDown && x >= contentRight) || (scrollsAcross && y >= contentBottom);
 }
 
