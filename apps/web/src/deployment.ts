@@ -19,6 +19,19 @@ export function normalizeDeployment(input: string): string | undefined {
   }
 }
 
+/**
+ * A copy built for one deployment (VITE_LEAFLOGUE_CONVEX_URL) opens only that
+ * one, without asking. Whoever builds and hosts the copy chooses it; a host's
+ * config.json still cannot. A bad address stops the copy rather than quietly
+ * asking the reader instead.
+ */
+export function pinnedDeployment(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const url = normalizeDeployment(raw);
+  if (!url) throw new Error("This copy of Leaflogue was built for a deployment address that isn't a valid https address.");
+  return url;
+}
+
 /** Remembered in this browser only; it is an address, not a secret. */
 export const savedDeployment = {
   get(): string | undefined {

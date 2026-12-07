@@ -5,17 +5,27 @@ import type { LeaflogueBridge } from "@leaflogue/contracts";
 import { App } from "@leaflogue/renderer/App";
 import { activateStoredAppearance } from "@leaflogue/renderer/appearance";
 import { createWebBridge } from "./bridge/web-bridge";
-import { checkDeployment, normalizeDeployment, savedDeployment } from "./deployment";
+import { checkDeployment, normalizeDeployment, pinnedDeployment, savedDeployment } from "./deployment";
 import { ChooseDeployment, SignIn, StartFailed } from "./SignIn";
 import { convexTransport } from "./transport/convex";
 
 type Install = (bridge: LeaflogueBridge) => void;
 
+/** Where this copy is served from: "/" usually, or a sub-path such as "/app/". */
+const home = import.meta.env.BASE_URL;
+
 /**
  * The web app on Convex: the reader names their deployment (kept in this
- * browser), then signs in to it. No host decides whose library opens.
+ * browser), then signs in to it. No host decides whose library opens, unless
+ * the copy was built for one deployment (see pinnedDeployment).
  */
 export function ConvexEntry({ install }: { readonly install: Install }) {
+  const pinned = pinnedDeployment(import.meta.env.VITE_LEAFLOGUE_CONVEX_URL);
+  if (pinned) return <ConvexApp convexUrl={pinned} install={install} />;
+  return <ChosenDeployment install={install} />;
+}
+
+function ChosenDeployment({ install }: { readonly install: Install }) {
   const [deployment, setDeployment] = useState(() => savedDeployment.get());
   if (!deployment) {
     return <ChooseDeployment onChoose={async (input) => {
@@ -35,11 +45,11 @@ export function ConvexEntry({ install }: { readonly install: Install }) {
  * (and refreshes their token) for as long as this tree is mounted, so the
  * library renders inside it rather than in a root of its own.
  */
-function ConvexApp({ convexUrl, install, onChangeDeployment }: { readonly convexUrl: string; readonly install: Install; readonly onChangeDeployment: () => void }) {
+function ConvexApp({ convexUrl, install, onChangeDeployment }: { readonly convexUrl: string; readonly install: Install; readonly onChangeDeployment?: () => void }) {
   const [client] = useState(() => new ConvexReactClient(convexUrl));
   return (
     <ConvexAuthProvider client={client}>
-      <Gate client={client} convexUrl={convexUrl} install={install} onChangeDeployment={onChangeDeployment} />
+      <Gate client={client} convexUrl={convexUrl} install={install} {...(onChangeDeployment ? { onChangeDeployment } : {})} />
     </ConvexAuthProvider>
   );
 }
@@ -50,7 +60,8 @@ function Gate({ client, convexUrl, install, onChangeDeployment }: {
   readonly client: ConvexReactClient;
   readonly convexUrl: string;
   readonly install: Install;
-  readonly onChangeDeployment: () => void;
+  /** Absent when the copy is built for one deployment. */
+  readonly onChangeDeployment?: () => void;
 }) {
   const { isLoading, isAuthenticated } = useConvexAuth();
   const { signIn, signOut } = useAuthActions();
@@ -70,8 +81,8 @@ function Gate({ client, convexUrl, install, onChangeDeployment }: {
           transport,
           libraryId: library.libraryId,
           host: { kind: "web", backend: "convex", deployment: convexUrl, ...(account?.email ? { account: account.email } : {}) },
-          signOut: async () => { await signOut(); window.location.assign("/"); },
-          changeDeployment: async () => { await signOut(); savedDeployment.forget(); window.location.assign("/"); },
+          signOut: async () => { await signOut(); window.location.assign(home); },
+          ...(onChangeDeployment ? { changeDeployment: async () => { await signOut(); savedDeployment.forget(); window.location.assign(home); } } : {}),
         }));
         await activateStoredAppearance(() => window.leaflogue.appearance.describe());
         if (active) setOpening({ state: "open" });
@@ -80,10 +91,12 @@ function Gate({ client, convexUrl, install, onChangeDeployment }: {
       }
     })();
     return () => { active = false; };
-  }, [client, convexUrl, install, isAuthenticated, opening.state, signOut]);
+  }, [client, convexUrl, install, isAuthenticated, onChangeDeployment, opening.state, signOut]);
 
   if (isLoading) return null;
-  if (!isAuthenticated) return <SignIn deployment={convexUrl} onSignIn={() => void signIn("google")} onChangeDeployment={onChangeDeployment} />;
+  // Google returns the reader to the deployment's SITE_URL plus this path, so a
+  // copy served from a sub-path asks to come back there.
+  if (!isAuthenticated) return <SignIn deployment={convexUrl} onSignIn={() => void signIn("google", { redirectTo: home })} {...(onChangeDeployment ? { onChangeDeployment } : {})} />;
   if (opening.state === "failed") return <StartFailed message={opening.message} />;
   return opening.state === "open" ? <App /> : null;
 }
