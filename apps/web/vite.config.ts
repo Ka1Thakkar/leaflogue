@@ -7,8 +7,12 @@ import { defineConfig } from "vite";
 const renderer = fileURLToPath(new URL("../desktop/src/renderer/src", import.meta.url));
 // In development, API and sign-in requests go to a local apps/server.
 const server = process.env.LEAFLOGUE_DEV_SERVER ?? "http://localhost:8787";
+// A host can serve the app from a sub-path, such as "/app/" beside its own
+// pages. Set VITE_LEAFLOGUE_CONVEX_URL too to build a copy for one deployment.
+const base = process.env.LEAFLOGUE_WEB_BASE ?? "/";
 
 export default defineConfig({
+  base,
   plugins: [react()],
   resolve: { alias: { "@leaflogue/renderer": renderer } },
   server: {

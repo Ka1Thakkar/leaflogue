@@ -74,3 +74,4 @@ export const Filter = make("funnel");
 export const UserRound = make("profile");
 export const LogOut = make("sign-out");
 export const Pin = make("pin");
+export const Globe = make("published");

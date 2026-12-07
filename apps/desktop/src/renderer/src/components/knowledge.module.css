@@ -534,6 +534,10 @@
 .sentDescription summary { cursor: pointer; width: fit-content; }
 .sentDescription[open] summary { margin-bottom: 0.4rem; }
 .checkRow input { margin-top: 0.22rem; accent-color: var(--accent); }
+.publishNotes { display: grid; gap: 0.5rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+.publishNotes legend { padding: 0; margin-bottom: 0.4rem; font-weight: 600; }
+.publishedLink { display: grid; gap: 0.6rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+.publishedLink > a { overflow-wrap: anywhere; color: var(--accent); }
 /* The reflection's own actions sit inside its card, at the top right, like a passage's. */
 .localNoteRecord { position: relative; }
 .localNoteRecord > .note { width: 100%; }

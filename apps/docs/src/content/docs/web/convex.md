@@ -65,3 +65,41 @@ use **Use a different deployment** in Settings.
 
 The files themselves name no deployment, so one copy can serve anyone who
 points it at their own; each deployment's `SITE_URL` must be this address.
+
+### A copy for just your deployment
+
+If the copy is only for you, you can build your deployment into it, so it
+opens straight to sign-in. You can also serve it from a folder of your site,
+such as `/app/`, beside your own pages:
+
+```sh
+VITE_LEAFLOGUE_CONVEX_URL=https://quiet-otter-123.convex.cloud \
+LEAFLOGUE_WEB_BASE=/app/ \
+npm run build --workspace @leaflogue/web
+```
+
+Upload `apps/web/dist` to that folder. After signing in with Google, you come
+back to `/app/`.
+
+If your site is a project on your computer, one command builds the copy and
+puts it in the site's `public/app/` folder:
+
+```sh
+node scripts/export-web-host.mjs ../my-site --convex https://quiet-otter-123.convex.cloud
+```
+
+Running it again replaces only the folder it made.
+
+### Sharing passages publicly
+
+If your site also shows shared passages at `/p/…` and `/embed/…`, add its
+address to the build:
+
+```sh
+VITE_LEAFLOGUE_PUBLIC_LINKS=https://reading.example.com
+```
+
+Each passage then gets a **Publish passage** button. It publishes a snapshot
+of the passage, plus any reflections you choose, at a link you can withdraw at
+any time. The rest of your library stays private. Without this setting the
+button doesn't appear.
