@@ -81,6 +81,15 @@ npm run build --workspace @leaflogue/web
 Upload `apps/web/dist` to that folder. After signing in with Google, you come
 back to `/app/`.
 
+If your site is a project on your computer, one command builds the copy and
+puts it in the site's `public/app/` folder:
+
+```sh
+node scripts/export-web-host.mjs ../my-site --convex https://quiet-otter-123.convex.cloud
+```
+
+Running it again replaces only the folder it made.
+
 ### Sharing passages publicly
 
 If your site also shows shared passages at `/p/…` and `/embed/…`, add its
