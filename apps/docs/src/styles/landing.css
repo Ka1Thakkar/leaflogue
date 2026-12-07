@@ -102,18 +102,14 @@ a { color: inherit; }
 .wrap { width: min(1344px, 100% - 96px); margin-inline: auto; }
 
 /* Header */
-.top { display: flex; align-items: center; gap: 28px; padding: 22px 0 30px; }
+/* The row itself is SiteMasthead, shared with the guide pages. */
+.top { display: flex; align-items: center; min-height: 64px; padding: 12px 0; }
 .mark { display: inline-flex; align-items: baseline; gap: 10px; text-decoration: none; font: 400 24px/1 var(--display); letter-spacing: -0.01em; }
-.mark small { font: 600 10.5px/1 var(--sans); letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.7; }
-.top nav { display: flex; gap: 24px; margin-left: auto; font: 500 14px/1 var(--sans); }
-.top nav a { text-decoration: none; opacity: 0.86; }
-.top nav a:hover { opacity: 1; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1px; }
 .btn { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 20px; border-radius: 999px; font: 600 15px/1 var(--sans); text-decoration: none; transition: transform .2s ease, background-color .2s ease; }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
 .btn-primary:hover { transform: translateY(-1px); }
 .btn-quiet { border: 1px solid color-mix(in srgb, currentColor 35%, transparent); }
 .btn-quiet:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-.top .btn { min-height: 38px; padding: 0 16px; font-size: 14px; }
 
 /* ——— The hang ——— */
 .hang { padding: 0 0 72px; }
@@ -286,8 +282,7 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
 /* Phones: the wall recomposes as a narrow stair hang, two works wide. */
 @media (max-width: 640px) {
   .wrap { width: calc(100% - 32px); }
-  .top { gap: 12px; padding-top: 16px; } .top nav { display: none; } .top .btn { margin-left: auto; }
-  .mark { font-size: 22px; } .mark small { display: none; }
+  .mark { font-size: 22px; }
   .hang { padding: 22px 0 44px; }
   .wall { gap: 14px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas:
     "h h" "a d" "j j" "e e" "f f" "i i" "c c" "k k"; }
@@ -341,25 +336,8 @@ footer { padding: 0 0 48px; font: 400 13.5px/1.5 var(--sans); color: var(--ink-3
 
 :root:is([data-theme="dark"], .dark) .salon .shot-dark { display: block; } :root:is([data-theme="dark"], .dark) .salon .shot-light { display: none; }
 
-.salon .salon-theme-toggle { display:inline-flex; align-items:center; justify-content:center; gap:7px; flex:none; padding:9px 12px; border:1px solid currentColor; border-radius:999px; background:transparent; color:inherit; font:500 12px/1 var(--sans); cursor:pointer; min-height:38px; }
-.salon .salon-theme-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
-@media(max-width:720px) { .salon .salon-theme-toggle span { display:none; } .salon .salon-theme-toggle { padding:9px; } }
 .salon .salon-nav-icon { display:block; width:18px; height:18px; }
-.salon .top nav a:has(svg) { display:inline-flex; align-items:center; justify-content:center; min-width:38px; min-height:38px; }
-.salon .top .salon-icon-link { min-width:40px; padding:10px; }
-
-/* One compact, centred navigation row across the marketing sites. */
-.salon .top { min-height:64px; padding:12px 0; align-items:center; gap:20px; }
-.salon .top .mark { display:inline-flex; align-items:center; min-height:36px; line-height:1; }
-.salon .top nav { align-items:center; gap:20px; }
-.salon .top nav a { display:inline-flex; align-items:center; min-height:36px; line-height:1; }
-.salon .top .btn,.salon .top .salon-theme-toggle { min-height:36px; height:36px; }
-.salon .top .salon-icon-link { min-width:36px; padding:8px; }
-.salon .top > astro-island { display:contents; }
-@media(max-width:720px) { .salon .top { min-height:56px; padding:10px 0; gap:12px; } }
-
-.salon .top .mark { gap:9px; }
-.salon .top .mark > svg { flex:none; width:18px; height:18px; }
+@media(max-width:799px) { .salon .top { min-height:56px; padding:10px 0; } }
 
 /* App screenshots that follow the chosen accent and light/dark mode
    (components/AppShot.astro): only the matching capture is displayed. */

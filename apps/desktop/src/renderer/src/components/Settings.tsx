@@ -967,7 +967,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
           <li>Choose Check connection, then Sync now. Do not create a replacement project or reset your library.</li></ol>
         </>}
         <p>Nothing is exchanged until the backend and this app match. Once they do, your films, shows, music and games sync with their credits, episodes, tracks and related works.</p>
-        <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal("https://leaflogue-docs.vercel.app/sync/convex/#upgrading-an-existing-deployment"); }}>Upgrade instructions</button>
+        <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal("https://leaflogue.ka1thakkar.com/sync/convex/#upgrading-an-existing-deployment"); }}>Upgrade instructions</button>
         <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal(backendUpdate.updateDesktop ? RELEASES_URL : `${RELEASES_URL}/tag/v${safeVersion}`); }}>{backendUpdate.updateDesktop ? "Desktop releases" : "Matching release"}</button>
       </section>}
       {config === undefined ? (

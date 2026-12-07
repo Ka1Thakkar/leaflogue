@@ -1,6 +1,11 @@
 /* Fonts, semantic UI tokens, and scrollbars shared with both apps. */
 @import "@leaflogue/ui/ui.css";
 
+/* Every page keeps the scrollbar's lane, so short pages don't shift the header.
+   The track is transparent, so an unused lane is invisible. (Chromium ignores
+   scrollbar-gutter on the root unless overflow is set, so this sets it.) */
+html { overflow-y: scroll; }
+
 :root {
   --font-sans: var(--ui-font);
   --font-condensed: var(--ui-font-condensed);
