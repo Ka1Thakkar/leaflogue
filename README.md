@@ -7,7 +7,7 @@
 <p align="center">A home for the passages that stay with you.</p>
 
 <p align="center">
-  <a href="https://leaflogue-docs.vercel.app/">Website &amp; guides</a> ·
+  <a href="https://leaflogue.ka1thakkar.com/">Website &amp; guides</a> ·
   <a href="https://github.com/Ka1Thakkar/leaflogue/releases">Downloads</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
   <a href="CHANGELOG.md">Changelog</a>
@@ -68,7 +68,7 @@ account. Sync and AI are optional.
 </table>
 
 Screenshots show the desktop app in the Leaflogue theme with its red accent;
-the [website](https://leaflogue-docs.vercel.app/) has them in every accent.
+the [website](https://leaflogue.ka1thakkar.com/) has them in every accent.
 
 ## Get Leaflogue
 
@@ -88,7 +88,7 @@ Back up your library before testing; keep another copy of irreplaceable data.
 
 Use [GitHub Releases](https://github.com/Ka1Thakkar/leaflogue/releases) for
 published downloads and checksums, and the
-[installation guide](https://leaflogue-docs.vercel.app/start/install/) for setup.
+[installation guide](https://leaflogue.ka1thakkar.com/start/install/) for setup.
 Mac builds are ad-hoc signed without Apple notarization; Windows builds are
 unsigned. OS trust prompts may block installation. Pending native and
 accessibility acceptance is tracked in the
@@ -126,8 +126,8 @@ Per-highlight colours sync across desktop and web clients and adapt to each them
 Add book searches Google Books as you type, with Open Library fallback.
 Desktop imports review existing books after sync, and Settings shows live sync
 phases, transfer counts, and queued edits.
-See the [reader guide](https://leaflogue-docs.vercel.app/library/epub/) and
-[Calibre guide](https://leaflogue-docs.vercel.app/library/calibre/).
+See the [reader guide](https://leaflogue.ka1thakkar.com/library/epub/) and
+[Calibre guide](https://leaflogue.ka1thakkar.com/library/calibre/).
 
 Book files, links, and reading positions remain local and are excluded from
 SQLite backups and library exports. File sync and cross-device progress,
