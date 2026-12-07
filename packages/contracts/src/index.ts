@@ -2737,7 +2737,28 @@ export interface ArticlePreview {
   readonly excerpt: string; readonly paragraphs: number; readonly existing: boolean;
 }
 
+/** A passage's public link, if it has one. */
+export interface PassagePublication {
+  readonly publicId: string;
+  readonly active: boolean;
+  readonly noteIds: readonly string[];
+  /** The passage changed or went away since it was published, so its link is hidden. */
+  readonly needsReview: boolean;
+}
+
 export interface LeaflogueBridge {
+  /**
+   * Public links to single passages. Only hosts that serve the public pages
+   * offer this (a web app built with a public-links address); elsewhere the
+   * Publish action is not shown.
+   */
+  readonly publishing?: {
+    /** Where the public pages live, such as https://libredex.example.com. */
+    readonly linkBase: string;
+    settings(highlightId: HighlightId): Promise<PassagePublication | null>;
+    publish(input: { readonly highlightId: HighlightId; readonly noteIds: readonly string[]; readonly rightsConfirmed: boolean }): Promise<{ readonly publicId: string }>;
+    withdraw(publicId: string): Promise<void>;
+  };
   /** Desktop-only public web capture; full source text stays on this device. */
   readonly articles?: {
     preview(url: string, operationId: string): Promise<ArticlePreview>;
