@@ -3218,6 +3218,8 @@ describe("explaining a passage with AI", () => {
     override({
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), describeExplainTask, acceptTerms: vi.fn(), explainPassage, cancel: vi.fn() },
+      // The desktop can open books, so its panel offers the Reader tab switched to below.
+      reader: { open: vi.fn().mockResolvedValue(undefined) },
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
