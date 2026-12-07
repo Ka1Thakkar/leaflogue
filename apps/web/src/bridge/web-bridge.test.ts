@@ -260,6 +260,13 @@ describe("organization and daily", () => {
     expect(transport.called("browse:highlights")).toHaveLength(0);
   });
 
+  it("reads one book's organization on its own when only that book is asked about", async () => {
+    transport.on("browse:book", () => shelfBook);
+    expect(await bridge().organization.getBook(BOOK)).toEqual({ bookId: BOOK, collectionIds: ["c1"], tagIds: [TAG], highlightTags: [] });
+    expect(transport.called("browse:book")).toHaveLength(1);
+    expect(transport.called("browse:books")).toHaveLength(0);
+  });
+
   it("builds today's highlight from the selection and its passage", async () => {
     const selection = { id: "s1", localDay: "2026-10-08", timezone: "Europe/London", highlightId: "h1", candidateDigest: "d", recentHighlightIds: [], selectedAt: 1, updatedAt: 1, revision: 1 };
     transport.on("dailyRuntime:ensureDailySelection", () => selection).on("browse:highlight", () => passage(1, { sourceLocation: "Part 1" }));
