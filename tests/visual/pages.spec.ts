@@ -62,18 +62,20 @@ test.describe("appearance regression", () => {
 
   test("uses rounded scrollbars that follow the active palette", async ({ page }) => {
     await open(page, "#/settings", "Backups and your data");
-    const scrollbar = () => page.evaluate(() => {
-      const thumb = getComputedStyle(document.documentElement, "::-webkit-scrollbar-thumb");
-      const gutter = getComputedStyle(document.documentElement, "::-webkit-scrollbar");
-      return {
-        color: thumb.backgroundColor,
-        radius: thumb.borderRadius,
-        clip: thumb.backgroundClip,
-        width: gutter.width,
-      };
-    });
+    // The thumb is hidden until the pointer is on the bar, which marks the pane.
+    const scrollbar = (hovered = true) => page.evaluate((hovered) => {
+      const root = document.documentElement;
+      root.toggleAttribute("data-scrollbar-hover", hovered);
+      const thumb = getComputedStyle(root, "::-webkit-scrollbar-thumb");
+      const gutter = getComputedStyle(root, "::-webkit-scrollbar");
+      const style = { color: thumb.backgroundColor, radius: thumb.borderRadius, clip: thumb.backgroundClip, width: gutter.width };
+      root.removeAttribute("data-scrollbar-hover");
+      return style;
+    }, hovered);
 
+    expect((await scrollbar(false)).color).toBe("rgba(0, 0, 0, 0)");
     const dark = await scrollbar();
+    expect(dark.color).not.toBe("rgba(0, 0, 0, 0)");
     expect(dark).toMatchObject({ radius: "999px", clip: "padding-box", width: "12px" });
     await selectOption(page.getByRole("combobox", { name: "Appearance mode" }), "light");
     await expect(page.locator("html")).toHaveAttribute("data-appearance", "light");

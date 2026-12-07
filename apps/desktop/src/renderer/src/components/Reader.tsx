@@ -15,7 +15,7 @@ import { useConfirm } from "./Confirm";
 import { applyReaderColors } from "./reader-colors";
 import { matchReaderHighlight, matchReaderLocation, parseReaderLocation, readerHighlightCandidates, readerLocationRange, type ReaderHighlightCandidate, type ReaderLocation, type ReaderRoot, normalizedQuote, readerSelection } from "./reader-annotations";
 import { createPageEstimate, measureChapter, pagesBefore, resetPageEstimate, totalPages } from "./reader-pages";
-import { Icon, Select, SelectItem } from "@leaflogue/ui";
+import { Icon, revealScrollbarsOnHover, Select, SelectItem } from "@leaflogue/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BookId, HighlightColour, HighlightId, ReaderDocument, ReaderTocEntry, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
 import { InlineError } from "./shared";
@@ -179,6 +179,11 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
   const pdfTokens = useMemo(() => readerDisplay.theme ? themeTokens : preferences.palette === "sepia" && themeTokens ? { ...themeTokens, paper: readerDisplay.dark ? "#211b14" : "#f4ecd8", ink: readerDisplay.dark ? "#e8dcc5" : "#352b20" } : undefined, [readerDisplay, themeTokens, preferences.palette]);
   const readerPaper = pdfTokens ? pdfTokens.paper : readerDisplay.dark ? "#000000" : "#ffffff";
   usePdfPages(book, bookId, frame, loaded, chapter, setError, { dark: readerDisplay.dark, theme: Boolean(pdfTokens) }, pdfTokens);
+  // The pages are a separate document, so the app's scrollbar listener can't see them.
+  useEffect(() => {
+    const doc = frame.current?.contentDocument;
+    return loaded && doc ? revealScrollbarsOnHover(doc) : undefined;
+  }, [loaded]);
   useEffect(() => {
     let active = true;
     void window.leaflogue.appearance.describe().then((value) => { if (active) setAppearance(value); }).catch(() => undefined);
@@ -381,6 +386,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     const chapters = book.format === "pdf" ? book.chapters.map((_, index) => chapterMarkup(book, index)).join("") : "";
     return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"><style>${publisherStyles}</style><style>
       html,body{box-sizing:border-box!important;width:100%!important;height:100%!important;margin:0!important;overflow:hidden!important}
+      *{scrollbar-color:transparent transparent}[data-scrollbar-hover]{scrollbar-color:rgb(128 128 128/.55) transparent}
       body{padding:clamp(20px,4vw,48px)!important;background:#fff;color:#222;font:18px/1.65 Georgia,serif}
       #reader-scroll{box-sizing:border-box!important;max-width:68ch;width:100%;height:100%;margin:auto;padding:4px 0!important;border:0!important;overflow:hidden;outline:none}
       #reader-pages{box-sizing:border-box!important;height:100%;padding:0!important;margin:0!important;border:0!important;position:relative!important;column-count:auto!important;column-fill:auto!important;column-gap:${GAP}px!important}
