@@ -213,6 +213,28 @@ describe("library", () => {
     expect(statistics.media.scopes.all?.all.quotes).toBe(1);
     expect(transport.called("browse:exportPage").some(({ args }) => args.table === "threadHighlights")).toBe(true);
   });
+
+  it("reuses one whole-library read across pages until this page changes something or a minute passes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      transport
+        .on("browse:exportPage", () => ({ records: [], isDone: true, continueCursor: "0" }))
+        .on("organizationRuntime:createTag", () => ({ id: TAG, name: "New", createdAt: 1, updatedAt: 1, revision: 1 }));
+      const web = bridge();
+      const reads = () => transport.called("browse:exportPage").filter(({ args }) => args.table === "books").length;
+      await web.statistics.get();
+      await web.library.findDuplicates();
+      expect(reads()).toBe(1);
+      await web.organization.createTag({ name: "New" });
+      await web.statistics.get();
+      expect(reads()).toBe(2);
+      vi.setSystemTime(Date.now() + 61_000);
+      await web.statistics.get();
+      expect(reads()).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("dashboards and widgets", () => {
