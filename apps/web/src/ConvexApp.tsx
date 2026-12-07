@@ -6,14 +6,14 @@ import { App } from "@leaflogue/renderer/App";
 import { activateStoredAppearance } from "@leaflogue/renderer/appearance";
 import { publicLinkBase } from "./bridge/publishing";
 import { createWebBridge } from "./bridge/web-bridge";
-import { checkDeployment, normalizeDeployment, pinnedDeployment, savedDeployment } from "./deployment";
+import { checkDeployment, homePath, normalizeDeployment, pinnedDeployment, savedDeployment } from "./deployment";
 import { ChooseDeployment, SignIn, StartFailed } from "./SignIn";
 import { convexTransport } from "./transport/convex";
 
 type Install = (bridge: LeaflogueBridge) => void;
 
-/** Where this copy is served from: "/" usually, or a sub-path such as "/app/". */
-const home = import.meta.env.BASE_URL;
+/** Where readers open this copy, and return after signing in or out. */
+const home = homePath(import.meta.env.VITE_LEAFLOGUE_HOME, import.meta.env.BASE_URL);
 /** Where this copy's public passage pages live, if it has any. */
 const publicLinks = publicLinkBase(import.meta.env.VITE_LEAFLOGUE_PUBLIC_LINKS);
 

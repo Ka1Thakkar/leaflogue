@@ -3,11 +3,12 @@
  * Build Leaflogue's web app for one host and copy it into that host's static
  * files, so the host serves Leaflogue's own interface from a folder of its site.
  *
- *   node scripts/export-web-host.mjs <host-project> --convex <url> [--public-links <url>] [--base /app/] [--public-dir public]
+ *   node scripts/export-web-host.mjs <host-project> --convex <url> [--public-links <url>] [--base /app/] [--home /] [--public-dir public]
  *
  * The copy is pinned to the host's Convex deployment (VITE_LEAFLOGUE_CONVEX_URL)
  * and, when the host serves public passage pages, links to them
- * (VITE_LEAFLOGUE_PUBLIC_LINKS). It lands in <host>/<public-dir><base>, with a
+ * (VITE_LEAFLOGUE_PUBLIC_LINKS). --home names the address the host opens it
+ * at, when that isn't the folder (VITE_LEAFLOGUE_HOME): files in /app/, opened at /. It lands in <host>/<public-dir><base>, with a
  * marker file, so a later export replaces only a folder this script wrote.
  */
 import { spawnSync } from "node:child_process";
@@ -25,7 +26,7 @@ export function normalizeBase(raw) {
 }
 
 /** Copies a built web app into the host. The build itself is `buildWeb`'s job. */
-export function exportWebHost({ hostProject, distDirectory, base = "/app/", publicDirectory = "public", convexUrl, publicLinks }) {
+export function exportWebHost({ hostProject, distDirectory, base = "/app/", home, publicDirectory = "public", convexUrl, publicLinks }) {
   const host = resolve(hostProject);
   if (!existsSync(join(host, "package.json"))) throw new Error(`${host} is not a project (no package.json)`);
   const folder = normalizeBase(base);
@@ -43,6 +44,7 @@ export function exportWebHost({ hostProject, distDirectory, base = "/app/", publ
     format: "leaflogue-web-host",
     version: JSON.parse(readFileSync(join(root, "apps/desktop/package.json"), "utf8")).version,
     base: folder,
+    ...(home ? { home } : {}),
     convexUrl,
     ...(publicLinks ? { publicLinks } : {}),
   };
@@ -51,7 +53,7 @@ export function exportWebHost({ hostProject, distDirectory, base = "/app/", publ
 }
 
 /** Builds apps/web pinned to one deployment, served from `base`. */
-export function buildWeb({ convexUrl, publicLinks, base }) {
+export function buildWeb({ convexUrl, publicLinks, base, home }) {
   const result = spawnSync("npm", ["run", "build", "--workspace", "@leaflogue/web"], {
     cwd: root,
     stdio: "inherit",
@@ -59,7 +61,9 @@ export function buildWeb({ convexUrl, publicLinks, base }) {
       ...process.env,
       VITE_LEAFLOGUE_CONVEX_URL: convexUrl,
       LEAFLOGUE_WEB_BASE: base,
-      ...(publicLinks ? { VITE_LEAFLOGUE_PUBLIC_LINKS: publicLinks } : {}),
+      // Empty when not asked for, so an address left in the shell can't switch publishing on.
+      VITE_LEAFLOGUE_PUBLIC_LINKS: publicLinks ?? "",
+      VITE_LEAFLOGUE_HOME: home ?? "",
     },
   });
   if (result.status !== 0) throw new Error("The web app did not build");
@@ -72,15 +76,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const hostProject = args.find((arg, index) => !arg.startsWith("--") && !args[index - 1]?.startsWith("--"));
   const convexUrl = option("--convex");
   if (!hostProject || !convexUrl) {
-    console.error("Usage: node scripts/export-web-host.mjs <host-project> --convex <url> [--public-links <url>] [--base /app/] [--public-dir public]");
+    console.error("Usage: node scripts/export-web-host.mjs <host-project> --convex <url> [--public-links <url>] [--base /app/] [--home /] [--public-dir public]");
     process.exit(2);
   }
   try {
     const base = normalizeBase(option("--base") ?? "/app/");
+    const home = option("--home");
     const publicLinks = option("--public-links");
-    const distDirectory = buildWeb({ convexUrl, publicLinks, base });
-    const { target } = exportWebHost({ hostProject, distDirectory, base, publicDirectory: option("--public-dir") ?? "public", convexUrl, publicLinks });
-    console.log(`Copied Leaflogue's web app to ${target}. Serve ${base} from its index.html; its routes live after the #.`);
+    const distDirectory = buildWeb({ convexUrl, publicLinks, base, home });
+    const { target } = exportWebHost({ hostProject, distDirectory, base, home, publicDirectory: option("--public-dir") ?? "public", convexUrl, publicLinks });
+    console.log(`Copied Leaflogue's web app to ${target}. Serve ${home ?? base} from ${base}index.html; its routes live after the #.`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

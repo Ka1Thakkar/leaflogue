@@ -22,7 +22,8 @@ describe("passage publishing", () => {
       .on("publicationRuntime:withdraw", () => null);
     const publishing = createPublishing(new LibraryClient(transport, "library-1"), "https://libredex.example.com");
 
-    expect(publishing.linkBase).toBe("https://libredex.example.com");
+    expect(publishing.passageUrl("abc")).toBe("https://libredex.example.com/p/abc");
+    expect(publishing.embedUrl("abc")).toBe("https://libredex.example.com/embed/abc");
     expect(await publishing.settings(HIGHLIGHT)).toEqual({ publicId: "abc", active: true, noteIds: ["n1"], needsReview: false });
     expect(await publishing.publish({ highlightId: HIGHLIGHT, noteIds: ["n1"], rightsConfirmed: true })).toEqual({ publicId: "abc" });
     await publishing.withdraw("abc");

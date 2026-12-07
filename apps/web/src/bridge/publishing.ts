@@ -1,4 +1,5 @@
 import type { LeaflogueBridge, PassagePublication } from "@leaflogue/contracts";
+import { httpsOrigin } from "../deployment";
 import type { LibraryClient } from "./client";
 
 type Publishing = NonNullable<LeaflogueBridge["publishing"]>;
@@ -11,17 +12,16 @@ type Publishing = NonNullable<LeaflogueBridge["publishing"]>;
  */
 export function publicLinkBase(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  try {
-    const url = new URL(raw);
-    if (url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash && (url.pathname === "/" || url.pathname === "")) return url.origin;
-  } catch { /* Reported below. */ }
-  throw new Error("This copy of Leaflogue was built with an address for its public pages that isn't a plain https address.");
+  const origin = httpsOrigin(raw);
+  if (!origin) throw new Error("This copy of Leaflogue was built with an address for its public pages that isn't a plain https address.");
+  return origin;
 }
 
-/** Public links to single passages, over the backend's publication functions. */
+/** Public links to single passages, over the backend's publication functions and the host's /p and /embed pages. */
 export function createPublishing(client: LibraryClient, linkBase: string): Publishing {
   return {
-    linkBase,
+    passageUrl: (publicId) => `${linkBase}/p/${publicId}`,
+    embedUrl: (publicId) => `${linkBase}/embed/${publicId}`,
     settings: (highlightId) => client.query<PassagePublication | null>("publicationRuntime:settings", { highlightId }),
     publish: ({ highlightId, noteIds, rightsConfirmed }) =>
       client.mutation<{ publicId: string }>("publicationRuntime:publish", { highlightId, noteIds: [...noteIds], rightsConfirmed }),
