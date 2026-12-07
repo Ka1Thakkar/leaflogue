@@ -14,7 +14,8 @@
 }
 /* More below: the last line fades, until the end is reached. */
 .pull blockquote[data-scrolls=""] { mask-image: linear-gradient(180deg, #000 calc(100% - 1.6em), transparent); }
-.pull blockquote[data-scrolls] { scrollbar-width: thin; }
+.pull blockquote[data-scrolls] { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.pull blockquote[data-scrolls][data-scrollbar-hover] { scrollbar-color: color-mix(in srgb, var(--ui-dim) 72%, var(--ui-bg)) transparent; }
 .pull blockquote[data-scrolls]:focus-visible { outline: var(--ui-focus-ring); outline-offset: 4px; }
 .head {
   display: flex; align-items: center; gap: 6px; margin: 0 0 12px;

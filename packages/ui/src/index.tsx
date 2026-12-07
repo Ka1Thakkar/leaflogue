@@ -702,6 +702,7 @@ function HeatmapBody({ weeks, title, cell, days, plural, describe, level }: {
 
 export { colourDistance, contrastRatio, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTones, toneProperties, type MediumTone, type ToneInputs } from "./tones";
 export { Icon, type IconName } from "./icons";
+export { onScrollbarLane, revealScrollbarsOnHover, SCROLLBAR_HOVER_ATTRIBUTE } from "./scrollbars";
 
 export { Select, SelectItem, Menu, MenuItem, MenuSeparator } from "./controls";
 export type { SelectProps } from "./controls";
