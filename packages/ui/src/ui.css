@@ -594,12 +594,22 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
    lane stays reserved, so nothing shifts when it appears. */
 *::-webkit-scrollbar { width: var(--ui-scrollbar); height: var(--ui-scrollbar); }
 *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
+/* The whole lane answers the pointer, not just the thumb. */
+*::-webkit-scrollbar-track:hover {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ui-dim) 22%, transparent);
+  background-clip: padding-box;
+}
 *::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 999px;
   background: transparent;
   background-clip: padding-box;
 }
+/* Restating the bar's size on hover makes Chromium repaint it; without this
+   the thumb only appeared once the pointer reached the thumb itself. */
+*:hover::-webkit-scrollbar, *:focus-visible::-webkit-scrollbar { width: var(--ui-scrollbar); height: var(--ui-scrollbar); }
 *:hover::-webkit-scrollbar-thumb, *:focus-visible::-webkit-scrollbar-thumb {
   background-color: color-mix(in srgb, var(--ui-dim) 72%, var(--ui-bg));
 }
