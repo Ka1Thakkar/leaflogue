@@ -36,6 +36,17 @@ export function pinnedDeployment(raw: string | undefined): string | undefined {
   return url;
 }
 
+/**
+ * Where readers open the copy (VITE_LEAFLOGUE_HOME), when the host shows it at
+ * another address than the folder its files are in, such as "/" for files in
+ * "/app/". Otherwise the folder itself. Only a path on the same site.
+ */
+export function homePath(raw: string | undefined, base: string): string {
+  if (!raw) return base;
+  if (!/^\/(?:[a-z0-9-]+\/)*$/u.test(raw)) throw new Error("This copy of Leaflogue was built with a home address that isn't a plain path such as /.");
+  return raw;
+}
+
 /** Remembered in this browser only; it is an address, not a secret. */
 export const savedDeployment = {
   get(): string | undefined {
