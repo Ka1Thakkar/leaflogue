@@ -13,7 +13,8 @@ export function parseWebConfig(value: unknown): WebConfig {
 
 export async function loadWebConfig(fetchImplementation: typeof fetch = (input, init) => fetch(input, init)): Promise<WebConfig> {
   try {
-    const response = await fetchImplementation("/config.json", { cache: "no-store" });
+    // Beside the page, so a copy served from a sub-path reads its own.
+    const response = await fetchImplementation(`${import.meta.env.BASE_URL}config.json`, { cache: "no-store" });
     // A static host may answer with its 404 page or index.html instead of JSON.
     if (!response.ok || !response.headers.get("content-type")?.includes("json")) return { backend: "convex" };
     return parseWebConfig(await response.json());

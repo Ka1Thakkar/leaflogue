@@ -65,3 +65,18 @@ use **Use a different deployment** in Settings.
 
 The files themselves name no deployment, so one copy can serve anyone who
 points it at their own; each deployment's `SITE_URL` must be this address.
+
+### A copy for just your deployment
+
+If the copy is only for you, you can build your deployment into it, so it
+opens straight to sign-in. You can also serve it from a folder of your site,
+such as `/app/`, beside your own pages:
+
+```sh
+VITE_LEAFLOGUE_CONVEX_URL=https://quiet-otter-123.convex.cloud \
+LEAFLOGUE_WEB_BASE=/app/ \
+npm run build --workspace @leaflogue/web
+```
+
+Upload `apps/web/dist` to that folder. After signing in with Google, you come
+back to `/app/`.
