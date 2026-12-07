@@ -381,6 +381,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     const chapters = book.format === "pdf" ? book.chapters.map((_, index) => chapterMarkup(book, index)).join("") : "";
     return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"><style>${publisherStyles}</style><style>
       html,body{box-sizing:border-box!important;width:100%!important;height:100%!important;margin:0!important;overflow:hidden!important}
+      *{scrollbar-color:transparent transparent}*:is(:hover,:focus-visible){scrollbar-color:rgb(128 128 128/.55) transparent}
       body{padding:clamp(20px,4vw,48px)!important;background:#fff;color:#222;font:18px/1.65 Georgia,serif}
       #reader-scroll{box-sizing:border-box!important;max-width:68ch;width:100%;height:100%;margin:auto;padding:4px 0!important;border:0!important;overflow:hidden;outline:none}
       #reader-pages{box-sizing:border-box!important;height:100%;padding:0!important;margin:0!important;border:0!important;position:relative!important;column-count:auto!important;column-fill:auto!important;column-gap:${GAP}px!important}

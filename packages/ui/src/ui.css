@@ -589,14 +589,19 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-tile-badge[data-tone="mark"] { color: var(--ui-tone-mark-text, var(--ui-text)); }
 .ui-label[data-tone="good"] { color: var(--ui-tone-good-text, var(--ui-dim)); }
 
-/* Shared scroll controls, including dialogs and nested panes. */
+/* Shared scroll controls, including dialogs and nested panes. The thumb shows
+   only while the pointer is over its pane, or the pane has keyboard focus; the
+   lane stays reserved, so nothing shifts when it appears. */
 *::-webkit-scrollbar { width: var(--ui-scrollbar); height: var(--ui-scrollbar); }
 *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
 *::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ui-dim) 72%, var(--ui-bg));
+  background: transparent;
   background-clip: padding-box;
+}
+*:hover::-webkit-scrollbar-thumb, *:focus-visible::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--ui-dim) 72%, var(--ui-bg));
 }
 *::-webkit-scrollbar-thumb:hover { background-color: var(--ui-dim); }
 
