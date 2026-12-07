@@ -7,7 +7,7 @@ import { Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
+import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
@@ -26,6 +26,7 @@ import { Bone, CardsSkeleton } from "./skeletons";
 import sheet from "./highlights.module.css";
 import { HighlightForm, NoteCard, NoteForm } from "./PassageForms";
 import { HighlightTags, HighlightThreads, ImportedOriginal, PassageContext } from "./PassageActions";
+import { PublishPassage } from "./PublishPassage";
 import { announceAnnotationsChanged } from "./annotations-changed";
 
 const PAGE_SIZE = 20;
@@ -93,6 +94,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
   // Where works are mixed, each card takes a wash of its own work's artwork.
   const [art, setArt] = useState<ResolvedCoverImage>();
   const { tags, reload, readOnly, aiEnabled, setActiveId } = useContext(PassageContext);
+  const publishing = window.leaflogue.publishing;
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [deleted, setDeleted] = useState(false);
@@ -199,6 +201,11 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
               <button className="ll-icon-button" aria-label="Edit quote" title="Edit quote" onClick={() => setEditing(true)}>
                 <Pencil size={18} aria-hidden="true" />
               </button>
+              {publishing && (
+                <Dialog label="Publish passage" title="Publish this passage" icon={Globe} iconOnly>
+                  {(close) => <PublishPassage publishing={publishing} highlight={highlight} onClose={close} />}
+                </Dialog>
+              )}
                   {highlight.imported && (
                     <Dialog label="View imported original" title="Imported original" icon={History} iconOnly>
                       {(close) => <ImportedOriginal highlight={highlight} onClose={close} />}

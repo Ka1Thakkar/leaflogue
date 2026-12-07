@@ -4,6 +4,7 @@ import { ConvexReactClient, useConvexAuth } from "convex/react";
 import type { LeaflogueBridge } from "@leaflogue/contracts";
 import { App } from "@leaflogue/renderer/App";
 import { activateStoredAppearance } from "@leaflogue/renderer/appearance";
+import { publicLinkBase } from "./bridge/publishing";
 import { createWebBridge } from "./bridge/web-bridge";
 import { checkDeployment, normalizeDeployment, pinnedDeployment, savedDeployment } from "./deployment";
 import { ChooseDeployment, SignIn, StartFailed } from "./SignIn";
@@ -13,6 +14,8 @@ type Install = (bridge: LeaflogueBridge) => void;
 
 /** Where this copy is served from: "/" usually, or a sub-path such as "/app/". */
 const home = import.meta.env.BASE_URL;
+/** Where this copy's public passage pages live, if it has any. */
+const publicLinks = publicLinkBase(import.meta.env.VITE_LEAFLOGUE_PUBLIC_LINKS);
 
 /**
  * The web app on Convex: the reader names their deployment (kept in this
@@ -83,6 +86,7 @@ function Gate({ client, convexUrl, install, onChangeDeployment }: {
           host: { kind: "web", backend: "convex", deployment: convexUrl, ...(account?.email ? { account: account.email } : {}) },
           signOut: async () => { await signOut(); window.location.assign(home); },
           ...(onChangeDeployment ? { changeDeployment: async () => { await signOut(); savedDeployment.forget(); window.location.assign(home); } } : {}),
+          ...(publicLinks ? { publicLinks } : {}),
         }));
         await activateStoredAppearance(() => window.leaflogue.appearance.describe());
         if (active) setOpening({ state: "open" });

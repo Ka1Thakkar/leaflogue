@@ -80,3 +80,17 @@ npm run build --workspace @leaflogue/web
 
 Upload `apps/web/dist` to that folder. After signing in with Google, you come
 back to `/app/`.
+
+### Sharing passages publicly
+
+If your site also shows shared passages at `/p/…` and `/embed/…`, add its
+address to the build:
+
+```sh
+VITE_LEAFLOGUE_PUBLIC_LINKS=https://reading.example.com
+```
+
+Each passage then gets a **Publish passage** button. It publishes a snapshot
+of the passage, plus any reflections you choose, at a link you can withdraw at
+any time. The rest of your library stays private. Without this setting the
+button doesn't appear.

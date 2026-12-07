@@ -17,6 +17,7 @@ import { createDashboards, createWidgets } from "./dashboards";
 import { createLibrary } from "./library";
 import { createFileImports } from "./imports";
 import { createDaily, createOrganization, createThreads, shelfReads } from "./organization";
+import { createPublishing } from "./publishing";
 import type { WireShelfBook } from "./wire";
 
 export interface WebBridgeOptions {
@@ -26,6 +27,8 @@ export interface WebBridgeOptions {
   readonly signOut: () => Promise<void>;
   /** On Convex: sign out and choose another deployment. */
   readonly changeDeployment?: () => Promise<void>;
+  /** On Convex, when this copy has public passage pages: where they live (see publicLinkBase). */
+  readonly publicLinks?: string;
 }
 
 interface WireImportConflict {
@@ -147,6 +150,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       },
     },
     session: { signOut: options.signOut, ...(options.changeDeployment ? { changeDeployment: options.changeDeployment } : {}) },
+    ...(options.publicLinks ? { publishing: createPublishing(client, options.publicLinks) } : {}),
     // The library lives on the backend, so there is nothing to sync.
     sync: {
       listConflicts: async () => ({ conflicts: [], total: 0 }),
