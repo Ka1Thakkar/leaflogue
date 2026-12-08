@@ -2128,7 +2128,7 @@ describe("work page", () => {
     expect(related?.querySelector("a")?.getAttribute("href")).toBe(`#/works/${album.id}`);
   });
 
-  it("reads a show's episodes, related works and pinned quote on the web, without ways to change them", async () => {
+  it("reads and changes a show's episodes, related works and pinned quote on the web with Convex", async () => {
     const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
     const quoteId = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" as HighlightId;
     const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading", pinnedHighlightId: quoteId } as unknown as Work;
@@ -2154,12 +2154,11 @@ describe("work page", () => {
     await act(async () => { await tick(); await tick(); });
     const episodes = document.querySelector("section[aria-labelledby='work-episodes-heading']");
     expect(episodes?.textContent).toContain("The Green Seat");
-    expect(button("Add episode")).toBeUndefined();
+    expect(button("Add episode")).toBeDefined();
     const related = document.querySelector("section[aria-labelledby='work-related-heading']");
     expect(related?.textContent).toContain("Mushishi: The Movie");
-    expect(document.querySelector("[aria-label='Link a work']")).toBeNull();
+    expect(button("Link a work")).toBeDefined();
     expect(document.querySelector("figure[aria-label='Pinned quote']")?.textContent).toContain("Pinned on the desktop.");
-    expect(document.querySelector("[aria-label='Pin to the top of this page'], [aria-label='Unpin from the top of this page']")).toBeNull();
   });
 
   it("lists a show's episodes by season and number, and adds the next one", async () => {

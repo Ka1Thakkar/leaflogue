@@ -5,7 +5,9 @@ description: Keep lines from films, shows, albums, songs and games next to your 
 
 Your library isn't only for books. Films, shows, albums, songs and games sit
 on the same shelves, each with its own page for the lines you want to keep.
-This is a desktop app feature for now.
+You can add and change them in the desktop app, or in the
+[web app](/web/overview/) when your library is on Convex. Searching online,
+fetching episode and song lists, and lyrics or transcripts need the desktop app.
 
 ## Add one
 

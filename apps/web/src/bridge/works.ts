@@ -1,16 +1,18 @@
-import type { Book, BookContents, DailyMediaSetting, LeaflogueBridge, Work, WorkContents, WorkId, WorkLink } from "@leaflogue/contracts";
+import type {
+  Book, BookContents, DailyMediaSetting, LeaflogueBridge, Work, WorkContents, WorkId, WorkLink, WorkLinkId, WorkMediumChangePreview, WorkReadingStatusChange,
+} from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
-import { desktopOnly, type LibraryClient } from "./client";
+import { desktopOnly, newId, type LibraryClient } from "./client";
 import { readAnnotationRows } from "./library";
 import type { ShelfReads } from "./organization";
 import { assembleWorkContents } from "./snapshot";
 import { toWork, type WireShelfBook } from "./wire";
 
 /**
- * Works on the web are read-only for now: adding, editing, linking and
- * pinning films, shows, music and games are made on the desktop, which syncs
- * them. What can be read depends on the backend, so each backend has a
- * `WorkReads`:
+ * What the web can do with works depends on the backend. On Convex it reads
+ * and changes every medium as the desktop does (`everyMediumWrites`); on
+ * apps/server it reads books as works and leaves the rest to the desktop.
+ * Each backend has a `WorkReads`:
  *
  * - `everyMediumReads` (Convex) reads every work with its credits and pinned
  *   quote, its quotes and reflections, its links (episodes in a show, songs
@@ -69,7 +71,88 @@ export function booksAsWorks(library: LeaflogueBridge["library"]): WorkReads {
 
 const later = (what: string) => desktopOnly(`${what} for films, shows, music and games`);
 
-export function createWorks(reads: WorkReads): LeaflogueBridge["works"] {
+type Works = LeaflogueBridge["works"];
+/** The changes a backend can make to works of every medium. */
+export type WorkWrites = Pick<Works, "create" | "updateMetadata" | "setStatus" | "pinQuote" | "previewMediumChange" | "changeMedium" |
+  "createLink" | "createContained" | "updateLink" | "deleteLink" | "setDailyMedia"> & Required<Pick<Works, "setContainedStatus">>;
+
+type StatusEvent = NonNullable<WorkReadingStatusChange["event"]>;
+
+/**
+ * Convex changes every medium as the desktop does (convex/webWorks.ts); each
+ * change is read back so the page shows exactly what was saved.
+ */
+export function everyMediumWrites(client: LibraryClient, reads: WorkReads): WorkWrites {
+  async function saved(id: WorkId): Promise<Work> {
+    const work = await reads.get(id);
+    if (!work) throw new Error("Work no longer exists");
+    return work;
+  }
+  async function savedLink(workId: WorkId, id: WorkLinkId): Promise<WorkLink> {
+    const link = (await reads.links(workId)).find((each) => each.id === id);
+    if (!link) throw new Error("Work link no longer exists");
+    return link;
+  }
+  return {
+    async create(work) {
+      const id = newId<WorkId>();
+      await client.mutation("webWorks:createWork", { id, work });
+      return saved(id);
+    },
+    async updateMetadata({ id, expectedRevision, ...work }) {
+      await client.mutation("webWorks:updateWorkMetadata", { id, expectedRevision, work });
+      return saved(id);
+    },
+    async setStatus({ id, status, expectedRevision }) {
+      const result = await client.mutation<{ changed: boolean; event?: StatusEvent; parent?: { workId: WorkId; event: StatusEvent } }>(
+        "webWorks:setWorkStatus", { id, status, expectedRevision });
+      return {
+        changed: result.changed, work: await saved(id),
+        ...(result.event ? { event: result.event } : {}),
+        ...(result.parent ? { parent: { work: await saved(result.parent.workId), event: result.parent.event } } : {}),
+      };
+    },
+    async setContainedStatus({ parentId, status }) {
+      const { changed } = await client.mutation<{ changed: number }>("webWorks:setContainedStatus", { parentId, status });
+      return { changed, parent: await saved(parentId) };
+    },
+    async pinQuote({ workId, highlightId, expectedRevision }) {
+      await client.mutation("webWorks:pinQuote", { workId, highlightId, expectedRevision });
+      return saved(workId);
+    },
+    async previewMediumChange(id, medium) {
+      const [work, plan] = await Promise.all([saved(id), client.query<Omit<WorkMediumChangePreview, "work" | "medium" | "requiresReaderDetach" | "detachedImportSourceIds">>(
+        "webWorks:previewMediumChange", { id, medium })]);
+      // Reader files live on a desktop, which lets them go when the change arrives.
+      return { work, medium, ...plan, requiresReaderDetach: false, detachedImportSourceIds: [] };
+    },
+    async changeMedium({ id, medium, expectedRevision, confirmationToken }) {
+      await client.mutation("webWorks:changeMedium", { id, medium, expectedRevision, confirmationToken });
+      return { work: await saved(id), requiresReaderDetach: false };
+    },
+    async createLink(link) {
+      const id = newId<WorkLinkId>();
+      await client.mutation("webWorks:createLink", { id, link });
+      return savedLink(link.fromWorkId, id);
+    },
+    async createContained({ parentId, work, ...placement }) {
+      const [id, linkId] = [newId<WorkId>(), newId<WorkLinkId>()];
+      await client.mutation("webWorks:createContained", { parentId, id, linkId, work, ...placement });
+      return { work: await saved(id), link: await savedLink(parentId, linkId) };
+    },
+    async updateLink({ id, expectedRevision, ...link }) {
+      await client.mutation("webWorks:updateLink", { id, expectedRevision, link });
+      return savedLink(link.fromWorkId, id);
+    },
+    async deleteLink({ id, expectedRevision }) {
+      await client.mutation("webWorks:deleteLink", { id, expectedRevision });
+    },
+    setDailyMedia: (media, expectedRevision) => client.mutation<DailyMediaSetting>("webWorks:setDailyMedia", { media, expectedRevision }),
+  };
+}
+
+/** Reads from `reads`; changes through `writes` where the backend has them, else they need the desktop. */
+export function createWorks(reads: WorkReads, writes?: WorkWrites): LeaflogueBridge["works"] {
   return {
     async list(query) {
       const all = await reads.list(query?.includeArchived === true);
@@ -116,5 +199,6 @@ export function createWorks(reads: WorkReads): LeaflogueBridge["works"] {
     deleteLink: () => later("Linking works"),
     getDailyMedia: () => reads.dailyMedia(),
     setDailyMedia: () => later("Choosing daily highlight media"),
+    ...writes,
   };
 }
