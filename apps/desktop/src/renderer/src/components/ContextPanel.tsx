@@ -1,6 +1,6 @@
 import { AssistantChat } from "./AssistantChat";
 import { saveAiChoice } from "./AiChoicePicker";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
 import { Icon, KeyHint, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
@@ -9,7 +9,6 @@ import { useAppStateContribution } from "../app-state";
 import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type Work, type WorkSourceView } from "@leaflogue/contracts";
 import { BookOpen } from "./icons";
 import { Cover } from "./shared";
-import { Reader } from "./Reader";
 import { WorkSourcePanel, type SourceTarget } from "./WorkSourcePanel";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { ExplainPassage, PassageContext } from "./PassageActions";
@@ -21,7 +20,10 @@ import { ReaderJump } from "./reader-jump";
 /** `source` is the open work's own view (Lyrics, Tracks, Transcript, Episodes or References); `reader` is a book's. */
 type Tab = "source" | "reader" | "assistant" | "dictionary";
 interface TabItem { readonly id: Tab; readonly label: string; readonly icon: IconName }
-const READER_TAB: TabItem = { id: "reader", label: "Reader", icon: "reader" };
+// Only hosts with a reader (the desktop app) ever open it, so it loads on first use.
+const Reader = lazy(() => import("./Reader").then(({ Reader }) => ({ default: Reader })));
+
+const READER_TAB: TabItem ={ id: "reader", label: "Reader", icon: "reader" };
 const ASSISTANT_TAB: TabItem = { id: "assistant", label: "Assistant", icon: "explain" };
 const DICTIONARY_TAB: TabItem = { id: "dictionary", label: "Dictionary", icon: "book" };
 /** Each source view's tab icon; the adapter names the tab. */
@@ -277,9 +279,9 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       <WorkSourcePanel key={sourceWork.id} work={sourceWork} target={sourceTarget} active={open && tab === "source"} />
     </section>}
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
-      {book ? <Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
+      {book ? <Suspense fallback={null}><Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
         context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { announceAnnotationsChanged(); } });
-      } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
+      } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
         ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
         : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}
     </section>
