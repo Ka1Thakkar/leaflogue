@@ -9,7 +9,7 @@ import { MarkdownText, PlainText } from "./MarkdownText";
 import { useConfirm } from "./Confirm";
 import { countOf, Cover, Empty, InlineError, useCrumb } from "./shared";
 import styles from "./threads.module.css";
-import { Bone, FiguresSkeleton, RowsSkeleton } from "./skeletons";
+import { RowsSkeleton, ThreadsSkeleton } from "./skeletons";
 import { useAction } from "./useAction";
 
 const shortDate = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -112,18 +112,13 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const counted = listFigures !== undefined;
 
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
+  if (threads === undefined && !error) return <ThreadsSkeleton />;
   return (
     <div className={styles.page}>
-      <TitleRow title="Threads" actions={threads === undefined ? <Bone w="124px" h="30px" /> : threads.length > 0 ? newButton : undefined} />
+      <TitleRow title="Threads" actions={threads && threads.length > 0 ? newButton : undefined} />
       {creating && <ThreadForm pending={pending} onSubmit={(event) => void create(event)} onCancel={() => setCreating(false)} />}
       <InlineError>{error}</InlineError>
-      {threads === undefined ? (
-        <div className={styles.loadingLayout}>
-          <FiguresSkeleton count={4} />
-          {/* The list of threads beside the open one, as the page lays them out. */}
-          <div className={styles.layout}><RowsSkeleton label="Opening your threads…" rows={2} /><RowsSkeleton label="Opening the thread…" rows={3} /></div>
-        </div>
-      ) : threads.length === 0 && !selectedId ? (
+      {threads === undefined ? null : threads.length === 0 && !selectedId ? (
         !creating && (
           <section className={styles.empty} aria-labelledby="empty-threads-title">
             <div className={styles.emptyLead}>

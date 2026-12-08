@@ -1425,7 +1425,7 @@ describe("library", () => {
     const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 3 } as const;
     const filmQuote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], medium: "film", text: "Next time is next time. Now is now.", location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: 9 });
     const listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) =>
-      query.medium === "film" ? { entries: [filmQuote], hasMore: true } : { entries: [], hasMore: false });
+      query.bookId === filmId ? { entries: [filmQuote], hasMore: true } : { entries: [], hasMore: false });
     override({
       library: { listHighlights },
       works: {
@@ -1438,9 +1438,10 @@ describe("library", () => {
     // The day's quote leads, the same one Statistics shows.
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
     expect(spotlight?.querySelector("a[aria-label='Open this quote in Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
-    // Each other medium picks its own quote for the day: one quote, at a place fixed by the day.
-    const filmRead = listHighlights.mock.calls.map(([query]) => query as HighlightQuery).find((query) => query.medium === "film");
-    expect(filmRead).toMatchObject({ medium: "film", sort: "oldest", limit: 1 });
+    // Each other medium picks its own quote for the day: one work, one quote, at a place fixed by the day.
+    // Reading the work, not the medium, keeps it one indexed read on the web.
+    const filmRead = listHighlights.mock.calls.map(([query]) => query as HighlightQuery).find((query) => query.bookId === filmId);
+    expect(filmRead).toEqual({ bookId: filmId, sort: "oldest", offset: filmRead!.offset, limit: 1 });
     expect(filmRead!.offset).toBeGreaterThanOrEqual(0);
     expect(filmRead!.offset).toBeLessThan(3);
     const media = spotlight?.querySelector("[role='group'][aria-label='Quote of the day by medium']");

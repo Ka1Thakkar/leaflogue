@@ -16,7 +16,7 @@ import { WorkRoute } from "./components/WorkRoute";
 import { LibraryPage } from "./components/Library";
 import { FirstRunSetup } from "./components/Setup";
 import { CrumbProvider, ImportDialogProvider, Loading, Page } from "./components/shared";
-import { RowsSkeleton, StatisticsSkeleton } from "./components/skeletons";
+import { StatisticsSkeleton, ThreadsSkeleton } from "./components/skeletons";
 import { href, navigate, parseRoute, useHash, type Route } from "./router";
 import { Dictionary } from "./components/Dictionary";
 import { CommandPalette } from "./palette/CommandPalette";
@@ -52,7 +52,7 @@ function preloadPages(): () => void {
 /** What a page shows while its code arrives: the same skeleton it shows while its data does. */
 function pageFallback(route: Route): ReactNode {
   if (route.name === "statistics") return <StatisticsSkeleton />;
-  if (route.name === "threads" || route.name === "thread") return <RowsSkeleton label="Opening your threads…" rows={2} />;
+  if (route.name === "threads" || route.name === "thread") return <ThreadsSkeleton />;
   if (route.name === "sync-conflicts") return <Loading>Loading changes…</Loading>;
   return null;
 }

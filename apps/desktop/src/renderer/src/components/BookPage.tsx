@@ -244,7 +244,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const chosenCandidate = mergeCandidates.find((candidate) => candidate.id === mergeCandidateId) ?? mergeCandidates[0];
 
   if (contents === undefined) {
-    if (!loadFailed && !refreshFailed) return <WorkSkeleton label="Opening your book…" />;
+    if (!loadFailed && !refreshFailed) return <WorkSkeleton label="Opening your book…" book />;
     return (
       <div className="ll-empty">
         <h1 className="ll-title">This book couldn't be opened</h1>
