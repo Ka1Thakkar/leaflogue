@@ -17,6 +17,7 @@ import { LAYER, useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvid
 import styles from "./context-panel.module.css";
 import { announceAnnotationsChanged } from "./annotations-changed";
 import { ReaderJump } from "./reader-jump";
+import { useDesktop } from "../host";
 
 /** `source` is the open work's own view (Lyrics, Tracks, Transcript, Episodes or References); `reader` is a book's. */
 type Tab = "source" | "reader" | "assistant" | "dictionary";
@@ -33,16 +34,16 @@ const SOURCE_ICONS: Readonly<Record<WorkSourceView, IconName>> = {
  * The panel's tabs, in order. A film, show, album, song or game page leads
  * with its own source and offers no Reader: only books are read here. A book
  * left open stays open (the reader keeps its place) for when a book or
- * library page shows the Reader again. The dictionary needs a host that can
- * look words up.
+ * library page shows the Reader again. The Reader needs a host that can open
+ * books, and the dictionary one that can look words up.
  */
 /** Only a work's own page offers its Reader or source; other pages offer the Assistant and Dictionary alone. */
-function panelTabs(sourceWork: Work | undefined, workPage: boolean): readonly TabItem[] {
+export function panelTabs(sourceWork: Work | undefined, workPage: boolean): readonly TabItem[] {
   const source = sourceWork && getWorkAdapter(sourceWork.medium).source;
   const lead = !workPage ? []
     : source && source.view !== "reader"
     ? [{ id: "source" as const, label: source.label, icon: SOURCE_ICONS[source.view] }]
-    : [READER_TAB];
+    : window.leaflogue.reader ? [READER_TAB] : [];
   return [...lead, ASSISTANT_TAB, ...(window.leaflogue.system.lookupWord ? [DICTIONARY_TAB] : [])];
 }
 interface PassageSelection {
@@ -215,6 +216,8 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
     void saveAiChoice(connection, next.model, ai.enabled, next.effort).then(() => window.dispatchEvent(new Event("leaflogue:ai-saved")), () => undefined);
   };
   const panel = useRef<HTMLElement>(null);
+  // General chat runs only in the desktop app; elsewhere New chat just leaves an explanation.
+  const desktop = useDesktop();
   useEffect(() => {
     try { localStorage.setItem("leaflogue.context-width.v2", String(width)); } catch { /* session-only preference */ }
   }, [width]);
@@ -227,7 +230,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   const { open, book, passage, readerTarget, sourceTarget, expanded } = context;
   // A remembered tab that this page doesn't offer shows the nearest one that it does.
   const sourcePending = Boolean(routeWorkId) && routeWork?.id !== routeWorkId;
-  const tab: Tab = !workPage && (context.tab === "reader" || context.tab === "source") ? "assistant"
+  const tab: Tab = (!workPage && (context.tab === "reader" || context.tab === "source")) || (context.tab === "reader" && !window.leaflogue.reader) ? "assistant"
     : context.tab === "source" && !sourceWork && !sourcePending ? "reader"
     : context.tab === "reader" && sourceWork ? "source" : context.tab;
   const titled = tab === "source" ? sourceWork : work;
@@ -268,7 +271,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
         <Cover book={titled} />
         <b>{titled.title}</b>
       </span>}
-      {tab === "assistant" && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
+      {tab === "assistant" && (desktop || passage) && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
       {/* Expanded, the page and its header are hidden, so the panel carries its own close. */}
       {expanded && <ContextPanelToggle />}
