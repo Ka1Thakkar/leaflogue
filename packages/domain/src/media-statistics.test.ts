@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookContents, BookId, Highlight, LibraryExportDocument, Note, ReadingStatus, ScopeStatistics, WorkContents, WorkCredit, WorkMedium } from "@leaflogue/contracts";
-import { dailyIndex, finishedMediumOf, listStatisticsPolicies, mediaStatistics, scopeMedia, statisticsMediumOf } from "./media-statistics";
+import { dailyIndex, dailyWorkPick, finishedMediumOf, listStatisticsPolicies, mediaStatistics, scopeMedia, statisticsMediumOf } from "./media-statistics";
 import { getWorkAdapter, listWorkAdapters } from "./works";
 
 let next = 0;
@@ -244,5 +244,20 @@ describe("today's quote", () => {
     expect(dailyIndex("anything", 0)).toBe(0);
     expect(scope("film").today).toMatchObject({ title: "Arrival", medium: "film", day: "2026-05-04" });
     expect(mediaStatistics(document, now).scopes.show!.year.today?.highlightId).toBe(scope("show").today?.highlightId);
+  });
+
+  it("finds a medium's quote as one work and a place in it, whatever order the works arrive in", () => {
+    const works = [{ id: "c", highlightCount: 3 }, { id: "a", highlightCount: 2 }, { id: "b", highlightCount: 0 }];
+    const seen = new Set<string>();
+    for (let day = 1; day <= 60; day += 1) {
+      const pick = dailyWorkPick(`2026-12-${day}:show`, works)!;
+      expect(pick).toEqual(dailyWorkPick(`2026-12-${day}:show`, [...works].reverse()));
+      expect(pick.workId).not.toBe("b");
+      expect(pick.offset).toBeLessThan(works.find(({ id }) => id === pick.workId)!.highlightCount);
+      seen.add(`${pick.workId}:${pick.offset}`);
+    }
+    // Every one of the five quotes comes up over two months.
+    expect(seen.size).toBe(5);
+    expect(dailyWorkPick("2026-12-08:game", [{ id: "a", highlightCount: 0 }])).toBeUndefined();
   });
 });

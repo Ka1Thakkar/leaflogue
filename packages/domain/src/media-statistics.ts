@@ -81,6 +81,21 @@ export function dailyIndex(seed: string, count: number): number {
   return count > 0 ? hash % count : 0;
 }
 
+/**
+ * Today's quote among some works, as one work and the quote's place in it
+ * (oldest first), so a host reads one work's quotes instead of scanning them
+ * all. Works go in id order, so every host lands on the same quote.
+ */
+export function dailyWorkPick(seed: string, works: readonly { readonly id: string; readonly highlightCount: number }[]): { readonly workId: string; readonly offset: number } | undefined {
+  const quoted = works.filter(({ highlightCount }) => highlightCount > 0).sort((first, second) => first.id.localeCompare(second.id));
+  let offset = dailyIndex(seed, quoted.reduce((sum, { highlightCount }) => sum + highlightCount, 0));
+  for (const work of quoted) {
+    if (offset < work.highlightCount) return { workId: work.id, offset };
+    offset -= work.highlightCount;
+  }
+  return undefined;
+}
+
 // --- Flattening the library --------------------------------------------
 
 interface Entry {
