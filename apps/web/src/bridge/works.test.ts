@@ -181,6 +181,13 @@ describe("works on Convex", () => {
     });
     expect(await works.setDailyMedia(["film"], 3)).toEqual({ media: ["film"], revision: 4 });
   });
+
+  it("marks a long show's episodes a batch per call until none are left", async () => {
+    const batches = [{ changed: 25, more: true }, { changed: 5, more: false }];
+    transport.on("browse:work", () => film).on("webWorks:setContainedStatus", () => batches.shift());
+    expect(await convex().works.setContainedStatus!({ parentId: FILM, status: "finished" })).toMatchObject({ changed: 30, parent: { id: FILM } });
+    expect(transport.called("webWorks:setContainedStatus").map(({ args }) => args.markedBefore)).toEqual([false, true]);
+  });
 });
 
 describe("reflections on Convex", () => {

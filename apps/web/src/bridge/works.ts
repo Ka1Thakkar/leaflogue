@@ -93,6 +93,17 @@ export function everyMediumWrites(client: LibraryClient, reads: WorkReads): Work
     if (!link) throw new Error("Work link no longer exists");
     return link;
   }
+  /** Mark a show's episodes, one batch per call, until none are left. Returns how many changed. */
+  async function markEpisodes(parentId: WorkId, status: "finished" | "unread", markedBefore: boolean): Promise<number> {
+    let changed = 0;
+    for (;;) {
+      const batch = await client.mutation<{ changed: number; more: boolean }>("webWorks:setContainedStatus", {
+        parentId, status, markedBefore: markedBefore || changed > 0,
+      });
+      changed += batch.changed;
+      if (!batch.more) return changed;
+    }
+  }
   return {
     async create(work) {
       const id = newId<WorkId>();
@@ -104,8 +115,10 @@ export function everyMediumWrites(client: LibraryClient, reads: WorkReads): Work
       return saved(id);
     },
     async setStatus({ id, status, expectedRevision }) {
-      const result = await client.mutation<{ changed: boolean; event?: StatusEvent; parent?: { workId: WorkId; event: StatusEvent } }>(
+      const result = await client.mutation<{ changed: boolean; event?: StatusEvent; parent?: { workId: WorkId; event: StatusEvent }; episodesRemaining?: boolean }>(
         "webWorks:setWorkStatus", { id, status, expectedRevision });
+      // A long show's episodes are marked a batch per call.
+      if (result.episodesRemaining) await markEpisodes(id, "finished", true);
       return {
         changed: result.changed, work: await saved(id),
         ...(result.event ? { event: result.event } : {}),
@@ -113,8 +126,7 @@ export function everyMediumWrites(client: LibraryClient, reads: WorkReads): Work
       };
     },
     async setContainedStatus({ parentId, status }) {
-      const { changed } = await client.mutation<{ changed: number }>("webWorks:setContainedStatus", { parentId, status });
-      return { changed, parent: await saved(parentId) };
+      return { changed: await markEpisodes(parentId, status, false), parent: await saved(parentId) };
     },
     async pinQuote({ workId, highlightId, expectedRevision }) {
       await client.mutation("webWorks:pinQuote", { workId, highlightId, expectedRevision });

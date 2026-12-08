@@ -205,6 +205,48 @@ describe("editing every medium from the web", () => {
     expect((await env.t.run(async (ctx) => (await ctx.db.query("highlights").collect())[0]!)).location).toBeUndefined();
   });
 
+  it("marks a long show's episodes a batch per call, moving the show once at the end", async () => {
+    const env = await setup();
+    const { owner, libraryId, work } = env;
+    await owner.mutation(createWork, { libraryId, id: SHOW, work: { medium: "show", title: "Harbour Lights" } });
+    const ids = Array.from({ length: 30 }, (_, index) => `${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`);
+    for (const [index, id] of ids.entries()) {
+      await owner.mutation(createContained, { libraryId, parentId: SHOW, id, linkId: `${String(index).padStart(8, "0")}-0000-4000-8000-000000000001`,
+        season: 1, number: index + 1, work: { medium: "episode", title: `Episode ${index + 1}` } });
+    }
+    const first = await owner.mutation(setContainedStatus, { libraryId, parentId: SHOW, status: "finished" }) as { changed: number; more: boolean };
+    expect(first).toEqual({ changed: 25, more: true });
+    expect((await work(SHOW))!.status).toBe("unread");
+    const rest = await owner.mutation(setContainedStatus, { libraryId, parentId: SHOW, status: "finished", markedBefore: true });
+    expect(rest).toEqual({ changed: 5, more: false });
+    expect((await work(SHOW))!.status).toBe("finished");
+
+    await owner.mutation(setContainedStatus, { libraryId, parentId: SHOW, status: "unread" });
+    await owner.mutation(setContainedStatus, { libraryId, parentId: SHOW, status: "unread", markedBefore: true });
+    await owner.mutation(setWorkStatus, { libraryId, id: SHOW, status: "reading", expectedRevision: (await work(SHOW))!.revision });
+    const watched = await owner.mutation(setWorkStatus, { libraryId, id: SHOW, status: "finished", expectedRevision: (await work(SHOW))!.revision });
+    expect(watched).toMatchObject({ changed: true, episodesRemaining: true });
+  });
+
+  it("starts a song's history when it becomes a book, and links no archived work", async () => {
+    const env = await setup();
+    const { owner, libraryId, work } = env;
+    await owner.mutation(createWork, { libraryId, id: FILM, work: { medium: "recording", title: "Tidal" } });
+    const preview = await owner.query(previewMediumChange, { libraryId, id: FILM, medium: "book" }) as { confirmationToken: string };
+    await owner.mutation(changeMedium, { libraryId, id: FILM, medium: "book", expectedRevision: (await work(FILM))!.revision, confirmationToken: preview.confirmationToken });
+    const events = await env.t.run((ctx) => ctx.db.query("readingStatusEvents").collect());
+    expect(events.map(({ bookId, status }) => ({ bookId, status }))).toEqual([{ bookId: FILM, status: "unread" }]);
+
+    await owner.mutation(createWork, { libraryId, id: SHOW, work: { medium: "show", title: "Harbour Lights" } });
+    await env.t.run(async (ctx) => {
+      const show = (await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", libraryId).eq("id", SHOW)).unique())!;
+      await ctx.db.patch(show._id, { archived: true });
+    });
+    await expect(owner.mutation(createContained, { libraryId, parentId: SHOW, id: EPISODE_ONE, linkId: LINK_ONE, work: { medium: "episode", title: "Pilot" } }))
+      .rejects.toThrow("Restore the archived work");
+    expect(await work(EPISODE_ONE)).toBeNull();
+  });
+
   it("chooses the daily quote's media, refusing a stale choice", async () => {
     const env = await setup();
     const { owner, libraryId, pulled } = env;

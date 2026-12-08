@@ -38,8 +38,16 @@ const mutation = mutationGeneric as MutationBuilder<DataModel, "public">;
 const query = queryGeneric as QueryBuilder<DataModel, "public">;
 const applySyncedChange = internalMutationRef<{ libraryId: string; change: Record<string, unknown> }, SyncedChangeOutcome>("library:applySyncedChange");
 
-/** Episodes, songs or quotes one web edit may touch; far beyond any one show or album. */
-const MAX_TOUCHED = 2_000;
+/**
+ * Convex reads at most 4,096 index ranges in one transaction, and each work
+ * read or replayed takes several. Links, quotes and episodes one web edit
+ * reads are bounded to fit; larger works are changed on the desktop.
+ */
+const MAX_TOUCHED = 1_000;
+/** Episodes one call marks; each replays as its own synced change (about 30 reads). The client calls again for the rest. */
+const EPISODE_BATCH = 25;
+/** Links a medium change may retire, each with its own replayed tombstone. */
+const MAX_RETIRED_LINKS = 100;
 
 const status = v.union(v.literal("unread"), v.literal("reading"), v.literal("finished"), v.literal("paused"));
 // Each medium's own rules check what a work carries; the shape here is only what the editor sends.
@@ -75,6 +83,8 @@ const statusChange = v.object({
   changed: v.boolean(),
   event: v.optional(statusEvent),
   parent: v.optional(v.object({ workId: v.string(), event: statusEvent })),
+  /** A show marked watched whose episodes are not all marked yet: mark the rest with `setContainedStatus`. */
+  episodesRemaining: v.optional(v.boolean()),
 });
 
 export const createWork = mutation({
@@ -126,24 +136,37 @@ export const setWorkStatus = mutation({
     if (row.status === args.status) return { changed: false };
     const now = Date.now();
     const event = await recordStatus(ctx, args.libraryId, args.id, args.status, now);
-    const parent = workMedium === "episode" ? await followShow(ctx, args.libraryId, args.id, args.status, now) : undefined;
+    let parent: { workId: string; event: ReaderStatusEvent } | undefined;
+    if (workMedium === "episode") {
+      const show = await showOf(ctx, args.libraryId, args.id);
+      parent = show && await followEpisodes(ctx, args.libraryId, show, args.status, now);
+    }
     // A show marked watched has had every episode watched; marking it anything else leaves them as they are.
-    if (workMedium === "show" && args.status === "finished") await markEpisodes(ctx, args.libraryId, args.id, "finished", now);
-    return { changed: true, event, ...(parent ? { parent } : {}) };
+    const episodesRemaining = workMedium === "show" && args.status === "finished" &&
+      (await markEpisodes(ctx, args.libraryId, args.id, "finished", now)).more;
+    return { changed: true, event, ...(parent ? { parent } : {}), ...(episodesRemaining ? { episodesRemaining } : {}) };
   },
 });
 
+/**
+ * Mark a show's episodes watched or not watched, a batch at a time: call
+ * again while `more` is true, saying whether earlier calls marked any. The
+ * show moves once, after the last batch, as the last click would have.
+ */
 export const setContainedStatus = mutation({
-  args: { libraryId: v.string(), parentId: v.string(), status: v.union(v.literal("finished"), v.literal("unread")) },
-  returns: v.object({ changed: v.number() }),
+  args: { libraryId: v.string(), parentId: v.string(), status: v.union(v.literal("finished"), v.literal("unread")), markedBefore: v.optional(v.boolean()) },
+  returns: v.object({ changed: v.number(), more: v.boolean() }),
   handler: async (ctx, args) => {
     await requireLibraryAccess(ctx, args.libraryId, "write");
     const show = await findWork(ctx, args.libraryId, args.parentId);
-    if (!show || mediumOf(show) !== "show" || show.archived) throw new Error("Show changed elsewhere or no longer exists");
+    if (!show || mediumOf(show) !== "show" || show.archived || show.deletedAt !== undefined) throw new Error("Show changed elsewhere or no longer exists");
     const now = Date.now();
-    const marked = await markEpisodes(ctx, args.libraryId, args.parentId, args.status, now);
-    if (marked.length > 0) await followShow(ctx, args.libraryId, marked.at(-1)!, args.status, now);
-    return { changed: marked.length };
+    const { marked, more } = await markEpisodes(ctx, args.libraryId, args.parentId, args.status, now);
+    if (!more && (marked > 0 || args.markedBefore === true)) {
+      const fresh = await findWork(ctx, args.libraryId, args.parentId);
+      if (fresh) await followEpisodes(ctx, args.libraryId, fresh, args.status, now);
+    }
+    return { changed: marked, more };
   },
 });
 
@@ -191,7 +214,9 @@ export const changeMedium = mutation({
     if (mediumOf(plan.row) === args.medium) return null;
     const { change } = await editableWork(ctx, args.libraryId, args.id, args.expectedRevision);
     const now = Date.now();
-    const recordsStatus = getWorkAdapter(args.medium).statuses.length > 0 && plan.preview.resetsStatus;
+    // As on the desktop: a work gaining a status (a song becoming a book) starts its history too.
+    const recordsStatus = getWorkAdapter(args.medium).statuses.length > 0 &&
+      (plan.preview.resetsStatus || getWorkAdapter(mediumOf(plan.row)).statuses.length === 0);
     const book: BookUpsert["book"] & { completedOn?: string } = {
       ...(args.medium === "book" ? change.book : withoutRootMetadata(change.book)), status: plan.status, updatedAt: now,
     };
@@ -334,6 +359,8 @@ type LinkInput = { kind: WorkLinkKind; fromWorkId: string; toWorkId: string; sea
 async function validLink(ctx: MutationContext, libraryId: string, input: LinkInput, excludingId = "") {
   const [from, to] = await Promise.all([findWork(ctx, libraryId, input.fromWorkId), findWork(ctx, libraryId, input.toWorkId)]);
   if (!from || from.deletedAt !== undefined || !to || to.deletedAt !== undefined) throw new Error("Work no longer exists");
+  // As on the desktop, an archived work takes no new or moved links until it is restored.
+  if (from.archived || to.archived) throw new Error("Restore the archived work before linking it");
   const link = normalizeWorkLinkBetween(input as never, mediumOf(from), mediumOf(to));
   const candidates = await ctx.db.query("workLinks").withIndex("by_library_to_and_deleted", (q) =>
     q.eq("libraryId", libraryId).eq("toWorkId", link.toWorkId).eq("deletedAt", undefined)).take(MAX_TOUCHED + 1);
@@ -432,31 +459,34 @@ function newStatusEvent(bookId: string, next: ReadingStatus, now: number, bookRe
   return { id: crypto.randomUUID(), bookId, status: next, source: "reader", changedAt: now, ...defined({ completedOn }), bookRevision } as ReaderStatusEvent;
 }
 
-/** Move an episode's show along with it, by `showStatusAfterEpisode`. An archived show stays as it was. */
-async function followShow(ctx: MutationContext, libraryId: string, episodeId: string, next: ReadingStatus, now: number) {
+/** The live, unarchived show an episode belongs to, if any. */
+async function showOf(ctx: ReadContext, libraryId: string, episodeId: string): Promise<BookRow | undefined> {
   const into = await ctx.db.query("workLinks").withIndex("by_library_to_and_deleted", (q) =>
-    q.eq("libraryId", libraryId).eq("toWorkId", episodeId).eq("deletedAt", undefined)).take(MAX_TOUCHED + 1);
+    q.eq("libraryId", libraryId).eq("toWorkId", episodeId).eq("deletedAt", undefined)).take(10);
   for (const link of into) {
     if (link.kind !== "contains") continue;
     const show = await findWork(ctx, libraryId, link.fromWorkId);
-    if (!show || mediumOf(show) !== "show" || show.archived || show.deletedAt !== undefined) continue;
-    const episodes = (await liveEpisodes(ctx, libraryId, show.id)).map(({ status: each }) => each);
-    const after = showStatusAfterEpisode(show.status, next, episodes);
-    if (!after) return undefined;
-    return { workId: show.id, event: await recordStatus(ctx, libraryId, show.id, after, now) };
+    if (show && mediumOf(show) === "show" && !show.archived && show.deletedAt === undefined) return show;
   }
   return undefined;
 }
 
-/** Give every live episode of a show `next`, each with its own history entry. Returns the episodes changed. */
-async function markEpisodes(ctx: MutationContext, libraryId: string, showId: string, next: ReadingStatus, now: number): Promise<string[]> {
-  const marked: string[] = [];
-  for (const episode of await liveEpisodes(ctx, libraryId, showId)) {
-    if (mediumOf(episode) !== "episode" || episode.status === next) continue;
-    await recordStatus(ctx, libraryId, episode.id, next, now);
-    marked.push(episode.id);
-  }
-  return marked;
+/** Move a show after its episodes were marked `next`, by `showStatusAfterEpisode`. */
+async function followEpisodes(ctx: MutationContext, libraryId: string, show: BookRow, next: ReadingStatus, now: number) {
+  const episodes = (await liveEpisodes(ctx, libraryId, show.id)).map(({ status: each }) => each);
+  const after = showStatusAfterEpisode(show.status, next, episodes);
+  return after ? { workId: show.id, event: await recordStatus(ctx, libraryId, show.id, after, now) } : undefined;
+}
+
+/**
+ * Give up to `EPISODE_BATCH` live episodes of a show `next`, each with its
+ * own history entry, leaving those already there. `more` says others remain.
+ */
+async function markEpisodes(ctx: MutationContext, libraryId: string, showId: string, next: ReadingStatus, now: number): Promise<{ marked: number; more: boolean }> {
+  const due = (await liveEpisodes(ctx, libraryId, showId)).filter((episode) => mediumOf(episode) === "episode" && episode.status !== next);
+  const batch = due.slice(0, EPISODE_BATCH);
+  for (const episode of batch) await recordStatus(ctx, libraryId, episode.id, next, now);
+  return { marked: batch.length, more: due.length > batch.length };
 }
 
 /** The show's live, unarchived episodes, in the order their links were made. */
@@ -498,6 +528,7 @@ async function planMediumChange(ctx: ReadContext, libraryId: string, id: string,
       fromWorkId: link.fromWorkId, fromMedium: link.fromWorkId === id ? from : otherMedium, toMedium: link.toWorkId === id ? from : otherMedium,
     }, id, to);
     if (!survives) removedLinks.push(link);
+    if (removedLinks.length > MAX_RETIRED_LINKS) throw new Error("This change would unlink too many works at once; change the medium in the desktop app");
   }
 
   const quotes = await ctx.db.query("highlights").withIndex("by_library_and_book", (q) => q.eq("libraryId", libraryId).eq("bookId", id)).take(MAX_TOUCHED + 1);
