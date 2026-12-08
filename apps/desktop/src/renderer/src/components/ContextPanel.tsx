@@ -8,7 +8,7 @@ import { href, navigate, parseRoute, useHash } from "../router";
 import { useAppStateContribution } from "../app-state";
 import { usableAiConnection, type AiChoice, type AiConfigurationSummary, type BookId, type HighlightId, type HighlightListEntry, type Work, type WorkSourceView } from "@leaflogue/contracts";
 import { BookOpen } from "./icons";
-import { Cover } from "./shared";
+import { Cover, Loading } from "./shared";
 import { WorkSourcePanel, type SourceTarget } from "./WorkSourcePanel";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { ExplainPassage, PassageContext } from "./PassageActions";
@@ -282,7 +282,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       <WorkSourcePanel key={sourceWork.id} work={sourceWork} target={sourceTarget} active={open && tab === "source"} />
     </section>}
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
-      {book ? <Suspense fallback={null}><Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
+      {book ? <Suspense fallback={<Loading>Opening the book…</Loading>}><Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
         context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { announceAnnotationsChanged(); } });
       } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
         ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
