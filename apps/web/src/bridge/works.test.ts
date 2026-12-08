@@ -118,6 +118,16 @@ describe("works on Convex", () => {
     expect(transport.called("browse:books")).toEqual([]);
   });
 
+  it("lists every work's organization, archived ones too, in one read", async () => {
+    transport.on("browse:works", () => [book, { ...film, archived: true }]);
+    expect(await convex().organization.listBooks?.()).toEqual([
+      { bookId: BOOK, collectionIds: book.collectionIds, tagIds: book.tagIds, highlightTags: [] },
+      { bookId: FILM, collectionIds: [], tagIds: ["t1"], highlightTags: [] },
+    ]);
+    expect(transport.called("browse:works").map(({ args }) => args)).toEqual([{ libraryId: LIBRARY, includeArchived: true }]);
+    expect("listBooks" in server().organization).toBe(false);
+  });
+
   it("reads the synced daily-media choice and a work's links, and leaves changes to the desktop", async () => {
     const link = (id: string, toWorkId: BookId, number: number) => ({ id, kind: "contains", fromWorkId: FILM, toWorkId, season: 1, number, createdAt: 1, updatedAt: 1, revision: 1 });
     transport

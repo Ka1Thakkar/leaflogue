@@ -8,6 +8,12 @@ import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookContent
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { mediaStatistics } from "@leaflogue/domain";
 import { App } from "./App";
+// The app loads these pages on first use; loading them up front keeps each test's waits short.
+import "./components/Settings";
+import "./components/Statistics";
+import "./components/Threads";
+import "./components/SyncConflicts";
+import "./components/Reader";
 
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
@@ -3853,12 +3859,12 @@ describe("synced change review", () => {
   });
 
   it("compares both versions without device details and restores with the revision shown", async () => {
-    const resolveConflict = vi.fn().mockResolvedValue(undefined);
-    const listConflicts = vi.fn()
-      .mockResolvedValueOnce({ conflicts: [conflict], total: 1 })
-      .mockResolvedValue({ conflicts: [], total: 0 });
+    let resolved = false;
+    const resolveConflict = vi.fn().mockImplementation(async () => { resolved = true; });
+    const listConflicts = vi.fn().mockImplementation(async () => resolved ? { conflicts: [], total: 0 } : { conflicts: [conflict], total: 1 });
     override({ sync: { listConflicts, resolveConflict } });
     await render("#/sync/conflicts");
+    await act(async () => { await tick(); await tick(); });
     expect(document.title).toBe("Review synced changes | Leaflogue");
     expect(document.querySelector("h1")?.textContent).toBe("Review synced changes");
     expect(document.body.textContent).toContain("Reflection written on this device");

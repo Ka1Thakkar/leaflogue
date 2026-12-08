@@ -53,13 +53,10 @@ function openPicker(details: HTMLDetailsElement | null): void {
 }
 
 /** Requests beside the book itself. When one fails the book still shows, with that part marked. */
-type AuxiliaryPart = "organization" | "collections" | "tags" | "books";
+type AuxiliaryPart = "organization" | "collections" | "tags";
 
 function auxiliaryProblem(failed: ReadonlySet<AuxiliaryPart>): string {
-  const parts: string[] = [];
-  if (failed.has("organization") || failed.has("collections") || failed.has("tags")) parts.push("collections and tags");
-  if (failed.has("books")) parts.push("your other books, so merging is unavailable");
-  return `Leaflogue couldn't load ${parts.join(" or ")} just now.`;
+  return failed.size > 0 ? "Leaflogue couldn't load collections and tags just now." : "";
 }
 
 export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: { readonly bookId: BookId; readonly focusHighlightId?: HighlightId; readonly focusNoteId?: NoteId; readonly mergeWith?: BookId }) {
@@ -71,7 +68,8 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const [tags, setTags] = useState<readonly Tag[]>([]);
   const [history, setHistory] = useState<readonly ReadingStatusEvent[]>();
   const [historyTruncated, setHistoryTruncated] = useState(false);
-  const [candidates, setCandidates] = useState<readonly Book[]>([]);
+  /** Merge candidates load only when the merge section opens: undefined until then, null if the read failed. */
+  const [candidates, setCandidates] = useState<readonly Book[] | null>();
   const [statusPending, setStatusPending] = useState(false);
   const { error, setError } = useAction();
   const [mergePending, setMergePending] = useState(false);
@@ -142,11 +140,10 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
     const current = ++auxiliaryRequest.current;
     // A bridge that throws instead of rejecting still only marks its own part.
     const attempt = <T,>(request: () => Promise<T>) => Promise.resolve().then(request);
-    const [nextOrganization, nextCollections, nextTags, books, source] = await Promise.allSettled([
+    const [nextOrganization, nextCollections, nextTags, source] = await Promise.allSettled([
       attempt(() => window.leaflogue.organization.getBook(bookId)),
       attempt(() => window.leaflogue.organization.listCollections()),
       attempt(() => window.leaflogue.organization.listTags()),
-      attempt(() => window.leaflogue.library.listBooks()),
       attempt(() => window.leaflogue.library.getMetadataSource(bookId)),
     ]);
     if (auxiliaryRequest.current !== current) return;
@@ -154,12 +151,29 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
     if (nextOrganization.status === "fulfilled") setOrganization(nextOrganization.value); else failed.add("organization");
     if (nextCollections.status === "fulfilled") setCollections(nextCollections.value); else failed.add("collections");
     if (nextTags.status === "fulfilled") setTags(nextTags.value); else failed.add("tags");
-    if (books.status === "fulfilled") setCandidates(books.value.filter((book) => book.id !== bookId && !book.archived));
-    else failed.add("books");
     // Without a source the reset action is simply not offered.
     setMetadataSource(source.status === "fulfilled" ? source.value : undefined);
     setAuxiliaryFailed(failed);
   }, [bookId]);
+
+  // The whole shelf is a large read, so it waits until someone opens the merge section.
+  const candidatesRequest = useRef(0);
+  const candidatesAsked = useRef(false);
+  const loadCandidates = useCallback(() => {
+    candidatesAsked.current = true;
+    const current = ++candidatesRequest.current;
+    setCandidates(undefined);
+    Promise.resolve().then(() => window.leaflogue.library.listBooks()).then(
+      (books) => { if (candidatesRequest.current === current) setCandidates(books.filter((book) => book.id !== bookId && !book.archived)); },
+      () => { if (candidatesRequest.current === current) setCandidates(null); },
+    );
+  }, [bookId]);
+  useEffect(() => {
+    setCandidates(undefined);
+    if (mergeWith) loadCandidates();
+    const request = candidatesRequest;
+    return () => { request.current++; candidatesAsked.current = false; };
+  }, [loadCandidates, mergeWith]);
 
   useEffect(() => {
     const current = ++coreRequest.current;
@@ -226,7 +240,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const timeline = useMemo(() => highlights ? bookTimeline(highlights) : undefined, [highlights]);
   const positions = useMemo(() => highlights ? bookPositions(highlights) : undefined, [highlights]);
   const needle = mergeSearch.trim().toLocaleLowerCase();
-  const mergeCandidates = candidates.filter((candidate) => `${candidate.title} ${candidate.authors.join(" ")}`.toLocaleLowerCase().includes(needle));
+  const mergeCandidates = (candidates ?? []).filter((candidate) => `${candidate.title} ${candidate.authors.join(" ")}`.toLocaleLowerCase().includes(needle));
   const chosenCandidate = mergeCandidates.find((candidate) => candidate.id === mergeCandidateId) ?? mergeCandidates[0];
 
   if (contents === undefined) {
@@ -467,15 +481,23 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
               </ul>
             </div>
           )}
-          {!readOnly && !auxiliaryFailed.has("books") && (
-            <details className={styles.mergeDetails} open={mergeWith ? true : undefined}>
+          {!readOnly && (
+            <details className={styles.mergeDetails} open={mergeWith ? true : undefined}
+              onToggle={(event) => { if (event.currentTarget.open && !candidatesAsked.current) loadCandidates(); }}>
               <summary>
                 <GitMerge size={16} aria-hidden="true" />
                 Merge duplicate
               </summary>
               <p className="ll-muted">Choose the duplicate and which book should remain in your library.</p>
               <label className="ll-label">Find another copy<input className="ll-field" type="search" value={mergeSearch} placeholder="Title or author" onChange={(event) => { setMergeSearch(event.target.value); setMergeCandidateId(""); }} /></label>
-              {mergeCandidates.length === 0 && <p className="ll-muted">No other active book matches. Try a word from the other title or its author.</p>}
+              {candidates === null && (
+                <p className="ll-muted" role="status">
+                  Leaflogue couldn't load your other books just now.{" "}
+                  <button type="button" className="ll-text-button" onClick={loadCandidates}>Try again</button>
+                </p>
+              )}
+              {candidates === undefined && <p className="ll-muted" role="status">Loading your other books…</p>}
+              {candidates && mergeCandidates.length === 0 && <p className="ll-muted">No other active book matches. Try a word from the other title or its author.</p>}
               {chosenCandidate && (
                 <form className={styles.mergeForm} onSubmit={async (event) => {
                   event.preventDefault();
@@ -496,7 +518,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
                       expectedTargetRevision: target.revision,
                     });
                     if (target.id === book.id) {
-                      setCandidates((current) => current.filter((candidate) => candidate.id !== source.id));
+                      setCandidates((current) => current?.filter((candidate) => candidate.id !== source.id));
                       setMergeCandidateId("");
                       await refreshBook();
                       setPassagesVersion((current) => current + 1);

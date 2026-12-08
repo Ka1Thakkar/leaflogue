@@ -2,7 +2,7 @@ import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
 import { UndoToasts } from "./components/undo";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
 import { CaptureButton } from "./components/Capture";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Leaf } from "./components/icons";
 import { openSetting } from "./palette/settings-index";
 import { formatChord, type AssistantProposalCard, type ShortcutId, type SyncStatus, type SystemCapabilities } from "@leaflogue/contracts";
@@ -14,12 +14,9 @@ import { HighlightsPage } from "./components/Highlights";
 import { ConflictsPage, ImportNotifications, ImportTool, type ImportRecord } from "./components/Imports";
 import { WorkRoute } from "./components/WorkRoute";
 import { LibraryPage } from "./components/Library";
-import { SettingsPage } from "./components/Settings";
-import { SyncConflictsPage } from "./components/SyncConflicts";
 import { FirstRunSetup } from "./components/Setup";
-import { CrumbProvider, ImportDialogProvider, Page } from "./components/shared";
-import { ThreadsPage } from "./components/Threads";
-import { StatisticsPage } from "./components/Statistics";
+import { CrumbProvider, ImportDialogProvider, Loading, Page } from "./components/shared";
+import { RowsSkeleton, StatisticsSkeleton } from "./components/skeletons";
 import { href, navigate, parseRoute, useHash, type Route } from "./router";
 import { Dictionary } from "./components/Dictionary";
 import { CommandPalette } from "./palette/CommandPalette";
@@ -28,6 +25,37 @@ import { ShortcutProvider, useShortcutKeys, useShortcuts } from "./shortcuts/Sho
 import { useKeyHints } from "./shortcuts/key-hints";
 import { useAppShortcuts } from "./shortcuts/app-shortcuts";
 import { HelpSheet } from "./shortcuts/HelpSheet";
+
+// Pages most visits never open load on first use, so the first screen downloads less.
+// They fetch in the background once the first screen is up, so opening one rarely waits.
+const pageModules = {
+  settings: () => import("./components/Settings"),
+  statistics: () => import("./components/Statistics"),
+  threads: () => import("./components/Threads"),
+  syncConflicts: () => import("./components/SyncConflicts"),
+};
+const SettingsPage = lazy(() => pageModules.settings().then(({ SettingsPage }) => ({ default: SettingsPage })));
+const StatisticsPage = lazy(() => pageModules.statistics().then(({ StatisticsPage }) => ({ default: StatisticsPage })));
+const ThreadsPage = lazy(() => pageModules.threads().then(({ ThreadsPage }) => ({ default: ThreadsPage })));
+const SyncConflictsPage = lazy(() => pageModules.syncConflicts().then(({ SyncConflictsPage }) => ({ default: SyncConflictsPage })));
+
+function preloadPages(): () => void {
+  const load = () => { for (const module of Object.values(pageModules)) void module().catch(() => undefined); };
+  if (typeof window.requestIdleCallback === "function") {
+    const handle = window.requestIdleCallback(load, { timeout: 5_000 });
+    return () => window.cancelIdleCallback(handle);
+  }
+  const handle = window.setTimeout(load, 2_000);
+  return () => window.clearTimeout(handle);
+}
+
+/** What a page shows while its code arrives: the same skeleton it shows while its data does. */
+function pageFallback(route: Route): ReactNode {
+  if (route.name === "statistics") return <StatisticsSkeleton />;
+  if (route.name === "threads" || route.name === "thread") return <RowsSkeleton label="Opening your threads…" rows={2} />;
+  if (route.name === "sync-conflicts") return <Loading>Loading changes…</Loading>;
+  return null;
+}
 
 
 const links = [
@@ -125,6 +153,7 @@ function Application() {
   const route = parseRoute(pageHash);
   const [capabilities, setCapabilities] = useState<SystemCapabilities>();
   const [failed, setFailed] = useState(false);
+  useEffect(preloadPages, []);
   const [crumb, setCrumb] = useState<readonly Crumb[]>();
   const [importHistory, setImportHistory] = useState<readonly ImportRecord[]>([]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
@@ -297,6 +326,7 @@ function Application() {
           </AppHeader>
           <div id="content" tabIndex={-1} className="ui-main">
             <Page key={pageKey}>
+              <Suspense fallback={pageFallback(route)}>
               {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
               {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
               {route.name === "book" && <WorkRoute key={route.bookId} id={route.bookId} expected="book" focusHighlightId={route.highlightId} focusNoteId={route.noteId} mergeWith={route.mergeWith} />}
@@ -307,18 +337,19 @@ function Application() {
               {route.name === "import" && <ImportTool history={importHistory} onImported={recordImport} />}
               {route.name === "conflicts" && <ConflictsPage />}
               {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
+              </Suspense>
             </Page>
           </div>
           </div>
           <ContextPanel sidebarToggle={showSidebar} />
         </ArtworkWorkspace>
       </div>
-      {settingsOpen && <SettingsPage
+      {settingsOpen && <Suspense fallback={null}><SettingsPage
         capabilities={capabilities}
         onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
         onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
         onClose={closeSettings}
-      />}
+      /></Suspense>}
       <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
       {capabilities?.setupRequired && (
         <FirstRunSetup capabilities={capabilities} onComplete={completeSetup} />
