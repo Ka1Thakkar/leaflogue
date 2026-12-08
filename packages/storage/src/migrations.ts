@@ -1378,7 +1378,60 @@ export const migrations: readonly Migration[] = [
       ) STRICT;
       CREATE INDEX work_references_work ON work_references(work_id, created_at);`,
   },
+  {
+    version: 26,
+    sql: syncClockRepair(),
+  },
 ];
+
+/**
+ * Before replicas inherited the writer's clock (schema 25's build), applying
+ * another device's change could store the entity below the revision that
+ * change carried. Every edit made here afterwards started below that claim,
+ * so the provider kept the other device's version, and this device, already
+ * holding its own, never received it again.
+ *
+ * 1. With the outbox triggers off, a copy still owned by the claim it
+ *    received is lifted to that claim's revision. Nothing is sent: it is
+ *    already the provider's version, and the next edit here now outranks it.
+ * 2. With the triggers on, an edit this device made after such a claim, at a
+ *    revision that claim ties or beats, is raised past it. The trigger queues
+ *    it again, so it reaches the provider and every other device.
+ */
+function syncClockRepair(): string {
+  const tables = [
+    ["book", "books"], ["highlight", "highlights"], ["note", "notes"], ["collection", "collections"],
+    ["tag", "tags"], ["thread", "threads"], ["work-link", "work_links"], ["setting", "settings"],
+    ["daily-selection", "daily_selections"],
+  ] as const;
+  const writer = (type: string, table: string) =>
+    `FROM sync_incoming_writers w WHERE w.entity_type = '${type}' AND w.entity_id = ${table}.id`;
+  const claimedHere = (type: string, table: string) =>
+    `EXISTS (SELECT 1 FROM sync_outbox o WHERE o.entity_type = '${type}' AND o.entity_id = ${table}.id AND o.revision = ${table}.revision)`;
+  const writerClaimedHere = (type: string, table: string) =>
+    `EXISTS (SELECT 1 FROM sync_outbox o JOIN ${table} e ON e.id = o.entity_id AND e.revision = o.revision
+      WHERE o.entity_type = '${type}' AND o.entity_id = sync_incoming_writers.entity_id)`;
+  // A copy edited here can sit at the claim's revision too; its own outbox row
+  // keeps it out of the lift, so it stays this device's to send in step 2.
+  const lift = tables.map(([type, table]) => `
+      UPDATE ${table} SET revision = (SELECT w.device_revision ${writer(type, table)})
+      WHERE EXISTS (SELECT 1 ${writer(type, table)} AND w.entity_revision = ${table}.revision AND w.device_revision > ${table}.revision)
+        AND NOT ${claimedHere(type, table)};
+      UPDATE sync_incoming_writers SET entity_revision = device_revision
+      WHERE entity_type = '${type}' AND entity_revision < device_revision
+        AND (SELECT revision FROM ${table} WHERE id = sync_incoming_writers.entity_id) = device_revision
+        AND NOT ${writerClaimedHere(type, table)};`).join("");
+  const resend = tables.map(([type, table]) => `
+      UPDATE ${table} SET revision = (SELECT w.device_revision + 1 ${writer(type, table)})
+      WHERE EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1)
+        AND EXISTS (SELECT 1 ${writer(type, table)} AND w.entity_revision < ${table}.revision AND w.device_revision >= ${table}.revision)
+        AND ${claimedHere(type, table)};`).join("");
+  return `
+      CREATE TEMP TABLE sync_state_during_repair AS SELECT * FROM sync_state;
+      DELETE FROM sync_state;${lift}
+      INSERT INTO sync_state SELECT * FROM sync_state_during_repair;
+      DROP TABLE sync_state_during_repair;${resend}`;
+}
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0;
 
