@@ -138,6 +138,7 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
         text: input.text,
         ...(input.colour !== undefined ? { colour: input.colour } : {}),
         ...(input.sourceLocation !== undefined ? { sourceLocation: input.sourceLocation } : {}),
+        ...(input.location !== undefined ? { location: input.location } : {}),
         ...(noteMarkdown && noteId ? { noteId, noteMarkdown } : {}),
       });
       const note: Note | undefined = noteMarkdown && noteId ? {

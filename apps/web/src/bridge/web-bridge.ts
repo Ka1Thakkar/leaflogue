@@ -11,7 +11,7 @@ import type {
 import type { Transport } from "../transport/transport";
 import { createAi } from "./ai";
 import { createAppearance } from "./appearance";
-import { booksAsWorks, createWorks, everyMediumReads } from "./works";
+import { booksAsWorks, createWorks, everyMediumReads, everyMediumWrites } from "./works";
 import { desktopOnly, LibraryClient } from "./client";
 import { createDashboards, createWidgets } from "./dashboards";
 import { createLibrary } from "./library";
@@ -63,6 +63,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
   // Convex reads films, shows, music and games as well as books; apps/server holds books only.
   const everyMedium = options.host.backend === "convex";
   const shelf = shelfReads(client, everyMedium);
+  const workReads = everyMediumReads(client, shelf);
   const { library, statistics } = createLibrary(client, everyMedium);
   const fileImports = createFileImports(client);
 
@@ -184,7 +185,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       check: () => desktopOnly("Connecting a sync database"),
       initialize: () => desktopOnly("Connecting a sync database"),
     },
-    works: createWorks(everyMedium ? everyMediumReads(client, shelf) : booksAsWorks(library)),
+    works: everyMedium ? createWorks(workReads, everyMediumWrites(client, workReads)) : createWorks(booksAsWorks(library)),
     ai: createAi(client, everyMedium),
     appearance: createAppearance(),
   };

@@ -24,8 +24,8 @@ const TABLES = {
  * Record a writer claim (and, for a deletion, a tombstone) for each entity a
  * web-client mutation changed, so desktops pull it like any synced change.
  * Without a claim, pull treats the entity as not yet synced and skips it.
- * Desktops claim with the entity's own revision as their device revision, so
- * the web does the same.
+ * Desktops claim with the entity's own revision as their device revision; the
+ * web does the same, raised past the claim it replaces.
  */
 export async function claimWebWrites(
   ctx: MutationContext,
@@ -63,9 +63,12 @@ export async function claimWebWrites(
       if (tombstone) await ctx.db.patch(tombstone._id, record);
       else await ctx.db.insert("syncTombstones", { libraryId, entityType, entityId, ...record });
     }
-    const claim = { deviceId: WEB_DEVICE_ID, deviceRevision: entityRevision, operation, entityRevision, appliedAt: now };
     const writer = await ctx.db.query("syncedWriters").withIndex("by_library_entity", (query) => query
       .eq("libraryId", libraryId).eq("entityType", entityType).eq("entityId", entityId)).unique();
+    // A desktop's claim can run ahead of the stored revision. The web's edit
+    // came after it, so it must outrank it, or desktops would keep their own.
+    const deviceRevision = Math.max(entityRevision, writer ? Number(writer.deviceRevision) + 1 : 0);
+    const claim = { deviceId: WEB_DEVICE_ID, deviceRevision, operation, entityRevision, appliedAt: now };
     if (writer) await ctx.db.patch(writer._id, claim);
     else await ctx.db.insert("syncedWriters", { libraryId, entityType, entityId, ...claim });
   }

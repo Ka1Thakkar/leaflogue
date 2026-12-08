@@ -909,11 +909,13 @@ export const createHighlight = internalMutation({
     if (Boolean(noteMarkdown) !== Boolean(noteId)) throw new Error("Atomic passage note details are incomplete");
     const [library, book] = await Promise.all([requireLibrary(ctx, args.libraryId), findBook(ctx, args.libraryId, args.bookId)]);
     if (!book || book.archived === true || book.deletedAt !== undefined) throw new Error("Book no longer exists");
+    const location = normalizeQuoteLocation(mediumOf(book), args.location);
     await requireUnusedHighlightId(ctx, args.libraryId, id);
     const now = Date.now();
     await ctx.db.insert("highlights", {
       libraryId: args.libraryId, id, bookId: args.bookId, text,
       ...(sourceLocation ? { sourceLocation } : {}),
+      ...(location ? { location } : {}),
       ...(args.colour ? { colour: args.colour } : {}),
       ...(args.sourceCreatedAt !== undefined && Number.isSafeInteger(args.sourceCreatedAt) && args.sourceCreatedAt >= 0 ? { sourceCreatedAt: args.sourceCreatedAt } : {}),
       dailyCandidateReady: true,
@@ -942,7 +944,7 @@ export const createHighlight = internalMutation({
     await ctx.db.patch(book._id, {
       highlightCount: book.highlightCount + 1,
       noteCount: book.noteCount + (noteMarkdown ? 1 : 0),
-      readingDataBytes: book.readingDataBytes + annotationBytes(text, sourceLocation) + (noteMarkdown ? annotationBytes(noteMarkdown) : 0),
+      readingDataBytes: book.readingDataBytes + highlightBytes({ text, sourceLocation, location }) + (noteMarkdown ? annotationBytes(noteMarkdown) : 0),
       revision: bookRevision,
       updatedAt: now,
     });
@@ -951,7 +953,7 @@ export const createHighlight = internalMutation({
       { entityType: "highlight", entityId: id, revision: 1 },
       ...(noteId ? [{ entityType: "note" as const, entityId: noteId, revision: 1 }] : []),
     ], now);
-    return { id, bookId: args.bookId, text, ...(sourceLocation ? { sourceLocation } : {}),
+    return { id, bookId: args.bookId, text, ...(sourceLocation ? { sourceLocation } : {}), ...(location ? { location } : {}),
       ...(args.colour ? { colour: args.colour } : {}), createdAt: now, updatedAt: now, revision: 1 };
   },
 });
@@ -969,12 +971,13 @@ export const updateHighlight = internalMutation({
     if (!book || book.archived === true || book.deletedAt !== undefined || !highlight || highlight.bookId !== args.bookId || highlight.archived === true || highlight.deletedAt !== undefined || highlight.revision !== args.expectedRevision) {
       throw new Error("Highlight changed elsewhere or no longer exists");
     }
+    const location = args.location === undefined ? highlight.location : args.location === null ? undefined : normalizeQuoteLocation(mediumOf(book), args.location);
     const now = Date.now();
     const revision = args.expectedRevision + 1;
     const bookRevision = Number(book.revision) + 1;
-    await ctx.db.patch(highlight._id, { text, sourceLocation, ...(args.colour ? { colour: args.colour } : {}), revision, updatedAt: now });
+    await ctx.db.patch(highlight._id, { text, sourceLocation, location, ...(args.colour ? { colour: args.colour } : {}), revision, updatedAt: now });
     await ctx.db.patch(book._id, {
-      readingDataBytes: book.readingDataBytes - highlightBytes(highlight) + highlightBytes({ text, sourceLocation, location: highlight.location }),
+      readingDataBytes: book.readingDataBytes - highlightBytes(highlight) + highlightBytes({ text, sourceLocation, location }),
       revision: bookRevision,
       updatedAt: now,
     });
@@ -987,7 +990,7 @@ export const updateHighlight = internalMutation({
       id: args.id, bookId: args.bookId, text, revision, updatedAt: now, createdAt: highlight.createdAt,
       ...(colour ? { colour } : {}),
       ...(sourceLocation ? { sourceLocation } : {}),
-      ...(highlight.location ? { location: highlight.location } : {}),
+      ...(location ? { location } : {}),
       ...(highlight.sourceCreatedAt !== undefined ? { sourceCreatedAt: highlight.sourceCreatedAt } : {}),
     };
   },

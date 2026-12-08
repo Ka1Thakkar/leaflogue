@@ -128,7 +128,7 @@ describe("works on Convex", () => {
     expect("listBooks" in server().organization).toBe(false);
   });
 
-  it("reads the synced daily-media choice and a work's links, and leaves changes to the desktop", async () => {
+  it("reads the synced daily-media choice and a work's links", async () => {
     const link = (id: string, toWorkId: BookId, number: number) => ({ id, kind: "contains", fromWorkId: FILM, toWorkId, season: 1, number, createdAt: 1, updatedAt: 1, revision: 1 });
     transport
       .on("browse:dailyMedia", () => ({ media: ["film", "game"], revision: 3 }))
@@ -139,9 +139,54 @@ describe("works on Convex", () => {
     expect(await works.listLinks(FILM, { limit: 1 })).toEqual({ items: [expect.objectContaining({ id: "l1", toWorkId: EPISODE })], hasMore: true });
     expect(await works.listLinks(FILM, { offset: 1, limit: 1 })).toEqual({ items: [expect.objectContaining({ id: "l2" })], hasMore: false });
     expect(transport.called("browse:workLinks")[0]?.args).toEqual({ libraryId: LIBRARY, workId: FILM });
-    await expect(works.createLink({ kind: "sequel", fromWorkId: FILM, toWorkId: BOOK })).rejects.toThrow("desktop");
-    await expect(works.setStatus({ id: FILM, status: "finished", expectedRevision: 1 })).rejects.toThrow("desktop");
-    await expect(works.pinQuote({ workId: FILM, highlightId: null, expectedRevision: 1 })).rejects.toThrow("desktop");
+  });
+
+  it("changes every medium on Convex and reads back what was saved", async () => {
+    let saved = film;
+    let made: WireShelfBook | undefined;
+    const links: Array<Record<string, unknown>> = [];
+    transport
+      .on("browse:work", (args) => args.workId === FILM ? saved : args.workId === EPISODE ? episode : args.workId === made?.id ? made : null)
+      .on("browse:workLinks", () => links)
+      .on("webWorks:createWork", (args) => { made = { ...film, id: args.id as BookId, title: "Paterson" }; return null; })
+      .on("webWorks:updateWorkMetadata", () => { saved = { ...saved, title: "Perfect Days (2023)", revision: 2 }; return null; })
+      .on("webWorks:setWorkStatus", () => ({ changed: true, event: { id: "e1", bookId: EPISODE, status: "finished", source: "reader", changedAt: 5, bookRevision: 2 },
+        parent: { workId: FILM, event: { id: "e2", bookId: FILM, status: "reading", source: "reader", changedAt: 5, bookRevision: 2 } } }))
+      .on("webWorks:createLink", (args) => {
+        links.push({ ...(args.link as object), id: args.id, createdAt: 1, updatedAt: 1, revision: 1 });
+        return null;
+      })
+      .on("webWorks:previewMediumChange", () => ({ clearedFields: [], clearedQuoteLocations: ["h1"], removedLinkIds: [], resetsStatus: false, confirmationToken: "t" }))
+      .on("webWorks:setDailyMedia", (args) => ({ media: args.media, revision: 4 }));
+    const works = convex().works;
+
+    const created = await works.create({ medium: "film", title: "Paterson" });
+    expect(created).toMatchObject({ title: "Paterson", medium: "film" });
+    expect(transport.called("webWorks:createWork")[0]?.args).toEqual({ libraryId: LIBRARY, id: created.id, work: { medium: "film", title: "Paterson" } });
+
+    expect(await works.updateMetadata({ id: FILM, expectedRevision: 1, medium: "film", title: "Perfect Days (2023)" }))
+      .toMatchObject({ title: "Perfect Days (2023)", revision: 2 });
+    expect(transport.called("webWorks:updateWorkMetadata")[0]?.args).toEqual({
+      libraryId: LIBRARY, id: FILM, expectedRevision: 1, work: { medium: "film", title: "Perfect Days (2023)" },
+    });
+
+    const status = await works.setStatus({ id: EPISODE, status: "finished", expectedRevision: 1 });
+    expect(status).toMatchObject({ changed: true, work: { id: EPISODE }, event: { id: "e1" }, parent: { work: { id: FILM }, event: { status: "reading" } } });
+
+    const link = await works.createLink({ kind: "sequel", fromWorkId: FILM, toWorkId: BOOK });
+    expect(link).toMatchObject({ kind: "sequel", fromWorkId: FILM, toWorkId: BOOK, revision: 1 });
+
+    expect(await works.previewMediumChange(FILM, "show")).toMatchObject({
+      work: { id: FILM }, medium: "show", clearedQuoteLocations: ["h1"], requiresReaderDetach: false, detachedImportSourceIds: [], confirmationToken: "t",
+    });
+    expect(await works.setDailyMedia(["film"], 3)).toEqual({ media: ["film"], revision: 4 });
+  });
+
+  it("marks a long show's episodes a batch per call until none are left", async () => {
+    const batches = [{ changed: 25, more: true }, { changed: 5, more: false }];
+    transport.on("browse:work", () => film).on("webWorks:setContainedStatus", () => batches.shift());
+    expect(await convex().works.setContainedStatus!({ parentId: FILM, status: "finished" })).toMatchObject({ changed: 30, parent: { id: FILM } });
+    expect(transport.called("webWorks:setContainedStatus").map(({ args }) => args.markedBefore)).toEqual([false, true]);
   });
 });
 
@@ -183,6 +228,9 @@ describe("works on apps/server", () => {
     expect((await web.works.list()).items.map(({ medium }) => medium)).toEqual(["book"]);
     expect(await web.library.listHighlights({ medium: "film" })).toEqual({ entries: [], hasMore: false });
     expect((await web.works.getDailyMedia()).media).toEqual(["book"]);
+    await expect(web.works.createLink({ kind: "sequel", fromWorkId: FILM, toWorkId: BOOK })).rejects.toThrow("desktop");
+    await expect(web.works.pinQuote({ workId: FILM, highlightId: null, expectedRevision: 1 })).rejects.toThrow("desktop");
+    expect("setContainedStatus" in web.works).toBe(false);
     expect(transport.called("browse:works")).toEqual([]);
   });
 });
