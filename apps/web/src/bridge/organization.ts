@@ -25,7 +25,7 @@ export interface ShelfReads {
   shelf(): Promise<readonly WireShelfBook[]>;
   one(id: BookId): Promise<WireShelfBook | null>;
   /** Every entry, archived ones too, where the backend can list them in one read. */
-  all?(): Promise<readonly WireShelfBook[]>;
+  readonly all?: () => Promise<readonly WireShelfBook[]>;
 }
 
 /** Every work's shelf reads when the backend serves every medium, else the book shelf's. */

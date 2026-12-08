@@ -171,7 +171,8 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   useEffect(() => {
     setCandidates(undefined);
     if (mergeWith) loadCandidates();
-    return () => { candidatesRequest.current++; candidatesAsked.current = false; };
+    const request = candidatesRequest;
+    return () => { request.current++; candidatesAsked.current = false; };
   }, [loadCandidates, mergeWith]);
 
   useEffect(() => {

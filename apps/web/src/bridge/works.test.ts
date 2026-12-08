@@ -125,7 +125,7 @@ describe("works on Convex", () => {
       { bookId: FILM, collectionIds: [], tagIds: ["t1"], highlightTags: [] },
     ]);
     expect(transport.called("browse:works").map(({ args }) => args)).toEqual([{ libraryId: LIBRARY, includeArchived: true }]);
-    expect(server().organization.listBooks).toBeUndefined();
+    expect("listBooks" in server().organization).toBe(false);
   });
 
   it("reads the synced daily-media choice and a work's links, and leaves changes to the desktop", async () => {
