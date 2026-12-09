@@ -5,11 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
-  ConvexSyncTransport,
   assertCompatibleConvexDeployment,
   checkConvex,
   ensureConvexLibrary,
-  prepareConvexLibrary,
 } from "@leaflogue/remote";
 import { CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION } from "@leaflogue/contracts";
 import { LocalLibrary } from "@leaflogue/storage";
@@ -31,16 +29,6 @@ it("converges three isolated desktops through the configured Convex deployment",
     const service = createDesktopSyncService({
       getLibrary: () => library,
       readConfig: () => ({ provider: "convex", deploymentUrl, syncKey, source: "config" }),
-      createPostgresClient: () => { throw new Error("PostgreSQL was selected during a Convex test"); },
-      createConvexTransport: async (config, deviceId, runOptions, signal) => {
-        const options = { deploymentUrl: config.deploymentUrl, syncKey };
-        await assertCompatibleConvexDeployment(config.deploymentUrl, { signal });
-        const libraryId = await ensureConvexLibrary(options, signal);
-        const migration = await prepareConvexLibrary(options, libraryId, {
-          ...(runOptions.confirmDetachNoteId ? { confirmDetachNoteId: runOptions.confirmDetachNoteId } : {}),
-        }, signal);
-        return { migration, transport: new ConvexSyncTransport({ ...options, session: { libraryId, deviceId } }) };
-      },
     });
     return { library, service };
   };
@@ -111,14 +99,6 @@ it("carries every multimedia payload between isolated desktops and cleans up aft
     const service = createDesktopSyncService({
       getLibrary: () => library,
       readConfig: () => ({ provider: "convex", deploymentUrl, syncKey, source: "config" }),
-      createPostgresClient: () => { throw new Error("PostgreSQL was selected during a Convex test"); },
-      createConvexTransport: async (config, deviceId, runOptions, signal) => {
-        const options = { deploymentUrl: config.deploymentUrl, syncKey };
-        await assertCompatibleConvexDeployment(config.deploymentUrl, { signal });
-        const libraryId = await ensureConvexLibrary(options, signal);
-        const migration = await prepareConvexLibrary(options, libraryId, {}, signal);
-        return { migration, transport: new ConvexSyncTransport({ ...options, session: { libraryId, deviceId } }) };
-      },
     });
     return { library, service };
   };

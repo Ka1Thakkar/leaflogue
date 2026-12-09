@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Cloud, Database, HardDrive, Leaf } from "../components/icons";
-import type { RemoteConfigurationSummary, RemoteDatabaseStatus, SystemCapabilities } from "@leaflogue/contracts";
+import { REMOTE_PROVIDER_IDS, describeRemoteProvider, remoteSetupInput, type RemoteConfigurationSummary, type RemoteDatabaseStatus, type RemoteProviderId, type RemoteProviderDescription, type SystemCapabilities } from "@leaflogue/contracts";
 import { useConfirm } from "./Confirm";
 import { useModalDialog } from "./dismiss";
 import styles from "./setup.module.css";
 import { InlineError } from "./shared";
 import { useAction } from "./useAction";
 
-type StorageChoice = "local" | "postgres" | "convex";
+type StorageChoice = "local" | RemoteProviderId;
+const PROVIDER_ICONS: Readonly<Record<RemoteProviderDescription["icon"], typeof HardDrive>> = { database: Database, cloud: Cloud };
 
 export function FirstRunSetup({ capabilities, onComplete }: {
   readonly capabilities: SystemCapabilities;
@@ -19,6 +20,7 @@ export function FirstRunSetup({ capabilities, onComplete }: {
   const [connection, setConnection] = useState("");
   const [summary, setSummary] = useState<RemoteConfigurationSummary>();
   const [status, setStatus] = useState<RemoteDatabaseStatus>();
+  const remote = choice === "local" ? undefined : describeRemoteProvider(choice);
   const { pending, setPending, error, setError, run } = useAction();
   const heading = useRef<HTMLHeadingElement>(null);
   // First-run setup must be finished, so Escape and the backdrop do nothing.
@@ -35,10 +37,9 @@ export function FirstRunSetup({ capabilities, onComplete }: {
     setPending(true);
     setError("");
     setStatus(undefined);
+    if (choice === "local") return;
     try {
-      const saved = await window.leaflogue.remote.save(choice === "postgres"
-        ? { provider: "postgres", databaseUrl: connection, location: "default" }
-        : { provider: "convex", deploymentUrl: connection, location: "default" });
+      const saved = await window.leaflogue.remote.save(remoteSetupInput(choice, connection, "default"));
       if (!saved) return;
       setSummary(saved);
       setConnection("");
@@ -51,8 +52,8 @@ export function FirstRunSetup({ capabilities, onComplete }: {
     }
   }
 
-  async function initializePostgresSchema() {
-    if (!await confirm({ title: "Initialize schema?", message: "This creates Leaflogue’s versioned schema and tables in this PostgreSQL database.", confirmLabel: "Initialize schema" })) return;
+  async function initializeSchema() {
+    if (!remote?.initialize || !await confirm({ title: "Initialize schema?", message: remote.initialize.confirm, confirmLabel: "Initialize schema" })) return;
     setPending(true);
     setError("");
     try { setStatus(await window.leaflogue.remote.initialize()); }
@@ -85,19 +86,19 @@ export function FirstRunSetup({ capabilities, onComplete }: {
               <fieldset className={styles.choices}>
                 <legend className="sr-only">Remote library choice</legend>
                 <Choice icon={HardDrive} title="Local only" copy="Use SQLite on this computer. Add a remote later." value="local" selected={choice} onSelect={setChoice} />
-                <Choice icon={Database} title="PostgreSQL" copy="Save a TLS database URL in protected config." value="postgres" selected={choice} onSelect={setChoice} />
-                <Choice icon={Cloud} title="Convex" copy="Save a deployment URL; deploy schema through the Convex CLI." value="convex" selected={choice} onSelect={setChoice} />
+                {REMOTE_PROVIDER_IDS.map((id) => {
+                  const provider = describeRemoteProvider(id);
+                  return <Choice key={id} icon={PROVIDER_ICONS[provider.icon]} title={provider.label} copy={provider.choice} value={id} selected={choice} onSelect={setChoice} />;
+                })}
               </fieldset>
             </>
           )}
-          {step === 2 && (
+          {step === 2 && remote && (
             <>
               <h1 id="setup-title" ref={heading} tabIndex={-1}>Connect without exposing credentials.</h1>
-              <p className={styles.lead}>{choice === "postgres"
-                ? "Paste the connection URL once. Leaflogue writes it to the protected config shown earlier and never returns it to the interface."
-                : "Paste the credential-free deployment URL now. Add the sync key in Settings before your first sync; backend deployment stays in the Convex CLI."}</p>
-              <label className="ll-label">{choice === "postgres" ? "PostgreSQL connection URL" : "Convex deployment URL"}
-                <input autoFocus className="ll-field" type={choice === "postgres" ? "password" : "url"} autoComplete="off" spellCheck={false} value={connection} onChange={(event) => setConnection(event.target.value)} placeholder={choice === "postgres" ? "postgresql://…" : "https://…convex.cloud"} />
+              <p className={styles.lead}>{remote.setupLead}</p>
+              <label className="ll-label">{remote.connection.label}
+                <input autoFocus className="ll-field" type={remote.connection.secret ? "password" : "url"} autoComplete="off" spellCheck={false} value={connection} onChange={(event) => setConnection(event.target.value)} placeholder={remote.connection.placeholder} />
               </label>
             </>
           )}
@@ -106,11 +107,11 @@ export function FirstRunSetup({ capabilities, onComplete }: {
               <h1 id="setup-title" ref={heading} tabIndex={-1}>Ready for your library.</h1>
               <dl className={styles.review}>
                 <div><dt>Local library</dt><dd>{capabilities.storagePaths.libraryFile}</dd></div>
-                <div><dt>Remote sync</dt><dd>{choice === "local" ? "Not configured" : `${choice === "postgres" ? "PostgreSQL" : "Convex"} · ${summary?.host ?? "saved in protected config"}`}</dd></div>
+                <div><dt>Remote sync</dt><dd>{choice === "local" ? "Not configured" : `${remote?.label} · ${summary?.host ?? "saved in protected config"}`}</dd></div>
                 {status && <div><dt>Connection</dt><dd>{status.problem ?? (status.initialized ? `Schema ${status.schemaVersion} ready` : status.reachable ? "Connected; schema not initialized" : "Saved; currently offline")}</dd></div>}
               </dl>
-              {choice === "postgres" && status?.reachable && !status.initialized && !status.problem && (
-                <button type="button" className="ll-button-secondary" disabled={pending} onClick={() => void initializePostgresSchema()}>Initialize schema</button>
+              {remote?.initialize && status?.reachable && !status.initialized && !status.problem && (
+                <button type="button" className="ll-button-secondary" disabled={pending} onClick={() => void initializeSchema()}>Initialize schema</button>
               )}
             </>
           )}

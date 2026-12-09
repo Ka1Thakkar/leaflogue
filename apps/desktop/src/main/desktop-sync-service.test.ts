@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NoteId, SyncRunOptions } from "@leaflogue/contracts";
-import { initializePostgres, type PostgresClient } from "@leaflogue/remote";
+import { CONVEX_SYNC_CAPABILITIES, connectPostgres, connectRemoteSync, initializePostgres, type PostgresClient, type PostgresClientFactory, type RemoteConnector } from "@leaflogue/remote";
 import { LocalLibrary } from "@leaflogue/storage";
 import { createDesktopSyncService } from "./desktop-sync-service";
 
@@ -18,6 +18,13 @@ function pgliteClient(database: PGlite): PostgresClient {
       return { rows: (results.at(-1)?.rows ?? []) as Row[] };
     },
   };
+}
+
+/** The real providers, with PostgreSQL connecting through the given client. */
+function postgresVia(factory: PostgresClientFactory): RemoteConnector {
+  return (config, context) => config.provider === "postgres"
+    ? connectPostgres(config, context, factory)
+    : connectRemoteSync(config, context);
 }
 
 const directories: string[] = [];
@@ -43,12 +50,12 @@ describe("desktop PostgreSQL sync service", () => {
     const passage = first.createHighlight({ bookId: book.id, text: "A passage", location });
     const config = { provider: "postgres", connectionString: "postgresql://redacted", source: "config" } as const;
     const createClient = vi.fn(() => client);
-    const service = createDesktopSyncService({ getLibrary: () => first, readConfig: () => config, createPostgresClient: createClient });
+    const service = createDesktopSyncService({ getLibrary: () => first, readConfig: () => config, connect: postgresVia(createClient) });
     const running = service.run();
     expect(service.run()).toBe(running);
     await expect(running).resolves.toMatchObject({ status: "complete" });
 
-    const receiver = createDesktopSyncService({ getLibrary: () => second, readConfig: () => config, createPostgresClient: () => client });
+    const receiver = createDesktopSyncService({ getLibrary: () => second, readConfig: () => config, connect: postgresVia(() => client) });
     await expect(receiver.run()).resolves.toMatchObject({ status: "complete" });
     expect(second.listBooks().map(({ title }) => title)).toEqual(["Piranesi"]);
     expect(second.getBookContents(book.id)?.highlights).toMatchObject([{ id: passage.id, location }]);
@@ -59,11 +66,11 @@ describe("desktop PostgreSQL sync service", () => {
     second.close();
   });
 
-  it("refuses missing and Convex configurations without opening a client", async () => {
+  it("refuses a missing configuration and a Convex one without a key, opening nothing", async () => {
     const library = new LocalLibrary(":memory:");
     const createClient = vi.fn();
     for (const config of [undefined, { provider: "convex", deploymentUrl: "https://example.convex.cloud", source: "config" } as const]) {
-      const service = createDesktopSyncService({ getLibrary: () => library, readConfig: () => config, createPostgresClient: createClient });
+      const service = createDesktopSyncService({ getLibrary: () => library, readConfig: () => config, connect: postgresVia(createClient) });
       await expect(service.run()).resolves.toMatchObject({ status: "failed", problem: { phase: "connect", kind: "configuration" } });
     }
     expect(createClient).not.toHaveBeenCalled();
@@ -74,7 +81,7 @@ describe("desktop PostgreSQL sync service", () => {
     const library = new LocalLibrary(":memory:");
     // The outbox count is for the status line; a busy or closing database there must not fail the run.
     vi.spyOn(library, "countPendingSyncChanges").mockImplementation(() => { throw new Error("database is locked"); });
-    const service = createDesktopSyncService({ getLibrary: () => library, readConfig: () => undefined, createPostgresClient: vi.fn(), onProgress: vi.fn() });
+    const service = createDesktopSyncService({ getLibrary: () => library, readConfig: () => undefined, onProgress: vi.fn() });
     await expect(service.run()).resolves.toMatchObject({ status: "failed", problem: { phase: "connect", kind: "configuration" } });
     library.close();
   });
@@ -92,7 +99,7 @@ describe("desktop PostgreSQL sync service", () => {
     const service = createDesktopSyncService({
       getLibrary: () => library,
       readConfig: () => ({ provider: "postgres", connectionString: "postgresql://redacted", source: "config" }),
-      createPostgresClient: () => client,
+      connect: postgresVia(() => client),
     });
 
     await expect(service.run()).resolves.toMatchObject({
@@ -117,7 +124,7 @@ describe("desktop PostgreSQL sync service", () => {
     const service = createDesktopSyncService({
       getLibrary: () => library,
       readConfig: () => ({ provider: "postgres", connectionString: "postgresql://redacted", source: "config" }),
-      createPostgresClient: () => client,
+      connect: postgresVia(() => client),
     });
 
     await expect(service.run()).resolves.toMatchObject({
@@ -142,7 +149,7 @@ describe("desktop PostgreSQL sync service", () => {
     const service = createDesktopSyncService({
       getLibrary: () => library,
       readConfig: () => ({ provider: "postgres", connectionString: "postgresql://redacted", source: "config" }),
-      createPostgresClient: () => client,
+      connect: postgresVia(() => client),
     });
 
     const running = service.run();
@@ -164,16 +171,16 @@ describe("desktop Convex sync service", () => {
       const config = { provider: "convex", deploymentUrl: "https://example.convex.cloud", source: "config" } as const;
       const createPostgresClient = vi.fn();
       const signedOut = createDesktopSyncService({
-        getLibrary: () => library, readConfig: () => config, createPostgresClient,
-        createConvexTransport: async () => { throw Object.assign(new Error("secret provider text"), { code: "LEAFLOGUE_AUTH_REQUIRED" }); },
+        getLibrary: () => library, readConfig: () => config,
+        connect: async () => { throw Object.assign(new Error("secret provider text"), { code: "LEAFLOGUE_AUTH_REQUIRED" }); },
       });
       const refused = await signedOut.run();
       expect(refused).toMatchObject({ status: "failed", problem: { phase: "connect", kind: "credentials" } });
       expect(JSON.stringify(refused)).not.toContain("secret provider text");
-      expect(createPostgresClient).not.toHaveBeenCalled();
 
-      const unavailable = createDesktopSyncService({ getLibrary: () => library, readConfig: () => config, createPostgresClient });
-      await expect(unavailable.run()).resolves.toMatchObject({ status: "failed", problem: { kind: "configuration" } });
+      const keyless = createDesktopSyncService({ getLibrary: () => library, readConfig: () => config, connect: postgresVia(createPostgresClient) });
+      await expect(keyless.run()).resolves.toMatchObject({ status: "failed", problem: { kind: "configuration" } });
+      expect(createPostgresClient).not.toHaveBeenCalled();
     } finally {
       library.close();
     }
@@ -191,14 +198,10 @@ describe("desktop Convex sync service", () => {
           return { page: { changes: [], nextCursor: { generation: 1, afterSequence: 0 }, isDone: true, resetRequired: false }, changes: [] };
         },
       };
-      const createConvexTransport = vi.fn(async (
-        _config: unknown,
-        _deviceId: string,
-        runOptions: SyncRunOptions,
-        signal: AbortSignal,
-      ) => {
+      const connect = vi.fn(async (_config: unknown, { runOptions, signal }: { runOptions: SyncRunOptions; signal: AbortSignal }) => {
         expect(signal.aborted).toBe(false);
         return {
+          capabilities: CONVEX_SYNC_CAPABILITIES,
           transport,
           migration: runOptions.confirmDetachNoteId === noteId
             ? { status: "ready" as const, updated: 1, detached: 1 }
@@ -210,8 +213,7 @@ describe("desktop Convex sync service", () => {
         getLibrary: () => library,
         readConfig: () => ({ provider: "convex", deploymentUrl: "https://example.convex.cloud",
           syncKey: "k".repeat(44), source: "config" }),
-        createPostgresClient: vi.fn(),
-        createConvexTransport,
+        connect,
       });
       await expect(service.run()).resolves.toMatchObject({
         status: "migration-review-required",
@@ -220,27 +222,20 @@ describe("desktop Convex sync service", () => {
       await expect(service.run({ confirmDetachNoteId: noteId })).resolves.toMatchObject({
         status: "complete", migration: { updated: 1, detached: 1 },
       });
-      expect(createConvexTransport).toHaveBeenLastCalledWith(
+      expect(connect).toHaveBeenLastCalledWith(
         expect.anything(),
-        expect.any(String),
-        { confirmDetachNoteId: noteId },
-        expect.anything(),
+        expect.objectContaining({ deviceId: expect.any(String), runOptions: { confirmDetachNoteId: noteId } }),
       );
     } finally {
       library.close();
     }
   });
 
-  it("cancels Convex preparation before waiting for shutdown", async () => {
+  it("cancels provider preparation before waiting for shutdown", async () => {
     const library = new LocalLibrary(":memory:");
     try {
       let preparationSignal: AbortSignal | undefined;
-      const createConvexTransport = vi.fn((
-        _config: unknown,
-        _deviceId: string,
-        _runOptions: SyncRunOptions,
-        signal: AbortSignal,
-      ) => {
+      const connect = vi.fn((_config: unknown, { signal }: { signal: AbortSignal }) => {
         preparationSignal = signal;
         return new Promise<never>((_resolve, reject) => {
           const cancel = () => reject(Object.assign(new Error("cancelled"), { name: "AbortError" }));
@@ -252,11 +247,10 @@ describe("desktop Convex sync service", () => {
         getLibrary: () => library,
         readConfig: () => ({ provider: "convex", deploymentUrl: "https://example.convex.cloud",
           syncKey: "k".repeat(44), source: "config" }),
-        createPostgresClient: vi.fn(),
-        createConvexTransport,
+        connect,
       });
       const running = service.run();
-      await vi.waitFor(() => expect(createConvexTransport).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
       await service.shutdown();
       expect(preparationSignal?.aborted).toBe(true);
       await expect(running).resolves.toMatchObject({ status: "cancelled" });

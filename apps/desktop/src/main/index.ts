@@ -10,7 +10,7 @@ import {
   WORKS_GET_CHANNEL, WORKS_LIST_CHANNEL, WORKS_LIST_CONTAINED_CHANNEL, WORKS_LIST_LINKS_CHANNEL, WORKS_PIN_QUOTE_CHANNEL, WORKS_PREVIEW_MEDIUM_CHANNEL, WORKS_SET_DAILY_MEDIA_CHANNEL, WORKS_SET_CONTAINED_STATUS_CHANNEL, WORKS_LIST_ALL_CHANNEL, WORKS_GET_MANY_CHANNEL, WORKS_LIST_CONTAINS_LINKS_CHANNEL, WORKS_SET_STATUS_CHANNEL,
   WORKS_UPDATE_LINK_CHANNEL, WORKS_UPDATE_METADATA_CHANNEL, type WorkId, type WorkLinkQuery,
 } from "@leaflogue/contracts";
-import { isUuid, suggestedImportSourceName as importSourceName } from "@leaflogue/contracts";
+import { isUuid, suggestedImportSourceName as importSourceName, type RemoteProviderId } from "@leaflogue/contracts";
 import { ARTICLE_PREVIEW_CHANNEL, ARTICLE_SAVE_CHANNEL, ARTICLE_CANCEL_CHANNEL } from "@leaflogue/contracts";
 import { ArticleCapture } from "./article-capture";
 import { chosenAiConnection, normalizeHighlightColour, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
@@ -242,7 +242,7 @@ import {
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
 import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
-import { CURRENT_SETUP_VERSION, ConvexSyncTransport, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, assertCompatibleConvexDeployment, canonicalConfigPath, checkConvex, checkPostgres, createPostgresClient, ensureConvexLibrary, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, initializePostgres, loadAppearanceConfig, loadRemoteConfig, prepareConvexLibrary, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport } from "@leaflogue/remote";
+import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
 import { CoverCache } from "./cover-cache";
@@ -332,21 +332,8 @@ const coverCache = new CoverCache(desktopPaths.cacheDirectory, {
 const syncService = createDesktopSyncService({
   getLibrary: () => library,
   readConfig: () => readRemoteConfig(),
-  createPostgresClient,
+  releaseVersion: app.getVersion(),
   onProgress: (progress) => syncTracker.progress(progress),
-  createConvexTransport: async (config, deviceId, runOptions, signal) => {
-    if (!config.syncKey) throw Object.assign(new Error("Save the Convex sync key before synchronizing"), { code: "LEAFLOGUE_SYNC_KEY_UNCONFIGURED" });
-    await assertCompatibleConvexDeployment(config.deploymentUrl, { releaseVersion: app.getVersion(), signal });
-    const options = { deploymentUrl: config.deploymentUrl, syncKey: config.syncKey };
-    const libraryId = await ensureConvexLibrary(options, signal);
-    const migration = await prepareConvexLibrary(options, libraryId, {
-      ...(runOptions.confirmDetachNoteId ? { confirmDetachNoteId: runOptions.confirmDetachNoteId } : {}),
-    }, signal);
-    return {
-      migration,
-      transport: new ConvexSyncTransport({ ...options, session: { libraryId, deviceId } }),
-    };
-  },
 });
 const syncTracker = createSyncStatusTracker({
   run: (options) => syncService.run(options),
@@ -2071,8 +2058,7 @@ function readRemoteConfig() {
 /** Sync is set up once a provider can be reached without asking the reader for anything. */
 function syncConfigured(): boolean {
   try {
-    const config = readRemoteConfig();
-    return config?.provider === "postgres" || (config?.provider === "convex" && Boolean(config.syncKey));
+    return remoteConfigReady(readRemoteConfig());
   } catch {
     // A broken configuration still counts, so its error shows when sync runs.
     return true;
@@ -2101,30 +2087,8 @@ async function saveRemote(value: unknown): Promise<RemoteConfigurationSummary | 
     throw new Error("Remote setup is invalid");
   }
   const input = value as Record<string, unknown>;
-  if ((input.provider !== "postgres" && input.provider !== "convex") ||
-      (input.location !== "default" && input.location !== "choose")) {
-    throw new Error("Remote setup is invalid");
-  }
-  let setup: Parameters<typeof writeRemoteConfig>[1];
-  if (input.provider === "postgres") {
-    if (typeof input.databaseUrl !== "string" || !input.databaseUrl.trim() || input.databaseUrl.length > 8_192) {
-      throw new Error("PostgreSQL URL is invalid");
-    }
-    setup = { provider: "postgres", databaseUrl: input.databaseUrl };
-  } else {
-    if (typeof input.deploymentUrl !== "string" || input.deploymentUrl.length > 2_048) {
-      throw new Error("Convex deployment URL is invalid");
-    }
-    // A blank URL keeps the saved deployment, so a key can be replaced on its own.
-    const saved = input.deploymentUrl.trim() ? undefined : readRemoteConfig();
-    if (!input.deploymentUrl.trim() && saved?.provider !== "convex") throw new Error("Convex deployment URL is invalid");
-    const deploymentUrl = saved?.provider === "convex" ? saved.deploymentUrl : input.deploymentUrl;
-    if (input.syncKey !== undefined && (typeof input.syncKey !== "string" || input.syncKey.length > 512)) {
-      throw new Error("Convex sync key is invalid");
-    }
-    setup = { provider: "convex", deploymentUrl,
-      ...(typeof input.syncKey === "string" && input.syncKey.trim() ? { syncKey: input.syncKey } : {}) };
-  }
+  if (input.location !== "default" && input.location !== "choose") throw new Error("Remote setup is invalid");
+  const setup = parseRemoteConnectionInput(input, readRemoteConfig);
 
   // Sync sends the whole library to this server, so a new server is confirmed
   // in a native dialog the renderer cannot answer for the reader.
@@ -2168,7 +2132,7 @@ async function saveRemote(value: unknown): Promise<RemoteConfigurationSummary | 
   return { ...summarizeRemoteConfig(config), ...(previousConfigRetained ? { previousConfigRetained: true } : {}) };
 }
 
-function syncServerHost(provider: "postgres" | "convex", url: string): string | undefined {
+function syncServerHost(provider: RemoteProviderId, url: string): string | undefined {
   try {
     return `${provider}:${new URL(url).host}`;
   } catch {
@@ -2178,14 +2142,14 @@ function syncServerHost(provider: "postgres" | "convex", url: string): string | 
 
 /** Ask before pointing sync at a different provider or host; re-saving the same one asks nothing. */
 async function confirmSyncServer(setup: Parameters<typeof writeRemoteConfig>[1]): Promise<boolean> {
-  const nextUrl = setup.provider === "postgres" ? setup.databaseUrl : setup.deploymentUrl;
+  const nextUrl = remoteAddress(setup);
   const next = syncServerHost(setup.provider, nextUrl);
   // An unparseable URL is rejected by validation when it is written.
   if (!next || !mainWindow) return true;
   let current: string | undefined;
   try {
     const saved = readRemoteConfig();
-    if (saved) current = syncServerHost(saved.provider, saved.provider === "postgres" ? saved.connectionString : saved.deploymentUrl);
+    if (saved) current = syncServerHost(saved.provider, remoteAddress(saved));
   } catch {
     current = undefined;
   }
@@ -2533,10 +2497,7 @@ async function checkRemote(): Promise<RemoteDatabaseStatus> {
       problem: "Add a protected config file or LEAFLOGUE_DATABASE_URL first.",
     };
   }
-  if (config.provider === "convex") {
-    return { ...summarizeRemoteConfig(config), ...(await checkConvex(config.deploymentUrl, { releaseVersion: app.getVersion() })) };
-  }
-  return { ...summarizeRemoteConfig(config), ...(await checkPostgres(config.connectionString)) };
+  return { ...summarizeRemoteConfig(config), ...(await checkRemoteConnection(config, { releaseVersion: app.getVersion() })) };
 }
 
 async function initializeRemote(): Promise<RemoteDatabaseStatus> {
@@ -2555,13 +2516,5 @@ async function initializeRemote(): Promise<RemoteDatabaseStatus> {
       problem: "Add a protected config file or LEAFLOGUE_DATABASE_URL first.",
     };
   }
-  if (config.provider === "convex") {
-    return {
-      ...summarizeRemoteConfig(config),
-      reachable: false,
-      initialized: false,
-      problem: "Deploy the Convex schema with the CLI, then use Check connection in Leaflogue.",
-    };
-  }
-  return { ...summarizeRemoteConfig(config), ...(await initializePostgres(config.connectionString)) };
+  return { ...summarizeRemoteConfig(config), ...(await initializeRemoteConnection(config)) };
 }
