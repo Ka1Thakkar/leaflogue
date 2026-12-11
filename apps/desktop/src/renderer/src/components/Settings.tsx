@@ -1,10 +1,10 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, WORK_MEDIA, type RestoreReceipt } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
 import { BUILT_IN_THEMES, themeAccents } from "@leaflogue/appearance";
 import { Icon, type IconName } from "@leaflogue/ui";
@@ -906,6 +906,49 @@ function ConnectionForm({ draft, providers, credential, desktop, pending, onChan
   );
 }
 
+/** Steps only one provider needs, shown beside its form. A provider without them shows none. */
+const PROVIDER_GUIDES: Partial<Record<RemoteProviderId, {
+  readonly setup?: () => ReactElement;
+  readonly upgrade?: (props: { readonly backendUpdate: SyncBackendUpdate; readonly version: string }) => ReactElement;
+}>> = {
+  convex: { setup: ConvexSetupGuide, upgrade: ConvexUpgradeGuide },
+};
+
+function ConvexUpgradeGuide({ backendUpdate, version: safeVersion }: { readonly backendUpdate: SyncBackendUpdate; readonly version: string }) {
+  return (
+    <section className={styles.syncProgress} aria-label="Backend upgrade guidance">
+        <h3>{backendUpdate.updateDesktop ? "Your desktop app needs an update" : "Your backend needs an update"}</h3>
+        <p>Installed backend: schema {backendUpdate.installedSchema ?? "unknown"}, contract {backendUpdate.installedContract ?? "unknown"}. This app supports schema {backendUpdate.requiredSchema}, contract {backendUpdate.requiredContract}.</p>
+        <p>Your local database upgrades automatically when the desktop app opens. Convex is a separate upgrade, performed once by the deployment owner. Queued edits, including highlight colours, remain saved on this device.</p>
+        {backendUpdate.updateDesktop ? <p>Install a desktop version that supports this newer backend before syncing.</p> : <>
+          <p>Using someone else’s hosted backend? Ask its administrator to upgrade. If you own the deployment:</p>
+          <ol><li>Download <code>Leaflogue-Convex-{safeVersion}.tar.gz</code> and its checksum from the matching release and verify them.</li>
+          <li>Extract the bundle and select your existing Convex project.</li>
+          <li>For production, sign in with the Convex CLI and run <code>CONVEX_DEPLOYMENT=prod:YOUR_PRODUCTION_DEPLOYMENT ./leaflogue-convex-{safeVersion}/deploy.sh --production</code>. For development omit <code>--production</code>.</li>
+          <li>Choose Check connection, then Sync now. Do not create a replacement project or reset your library.</li></ol>
+        </>}
+        <p>Nothing is exchanged until the backend and this app match. Once they do, your films, shows, music and games sync with their credits, episodes, tracks and related works.</p>
+        <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal("https://leaflogue.ka1thakkar.com/sync/convex/#upgrading-an-existing-deployment"); }}>Upgrade instructions</button>
+        <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal(backendUpdate.updateDesktop ? RELEASES_URL : `${RELEASES_URL}/tag/v${safeVersion}`); }}>{backendUpdate.updateDesktop ? "Desktop releases" : "Matching release"}</button>
+      </section>
+  );
+}
+
+function ConvexSetupGuide() {
+  return (
+    <div className={styles.workflow}>
+          <h3>Convex setup</h3>
+          <ol>
+            <li>Download and verify the Convex backend bundle attached to the GitHub release that matches this desktop.</li>
+            <li>Extract it and run <code>./leaflogue-convex-VERSION/deploy.sh</code> (add <code>--production</code> for production).</li>
+            <li>Create the sync key once with <code>npx convex env set LEAFLOGUE_SYNC_KEY "$(openssl rand -base64 32)"</code>. Add <code>--prod</code> to the environment commands for production.</li>
+            <li>Paste the deployment URL and that key above, save, and choose <strong>Check connection</strong>, then <strong>Sync now</strong>. Use the same URL and key on every desktop.</li>
+          </ol>
+          <p className="ll-muted">The key lets a desktop sync this library and run Leaflogue's bounded compatibility steps. Deploying code, arbitrary functions, and environment changes stay with the Convex CLI. To cut off a lost device, set a new key and enter it on the desktops you keep.</p>
+        </div>
+  );
+}
+
 function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
   readonly onConfigLocationChanged: () => void;
   readonly onDirtyChange: (dirty: boolean) => void;
@@ -914,7 +957,8 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
   const [config, setConfig] = useState<RemoteConfigurationSummary>();
   const [status, setStatus] = useState<RemoteDatabaseStatus>();
   const [pending, setPending] = useState(false);
-  const [provider, setProvider] = useState<"postgres" | "convex">("postgres");
+  const [provider, setProvider] = useState<RemoteProviderId>(REMOTE_PROVIDER_IDS[0] ?? "postgres");
+  const description = describeRemoteProvider(provider);
   const [value, setValue] = useState("");
   const [location, setLocation] = useState<"default" | "choose">("default");
   const [message, setMessage] = useState("");
@@ -935,18 +979,20 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
     onDirtyChange(Boolean(value.trim()) || Boolean(syncKey.trim()) || Boolean(config?.configured && config.provider !== provider));
     return () => onDirtyChange(false);
   }, [config, onDirtyChange, provider, syncKey, value]);
-  const convexSaved = savedProviderSelected && provider === "convex";
+  const savedDescription = config?.provider ? describeRemoteProvider(config.provider) : undefined;
+  const SetupGuide = PROVIDER_GUIDES[provider]?.setup;
+  const UpgradeGuide = config?.provider ? PROVIDER_GUIDES[config.provider]?.upgrade : undefined;
   const syncResult = syncStatus?.lastResult;
   const backendUpdate = (syncResult?.status === "failed" ? syncResult.problem.backendUpdate : undefined) ?? status?.backendUpdate ??
     (status?.mutationContractVersion !== undefined && status.mutationContractVersion < CONVEX_MUTATION_CONTRACT_VERSION ? { installedContract: status.mutationContractVersion, installedSchema: status.schemaVersion, requiredContract: CONVEX_MUTATION_CONTRACT_VERSION, requiredSchema: CONVEX_SCHEMA_VERSION, updateDesktop: false } : undefined);
   const safeVersion = /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/u.test(desktopVersion) ? desktopVersion : "VERSION";
-  const keyNeeded = provider === "convex" && !(config?.provider === "convex" && config.syncKeySaved);
+  const keyNeeded = Boolean(description.syncKey) && !(config?.provider === provider && config.syncKeySaved);
   const failed = (problem: string): RemoteDatabaseStatus => ({ ...config, configured: config?.configured ?? false, reachable: false, initialized: false, problem });
   return (
     <details className={styles.section}>
       <summary className={styles.sectionHeading}>
         <Network size={20} aria-hidden="true" />
-        <div><h2 id="remote-library-title">Remote library</h2>{config?.configured && <p className="ll-muted">{config.provider === "convex" ? "Convex" : "PostgreSQL"} · {config.host}</p>}{syncing && <p className="ll-muted">{progress ? `${progress.phase} ${progress.counts}` : "Syncing…"}</p>}</div>
+        <div><h2 id="remote-library-title">Remote library</h2>{config?.configured && <p className="ll-muted">{savedDescription?.label} · {config.host}</p>}{syncing && <p className="ll-muted">{progress ? `${progress.phase} ${progress.counts}` : "Syncing…"}</p>}</div>
       </summary>
       <div className={styles.sectionBody} aria-labelledby="remote-library-title">
       {config?.configured && syncStatus && <section className={styles.syncProgress} aria-label="Synchronization status">
@@ -955,27 +1001,13 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
         <p role="status">{syncing ? progress?.counts ?? "Waiting for the sync provider…" : describeSyncStatus(syncStatus).detail}</p>
         {syncing && <small className="ll-muted">The remote total is not known yet; received changes update as each batch finishes.</small>}
       </section>}
-      {config?.provider === "convex" && backendUpdate && <section className={styles.syncProgress} aria-label="Backend upgrade guidance">
-        <h3>{backendUpdate.updateDesktop ? "Your desktop app needs an update" : "Your backend needs an update"}</h3>
-        <p>Installed backend: schema {backendUpdate.installedSchema ?? "unknown"}, contract {backendUpdate.installedContract ?? "unknown"}. This app supports schema {backendUpdate.requiredSchema}, contract {backendUpdate.requiredContract}.</p>
-        <p>Your local database upgrades automatically when the desktop app opens. Convex is a separate upgrade, performed once by the deployment owner. Queued edits, including highlight colours, remain saved on this device.</p>
-        {backendUpdate.updateDesktop ? <p>Install a desktop version that supports this newer backend before syncing.</p> : <>
-          <p>Using someone else’s hosted backend? Ask its administrator to upgrade. If you own the deployment:</p>
-          <ol><li>Download <code>Leaflogue-Convex-{safeVersion}.tar.gz</code> and its checksum from the matching release and verify them.</li>
-          <li>Extract the bundle and select your existing Convex project.</li>
-          <li>For production, sign in with the Convex CLI and run <code>CONVEX_DEPLOYMENT=prod:YOUR_PRODUCTION_DEPLOYMENT ./leaflogue-convex-{safeVersion}/deploy.sh --production</code>. For development omit <code>--production</code>.</li>
-          <li>Choose Check connection, then Sync now. Do not create a replacement project or reset your library.</li></ol>
-        </>}
-        <p>Nothing is exchanged until the backend and this app match. Once they do, your films, shows, music and games sync with their credits, episodes, tracks and related works.</p>
-        <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal("https://leaflogue.ka1thakkar.com/sync/convex/#upgrading-an-existing-deployment"); }}>Upgrade instructions</button>
-        <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal(backendUpdate.updateDesktop ? RELEASES_URL : `${RELEASES_URL}/tag/v${safeVersion}`); }}>{backendUpdate.updateDesktop ? "Desktop releases" : "Matching release"}</button>
-      </section>}
+      {UpgradeGuide && backendUpdate && <UpgradeGuide backendUpdate={backendUpdate} version={safeVersion} />}
       {config === undefined ? (
         <Loading>Reading configuration…</Loading>
       ) : config.configured ? (
         <dl className={styles.record}>
           <div><dt>Server</dt><dd>{config.host}</dd></div>
-          <div><dt>{config.provider === "convex" ? "Deployment" : "Database"}</dt><dd>{config.provider === "convex" ? config.deployment : config.database || "Default database"}</dd></div>
+          {savedDescription && <div><dt>{savedDescription.detail.label}</dt><dd>{config[savedDescription.detail.summaryField] || savedDescription.detail.fallback}</dd></div>}
           <div><dt>Loaded from</dt><dd>{config.source === "environment" ? "Environment" : "Protected config file"}</dd></div>
           <div><dt>Transport</dt><dd>{config.transport === "tls" ? "TLS requested" : "Database URL setting"}</dd></div>
         </dl>
@@ -986,10 +1018,7 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
         event.preventDefault();
         setPending(true); setStatus(undefined); setMessage("");
         try {
-          const result = await window.leaflogue.remote.save(provider === "postgres"
-            ? { provider: "postgres", databaseUrl: value, location }
-            : { provider: "convex", deploymentUrl: value, location,
-                ...(syncKey.trim() ? { syncKey } : {}) });
+          const result = await window.leaflogue.remote.save(remoteSetupInput(provider, value, location, syncKey));
           if (result) {
             setConfig(result);
             onConfigLocationChanged();
@@ -1003,10 +1032,10 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
         finally { setPending(false); }
       }}>
         <div className={styles.fields}>
-          <label className="ll-label">Database provider<Select className="ll-field" {...settingAnchor("sync-provider")} value={provider} onValueChange={(value) => { setProvider(value as "postgres" | "convex"); setValue(""); setStatus(undefined); }}><SelectItem value="postgres">PostgreSQL</SelectItem><SelectItem value="convex">Convex</SelectItem></Select></label>
-          <label className={`ll-label ${styles.wide}`}>{provider === "postgres" ? "PostgreSQL connection URL" : "Convex deployment URL"}<input className="ll-field" {...settingAnchor("sync-url")} type={provider === "postgres" ? "password" : "url"} value={value} required={!savedProviderSelected} autoComplete="off" spellCheck={false} placeholder={savedProviderSelected ? SAVED_SECRET : provider === "postgres" ? "postgresql://…" : "https://…convex.cloud"} onChange={(event) => setValue(event.target.value)} /></label>
-          {provider === "convex" && (
-            <label className={`ll-label ${styles.wide}`}>Sync key<input className="ll-field" {...settingAnchor("sync-key")} type="password" value={syncKey} required={keyNeeded} minLength={32} autoComplete="off" spellCheck={false} placeholder={keyNeeded ? "The value of LEAFLOGUE_SYNC_KEY" : SAVED_SECRET} onChange={(event) => setSyncKey(event.target.value)} /></label>
+          <label className="ll-label">Database provider<Select className="ll-field" {...settingAnchor("sync-provider")} value={provider} onValueChange={(value) => { if (isRemoteProviderId(value)) setProvider(value); setValue(""); setStatus(undefined); }}>{REMOTE_PROVIDER_IDS.map((id) => <SelectItem key={id} value={id}>{describeRemoteProvider(id).label}</SelectItem>)}</Select></label>
+          <label className={`ll-label ${styles.wide}`}>{description.connection.label}<input className="ll-field" {...settingAnchor("sync-url")} type={description.connection.secret ? "password" : "url"} value={value} required={!savedProviderSelected} autoComplete="off" spellCheck={false} placeholder={savedProviderSelected ? SAVED_SECRET : description.connection.placeholder} onChange={(event) => setValue(event.target.value)} /></label>
+          {description.syncKey && (
+            <label className={`ll-label ${styles.wide}`}>{description.syncKey.label}<input className="ll-field" {...settingAnchor("sync-key")} type="password" value={syncKey} required={keyNeeded} minLength={description.syncKey.minLength} autoComplete="off" spellCheck={false} placeholder={keyNeeded ? description.syncKey.placeholder : SAVED_SECRET} onChange={(event) => setSyncKey(event.target.value)} /></label>
           )}
         </div>
         <fieldset className={styles.choices} {...settingAnchor("sync-location")}>
@@ -1014,21 +1043,10 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
           <label className={styles.checkRow}><input type="radio" name="config-location" checked={location === "default"} onChange={() => setLocation("default")} />Leaflogue configuration directory</label>
           <label className={styles.checkRow}><input type="radio" name="config-location" checked={location === "choose"} onChange={() => setLocation("choose")} />Choose another file</label>
         </fieldset>
-        <div className={styles.formActions}><button className="ll-button-secondary" disabled={pending || !(value.trim() || (convexSaved && syncKey.trim()))}>Save connection</button></div>
+        <div className={styles.formActions}><button className="ll-button-secondary" disabled={pending || !(value.trim() || (savedProviderSelected && description.syncKey && syncKey.trim()))}>Save connection</button></div>
       </form>
       {message && <p className={styles.status} role="status">{message}</p>}
-      {provider === "convex" && (
-        <div className={styles.workflow}>
-          <h3>Convex setup</h3>
-          <ol>
-            <li>Download and verify the Convex backend bundle attached to the GitHub release that matches this desktop.</li>
-            <li>Extract it and run <code>./leaflogue-convex-VERSION/deploy.sh</code> (add <code>--production</code> for production).</li>
-            <li>Create the sync key once with <code>npx convex env set LEAFLOGUE_SYNC_KEY "$(openssl rand -base64 32)"</code>. Add <code>--prod</code> to the environment commands for production.</li>
-            <li>Paste the deployment URL and that key above, save, and choose <strong>Check connection</strong>, then <strong>Sync now</strong>. Use the same URL and key on every desktop.</li>
-          </ol>
-          <p className="ll-muted">The key lets a desktop sync this library and run Leaflogue's bounded compatibility steps. Deploying code, arbitrary functions, and environment changes stay with the Convex CLI. To cut off a lost device, set a new key and enter it on the desktops you keep.</p>
-        </div>
-      )}
+      {SetupGuide && <SetupGuide />}
       {(config?.problem || status?.problem) && <p className="ll-inline-error" role="alert">{status?.problem ?? config?.problem}</p>}
       {status?.reachable && !status.problem && (
         <p className={styles.status} role="status">
@@ -1042,16 +1060,16 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
           catch { setStatus(failed("Leaflogue could not check the remote database.")); }
           finally { setPending(false); }
         }}>Check connection</button>
-        {provider === "postgres" && (
+        {description.initialize && (
           <button className="ll-button-secondary" disabled={pending || !savedProviderSelected} onClick={async () => {
-            if (!await confirm({ title: "Initialize schema?", message: "This creates versioned tables inside the leaflogue schema of this PostgreSQL database.", confirmLabel: "Initialize schema" })) return;
+            if (!description.initialize || !await confirm({ title: "Initialize schema?", message: description.initialize.confirm, confirmLabel: "Initialize schema" })) return;
             setPending(true); setStatus(undefined);
             try { setStatus(await window.leaflogue.remote.initialize()); }
             catch { setStatus(failed("Leaflogue could not initialize the remote database.")); }
             finally { setPending(false); }
           }}>Initialize schema</button>
         )}
-        {(provider === "postgres" || (convexSaved && config?.syncKeySaved)) && (
+        {(!description.syncKey || (savedProviderSelected && config?.syncKeySaved)) && (
           <button {...settingAnchor("sync-now")} className="ll-button" disabled={pending || syncing || !savedProviderSelected} onClick={async () => {
             setPending(true); setStatus(undefined); setMessage("");
             try {

@@ -7,3 +7,7 @@ export * from "./postgres-library";
 export * from "./postgres-sync";
 export * from "./sync";
 export * from "./snapshot";
+export * from "./remote-provider";
+export * from "./remote-providers";
+export * from "./postgres-provider";
+export * from "./convex-provider";
