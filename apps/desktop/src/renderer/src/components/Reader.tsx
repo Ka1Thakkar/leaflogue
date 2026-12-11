@@ -1,3 +1,6 @@
+import { DestinationActions } from "./DestinationActions";
+import { href } from "../router";
+import { useRememberDestination } from "./WindowTools";
 import { useReaderPopover } from "./reader-popover";
 import { isDictionaryWord } from "./DictionaryPanel";
 import { HIGHLIGHT_COLOURS } from "@leaflogue/contracts";
@@ -113,7 +116,8 @@ function agreeToExplain(): void {
   try { localStorage.setItem(EXPLAIN_AGREED_KEY, "1"); } catch { /* asked again next time */ }
 }
 
-export function Reader({ bookId, embedded = false, target, active = true, onOpenInBook, onExplain }: { readonly bookId: BookId; readonly embedded?: boolean; readonly target?: { highlightId: HighlightId; requestId: number }; readonly active?: boolean; readonly onExplain?: (highlight: SavedHighlight, readOnly: boolean) => void; readonly onOpenInBook?: (id: HighlightId) => void }) {
+export function Reader({ bookId, embedded = false, target, location, active = true, onOpenInBook, onExplain }: { readonly bookId: BookId; readonly embedded?: boolean; readonly location?: { sha256: string; chapter: number; paragraph: number; offset: number }; readonly target?: { highlightId: HighlightId; requestId: number }; readonly active?: boolean; readonly onExplain?: (highlight: SavedHighlight, readOnly: boolean) => void; readonly onOpenInBook?: (id: HighlightId) => void }) {
+  const remember = useRememberDestination();
   const [book, setBook] = useState<ReaderDocument>();
   const [confirm, confirmDialog] = useConfirm();
   // `keyboard` marks actions opened from the highlights list: they take focus and return it to the page.
@@ -320,36 +324,49 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
     return () => window.removeEventListener("keydown", close, true);
   }, [optionsOpen, calibreOpen]);
   const pendingSave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const interactionAt = useRef(0);
+  const title = useRef("Reading");
+  useEffect(() => { title.current = contents?.book.title ?? "Reading"; }, [contents?.book.title]);
   const saveQueue = useRef(Promise.resolve());
   const save = useRef<(position: Position) => void>(() => undefined);
   useEffect(() => {
     let active = true;
     if (!book) return;
-    const persist = (next: Position) => {
+    const persist = (next: Position, observedAt: number) => {
       saveQueue.current = saveQueue.current.catch(() => undefined).then(async () => {
-        await window.leaflogue.reader!.savePosition(bookId, book.sha256, next.chapter, next.paragraph, next.offset);
+        await window.leaflogue.reader!.savePosition(bookId, book.sha256, next.chapter, next.paragraph, next.offset, observedAt);
         if (active) setSaved("Position saved");
       }).catch(() => { if (active) setError("Your reading position could not be saved."); });
     };
     save.current = (next) => {
+      remember(href.reader(bookId, { sha256: book.sha256, ...next }), title.current, true);
+      if (window.location.hash.startsWith(`#/library/${bookId}`)) window.history.replaceState(null, "", href.reader(bookId, { sha256: book.sha256, ...next }));
+      interactionAt.current = Date.now();
       anchor.current = next; clearTimeout(pendingSave.current);
-      pendingSave.current = setTimeout(() => { pendingSave.current = undefined; persist(next); }, 250);
+      pendingSave.current = setTimeout(() => { pendingSave.current = undefined; persist(next, interactionAt.current); }, 250);
     };
     return () => {
       active = false;
-      if (pendingSave.current !== undefined) { clearTimeout(pendingSave.current); persist(anchor.current); }
+      if (pendingSave.current !== undefined) { clearTimeout(pendingSave.current); persist(anchor.current, interactionAt.current); }
       pendingSave.current = undefined;
     };
-  }, [book, bookId]);
+  }, [book, bookId, remember]);
+  // The link's location as one value, so a parent that rebuilds the same location does not reopen the book.
+  const linkedLocation = location ? [location.sha256, location.chapter, location.paragraph, location.offset].join(":") : undefined;
   useEffect(() => {
     let active = true;
+    const [sha256, ...numbers] = linkedLocation?.split(":") ?? [];
+    const [linkedChapter = 0, paragraph = 0, offset = 0] = numbers.map(Number);
+    const location = sha256 ? { sha256, chapter: linkedChapter, paragraph, offset } : undefined;
     void window.leaflogue.reader?.open(bookId).then((next) => {
       if (!active) return;
-      anchor.current = next?.position ?? { chapter: 0, paragraph: 0 };
+      const destination = location && next?.sha256 === location.sha256 && (next.format === "pdf" ? location.chapter < next.chapters.length : next.chapters[location.chapter] && chapterParagraphs(next.chapters[location.chapter]!).length > location.paragraph) ? location : undefined;
+      if (location && !destination) setError("This link names a different or unavailable book location. Opened your saved position instead.");
+      anchor.current = destination ?? next?.position ?? { chapter: 0, paragraph: 0 };
       setBook(next); setChapter(anchor.current.chapter); setOpenFailure(undefined);
     }).catch((failure: unknown) => { if (active) setOpenFailure(describeOpenFailure(failure)); }).finally(() => { if (active) setBusy(false); });
     return () => { active = false; };
-  }, [bookId]);
+  }, [bookId, linkedLocation]);
   const visit = (position: Position, length = 0) => {
     const range = goTo.current(position.chapter, (doc) => readerTextRange(doc, position, length));
     if (!range) { setError("This location could not be opened in this edition."); return; }
@@ -869,6 +886,7 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
         </>}
         {addingNote && <button className="ll-button-secondary" disabled={savingHighlight} onClick={clearSelection}>Cancel</button>}
       </div>}
+      {book && <DestinationActions destination={() => href.reader(bookId, { sha256: book.sha256, ...anchor.current })} />}
       {optionsOpen && !calibreOpen && <div className={styles.overlay} onClick={(event) => { if (event.target === event.currentTarget) setOptionsOpen(false); }}>
         <div ref={options} role="dialog" aria-label="Reader options" tabIndex={-1} className={styles.options} onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOptionsOpen(false); frame.current?.focus(); }
@@ -917,7 +935,9 @@ export function Reader({ bookId, embedded = false, target, active = true, onOpen
           </details>
           <section className={styles.fileSection} aria-labelledby="reader-file-heading">
             <h3 id="reader-file-heading" className="ui-label">This edition</h3>
-            <p className="ll-muted">{matchStatus.matched} {matchStatus.matched === 1 ? "highlight" : "highlights"} shown{matchStatus.unmatched ? ` · ${matchStatus.unmatched} could not be matched to this edition` : ""}</p>
+            <DestinationActions destination={() => href.reader(bookId, { sha256: book.sha256, ...anchor.current })} />
+          <a href={href.book(bookId)}>Return to book and quotes</a>
+          <p className="ll-muted">{matchStatus.matched} {matchStatus.matched === 1 ? "highlight" : "highlights"} shown{matchStatus.unmatched ? ` · ${matchStatus.unmatched} could not be matched to this edition` : ""}</p>
             <details className={styles.readerTools}>
               <summary><span>Review highlight locations</span></summary>
               <div className={styles.toolBody}>

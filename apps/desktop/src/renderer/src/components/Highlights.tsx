@@ -1,3 +1,5 @@
+import { useLibraryVersion } from "../library-changes";
+import { DestinationActions } from "./DestinationActions";
 import { HighlightColourPicker } from "./HighlightColourPicker";
 import { PinQuoteButton } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
@@ -165,6 +167,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
         <span data-length="">{highlight.text.length.toLocaleString()} chars</span>
       </div>
       {deleted && !error && <p role="status" className="ll-muted">{highlight.medium ? "Quote" : "Highlight"} deleted.</p>}
+      <DestinationActions destination={page} />
       {editing ? (
         <HighlightForm bookId={highlight.bookId} {...(highlight.medium ? { medium: highlight.medium } : {})} highlight={highlight} onClose={() => setEditing(false)} onSaved={refreshList} />
       ) : (
@@ -729,10 +732,12 @@ export function HighlightBrowser({
 
 /** Writing: every quote you kept, from every medium, to read and return to. Numbers live on Statistics. */
 export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: { readonly initialSearch?: string; readonly initialTagId?: TagId; readonly initialBookId?: BookId } = {}) {
+  // A change from another window or a sync re-reads the list without losing the filters.
+  const version = useLibraryVersion();
   return (
     <div className={`${styles.knowledgePage} ${sheet.page}`}>
       <TitleRow title="Writing" />
-      <HighlightBrowser {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
+      <HighlightBrowser version={version} {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
     </div>
   );
 }

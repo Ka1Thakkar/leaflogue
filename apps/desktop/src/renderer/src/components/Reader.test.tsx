@@ -135,7 +135,7 @@ describe("reader work per preference", () => {
     await openOptions(viewport);
     await click(button(/Chapter 2Second chapter begins here/u));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
-    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 1, 0, undefined);
+    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 1, 0, undefined, expect.any(Number));
     // The chapter left behind is not touched again, and the page shape is not recomputed.
     expect(calls.filter((call) => !call.startsWith("layout:"))).toEqual([]);
     expect(calls.filter((call) => /^layout:(width|max-width|column-width|column-count)$/u.test(call))).toEqual([]);
@@ -157,7 +157,7 @@ describe("one chapter on the page at a time", () => {
     expect(shownChapters()).toEqual([1]);
     expect(scrolled()).toBe(0);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
-    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 1, 0, undefined);
+    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 1, 0, undefined, expect.any(Number));
     await press("ArrowLeft");
     expect(shownChapters()).toEqual([0]);
     expect(scrolled()).toBe(96);
@@ -209,7 +209,7 @@ describe("one chapter on the page at a time", () => {
     await click(button(new RegExp(`^Part 3${sentence(2, 2)}`, "u")));
     expect(shownChapters()).toEqual([2]);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
-    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 2, 2, undefined);
+    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 2, 2, undefined, expect.any(Number));
     await openOptions(viewport);
     const search = document.querySelector<HTMLInputElement>('input[aria-label="Search this book"]')!;
     await act(async () => {
@@ -219,7 +219,7 @@ describe("one chapter on the page at a time", () => {
     await click(button(/^Part 2/u));
     expect(shownChapters()).toEqual([1]);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
-    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 1, 1, 0);
+    expect(epub.savePosition).toHaveBeenLastCalledWith(bookId, sha256, 1, 1, 0, expect.any(Number));
   });
   it("lists and opens a highlight in a chapter that is not on the page, painting it once its chapter is shown", async () => {
     highlights = [{ ...highlight, text: sentence(2, 3) } as Highlight];

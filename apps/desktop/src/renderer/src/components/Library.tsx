@@ -1,3 +1,4 @@
+import { useLibraryRefresh } from "../library-changes";
 
 import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
@@ -80,6 +81,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   // A change made elsewhere, such as a work restored by Undo, re-reads the shelf.
   useEffect(() => onAnnotationsChanged(() => setVersion((current) => current + 1)), []);
   const refresh = useCallback(() => setVersion((current) => current + 1), []);
+  useLibraryRefresh(refresh);
   const [duplicates, setDuplicates] = useState<LibraryDuplicates["books"]>([]);
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   const [statusTab, setStatusTab] = useSessionState<StatusTab>("library.status", "all", (value): value is StatusTab => isString(value));

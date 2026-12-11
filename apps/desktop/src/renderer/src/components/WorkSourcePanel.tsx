@@ -1,3 +1,4 @@
+import { useLibraryVersion } from "../library-changes";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { UNKEPT_SOURCE_REVISION, type CatalogSubtitleListing, type HighlightId, type QuoteLocation, type TextSourceKind, type Work, type WorkId, type WorkReference, type WorkSource, type WorkSourceView } from "@leaflogue/contracts";
 import { describeQuoteLocation, findSourceCue, formatTimestamp, getWorkAdapter, quoteFromCues, textSourceKind } from "@leaflogue/domain";
@@ -76,6 +77,7 @@ type Selected = { readonly text: string; readonly location?: QuoteLocation | und
 
 /** Lyrics or a transcript: import, paste or remove it, find a quote's line, and keep a chosen line as a quote. */
 function TextSourceView({ work, target, active }: ViewProps) {
+  const version = useLibraryVersion();
   const kind = textSourceKind(work.medium)!;
   const copy = TEXT_COPY[kind];
   const sources = window.leaflogue.sources;
@@ -89,16 +91,20 @@ function TextSourceView({ work, target, active }: ViewProps) {
   const list = useRef<HTMLOListElement>(null);
   const handledTarget = useRef<number>(undefined);
 
+  const fetchedOnline = useRef<WorkId>(undefined);
+  // Another work starts blank; a change from elsewhere re-reads in place, keeping the shown text and selection.
+  useEffect(() => { setSource(undefined); setSelected(undefined); }, [work.id]);
   useEffect(() => {
     let current = true;
-    setSource(undefined);
-    setSelected(undefined);
     if (!sources) return;
     sources.get(work.id).then(
       async (next) => {
         // Lyrics the reader chose not to keep are fetched again each time the tab opens.
         const catalog = window.leaflogue.catalog;
         if (!next && catalog?.findLyrics && work.medium === "recording" && !work.archived && !keepOnlineSources()) {
+          // A library change elsewhere keeps the lyrics already fetched for this work rather than asking online again.
+          if (fetchedOnline.current === work.id) return;
+          fetchedOnline.current = work.id;
           const fetched = await catalog.findLyrics({ workId: work.id, expectedRevision: null, keep: false }).catch(() => undefined);
           if (current) setSource(fetched ?? null);
           return;
@@ -108,7 +114,7 @@ function TextSourceView({ work, target, active }: ViewProps) {
       () => { if (current) { setSource(null); setError(`The ${copy.noun} couldn't be read just now.`); } },
     );
     return () => { current = false; };
-  }, [work.id, work.medium, work.archived, sources, copy.noun]);
+  }, [work.id, work.medium, work.archived, sources, copy.noun, version]);
 
   // A quote opened in context: find its line once the source is here and the tab is showing.
   useEffect(() => {
@@ -338,7 +344,8 @@ function ReferencesView({ work }: ViewProps) {
   const sources = window.leaflogue.sources;
   const [references, setReferences] = useState<readonly WorkReference[]>();
   const [error, setError] = useState("");
-  const [version, setVersion] = useState(0);
+  const [localVersion, setVersion] = useState(0);
+  const version = useLibraryVersion() + localVersion;
   useEffect(() => {
     let current = true;
     if (!sources) return;

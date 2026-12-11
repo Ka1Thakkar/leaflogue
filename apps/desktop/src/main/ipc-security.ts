@@ -1,3 +1,20 @@
+import { BRIDGE_CHANNELS } from "@leaflogue/contracts";
+import { AsyncLocalStorage } from "node:async_hooks";
+const requestSender = new AsyncLocalStorage<number>();
+export const currentRequestSender = () => requestSender.getStore();
+let onMutation: (() => void) | undefined;
+export function observeLibraryMutations(listener: () => void) { onMutation = listener; }
+const durableChannels = new Set<string>([
+  ...["createBook", "updateBookMetadata", "createHighlight", "updateHighlight", "createNote", "updateNote", "deleteHighlight", "deleteNote", "resetHighlightToSource", "deleteBook", "setBookArchived", "setBookReadingStatus", "setBookCompletionDate", "mergeBooks"].map((method) => (BRIDGE_CHANNELS.library as Record<string, string>)[method]!),
+  ...["createCollection", "updateCollection", "deleteCollection", "createTag", "updateTag", "deleteTag", "setBookCollection", "setBookTag", "setHighlightTag"].map((method) => (BRIDGE_CHANNELS.organization as Record<string, string>)[method]!),
+  ...["create", "update", "delete", "setHighlightMembership"].map((method) => (BRIDGE_CHANNELS.threads as Record<string, string>)[method]!),
+  ...["create", "updateMetadata", "setStatus", "setContainedStatus", "pinQuote", "changeMedium", "createLink", "createContained", "updateLink", "deleteLink", "setDailyMedia"].map((method) => (BRIDGE_CHANNELS.works as Record<string, string>)[method]!),
+  ...["importFile", "saveText", "remove", "addReference", "removeReference"].map((method) => (BRIDGE_CHANNELS.sources as Record<string, string>)[method]!),
+  BRIDGE_CHANNELS.imports.commit, BRIDGE_CHANNELS.imports.resolveConflict,
+  BRIDGE_CHANNELS.sync.run, BRIDGE_CHANNELS.sync.resolveConflict, BRIDGE_CHANNELS.backups.restore,
+]);
+export function isLibraryMutation(channel: string): boolean { return durableChannels.has(channel); }
+
 import { isUuid, MAX_APP_STATE_FILTERS, MAX_APP_STATE_TEXT, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type AppStateSnapshot, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { isAiEffort, isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
 import type { AiChatRequest, AiChatTurn, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
@@ -6,6 +23,7 @@ import { plainObject, uuid } from "./ipc-guards";
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
 interface IpcEventLike {
+  readonly sender?: { readonly id: number };
   readonly senderFrame?: { readonly url: string } | null;
 }
 
@@ -26,7 +44,11 @@ export function registerTrustedHandler<C extends BridgeChannel>(
 ): void {
   registrar.handle(channel, (event, ...args) => {
     assertTrustedSenderUrl(event.senderFrame?.url, isPackaged());
-    return (handler as (...values: unknown[]) => unknown)(...args);
+    return requestSender.run(event.sender?.id ?? -1, () => {
+      const result = (handler as (...values: unknown[]) => unknown)(...args);
+      if (!isLibraryMutation(channel)) return result;
+      return Promise.resolve(result).then((value) => { onMutation?.(); return value; });
+    });
   });
 }
 

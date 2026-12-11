@@ -1,3 +1,4 @@
+import { useLibraryVersion } from "../library-changes";
 import { useEffect, useState } from "react";
 import type { LibraryStatistics, MediaStatistics, StatisticsPeriod, StatisticsScope } from "@leaflogue/contracts";
 import { statisticsPolicy } from "@leaflogue/domain";
@@ -52,6 +53,7 @@ function MediumTabs({ media, scope, period, onChoose }: {
 }
 
 export function StatisticsPage() {
+  const version = useLibraryVersion();
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   const [error, setError] = useState("");
   const [chosen, setChosen] = useState<StatisticsScope>("all");
@@ -69,7 +71,7 @@ export function StatisticsPage() {
       () => { if (active) setError("Leaflogue could not work out your statistics."); },
     );
     return () => { active = false; };
-  }, []);
+  }, [version]);
 
   const scope = media ? shownScope(chosen, media) : "all";
   const title = scope === "all" ? ALL_MEDIA_TITLE : statisticsPolicy(scope).title;

@@ -1,3 +1,5 @@
+import { useLibraryRefresh } from "../library-changes";
+import { DestinationActions } from "./DestinationActions";
 import { useContextActions } from "./ContextPanel";
 
 
@@ -155,6 +157,11 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
     setMetadataSource(source.status === "fulfilled" ? source.value : undefined);
     setAuxiliaryFailed(failed);
   }, [bookId]);
+
+  useLibraryRefresh(() => Promise.all([
+    loadAuxiliary(), refreshHistory(),
+    window.leaflogue.statistics.get().then(setStatistics),
+  ]));
 
   // The whole shelf is a large read, so it waits until someone opens the merge section.
   const candidatesRequest = useRef(0);
@@ -337,6 +344,8 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
                 </Dialog>
               </>
             )}
+            <DestinationActions destination={href.book(book.id)} />
+            {new URLSearchParams(window.location.hash.split("?")[1]).get("reader") === "1" && !window.leaflogue.reader && <p role="status" className="ll-muted">This link opens a book file in Leaflogue desktop. Libredex keeps your quotes and reflections, but does not store or deliver EPUB/PDF files.</p>}
             {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
             <ShelfMenu archived={book.archived} actions={shelf} />
           </div>

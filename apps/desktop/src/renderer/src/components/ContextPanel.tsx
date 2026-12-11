@@ -101,15 +101,16 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
   const readerRequest = useRef(0);
   const [expanded, setExpanded] = useState(false);
   const route = parseRoute(useHash());
+  const readerRoute = route.name === "book" && route.reader;
   const routeBookId = route.name === "book" ? route.bookId : undefined;
   useEffect(() => {
     if (!routeBookId) return;
     let active = true;
     void window.leaflogue.library.getBookContents(routeBookId).then((contents) => {
-      if (active && contents) setBook({ id: contents.book.id, title: contents.book.title });
+      if (active && contents) { setBook({ id: contents.book.id, title: contents.book.title }); if (readerRoute) { setOpen(true); setTab("reader"); } }
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [routeBookId]);
+  }, [routeBookId, readerRoute]);
   const pageWorkId = routeBookId ?? (route.name === "work" ? route.workId : undefined);
   const latest = useRef({ open, route: route.name, pageWorkId });
   useEffect(() => { latest.current = { open, route: route.name, pageWorkId }; });
@@ -135,7 +136,7 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
       }
       setOpen(true);
     },
-    showReader: (id, title) => { toPageOf(id, false); setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
+    showReader: (id, title) => { navigate(href.reader(id)); setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
     showReaderAt: (id, title, highlightId) => { toPageOf(id, false, highlightId); setBook({ id, title }); setReaderTarget({ highlightId, requestId: ++readerRequest.current }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
@@ -284,7 +285,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Suspense fallback={<Loading>Opening the book…</Loading>}><Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
         context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { announceAnnotationsChanged(); } });
-      } : undefined} target={readerTarget} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
+      } : undefined} target={readerTarget} location={(() => { const route = parseRoute(window.location.hash); return route.name === "book" && route.bookId === book.id ? route.location : undefined; })()} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
         ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
         : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}
     </section>

@@ -8,7 +8,7 @@ import type { BookId, CollectionId, HighlightId, NoteId, TagId, ThreadId, WorkId
  */
 export type Route =
   | { readonly name: "library"; readonly collectionId?: CollectionId; readonly tagId?: TagId }
-  | { readonly name: "book"; readonly bookId: BookId; readonly highlightId?: HighlightId; readonly noteId?: NoteId; readonly mergeWith?: BookId }
+  | { readonly name: "book"; readonly bookId: BookId; readonly highlightId?: HighlightId; readonly noteId?: NoteId; readonly mergeWith?: BookId; readonly reader?: boolean; readonly location?: { sha256: string; chapter: number; paragraph: number; offset: number } }
   | { readonly name: "work"; readonly workId: WorkId; readonly highlightId?: HighlightId; readonly noteId?: NoteId }
   | { readonly name: "highlights"; readonly search?: string; readonly tagId?: TagId; readonly bookId?: BookId }
   | { readonly name: "threads" }
@@ -39,8 +39,15 @@ export function parseRoute(hash: string): Route {
   if (parts[0] === "library" && parts[1] && UUID.test(parts[1])) {
     const params = new URLSearchParams(query);
     const mergeWith = params.get("merge");
+    const sha256 = params.get("edition") ?? "";
+    const chapter = Number(params.get("chapter"));
+    const paragraph = Number(params.get("paragraph"));
+    const offset = Number(params.get("offset") ?? 0);
+    const validLocation = /^[a-f0-9]{64}$/u.test(sha256) && params.has("chapter") && params.has("paragraph") && [chapter, paragraph, offset].every((part) => Number.isSafeInteger(part) && part >= 0 && part <= 10_000_000);
     return {
       name: "book",
+      ...(params.get("reader") === "1" ? { reader: true } : {}),
+      ...(validLocation ? { location: { sha256, chapter, paragraph, offset } } : {}),
       bookId: parts[1] as BookId,
       ...focusFrom(params),
       ...(mergeWith && UUID.test(mergeWith) && mergeWith !== parts[1] ? { mergeWith: mergeWith as BookId } : {}),
@@ -80,6 +87,11 @@ export function parseRoute(hash: string): Route {
 }
 
 export const href = {
+  reader: (bookId: BookId, location?: { sha256: string; chapter: number; paragraph: number; offset?: number }) => {
+    const params = new URLSearchParams({ reader: "1" });
+    if (location) for (const [key, value] of Object.entries({ edition: location.sha256, chapter: location.chapter, paragraph: location.paragraph, offset: location.offset ?? 0 })) params.set(key, String(value));
+    return `#/library/${bookId}?${params}`;
+  },
   /** The library, optionally showing one collection's or tag's books. */
   library: (filter?: { readonly collectionId?: CollectionId; readonly tagId?: TagId }) => {
     const params = new URLSearchParams();

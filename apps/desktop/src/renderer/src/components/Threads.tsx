@@ -1,3 +1,5 @@
+import { useDraftForm } from "../drafts";
+import { DestinationActions } from "./DestinationActions";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { onAnnotationsChanged } from "./annotations-changed";
 import { Network, Pencil, Plus, Trash2, X } from "../components/icons";
@@ -91,9 +93,11 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     await run(async () => {
       const thread = await window.leaflogue.threads.create(formValues(form));
+      target.dispatchEvent(new Event("leaflogue:draft-committed"));
       setCreating(false);
       await load();
       navigate(href.thread(thread.id));
@@ -192,12 +196,14 @@ function formValues(form: FormData) {
 
 function ThreadForm({ pending, initial, onSubmit, onCancel }: {
   readonly pending: boolean;
-  readonly initial?: Pick<Thread, "name" | "description">;
+  readonly initial?: Thread;
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   readonly onCancel: () => void;
 }) {
+  const { form: draftForm, save: saveDraft, revision: draftRevision, status: draftStatus } = useDraftForm(`thread:${initial?.id ?? "new"}`, initial?.revision);
   return (
-    <form className={styles.form} onSubmit={onSubmit}>
+    <form ref={draftForm} onInput={saveDraft} className={styles.form} onSubmit={(event) => { event.currentTarget.dataset.draftRevision = String(draftRevision() ?? ""); onSubmit(event); }}>
+      {draftStatus}
       <label className="ll-label">Thread name<input autoFocus className="ll-field" name="name" required maxLength={120} defaultValue={initial?.name} placeholder="Power, exile, belonging…" /></label>
       <label className="ll-label">What connects these passages? <span className="ll-muted">Optional</span><textarea className="ll-field" name="description" rows={3} maxLength={1000} defaultValue={initial?.description} /></label>
       <div className={styles.actions}>
@@ -250,9 +256,11 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!thread) return;
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     await run(async () => {
-      await window.leaflogue.threads.update({ id: thread.thread.id, ...formValues(form), expectedRevision: thread.thread.revision });
+      await window.leaflogue.threads.update({ id: thread.thread.id, ...formValues(form), expectedRevision: Number(target.dataset.draftRevision) || thread.thread.revision });
+      target.dispatchEvent(new Event("leaflogue:draft-committed"));
       setEditing(false);
       await Promise.all([load(), onChanged()]);
     }, "That thread could not be saved. Its name must be unique and up to date.");
@@ -321,7 +329,8 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   return (
     <section className={`ui-panel ${styles.detail}`} aria-labelledby="thread-title">
       <header className={styles.head}>
-        {editing ? (
+        <DestinationActions destination={href.thread(threadId)} />
+      {editing ? (
           <ThreadForm pending={pending} initial={thread.thread} onSubmit={(event) => void save(event)} onCancel={() => setEditing(false)} />
         ) : (
           <>
