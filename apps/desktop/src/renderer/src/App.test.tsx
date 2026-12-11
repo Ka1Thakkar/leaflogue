@@ -4218,6 +4218,7 @@ describe("command palette", () => {
     override({
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), saveAssistantAccess: vi.fn().mockResolvedValue(enabledAi) },
       remote: { describe: vi.fn().mockResolvedValue({ configured: true, provider: "convex", host: "example.convex.cloud", deployment: "example", source: "file", transport: "tls", syncKeySaved: true }) },
+      windows: { open: vi.fn().mockResolvedValue(undefined), reopen: vi.fn().mockResolvedValue(undefined), restoration: vi.fn().mockResolvedValue(false) },
     });
     await render("#/settings");
     await settle(50);

@@ -1,5 +1,4 @@
 import { useLibraryRefresh, useLibraryVersion } from "../library-changes";
-import { DestinationActions } from "./DestinationActions";
 import { useContextActions } from "./ContextPanel";
 
 
@@ -346,7 +345,6 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
                 </Dialog>
               </>
             )}
-            <DestinationActions destination={href.book(book.id)} />
             {new URLSearchParams(window.location.hash.split("?")[1]).get("reader") === "1" && !window.leaflogue.reader && <p role="status" className="ll-muted">This link opens a book file in Leaflogue desktop. Libredex keeps your quotes and reflections, but does not store or deliver EPUB/PDF files.</p>}
             {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
             <ShelfMenu archived={book.archived} actions={shelf} />

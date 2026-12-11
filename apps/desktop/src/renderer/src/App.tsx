@@ -1,7 +1,7 @@
 import { DraftScope } from "./drafts";
 import { announceLibraryChange } from "./library-changes";
 import { announceAnnotationsChanged } from "./components/annotations-changed";
-import { NativeDestinationLinks, WindowTools } from "./components/WindowTools";
+import { NativeDestinationLinks } from "./components/WindowTools";
 import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
 import { UndoToasts } from "./components/undo";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
@@ -333,7 +333,6 @@ function Application() {
               onDismiss={(id) => setDismissed((current) => new Set([...current, ...(id ? [id] : notifications.map((record) => record.id))]))}
             />
             <ContextPanelToggle />
-            <WindowTools route={pageHash} title={crumb?.at(-1)?.label ?? titles[shownRoute.name]} />
           </AppHeader>
           <div id="content" tabIndex={-1} className="ui-main">
             <Page key={pageKey}>

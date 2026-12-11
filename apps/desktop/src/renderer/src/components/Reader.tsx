@@ -1,6 +1,5 @@
 import { DestinationActions } from "./DestinationActions";
 import { href } from "../router";
-import { useRememberDestination } from "./WindowTools";
 import { useReaderPopover } from "./reader-popover";
 import { isDictionaryWord } from "./DictionaryPanel";
 import { HIGHLIGHT_COLOURS } from "@leaflogue/contracts";
@@ -117,7 +116,6 @@ function agreeToExplain(): void {
 }
 
 export function Reader({ bookId, embedded = false, target, location, active = true, onOpenInBook, onExplain }: { readonly bookId: BookId; readonly embedded?: boolean; readonly location?: { sha256: string; chapter: number; paragraph: number; offset: number }; readonly target?: { highlightId: HighlightId; requestId: number }; readonly active?: boolean; readonly onExplain?: (highlight: SavedHighlight, readOnly: boolean) => void; readonly onOpenInBook?: (id: HighlightId) => void }) {
-  const remember = useRememberDestination();
   const [book, setBook] = useState<ReaderDocument>();
   const [confirm, confirmDialog] = useConfirm();
   // `keyboard` marks actions opened from the highlights list: they take focus and return it to the page.
@@ -325,8 +323,6 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
   }, [optionsOpen, calibreOpen]);
   const pendingSave = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const interactionAt = useRef(0);
-  const title = useRef("Reading");
-  useEffect(() => { title.current = contents?.book.title ?? "Reading"; }, [contents?.book.title]);
   const saveQueue = useRef(Promise.resolve());
   const save = useRef<(position: Position) => void>(() => undefined);
   useEffect(() => {
@@ -339,7 +335,6 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
       }).catch(() => { if (active) setError("Your reading position could not be saved."); });
     };
     save.current = (next) => {
-      remember(href.reader(bookId, { sha256: book.sha256, ...next }), title.current, true);
       interactionAt.current = Date.now();
       anchor.current = next; clearTimeout(pendingSave.current);
       pendingSave.current = setTimeout(() => { pendingSave.current = undefined; persist(next, interactionAt.current); }, 250);
@@ -349,7 +344,7 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
       if (pendingSave.current !== undefined) { clearTimeout(pendingSave.current); persist(anchor.current, interactionAt.current); }
       pendingSave.current = undefined;
     };
-  }, [book, bookId, remember]);
+  }, [book, bookId]);
   // The link's location as one value, so a parent that rebuilds the same location does not reopen the book.
   const linkedLocation = location ? [location.sha256, location.chapter, location.paragraph, location.offset].join(":") : undefined;
   useEffect(() => {

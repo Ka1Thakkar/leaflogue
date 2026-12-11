@@ -289,6 +289,8 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
         <b>{titled.title}</b>
       </span>}
       {tab === "assistant" && (desktop || passage) && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
+      {/* Desktop only: the reader moves to a window of its own, opening where you left off. */}
+      {tab === "reader" && book && window.leaflogue.windows && <button type="button" className="ll-icon-button" aria-label="Open reader in new window" title="Open reader in new window" onClick={() => { void window.leaflogue.windows!.open(href.reader(book.id)).then(() => context.close()).catch(() => undefined); }}><Icon name="pop-out" size={16} aria-hidden="true" /></button>}
       <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
       {/* Expanded, the page and its header are hidden, so the panel carries its own close. */}
       {expanded && <ContextPanelToggle />}
