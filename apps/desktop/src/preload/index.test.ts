@@ -143,7 +143,7 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate"]);
-    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "subtitles", "sync", "system", "threads", "updates", "widgets", "works"]);
+    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "changes", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "subtitles", "sync", "system", "threads", "updates", "widgets", "windows", "works"]);
     expect(Object.keys(bridge.works).sort()).toEqual(["changeMedium", "create", "createContained", "createLink", "deleteLink", "get", "getContents", "getDailyMedia", "getMany", "list", "listAll", "listContained", "listContainsLinks", "listLinks", "pinQuote", "previewMediumChange", "setContainedStatus", "setDailyMedia", "setStatus", "updateLink", "updateMetadata"]);
   });
 

@@ -1,3 +1,4 @@
+import { useLibraryRefresh, useLibraryVersion } from "../library-changes";
 import { useContextActions } from "./ContextPanel";
 
 
@@ -156,6 +157,11 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
     setAuxiliaryFailed(failed);
   }, [bookId]);
 
+  useLibraryRefresh(() => Promise.all([
+    loadAuxiliary(), refreshHistory(),
+    window.leaflogue.statistics.get().then(setStatistics),
+  ]));
+
   // The whole shelf is a large read, so it waits until someone opens the merge section.
   const candidatesRequest = useRef(0);
   const candidatesAsked = useRef(false);
@@ -224,15 +230,17 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const highlights = contents?.highlights;
   // The pin lives on the book's work record; without it the page simply doesn't offer pinning.
   const [bookWork, setBookWork] = useState<Work>();
+  // Re-read on a change from elsewhere, so a pin carries the work's current revision rather than a stale one.
+  const workVersion = useLibraryVersion();
+  useEffect(() => { setBookWork(undefined); }, [bookId]);
   useEffect(() => {
     let active = true;
-    setBookWork(undefined);
     Promise.resolve().then(() => window.leaflogue.works.get(bookId)).then(
       (work) => { if (active) setBookWork(work); },
       () => undefined,
     );
     return () => { active = false; };
-  }, [bookId]);
+  }, [bookId, workVersion]);
   // Pins, medium changes and links live on the work record, which only the desktop app changes for now;
   // elsewhere the pinned passage and related works show without ways to change them.
   const worksEditable = useEditsEveryMedium();
@@ -337,6 +345,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
                 </Dialog>
               </>
             )}
+            {new URLSearchParams(window.location.hash.split("?")[1]).get("reader") === "1" && !window.leaflogue.reader && <p role="status" className="ll-muted">This link opens a book file in Leaflogue desktop. Libredex keeps your quotes and reflections, but does not store or deliver EPUB/PDF files.</p>}
             {window.leaflogue.reader && <button className="ll-button-secondary" onClick={() => contextWorkspace?.showReader(book.id, book.title)}>Read</button>}
             <ShelfMenu archived={book.archived} actions={shelf} />
           </div>

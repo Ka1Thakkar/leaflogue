@@ -500,6 +500,10 @@ textarea.ll-field {
 }
 .ll-text-button { gap: 0.4rem; }
 .ll-text-button:disabled { opacity: 0.5; cursor: wait; }
+/* Open a page in another window or tab, or copy its link: quiet text actions in a row. */
+.ll-destination-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; font-size: var(--text-xs); }
+.ll-destination-links > a { color: var(--foreground); min-height: 30px; display: inline-flex; align-items: center; }
+.ll-destination-links > [role="status"]:empty { display: none; }
 
 /* --- import: a tool laid over the reading desk, not a destination ------- */
 

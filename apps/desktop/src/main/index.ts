@@ -1,3 +1,7 @@
+import { WINDOW_OPEN_CHANNEL, WINDOW_REOPEN_CHANNEL, WORKSPACE_SETTINGS_CHANNEL, LIBRARY_CHANGED_CHANNEL } from "@leaflogue/contracts";
+import { WindowWorkspace, defaultWindowSize, internalWindowRoute, type SavedWindow } from "./window-workspace";
+import { currentRequestSender, observeLibraryMutations } from "./ipc-security";
+import { ResumeWrites } from "./resume-writes";
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
 import { AiFailure, aiProviderName, effectiveAiEffort, aiTrainsOnFreeTier, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type AiEffort, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
@@ -303,18 +307,47 @@ if (process.platform === "linux") {
   app.setAppLogsPath(desktopPaths.logsDirectory);
 }
 const mcpMode = process.argv.includes("--mcp");
+if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1" && process.platform === "darwin") app.setActivationPolicy("prohibited");
 /** The session folder the app made for one Assistant answer, when a subscription CLI started this server. */
 const assistantSession = process.argv.find((arg) => arg.startsWith("--assistant-session="))?.slice("--assistant-session=".length);
 if (!mcpMode && !app.requestSingleInstanceLock()) app.quit();
 // A second launch hands over to the window already open instead of exiting unseen.
+/** Set once every IPC handler is registered: a window opened before then would ask a bridge with nothing behind it. */
+let windowsReady = false;
 app.on("second-instance", () => {
-  if (!mainWindow) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  // During startup the first window is still to come, and it is the one this launch wanted.
+  if (!lastFocusedWindow) { if (windowsReady) createWindow(); return; }
+  if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1") return;
+  if (lastFocusedWindow.isMinimized()) lastFocusedWindow.restore();
+  lastFocusedWindow.show();
+  lastFocusedWindow.focus();
 });
 
-let mainWindow: BrowserWindow | undefined;
+let lastFocusedWindow: BrowserWindow | undefined;
+const windows = new Set<BrowserWindow>();
+const resumeWrites = new ResumeWrites();
+let windowWorkspace: WindowWorkspace | undefined;
+let quitting = false;
+function originWindow(): BrowserWindow {
+  const sender = currentRequestSender();
+  const window = sender !== undefined && sender >= 0
+    ? [...windows].find((entry) => entry.webContents.id === sender)
+    : BrowserWindow.getFocusedWindow() ?? lastFocusedWindow;
+  if (!window || window.isDestroyed()) throw new Error("Application window unavailable");
+  return window;
+}
+function broadcast(channel: string, value?: unknown) {
+  for (const window of windows) if (!window.isDestroyed()) window.webContents.send(channel, value);
+}
+function describeWindow(window: BrowserWindow): SavedWindow {
+  return { route: new URL(window.webContents.getURL()).hash || "#/library", ...window.getNormalBounds() };
+}
+function saveWorkspace() {
+  if (!windowWorkspace || quitting) return;
+  windowWorkspace.state.windows = [...windows].filter((window) => !window.isDestroyed() && window.webContents.getURL()).map(describeWindow);
+  windowWorkspace.save();
+}
+observeLibraryMutations(() => broadcast(LIBRARY_CHANGED_CHANNEL));
 let library: LocalLibrary | undefined;
 let libraryPath: string | undefined;
 const applicationDirectory = dirname(fileURLToPath(import.meta.url));
@@ -338,7 +371,7 @@ const syncService = createDesktopSyncService({
 const syncTracker = createSyncStatusTracker({
   run: (options) => syncService.run(options),
   isConfigured: syncConfigured,
-  publish: (status) => { mainWindow?.webContents.send(SYNC_STATUS_CHANGED_CHANNEL, status); },
+  publish: (status) => { broadcast(SYNC_STATUS_CHANGED_CHANNEL, status); },
 });
 const developmentRendererUrl = app.isPackaged
   ? undefined
@@ -378,22 +411,24 @@ function updateHealthEnvironment() {
   return { platform: process.platform, directory: desktopPaths.stateDirectory, version: app.getVersion(), executable: process.execPath };
 }
 
+let updateNoticeShown = false;
 /** Once, after a Mac update was undone: say so, and what happened to the library. */
 async function showNativeUpdateNotice(): Promise<void> {
   const environment = updateHealthEnvironment();
   const notice = await readNativeUpdateNotice(environment);
-  if (!notice || !mainWindow) return;
+  if (!notice || !lastFocusedWindow) return;
   const { message, detail } = nativeUpdateNoticeText(notice);
-  await dialog.showMessageBox(mainWindow, { type: notice.library === "not-needed" ? "info" : "warning", title: "Leaflogue update undone", message, detail, buttons: ["OK"] });
+  await dialog.showMessageBox(originWindow(), { type: notice.library === "not-needed" ? "info" : "warning", title: "Leaflogue update undone", message, detail, buttons: ["OK"] });
   await clearNativeUpdateNotice(environment);
 }
 
-function createWindow(): void {
+function createWindow(saved?: SavedWindow): void {
   const appearance = describeAppearance();
   const backgroundColor = applyNativeAppearance(appearance, nativeTheme);
-  mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 780,
+  const window = new BrowserWindow({
+    ...(saved?.x !== undefined && saved?.y !== undefined ? { x: saved.x, y: saved.y } : {}),
+    width: saved?.width ?? 1180,
+    height: saved?.height ?? 780,
     minWidth: 390,
     minHeight: 640,
     backgroundColor,
@@ -417,26 +452,42 @@ function createWindow(): void {
     },
   });
 
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  mainWindow.webContents.on("will-navigate", (event) => event.preventDefault());
-  mainWindow.once("ready-to-show", () => {
-    mainWindow?.show();
-    if (app.isPackaged) void showNativeUpdateNotice().catch(() => undefined);
+  lastFocusedWindow = window;
+  windows.add(window);
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.once("ready-to-show", () => {
+    if (process.env.LEAFLOGUE_E2E_BACKGROUND !== "1") window.show();
+    // Restoring several windows shows the notice once, not once per window.
+    if (app.isPackaged && !updateNoticeShown) { updateNoticeShown = true; void showNativeUpdateNotice().catch(() => undefined); }
   });
-  mainWindow.once("closed", () => { mainWindow = undefined; });
+  let remembered = saved ?? { route: "#/library", width: 1180, height: 780 };
+  let recordedClose = false;
+  const remember = () => { if (!window.isDestroyed() && !window.webContents.isDestroyed() && window.webContents.getURL()) remembered = describeWindow(window); saveWorkspace(); };
+  window.on("focus", () => { lastFocusedWindow = window; });
+  window.on("close", () => {
+    if (!quitting) { remember(); windowWorkspace?.closed(remembered); recordedClose = true; }
+    if (!quitting && windows.size === 1 && process.platform !== "darwin") { saveWorkspace(); quitting = true; }
+  });
+  window.once("closed", () => { if (!quitting && !recordedClose) windowWorkspace?.closed(remembered); windows.delete(window); if (lastFocusedWindow === window) lastFocusedWindow = [...windows].at(-1); saveWorkspace(); });
+  window.on("resize", remember);
+  window.webContents.on("did-navigate-in-page", remember);
+  window.webContents.on("did-finish-load", remember);
   // Full screen hides the traffic lights, so the sidebar stops leaving room for them.
-  const created = mainWindow;
+  const created = window;
   const reportFullScreen = () => { if (!created.isDestroyed()) created.webContents.send(WINDOW_FULL_SCREEN_CHANNEL, created.isFullScreen()); };
   created.on("enter-full-screen", reportFullScreen);
   created.on("leave-full-screen", reportFullScreen);
   created.webContents.on("did-finish-load", reportFullScreen);
   // A Mac update keeps the previous app until this point: the window loaded
   // and the library opened. Only then is the previous copy let go.
-  mainWindow.webContents.once("did-finish-load", () => {
+  window.webContents.once("did-finish-load", () => {
     if (app.isPackaged && library) void markNativeUpdateHealthy(updateHealthEnvironment()).catch(() => undefined);
   });
 
-  void mainWindow.loadURL(developmentRendererUrl ?? "leaflogue://app/index.html");
+  const url = new URL(developmentRendererUrl ?? "leaflogue://app/index.html");
+  url.hash = saved?.route ?? "#/library";
+  void window.loadURL(url.toString());
 }
 
 function installContentPolicy(): void {
@@ -541,7 +592,20 @@ void app.whenReady().then(async () => {
     if (update === "rolling-back") return;
   }
 
-  const menu = applicationMenuTemplate(process.platform);
+  windowWorkspace = new WindowWorkspace(join(app.getPath("userData"), "window-workspace.json"));
+  if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1") app.dock?.hide();
+  const reopenWindow = () => createWindow(windowWorkspace?.reopen());
+  const menu = applicationMenuTemplate(process.platform, { newWindow: () => createWindow(), reopen: reopenWindow });
+  handle(WINDOW_OPEN_CHANNEL, (route: unknown) => { const internal = internalWindowRoute(route); createWindow({ route: internal, ...defaultWindowSize(internal) }); });
+  handle(WINDOW_REOPEN_CHANNEL, reopenWindow);
+  handle(WORKSPACE_SETTINGS_CHANNEL, (enabled: unknown) => {
+    if (!windowWorkspace) return false;
+    if (enabled !== undefined) {
+      if (typeof enabled !== "boolean") throw new Error("Invalid workspace setting");
+      windowWorkspace.state.restore = enabled; saveWorkspace();
+    }
+    return windowWorkspace.state.restore;
+  });
   Menu.setApplicationMenu(menu ? Menu.buildFromTemplate(menu) : null);
   installApplicationProtocol();
   installContentPolicy();
@@ -637,7 +701,7 @@ void app.whenReady().then(async () => {
   handle(CALIBRE_DESCRIBE_CHANNEL, () => calibre().describe());
   handle(CALIBRE_CHOOSE_CHANNEL, async () => {
     const service = calibre();
-    const selected = await dialog.showOpenDialog({ title: "Choose your Calibre library folder", properties: ["openDirectory"] });
+    const selected = await dialog.showOpenDialog(originWindow(), { title: "Choose your Calibre library folder", properties: ["openDirectory"] });
     return selected.canceled || !selected.filePaths[0] ? undefined : service.connect(selected.filePaths[0]);
   });
   handle(CALIBRE_SEARCH_CHANNEL, (id: unknown, query: unknown) => {
@@ -657,7 +721,7 @@ void app.whenReady().then(async () => {
   handle(READER_ATTACH_CHANNEL, async (id: unknown) => {
     const bookId = readerBook(id);
     const store = readerStore();
-    const chosen = await dialog.showOpenDialog({ title: "Attach a local EPUB, KEPUB or PDF", properties: ["openFile"], filters: [{ name: "Books and captured articles", extensions: ["epub", "kepub", "pdf", "json"] }] });
+    const chosen = await dialog.showOpenDialog(originWindow(), { title: "Attach a local EPUB, KEPUB or PDF", properties: ["openFile"], filters: [{ name: "Books and captured articles", extensions: ["epub", "kepub", "pdf", "json"] }] });
     if (chosen.canceled || !chosen.filePaths[0]) return undefined;
     const path = chosen.filePaths[0];
     if (statSync(path).size > 50 * 1024 * 1024) throw new Error("EPUB exceeds the 50 MB limit.");
@@ -674,7 +738,7 @@ void app.whenReady().then(async () => {
       return store.relocate(bookId, path, true);
     }
     pendingRelocations.delete(bookId);
-    const chosen = await dialog.showOpenDialog({ title: "Locate this book's file", properties: ["openFile"], filters: [{ name: "Books and captured articles", extensions: ["epub", "kepub", "pdf", "json"] }] });
+    const chosen = await dialog.showOpenDialog(originWindow(), { title: "Locate this book's file", properties: ["openFile"], filters: [{ name: "Books and captured articles", extensions: ["epub", "kepub", "pdf", "json"] }] });
     if (chosen.canceled || !chosen.filePaths[0]) return { status: "cancelled" };
     const path = chosen.filePaths[0];
     if (statSync(path).size > 50 * 1024 * 1024) throw new Error("EPUB exceeds the 50 MB limit.");
@@ -685,7 +749,7 @@ void app.whenReady().then(async () => {
   handle(PDF_BYTES_CHANNEL, (id: unknown, hash: unknown) => readerStore().readPdf(readerBook(id), hash));
   handle(READER_ANCHOR_CHANNEL, (id: unknown, hash: unknown, highlightId: unknown, location: unknown) => readerStore().saveAnchor(readerBook(id), hash, highlightId, location));
   handle(READER_BOOKMARKS_CHANNEL, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
-  handle(READER_POSITION_CHANNEL, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown) => readerStore().savePosition(readerBook(id), hash, chapter, paragraph, offset));
+  handle(READER_POSITION_CHANNEL, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown, observedAt: unknown) => { const bookId = readerBook(id); return resumeWrites.run(bookId, observedAt ?? Date.now(), () => readerStore().savePosition(bookId, hash, chapter, paragraph, offset)); });
   handle(MCP_DESCRIBE_CHANNEL, describeMcp);
   handle(MCP_CONFIGURE_CHANNEL, (enabled: unknown, suggestions: unknown) => {
     if (typeof enabled !== "boolean" || (suggestions !== undefined && typeof suggestions !== "boolean")) throw new Error("MCP access must be enabled or disabled");
@@ -702,7 +766,7 @@ void app.whenReady().then(async () => {
   handle(SHORTCUTS_DESCRIBE_CHANNEL, () => loadShortcutOverrides({ defaultConfigPath: remoteConfigPath() }));
   handle(SHORTCUTS_SAVE_CHANNEL, (overrides: unknown) => writeShortcutOverrides(activeConfigPath(), overrides));
   // The renderer answers ⌘W first (a dialog, then the side panel) and asks for this only when nothing else is open.
-  handle(WINDOW_CLOSE_CHANNEL, () => { mainWindow?.close(); });
+  handle(WINDOW_CLOSE_CHANNEL, () => { originWindow().close(); });
   handle(DICTIONARY_LOOKUP_CHANNEL, (word: unknown) => lookupWord(word));
   handle(SYSTEM_CAPABILITIES_CHANNEL, () => {
     return capabilities();
@@ -815,7 +879,7 @@ void app.whenReady().then(async () => {
     const formats = sourceFormats(workId);
     const options = { title: formats.includes("lrc") ? "Choose lyrics" : "Choose a transcript or subtitles", properties: ["openFile" as const],
       filters: [{ name: formats.includes("lrc") ? "Lyrics" : "Transcripts and subtitles", extensions: [...formats] }] };
-    const chosen = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+    const chosen = lastFocusedWindow ? await dialog.showOpenDialog(originWindow(), options) : await dialog.showOpenDialog(options);
     const path = chosen.filePaths[0];
     if (chosen.canceled || !path) return undefined;
     if (statSync(path).size > SOURCE_LIMITS.inputBytes) throw new Error("That file is too large to keep");
@@ -1083,7 +1147,7 @@ void app.whenReady().then(async () => {
   // and the renderer sees an ID and the drive's name, never its path.
   const readerWatch = watchConnectedReaders({
     roots: mountRoots(process.platform, process.env.USER, process.getuid?.()),
-    onChange: (readers) => { mainWindow?.webContents.send(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader)); },
+    onChange: (readers) => { broadcast(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader)); },
   });
   stopReaderWatch = () => readerWatch.stop();
   handle(IMPORT_READERS_LIST_CHANNEL, () => readerWatch.current().map(publicReader));
@@ -1227,7 +1291,7 @@ void app.whenReady().then(async () => {
   stopAutomaticUpdateChecks = scheduleAutomaticUpdateChecks({
     enabled: () => !updater.unavailableReason() && automaticCheck(),
     check: checkForUpdates,
-    onAvailable: (version) => { mainWindow?.webContents.send(UPDATES_AVAILABLE_CHANNEL, version); },
+    onAvailable: (version) => { broadcast(UPDATES_AVAILABLE_CHANNEL, version); },
   });
   handle(UPDATES_CHECK_CHANNEL, () => checkForUpdates());
   handle(UPDATES_DESCRIBE_CHANNEL, () => describeUpdates());
@@ -1320,7 +1384,7 @@ void app.whenReady().then(async () => {
     return withAiRequest(request.requestId, async signal => answerWithAssistant({
       runtime: provider, access: describeAi().assistant, request, signal, library: reader,
       generate: (runtime, call) => generateText(runtime, call), mcp: mcpCommand, sessions: assistantSessionsRoot(desktopPaths.configDirectory),
-      onSteps: (steps) => { mainWindow?.webContents.send(AI_CHAT_PROGRESS_CHANNEL, { requestId: request.requestId, steps }); },
+      onSteps: (steps) => { broadcast(AI_CHAT_PROGRESS_CHANNEL, { requestId: request.requestId, steps }); },
       ...(libraryPath ? { hasReaderFile: (bookId: string) => readerFileAttached(libraryPath!, bookId) } : {}),
     }));
   });
@@ -1365,7 +1429,10 @@ void app.whenReady().then(async () => {
     return folder;
   });
 
-  createWindow();
+  windowsReady = true;
+  const restored = windowWorkspace?.state.restore ? [...windowWorkspace.state.windows] : [];
+  if (restored.length) for (const saved of restored) createWindow(saved);
+  else createWindow();
   // Catch up with the reader's other devices once the window has painted.
   setTimeout(() => {
     if (library && !fileOperationInProgress && syncTracker.current().state === "idle") void syncTracker.run().catch(() => undefined);
@@ -1374,7 +1441,7 @@ void app.whenReady().then(async () => {
   nativeTheme.on("updated", () => {
     const appearance = describeAppearance();
     if (appearance.mode === "system") {
-      mainWindow?.setBackgroundColor(nativeAppearanceBackground(appearance, nativeTheme.shouldUseDarkColors));
+      for (const window of windows) window.setBackgroundColor(nativeAppearanceBackground(appearance, nativeTheme.shouldUseDarkColors));
     }
   });
   app.on("activate", () => {
@@ -1402,6 +1469,8 @@ app.on("window-all-closed", () => {
 
 let shutdownReady = false;
 app.on("before-quit", (event) => {
+  saveWorkspace();
+  quitting = true;
   if (syncService.isRunning && !shutdownReady) {
     event.preventDefault();
     void syncService.shutdown().finally(() => {
@@ -1736,8 +1805,8 @@ function publicReader({ id, kind, label }: DetectedReader) {
 }
 
 async function chooseImportFile(): Promise<PendingImport | undefined> {
-  if (!mainWindow) throw new Error("Application window unavailable");
-  const selected = await dialog.showOpenDialog(mainWindow, {
+  if (!lastFocusedWindow) throw new Error("Application window unavailable");
+  const selected = await dialog.showOpenDialog(originWindow(), {
     title: "Choose reading annotations",
     buttonLabel: "Review import",
     properties: Array.of(`open${"File"}`),
@@ -1752,8 +1821,8 @@ async function chooseImportFile(): Promise<PendingImport | undefined> {
 }
 
 async function chooseImportFolder(): Promise<PendingImport | undefined> {
-  if (!mainWindow) throw new Error("Application window unavailable");
-  const selected = await dialog.showOpenDialog(mainWindow, {
+  if (!lastFocusedWindow) throw new Error("Application window unavailable");
+  const selected = await dialog.showOpenDialog(originWindow(), {
     title: "Choose a folder with KOReader or Boox highlights",
     buttonLabel: "Review import",
     properties: ["openDirectory"],
@@ -1907,9 +1976,9 @@ function copyWriteAheadLog(selectedPath: string, copyPath: string): void {
 }
 
 async function createBackup(): Promise<BackupReceipt | undefined> {
-  if (!mainWindow || !library || !libraryPath) throw new Error("Local library unavailable");
+  if (!lastFocusedWindow || !library || !libraryPath) throw new Error("Local library unavailable");
   const date = new Date().toISOString().slice(0, 10);
-  const selected = await dialog.showSaveDialog(mainWindow, {
+  const selected = await dialog.showSaveDialog(originWindow(), {
     title: "Back up Leaflogue",
     buttonLabel: "Save backup",
     defaultPath: `Leaflogue-backup-${date}.sqlite`,
@@ -1936,9 +2005,9 @@ async function createBackup(): Promise<BackupReceipt | undefined> {
 }
 
 async function exportLibrary(): Promise<LibraryExportReceipt | undefined> {
-  if (!mainWindow || !library || !libraryPath) throw new Error("Local library unavailable");
+  if (!lastFocusedWindow || !library || !libraryPath) throw new Error("Local library unavailable");
   const date = new Date().toISOString().slice(0, 10);
-  const selected = await dialog.showSaveDialog(mainWindow, {
+  const selected = await dialog.showSaveDialog(originWindow(), {
     title: "Export Leaflogue library",
     buttonLabel: "Export library",
     defaultPath: `Leaflogue-library-${date}.json`,
@@ -1951,8 +2020,8 @@ async function exportLibrary(): Promise<LibraryExportReceipt | undefined> {
 }
 
 async function exportMarkdown(includeArchived: boolean): Promise<MarkdownExportReceipt | undefined> {
-  if (!mainWindow || !library || !libraryPath) throw new Error("Local library unavailable");
-  const selected = await dialog.showOpenDialog(mainWindow, {
+  if (!lastFocusedWindow || !library || !libraryPath) throw new Error("Local library unavailable");
+  const selected = await dialog.showOpenDialog(originWindow(), {
     title: "Choose where to save the Markdown export",
     buttonLabel: "Export here",
     properties: ["openDirectory", "createDirectory"],
@@ -1970,9 +2039,9 @@ async function exportMarkdown(includeArchived: boolean): Promise<MarkdownExportR
 }
 
 async function restoreBackup(): Promise<RestoreReceipt | undefined> {
-  if (!mainWindow || !libraryPath) throw new Error("Local library unavailable");
+  if (!lastFocusedWindow || !libraryPath) throw new Error("Local library unavailable");
   const liveLibraryPath = libraryPath;
-  const selected = await dialog.showOpenDialog(mainWindow, {
+  const selected = await dialog.showOpenDialog(originWindow(), {
     title: "Restore a Leaflogue backup",
     buttonLabel: "Restore backup",
     properties: ["openFile"],
@@ -2083,7 +2152,7 @@ function remoteConfigPath(): string {
 
 async function saveRemote(value: unknown): Promise<RemoteConfigurationSummary | undefined> {
   if (syncService.isRunning) throw new Error("Wait for synchronization to finish before changing the remote connection");
-  if (!mainWindow || typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (!lastFocusedWindow || typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Remote setup is invalid");
   }
   const input = value as Record<string, unknown>;
@@ -2102,7 +2171,7 @@ async function saveRemote(value: unknown): Promise<RemoteConfigurationSummary | 
     if (environmentPath) {
       throw new Error("Configuration location is controlled by LEAFLOGUE_CONFIG_FILE");
     }
-    const selected = await dialog.showSaveDialog(mainWindow, {
+    const selected = await dialog.showSaveDialog(originWindow(), {
       title: "Choose Leaflogue configuration location",
       buttonLabel: "Save configuration",
       defaultPath: "leaflogue-config.json",
@@ -2145,7 +2214,7 @@ async function confirmSyncServer(setup: Parameters<typeof writeRemoteConfig>[1])
   const nextUrl = remoteAddress(setup);
   const next = syncServerHost(setup.provider, nextUrl);
   // An unparseable URL is rejected by validation when it is written.
-  if (!next || !mainWindow) return true;
+  if (!next || !lastFocusedWindow) return true;
   let current: string | undefined;
   try {
     const saved = readRemoteConfig();
@@ -2155,7 +2224,7 @@ async function confirmSyncServer(setup: Parameters<typeof writeRemoteConfig>[1])
   }
   if (current === next) return true;
   const host = new URL(nextUrl).host;
-  const { response } = await dialog.showMessageBox(mainWindow, {
+  const { response } = await dialog.showMessageBox(originWindow(), {
     type: "question",
     title: "Sync with a new server?",
     message: `Sync your library with ${host}?`,
@@ -2388,16 +2457,16 @@ function describeAppearance(): AppearanceConfiguration {
 
 function reloadAppearance(): void {
   const transition = appearanceState.reload(readAppearance());
-  if (transition.activate) applyNativeAppearance(transition.configuration, nativeTheme, mainWindow);
-  if (mainWindow && !mainWindow.webContents.isDestroyed()) {
-    mainWindow.webContents.send(APPEARANCE_CHANGED_CHANNEL, transition.configuration);
+  if (transition.activate) for (const window of windows) applyNativeAppearance(transition.configuration, nativeTheme, window);
+  if (lastFocusedWindow && !lastFocusedWindow.webContents.isDestroyed()) {
+    broadcast(APPEARANCE_CHANGED_CHANNEL, transition.configuration);
   }
 }
 
 async function openExternalLink(value: unknown): Promise<boolean> {
-  if (!mainWindow) throw new Error("Application window unavailable");
+  if (!lastFocusedWindow) throw new Error("Application window unavailable");
   const url = validateExternalUrl(value);
-  const { response } = await dialog.showMessageBox(mainWindow, {
+  const { response } = await dialog.showMessageBox(originWindow(), {
     type: "question",
     buttons: ["Open link", "Cancel"],
     defaultId: 1,
@@ -2411,11 +2480,11 @@ async function openExternalLink(value: unknown): Promise<boolean> {
 }
 
 async function exportTheme(themeId: unknown): Promise<ThemeExportReceipt | undefined> {
-  if (!mainWindow) throw new Error("Application window unavailable");
+  if (!lastFocusedWindow) throw new Error("Application window unavailable");
   const theme = typeof themeId === "string" ? describeAppearance().themes.find(({ id }) => id === themeId) : undefined;
   if (!theme) throw new Error("Theme is unavailable");
   const manifest = exportableThemeManifest(theme);
-  const selected = await dialog.showSaveDialog(mainWindow, {
+  const selected = await dialog.showSaveDialog(originWindow(), {
     title: "Export Leaflogue theme",
     buttonLabel: "Export theme",
     defaultPath: `${manifest.id}.json`,
@@ -2429,10 +2498,10 @@ async function exportTheme(themeId: unknown): Promise<ThemeExportReceipt | undef
 }
 
 async function exportWidget(id: unknown): Promise<WidgetExportReceipt | undefined> {
-  if (!mainWindow) throw new Error("Application window unavailable");
+  if (!lastFocusedWindow) throw new Error("Application window unavailable");
   const widget = typeof id === "string" ? loadDashboardLayouts({ defaultConfigPath: remoteConfigPath() }).widgets?.find((entry) => entry.id === id) : undefined;
   if (!widget) throw new Error("Custom widget is unavailable");
-  const selected = await dialog.showSaveDialog(mainWindow, {
+  const selected = await dialog.showSaveDialog(originWindow(), {
     title: "Export widget",
     buttonLabel: "Export widget",
     defaultPath: `${widget.id}${CUSTOM_WIDGET_FILE_EXTENSION}`,
@@ -2447,8 +2516,8 @@ async function exportWidget(id: unknown): Promise<WidgetExportReceipt | undefine
 }
 
 async function importWidgets(): Promise<WidgetImportReceipt | undefined> {
-  if (!mainWindow) throw new Error("Application window unavailable");
-  const selected = await dialog.showOpenDialog(mainWindow, {
+  if (!lastFocusedWindow) throw new Error("Application window unavailable");
+  const selected = await dialog.showOpenDialog(originWindow(), {
     title: "Import widgets",
     buttonLabel: "Import",
     properties: ["openFile", "multiSelections"],
@@ -2459,8 +2528,8 @@ async function importWidgets(): Promise<WidgetImportReceipt | undefined> {
 }
 
 async function importTheme(): Promise<AppearanceConfiguration | undefined> {
-  if (!mainWindow) throw new Error("Application window unavailable");
-  const selected = await dialog.showOpenDialog(mainWindow, {
+  if (!lastFocusedWindow) throw new Error("Application window unavailable");
+  const selected = await dialog.showOpenDialog(originWindow(), {
     title: "Import a Leaflogue theme",
     buttonLabel: "Import theme",
     properties: ["openFile"],
@@ -2470,7 +2539,9 @@ async function importTheme(): Promise<AppearanceConfiguration | undefined> {
   if (selected.canceled || !sourcePath) return undefined;
   const appearance = importThemeFile(activeConfigPath(), sourcePath);
   appearanceState.save(appearance);
-  applyNativeAppearance(appearance, nativeTheme, mainWindow);
+  for (const window of windows) applyNativeAppearance(appearance, nativeTheme, window);
+  // Every window wears the same theme, not only the one where it was chosen.
+  broadcast(APPEARANCE_CHANGED_CHANNEL, appearance);
   return appearance;
 }
 
@@ -2478,7 +2549,9 @@ function saveAppearance(value: unknown): AppearanceConfiguration {
   const configPath = activeConfigPath();
   const appearance = writeAppearanceConfig(configPath, value as AppearanceSettingsInput);
   appearanceState.save(appearance);
-  applyNativeAppearance(appearance, nativeTheme, mainWindow);
+  for (const window of windows) applyNativeAppearance(appearance, nativeTheme, window);
+  // Every window wears the same theme, not only the one where it was chosen.
+  broadcast(APPEARANCE_CHANGED_CHANNEL, appearance);
   return appearance;
 }
 

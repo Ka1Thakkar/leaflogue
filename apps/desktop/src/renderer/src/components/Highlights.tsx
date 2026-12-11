@@ -1,3 +1,4 @@
+import { useLibraryVersion } from "../library-changes";
 import { HighlightColourPicker } from "./HighlightColourPicker";
 import { PinQuoteButton } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
@@ -729,10 +730,12 @@ export function HighlightBrowser({
 
 /** Writing: every quote you kept, from every medium, to read and return to. Numbers live on Statistics. */
 export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: { readonly initialSearch?: string; readonly initialTagId?: TagId; readonly initialBookId?: BookId } = {}) {
+  // A change from another window or a sync re-reads the list without losing the filters.
+  const version = useLibraryVersion();
   return (
     <div className={`${styles.knowledgePage} ${sheet.page}`}>
       <TitleRow title="Writing" />
-      <HighlightBrowser {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
+      <HighlightBrowser version={version} {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
     </div>
   );
 }

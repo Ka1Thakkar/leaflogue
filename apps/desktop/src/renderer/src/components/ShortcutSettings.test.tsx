@@ -90,26 +90,26 @@ describe("Settings › Keyboard shortcuts", () => {
 
   it("names the action that already has the keys, and can swap them", async () => {
     await render();
-    await record("capture.quote", { key: "n", code: "KeyN", ctrlKey: true });
+    await record("capture.quote", { key: "a", code: "KeyA", ctrlKey: true, altKey: true });
     const clash = row("capture.quote").querySelector<HTMLElement>('[role="alert"]')!;
-    expect(clash.textContent).toMatch(/^Ctrl\+N is already used for Add to library\./u);
+    expect(clash.textContent).toMatch(/^Ctrl\+Alt\+A is already used for Add to library\./u);
     expect(saveShortcuts).not.toHaveBeenCalled();
     await act(async () => { button(clash, "Swap them")!.click(); await tick(); });
-    expect(saveShortcuts).toHaveBeenCalledWith({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+N" });
+    expect(saveShortcuts).toHaveBeenCalledWith({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+Alt+A" });
     expect(keysButton("add.library").textContent).toBe("Ctrl+Shift+N");
   });
 
   it("can move the keys here, leaving the other action without any", async () => {
     await render();
-    await record("capture.quote", { key: "n", code: "KeyN", ctrlKey: true });
+    await record("capture.quote", { key: "a", code: "KeyA", ctrlKey: true, altKey: true });
     await act(async () => { button(row("capture.quote"), "Use it here instead")!.click(); await tick(); });
-    expect(saveShortcuts).toHaveBeenCalledWith({ "add.library": null, "capture.quote": "Mod+N" });
+    expect(saveShortcuts).toHaveBeenCalledWith({ "add.library": null, "capture.quote": "Mod+Alt+A" });
     expect(keysButton("add.library").textContent).toBe("None");
   });
 
   it("can cancel instead of taking another action's keys", async () => {
     await render();
-    await record("capture.quote", { key: "n", code: "KeyN", ctrlKey: true });
+    await record("capture.quote", { key: "a", code: "KeyA", ctrlKey: true, altKey: true });
     await act(async () => { button(row("capture.quote"), "Cancel")!.click(); await tick(); });
     expect(saveShortcuts).not.toHaveBeenCalled();
     expect(row("capture.quote").querySelector('[role="alert"]')).toBeNull();
@@ -127,9 +127,9 @@ describe("Settings › Keyboard shortcuts", () => {
   });
 
   it("asks before a reset takes keys another action has since been given", async () => {
-    await render({ "capture.quote": "Mod+N", "add.library": null });
+    await render({ "capture.quote": "Mod+Alt+A", "add.library": null });
     await act(async () => { button(row("add.library"), "Reset")!.click(); await tick(); });
-    expect(row("add.library").querySelector('[role="alert"]')?.textContent).toMatch(/^Ctrl\+N is already used for Capture a quote\./u);
+    expect(row("add.library").querySelector('[role="alert"]')?.textContent).toMatch(/^Ctrl\+Alt\+A is already used for Capture a quote\./u);
     expect(saveShortcuts).not.toHaveBeenCalled();
   });
 

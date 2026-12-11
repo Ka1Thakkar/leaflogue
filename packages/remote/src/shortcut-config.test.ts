@@ -48,7 +48,7 @@ describe("keyboard shortcuts in the config file", () => {
   });
 
   it("refuses to save shared or reserved keys", () => {
-    expect(() => writeShortcutOverrides(path, { "capture.quote": "Mod+N" }, "linux")).toThrow(/share/u);
+    expect(() => writeShortcutOverrides(path, { "capture.quote": "Mod+Alt+A" }, "linux")).toThrow(/share/u);
     expect(() => writeShortcutOverrides(path, { "go.library": "Mod+C" }, "linux")).toThrow(/invalid/u);
     expect(() => writeShortcutOverrides(path, "everything", "linux")).toThrow(/invalid/u);
   });

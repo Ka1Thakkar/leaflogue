@@ -1,3 +1,7 @@
+import { DraftScope } from "./drafts";
+import { announceLibraryChange } from "./library-changes";
+import { announceAnnotationsChanged } from "./components/annotations-changed";
+import { NativeDestinationLinks } from "./components/WindowTools";
 import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
 import { UndoToasts } from "./components/undo";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
@@ -161,6 +165,8 @@ function Application() {
   const [syncConflicts, setSyncConflicts] = useState(0);
   const [updateVersion, setUpdateVersion] = useState<string>();
   const previousHash = useRef(pageHash);
+  useEffect(() => window.leaflogue.changes?.onChanged(() => { announceLibraryChange(); announceAnnotationsChanged(); }), []);
+  useEffect(() => { if (libraryVersion) { announceLibraryChange(); announceAnnotationsChanged(); } }, [libraryVersion]);
 
   // Import is a page; anything that offers it goes there.
   const openImport = useCallback(() => navigate(href.import()), []);
@@ -200,7 +206,7 @@ function Application() {
     }
     previousHash.current = pageHash;
     document.querySelectorAll("details[open]").forEach((details) => { if (!details.closest("[data-settings-overlay]")) details.removeAttribute("open"); });
-    document.title = `${titles[shownRoute.name]} | Leaflogue`;
+    document.title = `${crumb?.at(-1)?.label ?? titles[shownRoute.name]} | Leaflogue`;
   }, [hash, shownRoute.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const countSyncConflicts = useCallback(() => {
@@ -250,12 +256,14 @@ function Application() {
   const pageKey = route.name === "import"
     ? route.name
     : route.name === "threads" || route.name === "thread"
-    ? `threads:${libraryVersion}`
+    ? `threads:`
     : route.name === "highlights"
-    ? `highlights:${route.search ?? ""}:${route.tagId ?? ""}:${route.bookId ?? ""}:${libraryVersion}`
+    ? `highlights:${route.search ?? ""}:${route.tagId ?? ""}:${route.bookId ?? ""}:`
     : route.name === "library"
-    ? `library:${route.collectionId ?? ""}:${route.tagId ?? ""}:${libraryVersion}`
-    : `${route.name}:${"bookId" in route ? route.bookId : "workId" in route ? route.workId : ""}:${libraryVersion}`;
+    ? `library:${route.collectionId ?? ""}:${route.tagId ?? ""}:`
+    : `${route.name}:${"bookId" in route ? route.bookId : "workId" in route ? route.workId : ""}:`;
+
+  useEffect(() => { document.title = `${crumb?.at(-1)?.label ?? titles[shownRoute.name]} | Leaflogue`; }, [crumb, shownRoute.name]);
 
   const crumbs = [...baseCrumbs(route), ...(crumb ?? [])];
   const { expanded: sidebarExpanded, toggle: toggleSidebar } = sidebar;
@@ -281,6 +289,7 @@ function Application() {
   const showSidebar = sidebar.expanded ? undefined : <RailToggle expanded={false} onExpandedChange={sidebar.setExpanded} {...(sidebarKeys ? { shortcut: sidebarKeys.label, ariaShortcut: sidebarKeys.aria } : {})} />;
 
   return (
+    <DraftScope.Provider value={window.leaflogue.dataScope?.key ?? capabilities?.storagePaths.libraryFile ?? "__pending__"}>
     <HostContext.Provider value={host}>
     <ImportDialogProvider value={openImport}>
     <CrumbProvider value={setCrumb}>
@@ -288,6 +297,7 @@ function Application() {
       <a href="#content" className="ll-skip" onClick={(event) => { event.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <Dictionary />
       <UndoToasts />
+      <NativeDestinationLinks />
       <div className="ui-frame">
         {/* The artwork spans the whole window, so the sidebar frosts over it as the header does. */}
         <ArtworkWorkspace>
@@ -358,6 +368,7 @@ function Application() {
     </CrumbProvider>
     </ImportDialogProvider>
     </HostContext.Provider>
+    </DraftScope.Provider>
   );
 }
 

@@ -1,3 +1,73 @@
+import { BRIDGE_CHANNELS } from "@leaflogue/contracts";
+import { AsyncLocalStorage } from "node:async_hooks";
+const requestSender = new AsyncLocalStorage<number>();
+export const currentRequestSender = () => requestSender.getStore();
+let onMutation: (() => void) | undefined;
+export function observeLibraryMutations(listener: () => void) { onMutation = listener; }
+type ChannelGroups = { readonly [Group in keyof typeof BRIDGE_CHANNELS]: readonly (keyof (typeof BRIDGE_CHANNELS)[Group])[] };
+/**
+ * Every bridge channel, sorted by whether it changes what another window shows. A write tells every window to
+ * refresh. Settings, files and reads don't, and nor does anything a refresh itself calls (a reading position, or
+ * today's pick), which would refresh again forever. The test keeps every channel in exactly one list.
+ */
+export const LIBRARY_WRITES: ChannelGroups = {
+  windows: [], covers: [], statistics: [], updates: [], remote: [], ai: [], appearance: [], exports: [], daily: [],
+  catalog: ["addEpisodes", "addTracks", "saveSubtitles", "findLyrics"],
+  subtitles: ["save"],
+  calibre: ["link"],
+  articles: ["save"],
+  reader: ["unlink", "attach", "saveAnchor", "saveBookmarks", "relocate"],
+  system: ["resolveAgentSuggestion"],
+  library: ["createBook", "updateBookMetadata", "createHighlight", "updateHighlight", "createNote", "updateNote", "deleteHighlight", "deleteNote", "resetHighlightToSource", "deleteBook", "setBookArchived", "setBookReadingStatus", "setBookCompletionDate", "mergeBooks"],
+  organization: ["createCollection", "updateCollection", "deleteCollection", "createTag", "updateTag", "deleteTag", "setBookCollection", "setBookTag", "setHighlightTag"],
+  threads: ["create", "update", "delete", "setHighlightMembership"],
+  imports: ["commit", "resolveConflict"],
+  sync: ["run", "resolveConflict"],
+  backups: ["restore"],
+  dashboards: ["save"],
+  widgets: ["save", "delete", "import"],
+  works: ["create", "updateMetadata", "setStatus", "setContainedStatus", "pinQuote", "changeMedium", "createLink", "createContained", "updateLink", "deleteLink", "setDailyMedia"],
+  sources: ["importFile", "saveText", "remove", "addReference", "removeReference"],
+};
+export const NOT_LIBRARY_WRITES: ChannelGroups = {
+  windows: ["open", "reopen", "restoration"],
+  catalog: ["search", "searchWorks", "findShows", "findAlbums", "findSubtitles"],
+  subtitles: ["describe"],
+  calibre: ["describe", "choose", "search"],
+  articles: ["preview", "cancel"],
+  reader: ["open", "readPdf", "savePosition"],
+  system: ["describeMcp", "configureMcp", "lookupWord", "listAgentSuggestions", "describeShortcuts", "saveShortcuts", "closeWindow", "getCapabilities", "completeSetup", "openExternal"],
+  library: ["findDuplicates", "listBooks", "getMetadataSource", "getBookContents", "listHighlights", "listReflections", "getHighlightSource", "listReadingStatusHistory"],
+  covers: ["resolve", "cancel"],
+  organization: ["listCollections", "listTags", "getBook", "listBooks"],
+  threads: ["list", "get", "overview", "getHighlightMembership"],
+  daily: ["get", "ensure"],
+  imports: ["chooseFile", "chooseFolder", "listReaders", "chooseReader", "listConflicts"],
+  sync: ["listConflicts", "status"],
+  backups: ["create"],
+  exports: ["create", "createMarkdown"],
+  statistics: ["get"],
+  dashboards: ["describe"],
+  widgets: ["evaluate", "export"],
+  updates: ["check", "install", "describe", "setAutomaticCheck", "setChannel"],
+  remote: ["describe", "save", "check", "initialize"],
+  works: ["list", "get", "getContents", "listAll", "getMany", "listContainsLinks", "previewMediumChange", "listLinks", "listContained", "getDailyMedia"],
+  sources: ["get", "listReferences"],
+  ai: ["describe", "save", "saveAssistantAccess", "acceptTerms", "describeExplainTask", "chat", "explainPassage", "cancel", "localClaude", "saveConnection", "removeConnection"],
+  appearance: ["describe", "save", "exportTheme", "importTheme", "openThemesFolder"],
+};
+const channelsOf = (groups: ChannelGroups) => Object.entries(groups).flatMap(([group, methods]) =>
+  (methods as readonly string[]).map((method) => (BRIDGE_CHANNELS as unknown as Record<string, Record<string, string>>)[group]![method]!));
+const durableChannels = new Set<string>(channelsOf(LIBRARY_WRITES));
+/** Lyrics fetched only to show are a read; kept lyrics become part of the library. */
+const writesOnlyWhen: Readonly<Record<string, (args: readonly unknown[]) => boolean>> = {
+  [BRIDGE_CHANNELS.catalog.findLyrics]: (args) => (args[0] as { keep?: unknown } | undefined)?.keep === true,
+};
+export function isLibraryMutation(channel: string, args: readonly unknown[] = []): boolean {
+  return durableChannels.has(channel) && (writesOnlyWhen[channel]?.(args) ?? true);
+}
+export const libraryChannelClassification = { writes: channelsOf(LIBRARY_WRITES), others: channelsOf(NOT_LIBRARY_WRITES) };
+
 import { isUuid, MAX_APP_STATE_FILTERS, MAX_APP_STATE_TEXT, MAX_HIGHLIGHT_PAGE, MAX_HIGHLIGHT_SEARCH_LENGTH, WORK_MEDIA, type AppStateSnapshot, type BridgeChannel, type BridgeChannelResult } from "@leaflogue/contracts";
 import { isAiEffort, isAiModelId, MAX_COMPANION_HISTORY, validateCompanionInput } from "@leaflogue/ai";
 import type { AiChatRequest, AiChatTurn, AiChoice, AiConnectionInput, AiSettingsInput, CommitImport, HighlightQuery, DeleteThread, EnsureDailyHighlight, NewThread, NoteId, QuoteLocation, ReadingStatusEvent, ReflectionQuery, ReadingStatusHistoryPage, ResolveImportConflict, ResolveSyncConflict, SetBookCompletionDate, SetBookReadingStatus, SetHighlightThreadMembership, SyncRunOptions, UpdateThread } from "@leaflogue/contracts";
@@ -6,6 +76,7 @@ import { plainObject, uuid } from "./ipc-guards";
 const MAX_DESKTOP_STATUS_EVENTS = 100;
 
 interface IpcEventLike {
+  readonly sender?: { readonly id: number };
   readonly senderFrame?: { readonly url: string } | null;
 }
 
@@ -26,7 +97,11 @@ export function registerTrustedHandler<C extends BridgeChannel>(
 ): void {
   registrar.handle(channel, (event, ...args) => {
     assertTrustedSenderUrl(event.senderFrame?.url, isPackaged());
-    return (handler as (...values: unknown[]) => unknown)(...args);
+    return requestSender.run(event.sender?.id ?? -1, () => {
+      const result = (handler as (...values: unknown[]) => unknown)(...args);
+      if (!isLibraryMutation(channel, args)) return result;
+      return Promise.resolve(result).then((value) => { onMutation?.(); return value; });
+    });
   });
 }
 

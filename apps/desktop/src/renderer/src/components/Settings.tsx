@@ -66,6 +66,17 @@ const SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName>> = {
  * left, the chosen one on the right. Every section stays mounted while
  * another is shown, so a half-filled form survives a look elsewhere.
  */
+/** Whether the windows open at quit come back at the next launch. Saved by the main process, which reopens them. */
+function WindowRestoreSetting() {
+  const [restore, setRestore] = useState<boolean>();
+  const [error, setError] = useState("");
+  useEffect(() => { void window.leaflogue.windows!.restoration().then(setRestore).catch(() => setError("This setting could not be read.")); }, []);
+  return <div className={styles.row}>
+    <div><label htmlFor="settings-window-restore">Restore windows after restart</label><small className="ui-sub">Reopen the windows you had open, where you left them, the next time Leaflogue starts.</small>{error && <small role="alert" className="ll-inline-error">{error}</small>}</div>
+    <span className={styles.rowSwitch}><input id="settings-window-restore" type="checkbox" role="switch" {...settingAnchor("window-restore")} checked={restore ?? false} disabled={restore === undefined} onChange={(event) => { setError(""); void window.leaflogue.windows!.restoration(event.target.checked).then(setRestore).catch(() => setError("This setting could not be saved.")); }} /></span>
+  </div>;
+}
+
 export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocationChanged, onClose }: {
   readonly capabilities?: SystemCapabilities;
   readonly onLibraryReplaced: () => void;
@@ -391,6 +402,7 @@ function AppearancePanel({ configFile }: { readonly configFile?: string }) {
             <div><label htmlFor="settings-reduce-motion">Reduce motion</label><small className="ui-sub">Pages, dialogs and menus appear without animating. Leaflogue already does this when your system asks for less motion.</small></div>
             <span className={styles.rowSwitch}><input id="settings-reduce-motion" type="checkbox" role="switch" {...settingAnchor("reduce-motion")} checked={appearance.reduceMotion} disabled={pending} onChange={(event) => void save(appearance.themeId, appearance.mode, { reduceMotion: event.target.checked })} /></span>
           </div>
+          {window.leaflogue.windows && <WindowRestoreSetting />}
           <fieldset className={styles.artwork} disabled={pending} {...settingAnchor("artwork")}>
             <legend className="ui-label">Artwork <span className={styles.legendNote}>how much a cover or poster colours the page around it</span></legend>
             <div className={styles.artworkOptions}>

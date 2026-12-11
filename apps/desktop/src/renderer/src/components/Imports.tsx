@@ -1,3 +1,4 @@
+import { useLibraryRefresh } from "../library-changes";
 import { IMPORT_PROVIDER_NAMES } from "@leaflogue/contracts";
 import { getWorkAdapter, importedDocument } from "@leaflogue/domain";
 
@@ -528,6 +529,7 @@ export function ConflictsPage() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useLibraryRefresh(load);
   return (
     <>
       <PageHeader

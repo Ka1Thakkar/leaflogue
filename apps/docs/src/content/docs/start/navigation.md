@@ -78,6 +78,11 @@ Drag the panel's left edge to resize it. Its expand control fills the workspace;
 restore split view to see the book page beside it. Narrow windows show the
 panel across the available workspace.
 
+On desktop, the pop-out button beside expand moves the Reader into a window of
+its own that shows only the panel, opening where you left off. Close that
+window to put the book away. **New window** and **Reopen closed window** are
+also in search and commands (<kbd>⌘</kbd> <kbd>K</kbd>).
+
 Switching tabs or closing the panel keeps the current session in that window.
 Reader position is saved across restarts; assistant conversations are not.
 Use Left/Right or Home/End while a tab is focused to switch tabs. Reader page
@@ -115,12 +120,14 @@ keys it has now.
 | <kbd>⌘</kbd> <kbd>[</kbd> and <kbd>⌘</kbd> <kbd>]</kbd> | Go back and forward |
 | <kbd>⌘</kbd> <kbd>F</kbd> | Search the page you're on: your library, Writing, or a work's quotes. In the reader, find in the book |
 | <kbd>⌘</kbd> <kbd>K</kbd> | Open or close search and commands |
+| <kbd>⌘</kbd> <kbd>N</kbd> | Open a new window (desktop) |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd> | Reopen the window you closed last (desktop) |
 
 **Adding things**
 
 | Press | To |
 | --- | --- |
-| <kbd>⌘</kbd> <kbd>N</kbd> | Add to your library |
+| <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>A</kbd> | Add to your library |
 | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd> | **Capture** a quote, saved to the work you're on |
 | <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>N</kbd> | Write a reflection on the work you're on |
 | <kbd>⌘</kbd> <kbd>O</kbd> | Import a file |
@@ -157,12 +164,15 @@ and **Remove** to take its keys away, and **Reset all** puts every shortcut
 back.
 
 If the keys you press already belong to another action, Leaflogue tells you
-which one, for example "⌘N is already used for Add to library", and lets you
+which one, for example "⌥⌘A is already used for Add to library", and lets you
 swap the two, use the keys for the new action instead, or cancel. Two actions
 never share the same keys.
 
 Some keys stay as they are everywhere on your computer: quitting, hiding and
-minimising, Tab, and copy, paste, cut, select all, undo and redo. A shortcut
+minimising, Tab, and copy, paste, cut, select all, undo and redo. <kbd>⌘</kbd>
+<kbd>N</kbd> opens a new window and <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>T</kbd>
+reopens the last one you closed, so they can't be changed either; in a browser,
+Libredex leaves both to the browser. A shortcut
 also needs <kbd>⌘</kbd> (<kbd>Ctrl</kbd>), so that typing never sets one off.
 Leaflogue explains when it can't use the keys you pressed.
 
