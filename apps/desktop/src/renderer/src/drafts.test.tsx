@@ -27,10 +27,14 @@ it("keeps simultaneous editors independent and recovers against the original rev
   await act(async () => recover.click());
   expect(second.node.querySelector("textarea")!.value).toBe("First window draft");
   expect(second.node.querySelector("output")!.textContent).toBe("1");
-  expect(second.node.textContent).toContain("saved source changed");
+  expect(second.node.textContent).toContain("changed since it was written");
+  // Choosing to save over the newer version moves the draft onto the current revision.
+  await act(async () => [...second.node.querySelectorAll("button")].find((button) => button.textContent === "Save over the newer version")!.click());
+  expect(second.node.querySelector("output")!.textContent).toBe("2");
   await act(async () => [...second.node.querySelectorAll("button")].find((button) => button.textContent === "Commit")!.click());
-  expect(localStorage.length).toBe(1);
-  expect((JSON.parse(localStorage.getItem(localStorage.key(0)!)!) as { fields: { text: string } }).fields.text).toBe("First window draft");
+  // Saving retires both this editor's copy and the draft it recovered, so neither is offered again.
+  expect(localStorage.length).toBe(0);
+  expect(second.node.textContent).not.toContain("Recover draft");
 });
 it("does not expose recoverable drafts across libraries", async () => {
   const first = await mount("library-a"); await type(first.node, "Private draft");

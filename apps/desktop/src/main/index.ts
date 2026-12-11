@@ -312,8 +312,11 @@ if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1" && process.platform === "darwin
 const assistantSession = process.argv.find((arg) => arg.startsWith("--assistant-session="))?.slice("--assistant-session=".length);
 if (!mcpMode && !app.requestSingleInstanceLock()) app.quit();
 // A second launch hands over to the window already open instead of exiting unseen.
+/** Set once every IPC handler is registered: a window opened before then would ask a bridge with nothing behind it. */
+let windowsReady = false;
 app.on("second-instance", () => {
-  if (!lastFocusedWindow) { if (app.isReady()) createWindow(); return; }
+  // During startup the first window is still to come, and it is the one this launch wanted.
+  if (!lastFocusedWindow) { if (windowsReady) createWindow(); return; }
   if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1") return;
   if (lastFocusedWindow.isMinimized()) lastFocusedWindow.restore();
   lastFocusedWindow.show();
@@ -408,6 +411,7 @@ function updateHealthEnvironment() {
   return { platform: process.platform, directory: desktopPaths.stateDirectory, version: app.getVersion(), executable: process.execPath };
 }
 
+let updateNoticeShown = false;
 /** Once, after a Mac update was undone: say so, and what happened to the library. */
 async function showNativeUpdateNotice(): Promise<void> {
   const environment = updateHealthEnvironment();
@@ -454,7 +458,8 @@ function createWindow(saved?: SavedWindow): void {
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.once("ready-to-show", () => {
     if (process.env.LEAFLOGUE_E2E_BACKGROUND !== "1") window.show();
-    if (app.isPackaged) void showNativeUpdateNotice().catch(() => undefined);
+    // Restoring several windows shows the notice once, not once per window.
+    if (app.isPackaged && !updateNoticeShown) { updateNoticeShown = true; void showNativeUpdateNotice().catch(() => undefined); }
   });
   let remembered = saved ?? { route: "#/library", width: 1180, height: 780 };
   let recordedClose = false;
@@ -1424,6 +1429,7 @@ void app.whenReady().then(async () => {
     return folder;
   });
 
+  windowsReady = true;
   const restored = windowWorkspace?.state.restore ? [...windowWorkspace.state.windows] : [];
   if (restored.length) for (const saved of restored) createWindow(saved);
   else createWindow();
@@ -2534,6 +2540,8 @@ async function importTheme(): Promise<AppearanceConfiguration | undefined> {
   const appearance = importThemeFile(activeConfigPath(), sourcePath);
   appearanceState.save(appearance);
   for (const window of windows) applyNativeAppearance(appearance, nativeTheme, window);
+  // Every window wears the same theme, not only the one where it was chosen.
+  broadcast(APPEARANCE_CHANGED_CHANNEL, appearance);
   return appearance;
 }
 
@@ -2542,6 +2550,8 @@ function saveAppearance(value: unknown): AppearanceConfiguration {
   const appearance = writeAppearanceConfig(configPath, value as AppearanceSettingsInput);
   appearanceState.save(appearance);
   for (const window of windows) applyNativeAppearance(appearance, nativeTheme, window);
+  // Every window wears the same theme, not only the one where it was chosen.
+  broadcast(APPEARANCE_CHANGED_CHANNEL, appearance);
   return appearance;
 }
 

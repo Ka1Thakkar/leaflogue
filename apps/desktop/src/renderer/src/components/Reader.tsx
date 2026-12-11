@@ -375,12 +375,20 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
     if (savingBookmark || bookmarks.length >= 500) return;
     const current = { ...anchor.current };
     if (bookmarks.some((item) => item.chapter === current.chapter && item.paragraph === current.paragraph && (item.offset ?? 0) === (current.offset ?? 0))) { setSaved("This location is already bookmarked"); return; }
-    void updateBookmarks([...bookmarks, current]);
+    void updateBookmarks({ add: current });
   };
-  const updateBookmarks = async (next: readonly Position[]) => {
+  const samePlace = (a: Position, b: Position) => a.chapter === b.chapter && a.paragraph === b.paragraph && (a.offset ?? 0) === (b.offset ?? 0);
+  // The list is saved whole, so re-read it first: another window with this book open may have changed it since.
+  const updateBookmarks = async (change: { readonly add?: Position; readonly remove?: Position }) => {
     if (!book || savingBookmark) return;
     setSavingBookmark(true);
-    try { setBookmarks(await window.leaflogue.reader!.saveBookmarks(bookId, book.sha256, next)); setSaved("Bookmarks saved"); }
+    try {
+      const latest = (await window.leaflogue.reader!.open(bookId))?.bookmarks ?? bookmarks;
+      const kept = change.remove ? latest.filter((item) => !samePlace(item, change.remove!)) : latest;
+      const next = change.add && !kept.some((item) => samePlace(item, change.add!)) ? [...kept, change.add] : kept;
+      setBookmarks(await window.leaflogue.reader!.saveBookmarks(bookId, book.sha256, next.slice(0, 500)));
+      setSaved("Bookmarks saved");
+    }
     catch { setError("Your bookmarks could not be saved. Try again."); }
     finally { setSavingBookmark(false); }
   };
@@ -885,7 +893,6 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
         </>}
         {addingNote && <button className="ll-button-secondary" disabled={savingHighlight} onClick={clearSelection}>Cancel</button>}
       </div>}
-      {book && <DestinationActions destination={() => href.reader(bookId, { sha256: book.sha256, ...anchor.current })} />}
       {optionsOpen && !calibreOpen && <div className={styles.overlay} onClick={(event) => { if (event.target === event.currentTarget) setOptionsOpen(false); }}>
         <div ref={options} role="dialog" aria-label="Reader options" tabIndex={-1} className={styles.options} onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOptionsOpen(false); frame.current?.focus(); }
@@ -922,7 +929,7 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
             <div className={styles.toolBody}>
             <p className="ll-muted">Saved on this device for this edition.</p>
             <button className="ll-button-secondary" disabled={savingBookmark || bookmarks.length >= 500} onClick={bookmarkHere}>Bookmark this page</button>
-            <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter] && chapterParagraphs(book.chapters[item.chapter]!))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks(bookmarks.filter((_, i) => i !== index))}>Remove</button></li>)}</ol>
+            <ol className={styles.locationList}>{bookmarks.map((item, index) => <li key={`${item.chapter}:${item.paragraph}:${item.offset ?? 0}`}><button className="ll-button-secondary" onClick={() => visit(item)}><strong>{book.chapters[item.chapter]?.title}</strong><span>{(book.chapters[item.chapter] && chapterParagraphs(book.chapters[item.chapter]!))?.[item.paragraph]?.slice(item.offset ?? 0, (item.offset ?? 0) + 100)}</span></button><button className="ll-button-secondary" disabled={savingBookmark} aria-label={`Remove bookmark ${index + 1}`} onClick={() => void updateBookmarks({ remove: item })}>Remove</button></li>)}</ol>
             </div>
           </details>
           <details className={styles.readerTools}>

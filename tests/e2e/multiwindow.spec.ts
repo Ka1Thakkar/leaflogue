@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import { createProfile, launch, removeProfile } from "./harness";
 
 test("three independent windows share data and restore after closing in different orders", async () => {
-  test.skip(process.env.LEAFLOGUE_E2E_BACKGROUND !== "1", "Native verification must use the background launcher");
+  // The background launcher keeps windows off screen on a workstation; CI shows them under a virtual display.
+  const shown = process.env.LEAFLOGUE_E2E_BACKGROUND !== "1";
   const profile = createProfile();
   try {
     let session = await launch(profile);
@@ -20,7 +21,7 @@ test("three independent windows share data and restore after closing in differen
     const third = await thirdPromise;
     await expect.poll(() => session.app.windows().length).toBe(3);
     await expect(third.getByRole("link", { name: `Open ${book.title}`, exact: true })).toBeVisible();
-    expect(await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.isVisible()))).toEqual([false, false, false]);
+    await expect.poll(() => session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.isVisible()))).toEqual([shown, shown, shown]);
     // A draft remains open while another window writes the shared book.
     await second.getByRole("button", { name: "Write reflection", exact: true }).first().click();
     await second.getByRole("textbox", { name: "Your reflection" }).fill("Independent draft in window two");
@@ -48,9 +49,11 @@ test("three independent windows share data and restore after closing in differen
     await original.close();
     const survivors = session.app.windows();
     await survivors[0]!.evaluate((id) => window.leaflogue.library.createNote({ bookId: id, markdown: "After original close" }), book.id);
-    expect(await survivors[1]!.evaluate((id) => window.leaflogue.library.getBookContents(id), book.id)).toMatchObject({ book: { id: book.id } });
-    // Session.close uses its original page for confirmation bookkeeping; close through app after checking invisibility.
-    expect(await session.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((window) => !window.isVisible()))).toBe(true);
+    await expect.poll(async () => (await survivors[1]!.evaluate((id) => window.leaflogue.library.getBookContents(id), book.id))?.standaloneNotes.map((note) => note.markdown)).toContain("After original close");
+    // The surviving window showing this book hears the change and shows the new reflection.
+    const showing = (await Promise.all(survivors.map(async (page) => [page, await page.evaluate(() => location.hash)] as const))).find(([, hash]) => hash === `#/library/${book.id}`)![0];
+    await expect(showing.getByText("After original close")).toBeVisible();
+    // Session.close uses its original page for confirmation bookkeeping, which this test closed; close through the app.
     await session.app.close();
   } finally { await removeProfile(profile); }
 });

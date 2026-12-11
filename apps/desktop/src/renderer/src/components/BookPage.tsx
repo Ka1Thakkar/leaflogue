@@ -1,4 +1,4 @@
-import { useLibraryRefresh } from "../library-changes";
+import { useLibraryRefresh, useLibraryVersion } from "../library-changes";
 import { DestinationActions } from "./DestinationActions";
 import { useContextActions } from "./ContextPanel";
 
@@ -231,15 +231,17 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const highlights = contents?.highlights;
   // The pin lives on the book's work record; without it the page simply doesn't offer pinning.
   const [bookWork, setBookWork] = useState<Work>();
+  // Re-read on a change from elsewhere, so a pin carries the work's current revision rather than a stale one.
+  const workVersion = useLibraryVersion();
+  useEffect(() => { setBookWork(undefined); }, [bookId]);
   useEffect(() => {
     let active = true;
-    setBookWork(undefined);
     Promise.resolve().then(() => window.leaflogue.works.get(bookId)).then(
       (work) => { if (active) setBookWork(work); },
       () => undefined,
     );
     return () => { active = false; };
-  }, [bookId]);
+  }, [bookId, workVersion]);
   // Pins, medium changes and links live on the work record, which only the desktop app changes for now;
   // elsewhere the pinned passage and related works show without ways to change them.
   const worksEditable = useEditsEveryMedium();

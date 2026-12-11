@@ -1,5 +1,4 @@
 import { useLibraryVersion } from "../library-changes";
-import { DestinationActions } from "./DestinationActions";
 import { HighlightColourPicker } from "./HighlightColourPicker";
 import { PinQuoteButton } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
@@ -167,7 +166,6 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
         <span data-length="">{highlight.text.length.toLocaleString()} chars</span>
       </div>
       {deleted && !error && <p role="status" className="ll-muted">{highlight.medium ? "Quote" : "Highlight"} deleted.</p>}
-      <DestinationActions destination={page} />
       {editing ? (
         <HighlightForm bookId={highlight.bookId} {...(highlight.medium ? { medium: highlight.medium } : {})} highlight={highlight} onClose={() => setEditing(false)} onSaved={refreshList} />
       ) : (

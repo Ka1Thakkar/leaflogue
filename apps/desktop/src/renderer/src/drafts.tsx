@@ -12,6 +12,8 @@ export function useDraftForm(resource: string, revision?: number, onRecover?: (f
   // State rather than refs: the form element and the revision a recovered draft was written against.
   const [form, setForm] = useState<HTMLFormElement | null>(null);
   const [baseRevision, setBaseRevision] = useState(revision);
+  // The other editor's draft this one took over: a successful save retires it too, so it is not offered again.
+  const [recoveredFrom, setRecoveredFrom] = useState<string>();
   const [status, setStatus] = useState("");
   const [recoverable, setRecoverable] = useState<{ key: string; draft: Draft }[]>([]);
   useEffect(() => {
@@ -36,7 +38,11 @@ export function useDraftForm(resource: string, revision?: number, onRecover?: (f
     try { localStorage.setItem(key, JSON.stringify({ fields, revision: baseRevision, savedAt: now() })); setStatus("Draft saved on this device"); }
     catch { setStatus("Draft could not be saved on this device. Keep this window open."); }
   };
-  const clear = () => { try { localStorage.removeItem(key); } catch { /* a successful server save remains successful */ } setStatus("Saved"); };
+  const clear = () => {
+    try { localStorage.removeItem(key); if (recoveredFrom) localStorage.removeItem(recoveredFrom); } catch { /* a successful server save remains successful */ }
+    setRecoverable((items) => items.filter((entry) => entry.key !== recoveredFrom));
+    setStatus("Saved");
+  };
   useEffect(() => {
     form?.addEventListener("leaflogue:draft-committed", clear);
     return () => form?.removeEventListener("leaflogue:draft-committed", clear);
@@ -45,6 +51,8 @@ export function useDraftForm(resource: string, revision?: number, onRecover?: (f
     form: setForm, save, clear, revision: () => baseRevision,
     status: <div role="status" className="ll-muted">
       {status}
+      {/* A draft written against an older version is refused until the person decides it should replace the newer one. */}
+      {baseRevision !== revision && recoveredFrom && <button type="button" className="ll-text-button" onClick={() => { setBaseRevision(revision); setStatus("Saving will replace the newer version with your recovered text"); }}>Save over the newer version</button>}
       {recoverable.map(({ key: storedKey, draft }, index) => <span key={storedKey}>
         <button type="button" className="ll-text-button" onClick={() => {
           if (!form) return;
@@ -53,9 +61,10 @@ export function useDraftForm(resource: string, revision?: number, onRecover?: (f
             if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && typeof value === "string") field.value = value;
           }
           setBaseRevision(draft.revision);
+          setRecoveredFrom(storedKey);
           onRecover?.(draft.fields);
           try { localStorage.setItem(key, JSON.stringify(draft)); } catch { setStatus("Recovered text could not be saved on this device"); return; }
-          setStatus(draft.revision !== revision ? "Recovered draft: the saved source changed. Your text is kept; saving will check for a conflict." : "Draft recovered on this device");
+          setStatus(draft.revision !== revision ? "Recovered draft: this changed since it was written, so saving it is refused unless you choose to save over the newer version." : "Draft recovered on this device");
         }}>Recover draft {index + 1} ({new Date(draft.savedAt).toLocaleString()})</button>
         <button type="button" className="ll-text-button" onClick={() => { try { localStorage.removeItem(storedKey); setRecoverable((items) => items.filter((entry) => entry.key !== storedKey)); } catch { setStatus("Draft could not be discarded"); } }}>Discard recovered draft {index + 1}</button>
       </span>)}

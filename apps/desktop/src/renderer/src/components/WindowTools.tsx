@@ -8,8 +8,11 @@ export function useRememberDestination() {
     const key = `leaflogue.recents.v1:${encodeURIComponent(scope)}`;
     try {
       const items = JSON.parse(localStorage.getItem(key) ?? "[]") as Recent[];
-      const recent = Array.isArray(items) ? items.filter((item) => item && typeof item.route === "string" && item.route !== route && (!read || !item.read || item.route.split("?")[0] !== route.split("?")[0])) : [];
-      localStorage.setItem(key, JSON.stringify([{ route, title, read }, ...recent].slice(0, 20)));
+      const valid = Array.isArray(items) ? items.filter((item) => item && typeof item.route === "string") : [];
+      // Visiting a place that was recorded as somewhere you were reading keeps it as one, so Resume reading stays.
+      const reading = read || valid.some((item) => item.route === route && item.read === true);
+      const recent = valid.filter((item) => item.route !== route && (!reading || !item.read || item.route.split("?")[0] !== route.split("?")[0]));
+      localStorage.setItem(key, JSON.stringify([{ route, title, read: reading }, ...recent].slice(0, 20)));
       window.dispatchEvent(new Event("leaflogue:recents-changed"));
     } catch { /* navigation remains available if browser storage is unavailable */ }
   }, [scope]);

@@ -91,7 +91,9 @@ function TextSourceView({ work, target, active }: ViewProps) {
   const list = useRef<HTMLOListElement>(null);
   const handledTarget = useRef<number>(undefined);
 
-  const fetchedOnline = useRef<WorkId>(undefined);
+  // Lyrics fetched to show, not kept: one request per work, shared by every re-read, so a library change
+  // elsewhere neither asks online again nor leaves a re-read waiting on a request it cancelled.
+  const onlineLyrics = useRef<{ readonly workId: WorkId; readonly request: Promise<WorkSource | undefined> }>(undefined);
   // Another work starts blank; a change from elsewhere re-reads in place, keeping the shown text and selection.
   useEffect(() => { setSource(undefined); setSelected(undefined); }, [work.id]);
   useEffect(() => {
@@ -102,10 +104,10 @@ function TextSourceView({ work, target, active }: ViewProps) {
         // Lyrics the reader chose not to keep are fetched again each time the tab opens.
         const catalog = window.leaflogue.catalog;
         if (!next && catalog?.findLyrics && work.medium === "recording" && !work.archived && !keepOnlineSources()) {
-          // A library change elsewhere keeps the lyrics already fetched for this work rather than asking online again.
-          if (fetchedOnline.current === work.id) return;
-          fetchedOnline.current = work.id;
-          const fetched = await catalog.findLyrics({ workId: work.id, expectedRevision: null, keep: false }).catch(() => undefined);
+          const cached = onlineLyrics.current?.workId === work.id ? onlineLyrics.current : undefined;
+          const request = cached?.request ?? catalog.findLyrics({ workId: work.id, expectedRevision: null, keep: false }).catch(() => undefined);
+          onlineLyrics.current = { workId: work.id, request };
+          const fetched = await request;
           if (current) setSource(fetched ?? null);
           return;
         }

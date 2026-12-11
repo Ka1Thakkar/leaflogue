@@ -61,6 +61,8 @@ interface Workspace {
   book?: { id: BookId; title: string };
   passage?: PassageSelection;
   readerTarget?: { highlightId: HighlightId; requestId: number };
+  /** Where a followed reader link asked the book to open. */
+  linkedLocation?: { bookId: BookId; location: ReaderLocation };
   /** A film, song or episode quote to find in its lyrics or transcript. */
   sourceTarget?: SourceTarget;
   showPassage: (highlight: HighlightListEntry) => void;
@@ -78,6 +80,7 @@ interface Workspace {
   newChat: () => void;
   chatId: number;
 }
+type ReaderLocation = { sha256: string; chapter: number; paragraph: number; offset: number };
 type WorkspaceActions = Pick<Workspace, "showDictionary" | "newChat" | "showPassage" | "showReader" | "showReaderAt" | "showAssistant" | "selectTab" | "show" | "toggle" | "close" | "setExpanded">;
 const ContextWorkspace = createContext<Workspace | undefined>(undefined);
 // The actions alone, stable for the app's life: cards and pages that only open the panel
@@ -101,16 +104,27 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
   const readerRequest = useRef(0);
   const [expanded, setExpanded] = useState(false);
   const route = parseRoute(useHash());
-  const readerRoute = route.name === "book" && route.reader;
   const routeBookId = route.name === "book" ? route.bookId : undefined;
+  // A link to a book's reader (`?reader=1`, perhaps at a location) opens the panel once, when it is followed.
+  // Only navigation changes it: the reader never writes its own position into the address.
+  const readerLink = route.name === "book" && route.reader
+    ? [route.location?.sha256 ?? "", route.location?.chapter ?? "", route.location?.paragraph ?? "", route.location?.offset ?? ""].join(":")
+    : undefined;
+  const [linkedLocation, setLinkedLocation] = useState<{ bookId: BookId; location: ReaderLocation }>();
   useEffect(() => {
     if (!routeBookId) return;
     let active = true;
     void window.leaflogue.library.getBookContents(routeBookId).then((contents) => {
-      if (active && contents) { setBook({ id: contents.book.id, title: contents.book.title }); if (readerRoute) { setOpen(true); setTab("reader"); } }
+      if (!active || !contents) return;
+      setBook({ id: contents.book.id, title: contents.book.title });
+      if (readerLink === undefined) return;
+      const [sha256 = "", ...numbers] = readerLink.split(":");
+      const [chapter, paragraph, offset] = numbers.map(Number);
+      setLinkedLocation(sha256 ? { bookId: routeBookId, location: { sha256, chapter: chapter!, paragraph: paragraph!, offset: offset! } } : undefined);
+      setTab("reader"); setOpen(true);
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [routeBookId, readerRoute]);
+  }, [routeBookId, readerLink]);
   const pageWorkId = routeBookId ?? (route.name === "work" ? route.workId : undefined);
   const latest = useRef({ open, route: route.name, pageWorkId });
   useEffect(() => { latest.current = { open, route: route.name, pageWorkId }; });
@@ -136,7 +150,7 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
       }
       setOpen(true);
     },
-    showReader: (id, title) => { navigate(href.reader(id)); setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
+    showReader: (id, title) => { toPageOf(id, false); setReaderTarget(undefined); setBook({ id, title }); setTab("reader"); setOpen(true); },
     showReaderAt: (id, title, highlightId) => { toPageOf(id, false, highlightId); setBook({ id, title }); setReaderTarget({ highlightId, requestId: ++readerRequest.current }); setTab("reader"); setOpen(true); },
     showAssistant: (next) => { setPassage(next); setTab("assistant"); setOpen(true); },
     selectTab: setTab,
@@ -146,8 +160,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     close: () => { setOpen(false); setExpanded(false); },
   }), []);
   const workspace = useMemo<Workspace>(() => ({
-    open, tab, book, passage, readerTarget, sourceTarget, expanded, chatId, dictionaryTarget, ...actions,
-  }), [open, tab, book, passage, readerTarget, sourceTarget, expanded, chatId, dictionaryTarget, actions]);
+    open, tab, book, passage, readerTarget, linkedLocation, sourceTarget, expanded, chatId, dictionaryTarget, ...actions,
+  }), [open, tab, book, passage, readerTarget, linkedLocation, sourceTarget, expanded, chatId, dictionaryTarget, actions]);
   return <ContextActions.Provider value={actions}><ReaderJump.Provider value={actions.showReaderAt}><ContextWorkspace.Provider value={workspace}>{children}</ContextWorkspace.Provider></ReaderJump.Provider></ContextActions.Provider>;
 }
 
@@ -230,7 +244,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   usePanelShortcuts(context, tabs, panel);
   if (!context) return null;
   // Remain mounted when collapsed so tab changes and reopening preserve work.
-  const { open, book, passage, readerTarget, sourceTarget, expanded } = context;
+  const { open, book, passage, readerTarget, linkedLocation, sourceTarget, expanded } = context;
   // A remembered tab that this page doesn't offer shows the nearest one that it does.
   const sourcePending = Boolean(routeWorkId) && routeWork?.id !== routeWorkId;
   const tab: Tab = (!workPage && (context.tab === "reader" || context.tab === "source")) || (context.tab === "reader" && !window.leaflogue.reader) ? "assistant"
@@ -285,7 +299,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Suspense fallback={<Loading>Opening the book…</Loading>}><Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
         context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { announceAnnotationsChanged(); } });
-      } : undefined} target={readerTarget} location={(() => { const route = parseRoute(window.location.hash); return route.name === "book" && route.bookId === book.id ? route.location : undefined; })()} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
+      } : undefined} target={readerTarget} location={linkedLocation?.bookId === book.id ? linkedLocation.location : undefined} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
         ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
         : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}
     </section>

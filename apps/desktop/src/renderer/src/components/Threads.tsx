@@ -329,7 +329,6 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   return (
     <section className={`ui-panel ${styles.detail}`} aria-labelledby="thread-title">
       <header className={styles.head}>
-        <DestinationActions destination={href.thread(threadId)} />
       {editing ? (
           <ThreadForm pending={pending} initial={thread.thread} onSubmit={(event) => void save(event)} onCancel={() => setEditing(false)} />
         ) : (
@@ -338,6 +337,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
               <p className={styles.eyebrow}>Thread · {countOf(passages.length, "quote")} · {countOf(perBook.size, "work")}</p>
               <h2 id="thread-title">{name}</h2>
               {description && <MarkdownText className="ui-sub" text={description} />}
+              <DestinationActions destination={href.thread(threadId)} />
             </div>
             <div className={styles.headActions}>
               <button type="button" className="ll-button-secondary ll-button-square" aria-label={`Edit ${name}`} title="Edit thread" disabled={pending} onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" /></button>
