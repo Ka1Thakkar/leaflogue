@@ -78,6 +78,11 @@ Drag the panel's left edge to resize it. Its expand control fills the workspace;
 restore split view to see the book page beside it. Narrow windows show the
 panel across the available workspace.
 
+On desktop, the pop-out button beside expand moves the Reader into a window of
+its own that shows only the panel, opening where you left off. Close that
+window to put the book away. **New window** and **Reopen closed window** are
+also in search and commands (<kbd>⌘</kbd> <kbd>K</kbd>).
+
 Switching tabs or closing the panel keeps the current session in that window.
 Reader position is saved across restarts; assistant conversations are not.
 Use Left/Right or Home/End while a tab is focused to switch tabs. Reader page

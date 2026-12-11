@@ -2,13 +2,18 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { internalWindowRoute, WindowWorkspace } from "./window-workspace";
+import { defaultWindowSize, internalWindowRoute, WindowWorkspace } from "./window-workspace";
 import { ResumeWrites } from "./resume-writes";
 
 describe("window workspace", () => {
   it("rejects external, malformed and oversized destinations", () => {
     for (const route of ["https://example.com", "javascript:alert(1)", "#/library#https://example.com", "#/unknown", "#/library?x=" + "a".repeat(2100)]) expect(() => internalWindowRoute(route)).toThrow();
     expect(internalWindowRoute("#/library/abc?reader=1")).toBe("#/library/abc?reader=1");
+  });
+  it("opens a reader pop-out book-shaped and every other window at the usual size", () => {
+    expect(defaultWindowSize("#/library/abc?reader=1&window=reader")).toEqual({ width: 760, height: 900 });
+    expect(defaultWindowSize("#/library/abc?reader=1")).toEqual({ width: 1180, height: 780 });
+    expect(defaultWindowSize("#/library/abc?window=readers")).toEqual({ width: 1180, height: 780 });
   });
   it("persists opt-in restoration separately from reopening closed destinations", () => {
     const root = mkdtempSync(join(tmpdir(), "leaflogue-workspace-"));

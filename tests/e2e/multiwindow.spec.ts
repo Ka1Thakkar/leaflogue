@@ -57,3 +57,30 @@ test("three independent windows share data and restore after closing in differen
     await session.app.close();
   } finally { await removeProfile(profile); }
 });
+
+test("pops the side reader out into a window that shows only the panel", async () => {
+  const profile = createProfile();
+  try {
+    const session = await launch(profile);
+    const page = session.page;
+    await page.getByRole("button", { name: "Set up later" }).click();
+    const book = await page.evaluate(() => window.leaflogue.library.createBook({ title: "Popped reader", authors: [] }));
+    await page.evaluate((id) => { location.hash = `#/library/${id}?reader=1`; }, book.id);
+    const panel = page.getByRole("complementary", { name: "Reading context" });
+    await expect(panel.getByRole("tab", { name: "Reader", exact: true })).toHaveAttribute("aria-selected", "true");
+    const popped = session.app.waitForEvent("window");
+    await panel.getByRole("button", { name: "Open reader in new window" }).click();
+    const reader = await popped;
+    // This window shows the panel and nothing else: no sidebar, no page, no way to split or close the panel.
+    const own = reader.getByRole("complementary", { name: "Reading context" });
+    await expect(own.getByRole("tab", { name: "Reader", exact: true })).toHaveAttribute("aria-selected", "true");
+    await expect(reader.getByRole("navigation", { name: "Main navigation" })).toBeHidden();
+    await expect(reader.getByRole("heading", { level: 1, name: book.title })).toBeHidden();
+    await expect(own.getByRole("button", { name: /Expand context panel|Restore split view|Close context panel|Open reader in new window/u })).toHaveCount(0);
+    expect(await reader.evaluate(() => window.innerWidth)).toBeLessThan(900);
+    // The window it came from goes back to the book page alone.
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: book.title })).toBeVisible();
+    await session.app.close();
+  } finally { await removeProfile(profile); }
+});

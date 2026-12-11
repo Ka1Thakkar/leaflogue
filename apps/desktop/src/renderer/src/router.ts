@@ -8,7 +8,7 @@ import type { BookId, CollectionId, HighlightId, NoteId, TagId, ThreadId, WorkId
  */
 export type Route =
   | { readonly name: "library"; readonly collectionId?: CollectionId; readonly tagId?: TagId }
-  | { readonly name: "book"; readonly bookId: BookId; readonly highlightId?: HighlightId; readonly noteId?: NoteId; readonly mergeWith?: BookId; readonly reader?: boolean; readonly location?: { sha256: string; chapter: number; paragraph: number; offset: number } }
+  | { readonly name: "book"; readonly bookId: BookId; readonly highlightId?: HighlightId; readonly noteId?: NoteId; readonly mergeWith?: BookId; readonly reader?: boolean; readonly readerWindow?: boolean; readonly location?: { sha256: string; chapter: number; paragraph: number; offset: number } }
   | { readonly name: "work"; readonly workId: WorkId; readonly highlightId?: HighlightId; readonly noteId?: NoteId }
   | { readonly name: "highlights"; readonly search?: string; readonly tagId?: TagId; readonly bookId?: BookId }
   | { readonly name: "threads" }
@@ -47,6 +47,8 @@ export function parseRoute(hash: string): Route {
     return {
       name: "book",
       ...(params.get("reader") === "1" ? { reader: true } : {}),
+      // A window of its own that shows only the reader panel (desktop pop-out).
+      ...(params.get("reader") === "1" && params.get("window") === "reader" ? { readerWindow: true } : {}),
       ...(validLocation ? { location: { sha256, chapter, paragraph, offset } } : {}),
       bookId: parts[1] as BookId,
       ...focusFrom(params),
@@ -87,8 +89,9 @@ export function parseRoute(hash: string): Route {
 }
 
 export const href = {
-  reader: (bookId: BookId, location?: { sha256: string; chapter: number; paragraph: number; offset?: number }) => {
+  reader: (bookId: BookId, location?: { sha256: string; chapter: number; paragraph: number; offset?: number }, options?: { readonly window?: boolean }) => {
     const params = new URLSearchParams({ reader: "1" });
+    if (options?.window) params.set("window", "reader");
     if (location) for (const [key, value] of Object.entries({ edition: location.sha256, chapter: location.chapter, paragraph: location.paragraph, offset: location.offset ?? 0 })) params.set(key, String(value));
     return `#/library/${bookId}?${params}`;
   },

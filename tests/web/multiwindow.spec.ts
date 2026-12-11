@@ -26,8 +26,10 @@ test("three browser tabs share durable data while preserving drafts and native l
     const event = new KeyboardEvent("keydown", { key, metaKey: true, ctrlKey: true, bubbles: true, cancelable: true });
     document.dispatchEvent(event); return event.defaultPrevented;
   }))).toEqual([false, false]);
+  // Ordinary links keep the browser's own new-tab behaviour.
+  await second.goto("/");
   const newTab = context.waitForEvent("page");
-  await second.getByRole("link", { name: "Open in New Tab", exact: true }).first().click();
+  await second.getByRole("link", { name: `Open ${book.title}`, exact: true }).click({ modifiers: ["ControlOrMeta"] });
   const linked = await newTab; await linked.waitForLoadState();
   expect(new URL(linked.url()).hash).toBe(`#/library/${book.id}`);
   await linked.close();

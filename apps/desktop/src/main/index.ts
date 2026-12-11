@@ -1,5 +1,5 @@
 import { WINDOW_OPEN_CHANNEL, WINDOW_REOPEN_CHANNEL, WORKSPACE_SETTINGS_CHANNEL, LIBRARY_CHANGED_CHANNEL } from "@leaflogue/contracts";
-import { WindowWorkspace, internalWindowRoute, type SavedWindow } from "./window-workspace";
+import { WindowWorkspace, defaultWindowSize, internalWindowRoute, type SavedWindow } from "./window-workspace";
 import { currentRequestSender, observeLibraryMutations } from "./ipc-security";
 import { ResumeWrites } from "./resume-writes";
 import { runCustomAgent } from "./custom-agent";
@@ -596,7 +596,7 @@ void app.whenReady().then(async () => {
   if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1") app.dock?.hide();
   const reopenWindow = () => createWindow(windowWorkspace?.reopen());
   const menu = applicationMenuTemplate(process.platform, { newWindow: () => createWindow(), reopen: reopenWindow });
-  handle(WINDOW_OPEN_CHANNEL, (route: unknown) => createWindow({ route: internalWindowRoute(route), width: 1180, height: 780 }));
+  handle(WINDOW_OPEN_CHANNEL, (route: unknown) => { const internal = internalWindowRoute(route); createWindow({ route: internal, ...defaultWindowSize(internal) }); });
   handle(WINDOW_REOPEN_CHANNEL, reopenWindow);
   handle(WORKSPACE_SETTINGS_CHANNEL, (enabled: unknown) => {
     if (!windowWorkspace) return false;

@@ -67,6 +67,8 @@ interface Workspace {
   sourceTarget?: SourceTarget;
   showPassage: (highlight: HighlightListEntry) => void;
   expanded: boolean;
+  /** This window is a reader pop-out: the panel is all it shows. */
+  readerWindow: boolean;
   setExpanded: (value: boolean) => void;
   showReader: (id: BookId, title: string) => void;
   /** Open a book in the side reader at one of its highlights. */
@@ -105,6 +107,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
   const [expanded, setExpanded] = useState(false);
   const route = parseRoute(useHash());
   const routeBookId = route.name === "book" ? route.bookId : undefined;
+  // A reader pop-out window is the panel alone: always open, always full size; closing it closes the window.
+  const readerWindow = route.name === "book" && route.readerWindow === true;
   // A link to a book's reader (`?reader=1`, perhaps at a location) opens the panel once, when it is followed.
   // Only navigation changes it: the reader never writes its own position into the address.
   const readerLink = route.name === "book" && route.reader
@@ -126,8 +130,8 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     return () => { active = false; };
   }, [routeBookId, readerLink]);
   const pageWorkId = routeBookId ?? (route.name === "work" ? route.workId : undefined);
-  const latest = useRef({ open, route: route.name, pageWorkId });
-  useEffect(() => { latest.current = { open, route: route.name, pageWorkId }; });
+  const latest = useRef({ open, route: route.name, pageWorkId, readerWindow });
+  useEffect(() => { latest.current = { open, route: route.name, pageWorkId, readerWindow }; });
   // The Reader and a work's source live on that work's page, so opening one
   // from anywhere else (Writing, a reflection's link) goes to the page first.
   const toPageOf = (id: BookId, medium: boolean, highlightId?: HighlightId) => {
@@ -156,12 +160,12 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
     selectTab: setTab,
     show: (next) => { setTab(next); setOpen(true); },
     // A film, show, album, song or game page opens the panel on that work's own source.
-    toggle: () => { if (!latest.current.open && latest.current.route === "work") setTab("source"); setOpen((value) => !value); setExpanded(false); },
-    close: () => { setOpen(false); setExpanded(false); },
+    toggle: () => { if (latest.current.readerWindow) { window.close(); return; } if (!latest.current.open && latest.current.route === "work") setTab("source"); setOpen((value) => !value); setExpanded(false); },
+    close: () => { if (latest.current.readerWindow) { window.close(); return; } setOpen(false); setExpanded(false); },
   }), []);
   const workspace = useMemo<Workspace>(() => ({
-    open, tab, book, passage, readerTarget, linkedLocation, sourceTarget, expanded, chatId, dictionaryTarget, ...actions,
-  }), [open, tab, book, passage, readerTarget, linkedLocation, sourceTarget, expanded, chatId, dictionaryTarget, actions]);
+    open: open || readerWindow, tab, book, passage, readerTarget, linkedLocation, sourceTarget, expanded: expanded || readerWindow, readerWindow, chatId, dictionaryTarget, ...actions,
+  }), [open, tab, book, passage, readerTarget, linkedLocation, sourceTarget, expanded, readerWindow, chatId, dictionaryTarget, actions]);
   return <ContextActions.Provider value={actions}><ReaderJump.Provider value={actions.showReaderAt}><ContextWorkspace.Provider value={workspace}>{children}</ContextWorkspace.Provider></ReaderJump.Provider></ContextActions.Provider>;
 }
 
@@ -244,7 +248,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
   usePanelShortcuts(context, tabs, panel);
   if (!context) return null;
   // Remain mounted when collapsed so tab changes and reopening preserve work.
-  const { open, book, passage, readerTarget, linkedLocation, sourceTarget, expanded } = context;
+  const { open, book, passage, readerTarget, linkedLocation, sourceTarget, expanded, readerWindow } = context;
   // A remembered tab that this page doesn't offer shows the nearest one that it does.
   const sourcePending = Boolean(routeWorkId) && routeWork?.id !== routeWorkId;
   const tab: Tab = (!workPage && (context.tab === "reader" || context.tab === "source")) || (context.tab === "reader" && !window.leaflogue.reader) ? "assistant"
@@ -252,7 +256,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
     : context.tab === "reader" && sourceWork ? "source" : context.tab;
   const titled = tab === "source" ? sourceWork : work;
   const resize = (value: number) => setWidth(Math.min(640, Math.max(300, value)));
-  return <aside ref={panel} id="reading-context" aria-label="Reading context" data-reading-context data-expanded={expanded} hidden={!open} className={styles.panel} style={{ "--context-width": `${width}px` } as CSSProperties}>
+  return <aside ref={panel} id="reading-context" aria-label="Reading context" data-reading-context data-expanded={expanded} data-reader-window={readerWindow || undefined} hidden={!open} className={styles.panel} style={{ "--context-width": `${width}px` } as CSSProperties}>
     <div role="separator" aria-label="Resize context panel" aria-orientation="vertical" aria-valuemin={300} aria-valuemax={640} aria-valuenow={width} tabIndex={expanded ? -1 : 0} className={styles.resize}
       onKeyDown={(event) => {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
@@ -264,7 +268,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     />
     <header className={styles.header}>
-      {expanded && sidebarToggle}
+      {expanded && !readerWindow && sidebarToggle}
       <div role="tablist" aria-label="Context views" className={styles.tabs} onKeyDown={(event) => {
         const at = tabs.findIndex((item) => item.id === tab);
         const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (at + 1) % tabs.length : event.key === "ArrowLeft" ? (at - 1 + tabs.length) % tabs.length : undefined;
@@ -290,10 +294,10 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
       </span>}
       {tab === "assistant" && (desktop || passage) && <button type="button" className="ll-icon-button" aria-label="New chat" title="New chat" onClick={context.newChat}><Icon name="edit" size={16} aria-hidden="true" /></button>}
       {/* Desktop only: the reader moves to a window of its own, opening where you left off. */}
-      {tab === "reader" && book && window.leaflogue.windows && <button type="button" className="ll-icon-button" aria-label="Open reader in new window" title="Open reader in new window" onClick={() => { void window.leaflogue.windows!.open(href.reader(book.id)).then(() => context.close()).catch(() => undefined); }}><Icon name="pop-out" size={16} aria-hidden="true" /></button>}
-      <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>
-      {/* Expanded, the page and its header are hidden, so the panel carries its own close. */}
-      {expanded && <ContextPanelToggle />}
+      {tab === "reader" && book && window.leaflogue.windows && !readerWindow && <button type="button" className="ll-icon-button" aria-label="Open reader in new window" title="Open reader in new window" onClick={() => { void window.leaflogue.windows!.open(href.reader(book.id, undefined, { window: true })).then(() => context.close()).catch(() => undefined); }}><Icon name="pop-out" size={16} aria-hidden="true" /></button>}
+      {!readerWindow && <button className="ll-icon-button" aria-label={expanded ? "Restore split view" : "Expand context panel"} title={expanded ? "Restore split view" : "Expand context panel"} onClick={() => context.setExpanded(!expanded)}><Icon name={expanded ? "collapse" : "expand"} size={17} aria-hidden="true" /></button>}
+      {/* Expanded, the page and its header are hidden, so the panel carries its own close. A pop-out closes with its window. */}
+      {expanded && !readerWindow && <ContextPanelToggle />}
     </header>
     {sourceWork && <section role="tabpanel" id="context-source" aria-labelledby="context-source-tab" data-context-view="source" hidden={tab !== "source"} className={styles.body}>
       <WorkSourcePanel key={sourceWork.id} work={sourceWork} target={sourceTarget} active={open && tab === "source"} />
@@ -301,7 +305,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
     <section role="tabpanel" id="context-reader" aria-labelledby="context-reader-tab" data-context-view="reader" hidden={tab !== "reader"} className={styles.body}>
       {book ? <Suspense fallback={<Loading>Opening the book…</Loading>}><Reader key={book.id} bookId={book.id} embedded onExplain={aiAvailable(ai) ? (highlight, readOnly) => {
         context.showAssistant({ highlight: { ...highlight, bookTitle: book.title, authors: [], imported: false, tagIds: [] }, readOnly, reload: async () => { announceAnnotationsChanged(); } });
-      } : undefined} target={readerTarget} location={linkedLocation?.bookId === book.id ? linkedLocation.location : undefined} active={open && tab === "reader"} onOpenInBook={(id) => { context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
+      } : undefined} target={readerTarget} location={linkedLocation?.bookId === book.id ? linkedLocation.location : undefined} active={open && tab === "reader"} onOpenInBook={(id) => { if (readerWindow) { void window.leaflogue.windows?.open(href.book(book.id, id)); return; } context.setExpanded(false); if (window.innerWidth <= 900) context.close(); navigate(href.book(book.id, id)); }} /></Suspense> : <div className={styles.empty}><BookOpen size={28} aria-hidden="true" />{onOtherMedium
         ? <><h2>Books open here</h2><p>Films, shows, music and games have no reader. Open a book&apos;s page and choose Read to keep its EPUB beside you, even here.</p></>
         : <><h2>Keep your book beside you</h2><p>Open a book in your library and choose Read to bring its EPUB here.</p></>}</div>}
     </section>

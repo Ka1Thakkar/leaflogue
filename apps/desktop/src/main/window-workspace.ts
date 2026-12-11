@@ -4,6 +4,10 @@ export function internalWindowRoute(value: unknown): string {
   if (typeof value !== "string" || value.length > 2048 || !/^#\/(library|works|highlights|threads|statistics|settings|import|sync)(\/[^?#\s]*)?(\?[^#\s]*)?$/u.test(value)) throw new Error("Choose an internal library destination");
   return value;
 }
+/** A reader pop-out opens book-shaped; every other window, at the app's usual size. */
+export function defaultWindowSize(route: string): { width: number; height: number } {
+  return /[?&]window=reader(&|$)/u.test(route) ? { width: 760, height: 900 } : { width: 1180, height: 780 };
+}
 export interface SavedWindow { route: string; width: number; height: number; x?: number; y?: number }
 interface Workspace { restore: boolean; windows: SavedWindow[]; closed: SavedWindow[] }
 const clean = (value: unknown): SavedWindow[] => Array.isArray(value) ? value.flatMap((entry: SavedWindow) => {

@@ -7,6 +7,10 @@
 :global(:root[data-platform="darwin"]) .header :is(button, a, [role="tab"]) { -webkit-app-region: no-drag; }
 /* Expanded with the sidebar hidden, it starts after the traffic lights. */
 :global(:root[data-platform="darwin"]:not([data-full-screen]) .ui-rail[data-inset]:not([data-expanded])) ~ .panel[data-expanded="true"] .header { padding-left: 82px; }
+:global(:root[data-platform="darwin"]:not([data-full-screen])) .panel[data-reader-window] .header { padding-left: 82px; }
+/* A reader pop-out has no sidebar or page beside the panel. */
+:global([data-artwork-workspace]):has(.panel[data-reader-window]) > :global(.ui-rail) { display: none; }
+.panel[data-reader-window] { border-left: 0; }
 .contextTitle { display: flex; flex: 0 1 auto; gap: 8px; align-items: center; min-width: 0; margin-right: 4px; font-size: var(--ui-text-sm); }
 .contextTitle > :first-child { flex: none; width: 18px; }
 .contextTitle b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -46,3 +50,5 @@
 .tabs button:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 /* A narrow panel keeps every tab reachable as its icon; the name stays as its label and tooltip. */
 @container (max-width: 420px) { .tabLabel { display: none; } }
+/* At any width, a pop-out's panel fills its window: there is no app header above it. */
+.panel[data-reader-window] { position: relative; inset: auto; width: auto; height: 100dvh; flex: 1; }
