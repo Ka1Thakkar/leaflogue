@@ -1,3 +1,4 @@
+import type { RemoteProviderId, RemoteSetupInput } from "./remote-providers";
 export type EntityId<Kind extends string> = string & { readonly __kind: Kind };
 
 export type BookId = EntityId<"book">;
@@ -2095,7 +2096,7 @@ export interface LibraryExportReceipt {
 
 export interface RemoteConfigurationSummary {
   readonly configured: boolean;
-  readonly provider?: "postgres" | "convex";
+  readonly provider?: RemoteProviderId;
   readonly source?: "environment" | "config";
   readonly host?: string;
   readonly database?: string;
@@ -2106,21 +2107,6 @@ export interface RemoteConfigurationSummary {
   /** Redacted: whether a Convex sync key is available, never its value. */
   readonly syncKeySaved?: boolean;
 }
-
-export type RemoteSetupInput =
-  | {
-      readonly provider: "postgres";
-      readonly databaseUrl: string;
-      readonly location: "default" | "choose";
-    }
-  | {
-      readonly provider: "convex";
-      /** Blank keeps the saved deployment URL. */
-      readonly deploymentUrl: string;
-      /** The deployment's `LEAFLOGUE_SYNC_KEY`; omitted keeps the saved key. Never returned. */
-      readonly syncKey?: string;
-      readonly location: "default" | "choose";
-    };
 
 export interface RemoteDatabaseStatus extends RemoteConfigurationSummary {
   readonly reachable: boolean;
@@ -3163,3 +3149,4 @@ export * from "./works";
 export * from "./assistant";
 export * from "./sources";
 export * from "./shortcuts";
+export * from "./remote-providers";
