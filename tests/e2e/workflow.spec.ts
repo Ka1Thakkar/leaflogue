@@ -132,6 +132,9 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await record.hover();
     await record.getByRole("button", { name: "Edit quote" }).click();
     await record.getByRole("textbox", { name: "Quote" }).fill("This stale edit must not win.");
+    // The change below refreshes this page as it would every window, so the card soon
+    // shows the newer text; follow the card holding the open editor, not its old text.
+    const editing = page.getByRole("article").filter({ has: page.getByRole("textbox", { name: "Quote" }) });
     const concurrent = "A quiet room is a promise its walls keep.";
     await page.evaluate(async (text) => {
       const bookId = window.location.hash.split("/")[2]!.split("?")[0]! as never;
@@ -139,9 +142,11 @@ test("completes the v0.1.0 local workflow without network access", async () => {
       const current = entries[0]!;
       await window.leaflogue.library.updateHighlight({ id: current.id, bookId, text, expectedRevision: current.revision });
     }, concurrent);
-    await record.getByRole("button", { name: "Save changes" }).click();
-    await expect(record.getByRole("alert")).toHaveText("This passage changed before it could be saved. Close this form and try again.");
-    await record.getByRole("button", { name: "Cancel" }).click();
+    await expect(editing).toContainText(concurrent);
+    await expect(editing.getByRole("textbox", { name: "Quote" })).toHaveValue("This stale edit must not win.");
+    await editing.getByRole("button", { name: "Save changes" }).click();
+    await expect(editing.getByRole("alert")).toHaveText("This passage changed before it could be saved. Close this form and try again.");
+    await editing.getByRole("button", { name: "Cancel" }).click();
 
     await openBook(page, MANUAL_BOOK);
     const refreshed = passage(page, concurrent);

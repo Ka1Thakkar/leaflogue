@@ -340,7 +340,6 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
     };
     save.current = (next) => {
       remember(href.reader(bookId, { sha256: book.sha256, ...next }), title.current, true);
-      if (window.location.hash.startsWith(`#/library/${bookId}`)) window.history.replaceState(null, "", href.reader(bookId, { sha256: book.sha256, ...next }));
       interactionAt.current = Date.now();
       anchor.current = next; clearTimeout(pendingSave.current);
       pendingSave.current = setTimeout(() => { pendingSave.current = undefined; persist(next, interactionAt.current); }, 250);
