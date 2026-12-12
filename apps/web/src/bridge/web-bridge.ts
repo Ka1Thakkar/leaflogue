@@ -213,6 +213,7 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       save: () => desktopOnly("Connecting a sync database"),
       check: () => desktopOnly("Connecting a sync database"),
       initialize: () => desktopOnly("Connecting a sync database"),
+      google: () => desktopOnly("Connecting Google Sheets"),
     },
     works: everyMedium ? createWorks(workReads, everyMediumWrites(client, workReads)) : createWorks(booksAsWorks(library)),
     ai: createAi(client, everyMedium),

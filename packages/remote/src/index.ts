@@ -11,3 +11,4 @@ export * from "./remote-provider";
 export * from "./remote-providers";
 export * from "./postgres-provider";
 export * from "./convex-provider";
+export * from "./sheets-provider";

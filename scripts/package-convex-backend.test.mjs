@@ -24,14 +24,14 @@ test("builds a deterministic, self-contained Convex deployment bundle", () => {
       schemaVersion: 19,
       mutationContractVersion: 26,
       node: ">=22.22.2",
-      convex: "1.45.0",
+      convex: "1.48.0",
     });
     assert.equal(statSync(join(bundle, "deploy.sh")).mode & 0o111, 0o111);
     const packageJson = JSON.parse(readFileSync(join(bundle, "package.json"), "utf8"));
     const lock = JSON.parse(readFileSync(join(bundle, "package-lock.json"), "utf8"));
     assert.equal(packageJson.version, "0.0.0");
     assert.deepEqual(lock.packages[""].dependencies, packageJson.dependencies);
-    assert.equal(lock.packages["node_modules/convex"].version, "1.45.0");
+    assert.equal(lock.packages["node_modules/convex"].version, "1.48.0");
     assert.match(lock.packages["node_modules/convex"].integrity, /^sha512-/u);
     assert.match(readFileSync(join(bundle, "deploy.sh"), "utf8"), /npm ci/u);
     assert.match(readFileSync(join(bundle, "README.md"), "utf8"), /env set --prod/u);

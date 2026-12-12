@@ -1,11 +1,15 @@
 /** Refuse redirects, origin changes, and bodies beyond `maximumBytes` before Convex parses them. */
-export async function readBoundedConvexResponse(response: Response, expectedOrigin: string, maximumBytes: number): Promise<Response> {
+export function readBoundedConvexResponse(response: Response, expectedOrigin: string, maximumBytes: number): Promise<Response> {
+  return readBoundedResponse(response, expectedOrigin, maximumBytes, "Convex");
+}
+
+export async function readBoundedResponse(response: Response, expectedOrigin: string, maximumBytes: number, provider: string): Promise<Response> {
   if (response.redirected || (response.url && new URL(response.url).origin !== expectedOrigin)) {
-    throw new Error("Convex response origin changed");
+    throw new Error(`${provider} response origin changed`);
   }
   const declaredLength = response.headers.get("content-length");
   if (declaredLength !== null && (!/^\d+$/u.test(declaredLength) || Number(declaredLength) > maximumBytes)) {
-    throw new Error("Convex response is too large");
+    throw new Error(`${provider} response is too large`);
   }
   if (!response.body) return response;
   const reader = response.body.getReader();
@@ -16,7 +20,7 @@ export async function readBoundedConvexResponse(response: Response, expectedOrig
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > maximumBytes) throw new Error("Convex response is too large");
+      if (total > maximumBytes) throw new Error(`${provider} response is too large`);
       chunks.push(value);
     }
   } catch (error) {

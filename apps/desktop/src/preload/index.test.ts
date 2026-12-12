@@ -60,6 +60,7 @@ import {
   REMOTE_CHECK_CHANNEL,
   REMOTE_DESCRIBE_CHANNEL,
   REMOTE_INITIALIZE_CHANNEL,
+  REMOTE_GOOGLE_CHANNEL,
   WORKS_LIST_CHANNEL,
   WORKS_CONTENTS_CHANNEL,
   WORKS_PREVIEW_MEDIUM_CHANNEL,
@@ -260,6 +261,7 @@ describe("preload IPC bridge", () => {
     await bridge.remote.save({ provider: "postgres", databaseUrl: "postgresql://example", location: "default" });
     await bridge.remote.check();
     await bridge.remote.initialize();
+    await bridge.remote.google("connect");
     await bridge.works.list({ medium: "film" });
     await bridge.works.getContents(bookId);
     await bridge.works.previewMediumChange(bookId, "film");
@@ -345,6 +347,7 @@ describe("preload IPC bridge", () => {
       [REMOTE_SAVE_CHANNEL, { provider: "postgres", databaseUrl: "postgresql://example", location: "default" }],
       [REMOTE_CHECK_CHANNEL],
       [REMOTE_INITIALIZE_CHANNEL],
+      [REMOTE_GOOGLE_CHANNEL, "connect"],
       [WORKS_LIST_CHANNEL, { medium: "film" }],
       [WORKS_CONTENTS_CHANNEL, bookId],
       [WORKS_PREVIEW_MEDIUM_CHANNEL, bookId, "film"],

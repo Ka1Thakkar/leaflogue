@@ -645,6 +645,7 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
         setDailyMedia: async () => { throw new Error("The preview cannot change daily media"); },
       }),
       remote: Object.freeze({
+        google: async () => false,
         describe: async () => previewRemoteConfig,
         save: async (input: RemoteSetupInput) => {
           const { detail, syncKey } = describeRemoteProvider(input.provider);

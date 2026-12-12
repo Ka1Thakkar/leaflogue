@@ -13,14 +13,14 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@convex-dev/auth": "^0.0.95",
+    "@convex-dev/auth": "^0.0.100",
     "@leaflogue/ai": "0.0.0",
     "@leaflogue/appearance": "0.0.0",
     "@leaflogue/contracts": "0.0.0",
     "@leaflogue/domain": "0.0.0",
     "@leaflogue/importers": "0.0.0",
     "@leaflogue/ui": "0.0.0",
-    "convex": "^1.45.0",
+    "convex": "^1.48.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-markdown": "^10.1.0",

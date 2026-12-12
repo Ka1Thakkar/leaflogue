@@ -1,0 +1,19 @@
+---
+import { Code } from "@astrojs/starlight/components";
+import code from "../../../../deploy/google-sheets/Code.gs?raw";
+import manifest from "../../../../deploy/google-sheets/appsscript.json?raw";
+---
+<div class="sheets-script">
+  <h3 id="script-code">Code.gs</h3>
+  <div class="scrollable" tabindex="0" role="region" aria-label="Apps Script source code">
+    <Code code={code} lang="javascript" title="Code.gs" />
+  </div>
+  <h3 id="script-manifest">appsscript.json</h3>
+  <div class="scrollable" tabindex="0" role="region" aria-label="Apps Script manifest">
+    <Code code={manifest} lang="json" title="appsscript.json" />
+  </div>
+</div>
+<style>
+  .scrollable { max-height: 28rem; overflow: auto; }
+  .scrollable:focus-visible { outline: 2px solid var(--sl-color-text-accent); outline-offset: 3px; }
+</style>
