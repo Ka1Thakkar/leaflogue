@@ -51,14 +51,24 @@ to send and receive changes. Sheets skips automatic sync at launch.
 ## What the spreadsheet contains
 
 Books, Quotes, Reflections and Threads show previews of up to 500 characters.
-You can sort them. The next write rebuilds them and replaces manual changes.
+You can sort the data rows together, keeping the header at the top. Leaflogue
+updates affected rows by ID. Manual edits never sync back to the library.
 Never edit the hidden `_Leaflogue` tab. It stores the complete history,
 including deleted passages, revisions, conflicting edits and receipts.
 Anyone who can read the spreadsheet can read this history.
 
-Version 1 rewrites the history on each batch and stops at 1,000,000 UTF-16
-code units of serialized history, including metadata. Use Convex or PostgreSQL
-for larger libraries. A full sheet leaves unsent changes on your computer.
+Version 2 appends changes and reads history in pages. The original history
+size limit is gone. The spreadsheet still grows with each edit, and large
+libraries can take several minutes to sync.
+
+## Upgrade an existing spreadsheet
+
+Replace the contents of `Code.gs` in the original Apps Script project.
+Save, then choose **Deploy → Manage deployments**, edit the existing API
+executable, select **New version** and deploy. Keep the same deployment ID
+and spreadsheet. Choose **Sync now**. The first sync converts the hidden
+history in one transaction and keeps the existing receipts and positions.
+If interrupted, retry with the same spreadsheet.
 
 ## If sync stops
 

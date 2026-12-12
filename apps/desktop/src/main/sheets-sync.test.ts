@@ -17,7 +17,8 @@ type Properties = { title: string; sheetId: number; gridProperties: { rowCount: 
 type Request = {
   addSheet?: { properties: Properties };
   deleteSheet?: { sheetId: number };
-  updateCells?: { range: { sheetId: number }; rows: { values: { userEnteredValue: { stringValue: string } }[] }[] };
+  appendDimension?: { sheetId: number; dimension: string; length: number };
+  updateCells?: { start?: { sheetId: number; rowIndex: number }; range?: { sheetId: number; startRowIndex: number }; rows?: { values: { userEnteredValue: { stringValue: string } }[] }[] };
 };
 
 // Execute the deployable script itself. Only Google's services are simulated.
@@ -28,16 +29,34 @@ function spreadsheet() {
   let locked = false;
   const api = {
     get: () => ({ sheets: sheets.map(properties => ({ properties })) }),
-    Values: { get: (_: string, range: string) => ({ values: data.get(range.slice(1, -1)) }) },
+    Values: { get: (_: string, range: string) => {
+      const [name, area] = range.split("!");
+      const rows = data.get(name!.slice(1, -1)) ?? [];
+      if (!area) return { values: rows };
+      const [from, to] = area.split(":");
+      const start = Number(from!.replace(/\D/g, "")) || 1;
+      const end = Number(to!.replace(/\D/g, "")) || rows.length;
+      const width = to!.startsWith("A") ? 1 : to!.startsWith("B") ? 2 : undefined;
+      return { values: rows.slice(start - 1, end).map(row => row.slice(0, width)) };
+    } },
     batchUpdate({ requests }: { requests: Request[] }) {
       expect(locked).toBe(true);
       if (state.failWrite) throw new Error("failed before commit");
-      for (const { addSheet, deleteSheet, updateCells } of requests) {
+      for (const { addSheet, deleteSheet, updateCells, appendDimension } of requests) {
         if (addSheet) sheets.push(addSheet.properties);
         if (deleteSheet) sheets.splice(sheets.findIndex(s => s.sheetId === deleteSheet.sheetId), 1);
+        if (appendDimension?.dimension === "ROWS") sheets.find(s => s.sheetId === appendDimension.sheetId)!.gridProperties.rowCount += appendDimension.length;
         if (updateCells) {
-          const sheet = sheets.find(s => s.sheetId === updateCells.range.sheetId)!;
-          data.set(sheet.title, updateCells.rows.map(row => row.values.map(cell => cell.userEnteredValue.stringValue)));
+          const sheet = sheets.find(s => s.sheetId === (updateCells.start ?? updateCells.range)!.sheetId)!;
+          const rows = data.get(sheet.title) ?? [];
+          if (updateCells.range) rows.splice(updateCells.range.startRowIndex);
+          for (const [i, row] of (updateCells.rows ?? []).entries()) {
+            const offset = updateCells.start!.rowIndex + i;
+            expect(offset).toBeLessThan(sheet.gridProperties.rowCount);
+            rows[offset] = row.values.map(cell => cell.userEnteredValue.stringValue);
+          }
+          while (rows.length && rows.at(-1)!.every(value => !value)) rows.pop();
+          data.set(sheet.title, rows);
         }
       }
       state.commits++;
@@ -64,7 +83,7 @@ function spreadsheet() {
     const { parameters } = JSON.parse(String(init.body)) as { parameters: unknown[] };
     return Response.json({ response: { result: run(parameters[0]) } });
   });
-  return { state, data, sheets };
+  return { state, data, sheets, run };
 }
 afterEach(() => vi.unstubAllGlobals());
 
@@ -189,4 +208,46 @@ it("replays all nine sync entity types and resumes a fresh replica after a faile
   expect(replica.listWorkLinks(film.id).items).toMatchObject([{ kind: "adaptation", fromWorkId: film.id, toWorkId: story.id }]);
   expect(data.get("Reflections")![1]![2]).toBe("My reflection");
   expect(replica.listReflections({}).entries[0]?.markdown).toBe("My reflection");
+});
+
+it("atomically upgrades v1, preserves checkpoints and receipts, and appends past the old limit", () => {
+  const { data, run, state } = spreadsheet();
+  const call = (action: string, fields = {}) => run({ action, version: 1, spreadsheetId, ...fields }) as Record<string, unknown>;
+  const { root } = call("initialize");
+  const owner = data.get("_Leaflogue")![0]![3]!;
+  const deviceId = randomUUID();
+  const batch = Array.from({ length: 1100 }, (_, i) => {
+    const entityId = randomUUID();
+    return { entityId, ids: [deviceId + ":" + (i + 1)], change: {
+      entityType: "book", operation: "upsert", deviceId, deviceRevision: 1,
+      book: { id: entityId, title: "Title " + i, description: "x".repeat(i < 1000 ? 300 : 4000) },
+    } };
+  });
+  const original = batch.slice(0, 1000).map(item => ({ ...item, checkpoint: randomUUID(), changedAt: 1 }));
+  const text = JSON.stringify(original);
+  expect(text.length).toBeLessThan(1_000_000);
+  const checksum = createHash("sha256").update(String(root) + text).digest("base64url");
+  const old = [["Leaflogue/1", String(root), checksum, owner], ...text.match(/.{1,20000}/gu)!.map(part => [":" + part])];
+  data.set("_Leaflogue", old);
+  const cursor = { generation: 1, afterSequence: 1000, checkpoint: original[999]!.checkpoint };
+  state.failWrite = true;
+  expect(() => call("validate", { root, cursor })).toThrow("failed before commit");
+  expect(data.get("_Leaflogue")![0]![0]).toBe("Leaflogue/1");
+  state.failWrite = false;
+  expect(call("validate", { root, cursor })).toEqual({ valid: true });
+  const log = data.get("_Leaflogue")!;
+  const first = log[1];
+  expect(call("submit", { root, deviceId, batch: batch.slice(999) }).accepted).toEqual(batch.slice(999).flatMap(item => item.ids));
+  expect(log).toHaveLength(1101);
+  expect(log[1]).toBe(first);
+  expect(JSON.stringify(log).length).toBeGreaterThan(1_000_000);
+  expect(call("pull", { root, cursor, limit: 1 }).records).toMatchObject([{ entityId: batch[1000]!.entityId }]);
+  const view = data.get("Books")!;
+  const unchanged = view[1]!;
+  [view[1], view[2]] = [view[2]!, unchanged];
+  const item = batch[1001]!;
+  call("submit", { root, deviceId, batch: [{ ...item, ids: [deviceId + ":1101"],
+    change: { ...item.change, deviceRevision: 2, book: { ...item.change.book, title: "Edited" } } }] });
+  expect(view[1]![2]).toBe("Edited");
+  expect(view[2]).toBe(unchanged);
 });

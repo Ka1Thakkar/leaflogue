@@ -27,7 +27,7 @@ const problems: Record<string, string> = {
   library: "Check the spreadsheet ID and Apps Script deployment pairing.",
   empty: "Initialize the empty spreadsheet in Settings first.",
   busy: "Google Sheets is busy. Try again shortly.",
-  full: "This library exceeds the experimental Sheets history limit. Use another provider.",
+  full: "Update the existing Apps Script deployment to the latest Leaflogue version, then retry sync.",
   auth: "Reconnect Google in Settings and confirm the deployment and account have access.",
   quota: "Google Sheets is rate limited. Wait and try again.",
   script: "Check your API executable deployment, permissions and Sheets API quota.",
@@ -130,10 +130,11 @@ class SheetsTransport {
 
 async function status(config: SheetsConfig, action: "check" | "initialize"): Promise<RemoteConnectionStatus> {
   try {
-    const { initialized, root } = await new SheetsConnection(config).call({ action });
+    const { initialized, root, schemaVersion } = await new SheetsConnection(config).call({ action });
     if (initialized === false && action === "check") return { reachable: true, initialized: false };
     if (initialized !== true || typeof root !== "string" || !isUuid(root)) throw new SheetsError("input");
-    return { reachable: true, initialized: true, schemaVersion: 1 };
+    if (schemaVersion !== undefined && schemaVersion !== 1 && schemaVersion !== 2) throw new SheetsError("version");
+    return { reachable: true, initialized: true, schemaVersion: schemaVersion ?? 1 };
   } catch (error) {
     return { reachable: false, initialized: false, problem: error instanceof SheetsError ? error.message : "Could not reach Google Sheets." };
   }
