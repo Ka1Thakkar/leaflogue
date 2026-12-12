@@ -70,6 +70,23 @@ your library before testing a beta.
 - The reader lists a book's real chapters, from its PDF outline, EPUB
   navigation or detected headings.
 
+### Multiple windows
+
+- Open independent desktop windows with **File → New Window** or **⌘N**.
+  Each window keeps its own navigation while sharing the same library and sync.
+- Pop the reader out into its own window. Reopen a closed window from search
+  and commands, or enable **Restore windows after restart** in Settings.
+- Recover saved writing drafts and follow links back to a quote's source.
+
+### Experimental Google Sheets sync
+
+- Set up your own spreadsheet, Google Cloud OAuth client and private Apps
+  Script deployment. The setup guide includes copyable script and manifest blocks.
+- Sync manually from any desktop using the same account and deployment.
+  Google quotas and execution limits can interrupt large syncs. Retry to resume.
+- Full-library replay passed in local simulation. Live sign-in, migration and
+  uploads were exercised, while full live round-trip verification is incomplete.
+
 ### Updates
 
 - Choose the stable or beta channel in **Settings → Backups and your data →
@@ -91,7 +108,7 @@ bundle, checksums, dependency audit, SBOM and build metadata. Mac app bundles,
 Windows installer builds and Linux AppImages install signed updates from
 **Settings → Backups and your data → Updates**; Windows ZIP and Linux tarball copies update manually.
 
-This release uses local SQLite schema **25**, PostgreSQL schema **20**, and
+This release uses local SQLite schema **26**, PostgreSQL schema **20**, and
 Convex schema **19**, mutation contract **26**. The desktop requires the current
 contract. Install the desktop and deploy its matching Convex bundle before
 syncing; edits wait locally until the versions match. See the
@@ -100,8 +117,8 @@ syncing; edits wait locally until the versions match. See the
 An older Leaflogue can't open a library this version has upgraded. Keep a
 backup before changing versions.
 
-The web app shows films, shows, music and games when it syncs through Convex.
-You add and edit them on the desktop.
+The Convex web app supports every medium and editing quotes, reflections,
+metadata and organization. Reader files must be available separately on that host.
 
 ## Known limits
 
