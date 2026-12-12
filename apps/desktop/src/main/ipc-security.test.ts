@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
-import { assertTrustedSenderUrl, readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateAppState, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
+import { BRIDGE_CHANNELS, SYSTEM_OPEN_EXTERNAL_CHANNEL, type ReadingStatusEvent } from "@leaflogue/contracts";
+import { assertTrustedSenderUrl, isLibraryMutation, libraryChannelClassification, readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateAiConnection, validateAiSettings, validateCommitImport, validateConflictResolution, validateSyncConflictResolution, validateSyncRunOptions, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateAppState, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 
 const firstId = "5a540f21-7f61-44d7-89a5-f1b4643ce26c";
 const secondId = "6b651032-8a72-45e8-9ab6-a2c5754df37d";
@@ -269,5 +269,22 @@ describe("main-process IPC security", () => {
     for (const refused of ["import", "", "AI", null, 1, {}]) {
       expect(() => validateNoteOrigin(refused)).toThrow(/Note origin is invalid/);
     }
+  });
+});
+
+describe("which channels refresh other windows", () => {
+  it("sorts every bridge channel into exactly one list, so a new channel cannot be missed", () => {
+    const every = Object.values(BRIDGE_CHANNELS).flatMap((group) => Object.values(group as Record<string, string>));
+    const { writes, others } = libraryChannelClassification;
+    expect([...writes, ...others].sort()).toEqual([...every].sort());
+    expect(new Set([...writes, ...others]).size).toBe(every.length);
+  });
+
+  it("counts kept lyrics as a change and lyrics fetched only to show as a read", () => {
+    expect(isLibraryMutation(BRIDGE_CHANNELS.catalog.findLyrics, [{ keep: true }])).toBe(true);
+    expect(isLibraryMutation(BRIDGE_CHANNELS.catalog.findLyrics, [{ keep: false }])).toBe(false);
+    expect(isLibraryMutation(BRIDGE_CHANNELS.articles.save)).toBe(true);
+    expect(isLibraryMutation(BRIDGE_CHANNELS.reader.savePosition)).toBe(false);
+    expect(isLibraryMutation(BRIDGE_CHANNELS.daily.ensure)).toBe(false);
   });
 });

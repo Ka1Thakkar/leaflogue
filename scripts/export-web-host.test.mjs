@@ -52,3 +52,15 @@ test("accepts only a plain folder as the base", () => {
   assert.equal(normalizeBase("/reading/app/"), "/reading/app/");
   for (const bad of ["/", "app/", "/app", "/../app/", "/a b/"]) assert.throws(() => normalizeBase(bad));
 });
+
+test("refuses a renderer/backend mismatch before replacing host files", () => {
+  const { directory, host, dist } = fixture();
+  try {
+    mkdirSync(join(host, "convex"));
+    writeFileSync(join(host, "convex", "leaflogue-backend.json"), JSON.stringify({ schemaVersion: 999, mutationContractVersion: 999 }));
+    mkdirSync(join(host, "public", "app"));
+    writeFileSync(join(host, "public", "app", "keep.txt"), "host remains intact");
+    assert.throws(() => exportWebHost({ hostProject: host, distDirectory: dist }), /differs from this renderer/);
+    assert.equal(readFileSync(join(host, "public", "app", "keep.txt"), "utf8"), "host remains intact");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});

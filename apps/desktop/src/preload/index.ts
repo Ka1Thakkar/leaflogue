@@ -1,3 +1,4 @@
+import { LIBRARY_CHANGED_CHANNEL } from "@leaflogue/contracts";
 import {
   AI_CHAT_PROGRESS_CHANNEL,
   APPEARANCE_CHANGED_CHANNEL,
@@ -38,6 +39,8 @@ function subscribe<T>(channel: string, accept: (value: unknown) => value is T, l
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 
 const bridge: LeaflogueBridge = Object.freeze({
+  windows: Object.freeze(invokers("windows")),
+  changes: Object.freeze({ onChanged: (listener: () => void) => subscribe(LIBRARY_CHANGED_CHANNEL, (value: unknown): value is undefined => value === undefined, listener) }),
   catalog: Object.freeze(invokers("catalog")),
   subtitles: Object.freeze(invokers("subtitles")),
   calibre: Object.freeze(invokers("calibre")),

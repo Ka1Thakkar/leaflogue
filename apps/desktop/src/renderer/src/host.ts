@@ -25,12 +25,11 @@ export function useDesktop(): boolean {
 
 /**
  * Whether films, shows, music and games can be added, edited, linked and
- * captured into here, and quotes pinned. The desktop app can; the web app
- * reads them, with their links and pinned quotes (and keeps changing books),
- * so its work pages are read-only.
+ * captured into here, and quotes pinned. The desktop app can, and so can the
+ * web app on Convex; on apps/server, which holds books only, they are read-only.
  */
 export function canEditEveryMedium(host: SystemHost): boolean {
-  return host.kind === "desktop";
+  return host.kind === "desktop" || host.backend === "convex";
 }
 
 export function useEditsEveryMedium(): boolean {

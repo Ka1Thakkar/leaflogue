@@ -39,7 +39,7 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.63.0",
     "7zip-bin": "^5.2.0",
-    "convex": "^1.45.0",
+    "convex": "^1.48.0",
     "convex-test": "^0.0.58",
     "esbuild": "^0.27.7",
     "eslint": "^10.10.0",
@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@auth/core": "^0.41.3",
-    "@convex-dev/auth": "^0.0.95"
+    "@convex-dev/auth": "^0.0.100"
   },
   "overrides": {
     "cross-spawn": "^7.1.2",

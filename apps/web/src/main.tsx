@@ -22,6 +22,8 @@ function install(bridge: LeaflogueBridge): void {
 }
 
 async function main(root: HTMLElement): Promise<void> {
+  // A copy built for one Convex deployment needn't ask the host which backend it has.
+  if (import.meta.env.VITE_LEAFLOGUE_CONVEX_URL) return show(root, <ConvexEntry install={install} />);
   const config = await loadWebConfig();
   if (config.backend === "convex") return show(root, <ConvexEntry install={install} />);
   const session = await serverSession();

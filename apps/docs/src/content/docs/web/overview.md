@@ -77,7 +77,7 @@ the desktop app:
 | [Custom widgets](/widgets/custom-widgets/) and [widget recipes](/widgets/plugins/) | Arrange Leaflogue's own widgets. |
 | [Offline English dictionary](/library/dictionary/) | Use Leaflogue desktop for bundled word definitions and synonyms. |
 | Your AI key in Settings | Whoever hosts it sets the key where the web app runs. |
-| Adding and editing films, shows, music and games, their episodes and tracks, related works, and pinning a quote | Read them in the browser (with Convex); make changes on your computer. |
+| Searching online for films, shows, music and games, fetching a show's episodes or an album's songs, and keeping lyrics or transcripts beside them | With Convex, add and edit them, their episodes and songs, related works and pinned quotes by hand. |
 
 ## Who can sign in
 

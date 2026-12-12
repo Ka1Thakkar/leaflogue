@@ -27,7 +27,7 @@ export function WorkRoute({ id, expected, focusHighlightId, focusNoteId, mergeWi
     );
     return () => { active = false; };
   }, [id]);
-  if (medium === undefined) return <WorkSkeleton />;
+  if (medium === undefined) return <WorkSkeleton book={expected === "book"} />;
   const book = medium === null ? expected === "book" : medium === "book";
   return book
     ? <BookPage bookId={id} focusHighlightId={focusHighlightId} focusNoteId={focusNoteId} mergeWith={mergeWith} />

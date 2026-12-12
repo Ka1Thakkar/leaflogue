@@ -8,6 +8,12 @@ import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookContent
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { mediaStatistics } from "@leaflogue/domain";
 import { App } from "./App";
+// The app loads these pages on first use; loading them up front keeps each test's waits short.
+import "./components/Settings";
+import "./components/Statistics";
+import "./components/Threads";
+import "./components/SyncConflicts";
+import "./components/Reader";
 
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
@@ -1419,7 +1425,7 @@ describe("library", () => {
     const film = { id: filmId, medium: "film", title: "Perfect Days", authors: ["Wim Wenders"], status: "finished", details: {}, archived: false, createdAt: 1, updatedAt: 3, revision: 1, highlightCount: 3 } as const;
     const filmQuote = entry({ id: "0d3b8f6e-1c2a-4e5f-9a7b-8c6d5e4f3a21" as HighlightId, bookId: filmId, bookTitle: "Perfect Days", authors: ["Wim Wenders"], medium: "film", text: "Next time is next time. Now is now.", location: { version: 1, kind: "time", at: 3735, speaker: "Hirayama" }, createdAt: 9 });
     const listHighlights = vi.fn().mockImplementation(async (query: HighlightQuery) =>
-      query.medium === "film" ? { entries: [filmQuote], hasMore: true } : { entries: [], hasMore: false });
+      query.bookId === filmId ? { entries: [filmQuote], hasMore: true } : { entries: [], hasMore: false });
     override({
       library: { listHighlights },
       works: {
@@ -1432,9 +1438,10 @@ describe("library", () => {
     // The day's quote leads, the same one Statistics shows.
     expect(spotlight?.querySelector("blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
     expect(spotlight?.querySelector("a[aria-label='Open this quote in Piranesi']")?.getAttribute("href")).toBe(`#/library/${firstBookId}?highlight=${highlightId}`);
-    // Each other medium picks its own quote for the day: one quote, at a place fixed by the day.
-    const filmRead = listHighlights.mock.calls.map(([query]) => query as HighlightQuery).find((query) => query.medium === "film");
-    expect(filmRead).toMatchObject({ medium: "film", sort: "oldest", limit: 1 });
+    // Each other medium picks its own quote for the day: one work, one quote, at a place fixed by the day.
+    // Reading the work, not the medium, keeps it one indexed read on the web.
+    const filmRead = listHighlights.mock.calls.map(([query]) => query as HighlightQuery).find((query) => query.bookId === filmId);
+    expect(filmRead).toEqual({ bookId: filmId, sort: "oldest", offset: filmRead!.offset, limit: 1 });
     expect(filmRead!.offset).toBeGreaterThanOrEqual(0);
     expect(filmRead!.offset).toBeLessThan(3);
     const media = spotlight?.querySelector("[role='group'][aria-label='Quote of the day by medium']");
@@ -2121,7 +2128,7 @@ describe("work page", () => {
     expect(related?.querySelector("a")?.getAttribute("href")).toBe(`#/works/${album.id}`);
   });
 
-  it("reads a show's episodes, related works and pinned quote on the web, without ways to change them", async () => {
+  it("reads and changes a show's episodes, related works and pinned quote on the web with Convex", async () => {
     const showId = "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b" as BookId;
     const quoteId = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" as HighlightId;
     const show = { ...film(), id: showId, medium: "show", title: "Mushishi", authors: ["Artland"], status: "reading", pinnedHighlightId: quoteId } as unknown as Work;
@@ -2147,12 +2154,11 @@ describe("work page", () => {
     await act(async () => { await tick(); await tick(); });
     const episodes = document.querySelector("section[aria-labelledby='work-episodes-heading']");
     expect(episodes?.textContent).toContain("The Green Seat");
-    expect(button("Add episode")).toBeUndefined();
+    expect(button("Add episode")).toBeDefined();
     const related = document.querySelector("section[aria-labelledby='work-related-heading']");
     expect(related?.textContent).toContain("Mushishi: The Movie");
-    expect(document.querySelector("[aria-label='Link a work']")).toBeNull();
+    expect(button("Link a work")).toBeDefined();
     expect(document.querySelector("figure[aria-label='Pinned quote']")?.textContent).toContain("Pinned on the desktop.");
-    expect(document.querySelector("[aria-label='Pin to the top of this page'], [aria-label='Unpin from the top of this page']")).toBeNull();
   });
 
   it("lists a show's episodes by season and number, and adds the next one", async () => {
@@ -3218,6 +3224,8 @@ describe("explaining a passage with AI", () => {
     override({
       library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }), listBooks: vi.fn().mockResolvedValue([]) },
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), describeExplainTask, acceptTerms: vi.fn(), explainPassage, cancel: vi.fn() },
+      // The desktop can open books, so its panel offers the Reader tab switched to below.
+      reader: { open: vi.fn().mockResolvedValue(undefined) },
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
@@ -3851,12 +3859,12 @@ describe("synced change review", () => {
   });
 
   it("compares both versions without device details and restores with the revision shown", async () => {
-    const resolveConflict = vi.fn().mockResolvedValue(undefined);
-    const listConflicts = vi.fn()
-      .mockResolvedValueOnce({ conflicts: [conflict], total: 1 })
-      .mockResolvedValue({ conflicts: [], total: 0 });
+    let resolved = false;
+    const resolveConflict = vi.fn().mockImplementation(async () => { resolved = true; });
+    const listConflicts = vi.fn().mockImplementation(async () => resolved ? { conflicts: [], total: 0 } : { conflicts: [conflict], total: 1 });
     override({ sync: { listConflicts, resolveConflict } });
     await render("#/sync/conflicts");
+    await act(async () => { await tick(); await tick(); });
     expect(document.title).toBe("Review synced changes | Leaflogue");
     expect(document.querySelector("h1")?.textContent).toBe("Review synced changes");
     expect(document.body.textContent).toContain("Reflection written on this device");
@@ -4210,6 +4218,7 @@ describe("command palette", () => {
     override({
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), saveAssistantAccess: vi.fn().mockResolvedValue(enabledAi) },
       remote: { describe: vi.fn().mockResolvedValue({ configured: true, provider: "convex", host: "example.convex.cloud", deployment: "example", source: "file", transport: "tls", syncKeySaved: true }) },
+      windows: { open: vi.fn().mockResolvedValue(undefined), reopen: vi.fn().mockResolvedValue(undefined), restoration: vi.fn().mockResolvedValue(false) },
     });
     await render("#/settings");
     await settle(50);

@@ -26,6 +26,8 @@ import { passageHighlight, passageNotes, toBook, toHighlight, type WireBook, typ
 type Library = LeaflogueBridge["library"];
 
 const READING_PAGE = 100;
+/** How long one whole-library read serves statistics and duplicates while nothing changes here. */
+const SNAPSHOT_FRESH_MS = 60_000;
 /** `browse:reflections` pages hold at most this many. */
 const REFLECTION_PAGE = 50;
 const HISTORY_LIMIT = 100;
@@ -62,12 +64,18 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
   const readingPages = <Row>(name: string, args: Record<string, unknown>) =>
     allPages((cursor) => client.query<Page<Row>>(name, { ...args, paginationOpts: { numItems: READING_PAGE, cursor } }));
 
-  // Duplicates and statistics read the whole library; callers that ask at
-  // the same moment share one read.
-  let reading: Promise<LibraryExportDocument> | undefined;
+  // Duplicates and statistics read the whole library. One read serves every
+  // page that asks until this page changes something, or for a minute, so
+  // changes made on another device still show up.
+  let reading: { readonly at: number; readonly writes: number; readonly document: Promise<LibraryExportDocument> } | undefined;
   const snapshot = () => {
-    reading ??= librarySnapshot(client, everyMedium).finally(() => { reading = undefined; });
-    return reading;
+    const now = Date.now();
+    if (reading && reading.writes === client.writes && now - reading.at < SNAPSHOT_FRESH_MS) return reading.document;
+    const document = librarySnapshot(client, everyMedium);
+    const current = { at: now, writes: client.writes, document };
+    reading = current;
+    document.catch(() => { if (reading === current) reading = undefined; });
+    return document;
   };
 
   // Writing reads reflections in consecutive offset pages from offset 0, so
@@ -130,6 +138,7 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
         text: input.text,
         ...(input.colour !== undefined ? { colour: input.colour } : {}),
         ...(input.sourceLocation !== undefined ? { sourceLocation: input.sourceLocation } : {}),
+        ...(input.location !== undefined ? { location: input.location } : {}),
         ...(noteMarkdown && noteId ? { noteId, noteMarkdown } : {}),
       });
       const note: Note | undefined = noteMarkdown && noteId ? {

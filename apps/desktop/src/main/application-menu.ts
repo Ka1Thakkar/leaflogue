@@ -6,7 +6,15 @@ import type { MenuItemConstructorOptions } from "electron";
  * Edit roles provide, so it keeps the standard roles and nothing that could
  * reload the page or open developer tools.
  */
-export function applicationMenuTemplate(platform: NodeJS.Platform): MenuItemConstructorOptions[] | undefined {
-  if (platform !== "darwin") return undefined;
-  return [{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }];
+export function applicationMenuTemplate(platform: NodeJS.Platform, actions?: { newWindow(): void; reopen(): void }): MenuItemConstructorOptions[] | undefined {
+  if (platform !== "darwin" && !actions) return undefined;
+  return [
+    ...(platform === "darwin" ? [{ role: "appMenu" as const }] : []),
+    { label: "File", submenu: [
+      { label: "New Window", accelerator: "CmdOrCtrl+N", click: () => actions?.newWindow() },
+      { label: "Reopen Closed Window", accelerator: "CmdOrCtrl+Shift+T", click: () => actions?.reopen() },
+      { type: "separator" }, { role: "close" },
+    ] },
+    { role: "editMenu" }, { role: "windowMenu" },
+  ];
 }

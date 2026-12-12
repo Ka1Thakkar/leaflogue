@@ -9,17 +9,31 @@
 .panel { border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: color-mix(in srgb, var(--ui-panel) 70%, transparent); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lines { display: grid; gap: 8px; min-width: 0; flex: 1; }
-.stack { display: grid; gap: 16px; }
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
 
-/* A work page's hero, at the size its cover and title take once loaded. */
+/* A tab still counting keeps a real tab's height. */
+.tab { display: inline-flex; align-items: center; cursor: default; }
+/* Search, view, sort and Filters, in the proportions they load at. */
+.toolbar { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; }
+.meta { align-items: center; }
+
+/* A work page's hero, at the size its cover takes once loaded: a book's face leaves room for its pages. */
 .cover { aspect-ratio: 2 / 3; width: 100%; }
-.heroText { display: grid; gap: 14px; align-content: end; min-width: 0; }
+.cover[data-book] { width: calc(100% - 20px); }
+/* On a phone the leading action takes its own full-width row, as the loaded page's does. */
+@container workspace (max-width: 640px) { .heroActions > :first-child { flex: 1 0 100%; } }
+/* The details panel: a heading beside its buttons, a status field, then one row per disclosure. */
+.head { display: flex; align-items: center; min-height: 30px; }
+.field { gap: 6px; }
+.disclosure { padding: 18px 0 5px; border-top: 1px solid var(--ui-line); }
 .dailyCover { aspect-ratio: 2 / 3; }
+.indent { padding-left: 21px; }
 
 .poster { display: grid; gap: 8px; align-content: start; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-items: start; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.figure { display: grid; align-content: start; gap: 10px; min-height: 106px; padding: 14px 16px; }
+.widget { padding: 14px 16px; }
+.widgetHead { display: flex; justify-content: space-between; gap: 12px; }
 .rows { display: grid; }
 .passage { display: flex; gap: 14px; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); }
 .passage:last-child { border-bottom: 0; }

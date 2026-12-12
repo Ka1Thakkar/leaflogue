@@ -1,3 +1,4 @@
+import { LIBRARY_EVENT, useLibraryVersion } from "../library-changes";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
@@ -49,10 +50,12 @@ export function WorkPage({ workId, focusHighlightId, focusNoteId }: {
   useEffect(() => {
     let active = true;
     const changed = () => {
-      void Promise.resolve().then(() => window.leaflogue.works.getContents(workId)).then((next) => { if (active && next) setContents(next); }, () => undefined);
+      // Nothing back means the work was deleted, perhaps in another window: show that rather than what was.
+      void Promise.resolve().then(() => window.leaflogue.works.getContents(workId)).then((next) => { if (active) setContents(next ?? null); }, () => undefined);
     };
     const stop = onAnnotationsChanged(changed);
-    return () => { active = false; stop(); };
+    window.addEventListener(LIBRARY_EVENT, changed);
+    return () => { active = false; stop(); window.removeEventListener(LIBRARY_EVENT, changed); };
   }, [workId]);
   const work = contents?.work;
   const holder = useHolder(work);
@@ -368,7 +371,8 @@ const RELATED_LIMIT = 50;
 /** Works linked to this one. `readOnly` where links can't be changed here: then only existing links show. */
 export function RelatedWorks({ work, readOnly = false }: { readonly work: Work; readonly readOnly?: boolean }) {
   const [related, setRelated] = useState<readonly { readonly link: WorkLink; readonly words: string; readonly other: Work }[]>([]);
-  const [version, setVersion] = useState(0);
+  const [localVersion, setVersion] = useState(0);
+  const version = localVersion + useLibraryVersion();
   useEffect(() => {
     let active = true;
     // A bonus beside the writing: if the links cannot be read, the page still shows.

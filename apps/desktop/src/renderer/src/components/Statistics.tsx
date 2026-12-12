@@ -1,3 +1,4 @@
+import { useLibraryVersion } from "../library-changes";
 import { useEffect, useState } from "react";
 import type { LibraryStatistics, MediaStatistics, StatisticsPeriod, StatisticsScope } from "@leaflogue/contracts";
 import { statisticsPolicy } from "@leaflogue/domain";
@@ -7,11 +8,8 @@ import { Empty, InlineError } from "./shared";
 import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
 import { mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./statistics.module.css";
-import { Bone, StatisticsSkeleton } from "./skeletons";
+import { ALL_MEDIA_TITLE, StatisticsSkeleton } from "./skeletons";
 import { useCommands } from "../palette/commands";
-
-/** The page's title across every medium; each medium's own comes from its adapter ("Your reading"). */
-const ALL_MEDIA_TITLE = "What stayed with you";
 
 const PERIODS: readonly { readonly value: StatisticsPeriod; readonly label: string }[] = [
   { value: "year", label: "This year" },
@@ -55,6 +53,7 @@ function MediumTabs({ media, scope, period, onChoose }: {
 }
 
 export function StatisticsPage() {
+  const version = useLibraryVersion();
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   const [error, setError] = useState("");
   const [chosen, setChosen] = useState<StatisticsScope>("all");
@@ -72,7 +71,7 @@ export function StatisticsPage() {
       () => { if (active) setError("Leaflogue could not work out your statistics."); },
     );
     return () => { active = false; };
-  }, []);
+  }, [version]);
 
   const scope = media ? shownScope(chosen, media) : "all";
   const title = scope === "all" ? ALL_MEDIA_TITLE : statisticsPolicy(scope).title;
@@ -83,10 +82,9 @@ export function StatisticsPage() {
       </Select>
       <DashboardControls state={dashboard} />
     </span>
-  ) : !statistics && !error ? (
-    // The period and Customise arrive with the numbers; hold their place so the page doesn't drop.
-    <span className={styles.controls} aria-hidden="true"><Bone w="128px" h="30px" /><Bone w="116px" h="30px" /></span>
   ) : undefined;
+  // The same page while its code arrives, so the numbers land where their placeholders were.
+  if (!statistics && !error) return <StatisticsSkeleton />;
 
   return (
     <div className={styles.page}>
@@ -95,7 +93,6 @@ export function StatisticsPage() {
         actions={controls}
       />
       <InlineError>{error}</InlineError>
-      {!statistics && !error && <StatisticsSkeleton />}
       {empty && (
         <Empty title="Nothing to count yet">
           <p className="ll-muted">

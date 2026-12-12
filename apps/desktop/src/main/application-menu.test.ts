@@ -9,7 +9,7 @@ describe("application menu", () => {
 
   it("keeps Quit and the editing shortcuts on macOS without a View menu", () => {
     const roles = applicationMenuTemplate("darwin")?.map((item) => item.role);
-    expect(roles).toEqual(["appMenu", "editMenu", "windowMenu"]);
+    expect(roles).toEqual(["appMenu", undefined, "editMenu", "windowMenu"]);
     expect(roles).not.toContain("viewMenu");
   });
 });

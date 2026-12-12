@@ -1,3 +1,8 @@
+import type { RemoteProviderId, RemoteSetupInput } from "./remote-providers";
+export const WINDOW_OPEN_CHANNEL = "window:open";
+export const WINDOW_REOPEN_CHANNEL = "window:reopen";
+export const WORKSPACE_SETTINGS_CHANNEL = "window:workspace-settings";
+export const LIBRARY_CHANGED_CHANNEL = "library:changed";
 export type EntityId<Kind extends string> = string & { readonly __kind: Kind };
 
 export type BookId = EntityId<"book">;
@@ -2095,7 +2100,7 @@ export interface LibraryExportReceipt {
 
 export interface RemoteConfigurationSummary {
   readonly configured: boolean;
-  readonly provider?: "postgres" | "convex";
+  readonly provider?: RemoteProviderId;
   readonly source?: "environment" | "config";
   readonly host?: string;
   readonly database?: string;
@@ -2106,21 +2111,6 @@ export interface RemoteConfigurationSummary {
   /** Redacted: whether a Convex sync key is available, never its value. */
   readonly syncKeySaved?: boolean;
 }
-
-export type RemoteSetupInput =
-  | {
-      readonly provider: "postgres";
-      readonly databaseUrl: string;
-      readonly location: "default" | "choose";
-    }
-  | {
-      readonly provider: "convex";
-      /** Blank keeps the saved deployment URL. */
-      readonly deploymentUrl: string;
-      /** The deployment's `LEAFLOGUE_SYNC_KEY`; omitted keeps the saved key. Never returned. */
-      readonly syncKey?: string;
-      readonly location: "default" | "choose";
-    };
 
 export interface RemoteDatabaseStatus extends RemoteConfigurationSummary {
   readonly reachable: boolean;
@@ -2589,6 +2579,7 @@ export const WIDGETS_IMPORT_CHANNEL = "widgets:import";
 export const REMOTE_DESCRIBE_CHANNEL = "remote:describe";
 export const REMOTE_CHECK_CHANNEL = "remote:check";
 export const REMOTE_INITIALIZE_CHANNEL = "remote:initialize";
+export const REMOTE_GOOGLE_CHANNEL = "remote:google";
 export const REMOTE_SAVE_CHANNEL = "remote:save";
 export const AI_DESCRIBE_CHANNEL = "ai:describe";
 export const WORKS_LIST_CHANNEL = "works:list";
@@ -2747,6 +2738,13 @@ export interface PassagePublication {
 }
 
 export interface LeaflogueBridge {
+  readonly dataScope?: { readonly key: string };
+  readonly windows?: {
+    open(route: string): Promise<void>;
+    reopen(): Promise<void>;
+    restoration(enabled?: boolean): Promise<boolean>;
+  };
+  readonly changes?: { onChanged(listener: () => void): () => void };
   /**
    * Public links to single passages. Only hosts that serve the public pages
    * offer this (a web app built with a public-links address); elsewhere the
@@ -2805,7 +2803,7 @@ export interface LeaflogueBridge {
     readPdf(bookId: BookId, sha256: string): Promise<Uint8Array>;
     saveAnchor(bookId: BookId, sha256: string, highlightId: HighlightId, location: string | null): Promise<Readonly<Record<string, string>>>;
     saveBookmarks(bookId: BookId, sha256: string, bookmarks: readonly ReaderBookmark[]): Promise<readonly ReaderBookmark[]>;
-    savePosition(bookId: BookId, sha256: string, chapter: number, paragraph: number, offset?: number): Promise<void>;
+    savePosition(bookId: BookId, sha256: string, chapter: number, paragraph: number, offset?: number, observedAt?: number): Promise<void>;
     /** Choose where a moved book file is now. Pass true to link the file chosen last when it was another edition. */
     relocate?(bookId: BookId, acceptDifferentEdition?: boolean): Promise<ReaderRelocation>;
   };
@@ -2968,6 +2966,7 @@ export interface LeaflogueBridge {
     save(input: RemoteSetupInput): Promise<RemoteConfigurationSummary | undefined>;
     check(): Promise<RemoteDatabaseStatus>;
     initialize(): Promise<RemoteDatabaseStatus>;
+    google(action: "connect" | "disconnect"): Promise<boolean>;
   };
   /**
    * Every medium's works: books, films, shows and episodes, albums and songs,
@@ -3062,6 +3061,7 @@ type BridgeChannelTable = {
  * declared once. Event subscriptions (`on…`) are not requests and are not here.
  */
 export const BRIDGE_CHANNELS = {
+  windows: { open: WINDOW_OPEN_CHANNEL, reopen: WINDOW_REOPEN_CHANNEL, restoration: WORKSPACE_SETTINGS_CHANNEL },
   catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL, findShows: CATALOG_FIND_SHOWS_CHANNEL, addEpisodes: CATALOG_ADD_EPISODES_CHANNEL,
     findAlbums: CATALOG_FIND_ALBUMS_CHANNEL, addTracks: CATALOG_ADD_TRACKS_CHANNEL, findLyrics: CATALOG_FIND_LYRICS_CHANNEL,
     findSubtitles: CATALOG_FIND_SUBTITLES_CHANNEL, saveSubtitles: CATALOG_SAVE_SUBTITLES_CHANNEL },
@@ -3118,7 +3118,7 @@ export const BRIDGE_CHANNELS = {
   dashboards: { describe: DASHBOARDS_DESCRIBE_CHANNEL, save: DASHBOARDS_SAVE_CHANNEL },
   widgets: { save: WIDGETS_SAVE_CHANNEL, delete: WIDGETS_DELETE_CHANNEL, evaluate: WIDGETS_EVALUATE_CHANNEL, export: WIDGETS_EXPORT_CHANNEL, import: WIDGETS_IMPORT_CHANNEL },
   updates: { check: UPDATES_CHECK_CHANNEL, install: UPDATES_INSTALL_CHANNEL, describe: UPDATES_DESCRIBE_CHANNEL, setAutomaticCheck: UPDATES_SET_AUTOMATIC_CHANNEL, setChannel: UPDATES_SET_CHANNEL_CHANNEL },
-  remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
+  remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL, google: REMOTE_GOOGLE_CHANNEL },
   works: {
     list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
     updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, setContainedStatus: WORKS_SET_CONTAINED_STATUS_CHANNEL,
@@ -3163,3 +3163,4 @@ export * from "./works";
 export * from "./assistant";
 export * from "./sources";
 export * from "./shortcuts";
+export * from "./remote-providers";

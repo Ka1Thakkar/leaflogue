@@ -111,17 +111,32 @@ describe("opening a book", () => {
   });
 
   it.each([
-    ["organization", "getBook", "collections and tags"],
-    ["organization", "listCollections", "collections and tags"],
-    ["organization", "listTags", "collections and tags"],
-    ["library", "listBooks", "merging is unavailable"],
-  ] as const)("still shows the book when %s.%s fails, with that part marked", async (namespace, method, problem) => {
-    (namespace === "library" ? library : organization)[method]!.mockRejectedValue(new Error("offline"));
+    ["getBook", "collections and tags"],
+    ["listCollections", "collections and tags"],
+    ["listTags", "collections and tags"],
+  ] as const)("still shows the book when organization.%s fails, with that part marked", async (method, problem) => {
+    organization[method]!.mockRejectedValue(new Error("offline"));
     await render();
     expect(container.querySelector("h1")?.textContent).toBe("Piranesi");
     expect(text()).not.toContain("Book not found");
     expect(text()).not.toContain("couldn't be opened");
     expect(text()).toContain(problem);
+  });
+
+  it("reads the other books only when Merge duplicate opens, and offers another try if that fails", async () => {
+    const other: Book = { ...book, id: "c2d1e7a0-91b4-4f5e-8a3d-6b2f0e9c1d47" as BookId, title: "Piranesi (copy)" };
+    library.listBooks!.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([book, other]);
+    await render();
+    expect(library.listBooks).not.toHaveBeenCalled();
+    const merge = Array.from(container.querySelectorAll<HTMLDetailsElement>("details")).find((details) => details.querySelector("summary")?.textContent?.includes("Merge duplicate"))!;
+    await act(async () => { merge.open = true; merge.dispatchEvent(new Event("toggle")); });
+    await settle();
+    expect(library.listBooks).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("couldn't load your other books");
+    await click(button("Try again"));
+    await settle();
+    expect(text()).not.toContain("couldn't load your other books");
+    expect(merge.querySelector("form")).not.toBeNull();
   });
 
   it("keeps collection and tag pickers read-only while the book's memberships are unknown", async () => {

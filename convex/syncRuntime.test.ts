@@ -341,6 +341,24 @@ describe("sync-key-gated Convex sync", () => {
     expect(last.changes).toEqual([null]);
   });
 
+  it("still pulls a deleted book after its deletion is pushed again", async () => {
+    const t = convexTest(schema, convexModules);
+    await seedLibrary(t);
+    const sessionArgs = { libraryId: LIBRARY, syncKey: KEY };
+    const writeArgs = { ...sessionArgs, deviceId: DEVICE };
+    const origin = await t.query(bootstrapCursor, sessionArgs);
+    const tombstone = (deviceRevision: number) =>
+      ({ entityType: "book", operation: "tombstone", deviceId: DEVICE, deviceRevision, entityId: BOOK });
+    await t.mutation(apply, { ...writeArgs, change: bookUpsert(DEVICE, 1) });
+    await expect(t.mutation(apply, { ...writeArgs, change: tombstone(2) })).resolves.toBe("applied");
+    // An older build re-sends the deletion it already pushed.
+    await expect(t.mutation(apply, { ...writeArgs, change: tombstone(3) })).resolves.toBe("applied");
+    const result = await t.query(pull, { ...sessionArgs, cursor: origin, limit: 10 });
+    expect(result.changes.at(-1)).toEqual(expect.objectContaining({
+      entityType: "book", operation: "tombstone", entityId: BOOK, deviceRevision: 3,
+    }));
+  });
+
   it("requires reset for an invalid cursor", async () => {
     const t = convexTest(schema, convexModules);
     await seedLibrary(t);

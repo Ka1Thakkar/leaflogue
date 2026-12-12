@@ -1,3 +1,4 @@
+import { useLibraryRefresh } from "../library-changes";
 import { useCallback, useEffect, useState } from "react";
 import type { SyncConflict, SyncConflictPage } from "@leaflogue/contracts";
 import { useConfirm } from "./Confirm";
@@ -95,6 +96,7 @@ export function SyncConflictsPage({ onChanged }: { readonly onChanged?: () => vo
     onChanged?.();
   }, [load, onChanged]);
   useEffect(() => { void load(); }, [load]);
+  useLibraryRefresh(load);
   return (
     <>
       <PageHeader

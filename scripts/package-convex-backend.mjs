@@ -18,9 +18,9 @@ import { fileURLToPath } from "node:url";
 import { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "../packages/contracts/src/convex-version.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const CONVEX_VERSION = "1.45.0";
+const CONVEX_VERSION = "1.48.0";
 // The web app's sign-in (convex/auth.ts).
-const CONVEX_AUTH_VERSION = "0.0.95";
+const CONVEX_AUTH_VERSION = "0.0.100";
 const AUTH_CORE_VERSION = "0.41.3";
 const RUNTIME_PACKAGE_VERSION = "0.0.0";
 const LOCKFILE = join(root, "scripts", "convex-backend.package-lock.json");
@@ -113,6 +113,7 @@ function writePackageFiles(staging, version) {
     type: "module",
     license: "AGPL-3.0-or-later",
     engines: { node: ">=22.22.2" },
+    overrides: { ws: "^8.23.1" },
     dependencies: {
       "@auth/core": AUTH_CORE_VERSION,
       "@convex-dev/auth": CONVEX_AUTH_VERSION,

@@ -1,3 +1,4 @@
+import { useDraftForm } from "../drafts";
 import { useEffect, useRef, useState } from "react";
 import { Pencil, Trash2 } from "../components/icons";
 import type { BookId, HighlightId, HighlightListEntry, Note, QuoteLocation, WorkMedium } from "@leaflogue/contracts";
@@ -29,11 +30,15 @@ export function HighlightForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [committed, setCommitted] = useState(false);
+  const [recoveredFields, setRecoveredFields] = useState<Record<string, string>>();
+  const { form: draftForm, save: saveDraft, clear: clearDraft, revision: draftRevision, status: draftStatus } = useDraftForm(`highlight:${bookId}:${highlight?.id ?? "new"}`, highlight?.revision, setRecoveredFields);
   // A quote already marked by page keeps that mark: the form has no page field to edit it with.
   const marked = markKinds(medium).length > 0 && highlight?.location?.kind !== "page";
   const noun = getWorkAdapter(medium).quoteLabels.noun;
   return (
     <form
+      ref={draftForm}
+      onInput={saveDraft}
       className={styles.form}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -57,7 +62,7 @@ export function HighlightForm({
               ...(highlight.sourceLocation ? { sourceLocation: highlight.sourceLocation } : {}),
               // Null clears a mark the person emptied; a quote that had none and still has none sends nothing.
               ...(marked && (mark.location || highlight.location) ? { location: mark.location ?? null } : {}),
-              expectedRevision: highlight.revision,
+              expectedRevision: draftRevision() ?? highlight.revision,
             });
           } else {
             await window.leaflogue.library.createHighlight({
@@ -76,6 +81,7 @@ export function HighlightForm({
           return;
         }
         announceAnnotationsChanged();
+        clearDraft();
         setCommitted(true);
         try {
           await onSaved();
@@ -92,7 +98,7 @@ export function HighlightForm({
           Quote
           <textarea autoFocus className="ll-field font-reader" name="text" rows={7} required maxLength={100_000} defaultValue={highlight?.text ?? draft?.text} />
         </label>
-        <QuoteLocationFields medium={medium} location={highlight ? highlight.location : draft?.location} />
+        <QuoteLocationFields key={JSON.stringify(recoveredFields)} recovered={recoveredFields} medium={medium} location={highlight ? highlight.location : draft?.location} />
         {!highlight && (
           <label className="ll-label">
             Reflection
@@ -100,6 +106,7 @@ export function HighlightForm({
           </label>
         )}
       </fieldset>
+      {draftStatus}
       <InlineError>{error}</InlineError>
       <div className={styles.actions}>
         <button className="ll-button" disabled={pending || committed}>{pending ? "Saving…" : committed ? "Saved" : highlight ? "Save changes" : "Add quote"}</button>
@@ -125,8 +132,11 @@ export function NoteForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [committed, setCommitted] = useState(false);
+  const { form: draftForm, save: saveDraft, clear: clearDraft, revision: draftRevision, status: draftStatus } = useDraftForm(`note:${bookId}:${note?.id ?? highlightId ?? "new"}`, note?.revision);
   return (
     <form
+      ref={draftForm}
+      onInput={saveDraft}
       className={styles.form}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -135,7 +145,7 @@ export function NoteForm({
         setPending(true);
         setError("");
         try {
-          if (note) await window.leaflogue.library.updateNote({ id: note.id, bookId, markdown, expectedRevision: note.revision });
+          if (note) await window.leaflogue.library.updateNote({ id: note.id, bookId, markdown, expectedRevision: draftRevision() ?? note.revision });
           else await window.leaflogue.library.createNote({ bookId, ...(highlightId ? { highlightId } : {}), markdown });
         } catch {
           setError(note
@@ -145,6 +155,7 @@ export function NoteForm({
           return;
         }
         announceAnnotationsChanged();
+        clearDraft();
         setCommitted(true);
         try {
           await onSaved();
@@ -160,6 +171,7 @@ export function NoteForm({
         Your reflection
         <textarea autoFocus required className="ll-field" name="text" rows={5} maxLength={100_000} defaultValue={note?.markdown} placeholder="What would you like to remember?" />
       </label>
+      {draftStatus}
       <InlineError>{error}</InlineError>
       <div className={styles.actions}>
         <button className="ll-button" disabled={pending || committed}>{pending ? "Saving…" : committed ? "Saved" : note ? "Save reflection" : "Add reflection"}</button>

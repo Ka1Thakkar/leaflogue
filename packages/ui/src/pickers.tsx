@@ -38,7 +38,13 @@ export function ComboBox({ value, onValueChange, options, label, className = "",
     <label {...getLabelProps()} className="ui-visually-hidden">{label}</label>
     <Popover.Anchor asChild>
       <div className="ui-combo-field">
-        <input {...getInputProps({ ...props, ref: setInput, className: `ui-combo-input ${className}`, onFocus: () => { if (!props.disabled) openMenu(); } })} />
+        <input {...getInputProps({
+          ...props, ref: setInput, className: `ui-combo-input ${className}`,
+          onFocus: () => { if (!props.disabled) openMenu(); },
+          // Report typing in the change event itself: downshift reports it a render
+          // later, and a controlled input whose value lags resets its caret to the end.
+          onChange: (event) => onValueChange(event.currentTarget.value),
+        })} />
         <button {...getToggleButtonProps({ disabled: props.disabled, "aria-label": `Show ${label.toLocaleLowerCase()} suggestions` })} type="button" className="ui-combo-toggle"><Icon name="chevron-down" size={14} /></button>
       </div>
     </Popover.Anchor>

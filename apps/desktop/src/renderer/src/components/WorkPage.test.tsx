@@ -73,8 +73,14 @@ describe("a film's page", () => {
     expect(works.listLinks).toHaveBeenCalled();
   });
 
-  it("only reads on the web: its quotes, reflections, details and tags, with nothing to change", async () => {
+  it("changes a film on the web with Convex as on the desktop", async () => {
     await render({ kind: "web", backend: "convex" });
+    for (const action of ["Add quote", "Edit details", "Link a work"]) expect(labels()).toContain(action);
+    expect(container.querySelector("[aria-label='Status']")).not.toBeNull();
+  });
+
+  it("only reads where the web's backend holds books alone: its quotes, reflections, details and tags, with nothing to change", async () => {
+    await render({ kind: "web", backend: "server" });
     const page = container.textContent ?? "";
     expect(container.querySelector("h1")?.textContent).toBe("Perfect Days");
     expect(page).toContain("Next time is next time. Now is now.");

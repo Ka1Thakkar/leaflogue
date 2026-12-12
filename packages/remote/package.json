@@ -16,7 +16,7 @@
     "@leaflogue/appearance": "0.0.0",
     "@leaflogue/contracts": "0.0.0",
     "@leaflogue/domain": "0.0.0",
-    "convex": "^1.45.0",
+    "convex": "^1.48.0",
     "pg": "^8.23.0"
   },
   "devDependencies": {

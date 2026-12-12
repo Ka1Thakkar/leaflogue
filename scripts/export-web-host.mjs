@@ -11,6 +11,7 @@
  * at, when that isn't the folder (VITE_LEAFLOGUE_HOME): files in /app/, opened at /. It lands in <host>/<public-dir><base>, with a
  * marker file, so a later export replaces only a folder this script wrote.
  */
+import { CONVEX_SCHEMA_VERSION, CONVEX_MUTATION_CONTRACT_VERSION } from "../packages/contracts/src/convex-version.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
@@ -29,6 +30,13 @@ export function normalizeBase(raw) {
 export function exportWebHost({ hostProject, distDirectory, base = "/app/", home, publicDirectory = "public", convexUrl, publicLinks }) {
   const host = resolve(hostProject);
   if (!existsSync(join(host, "package.json"))) throw new Error(`${host} is not a project (no package.json)`);
+  const backendPath = join(host, "convex", "leaflogue-backend.json");
+  if (existsSync(backendPath)) {
+    const backend = JSON.parse(readFileSync(backendPath, "utf8"));
+    if (backend.schemaVersion !== CONVEX_SCHEMA_VERSION || backend.mutationContractVersion !== CONVEX_MUTATION_CONTRACT_VERSION) {
+      throw new Error(`Host backend contract ${backend.schemaVersion}/${backend.mutationContractVersion} differs from this renderer's ${CONVEX_SCHEMA_VERSION}/${CONVEX_MUTATION_CONTRACT_VERSION}. Export compatible source; the host was not changed.`);
+    }
+  }
   const folder = normalizeBase(base);
   const target = resolve(host, publicDirectory, `.${folder}`);
   if (!target.startsWith(resolve(host, publicDirectory) + sep)) throw new Error("The base must stay inside the host's public folder");
@@ -43,6 +51,9 @@ export function exportWebHost({ hostProject, distDirectory, base = "/app/", home
   const manifest = {
     format: "leaflogue-web-host",
     version: JSON.parse(readFileSync(join(root, "apps/desktop/package.json"), "utf8")).version,
+    schemaVersion: CONVEX_SCHEMA_VERSION,
+    mutationContractVersion: CONVEX_MUTATION_CONTRACT_VERSION,
+    sourceCommit: spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).stdout?.trim() || undefined,
     base: folder,
     ...(home ? { home } : {}),
     convexUrl,

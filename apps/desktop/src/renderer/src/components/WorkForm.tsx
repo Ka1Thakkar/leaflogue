@@ -77,7 +77,7 @@ function metadataKey(work: Work): string {
 /** What a new work's form can start from: a lookup's findings, for the reader to check. */
 export type WorkSeed = Pick<Work, "title" | "authors"> & Partial<Pick<Work, "releaseYear" | "coverUrl" | "details">>;
 
-export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }: {
+export function WorkForm({ medium, work: shownWork, seed, onClose, onSaved, onBusyChange }: {
   readonly medium: EditableMedium;
   readonly work?: Work;
   /** Starting values for a new work; ignored when editing. */
@@ -86,6 +86,9 @@ export function WorkForm({ medium, work, seed, onClose, onSaved, onBusyChange }:
   readonly onSaved: (work: Work) => void;
   readonly onBusyChange?: (busy: boolean) => void;
 }) {
+  // The work as the form opened on it. Another window may change it while the form is open; the save then
+  // carries this revision, so a change made elsewhere is refused rather than silently overwritten.
+  const [work] = useState(shownWork);
   const adapter = getWorkAdapter(medium);
   const id = useId();
   const { pending, setPending, error, setError } = useAction();

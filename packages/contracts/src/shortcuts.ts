@@ -40,7 +40,7 @@ export const SHORTCUTS = [
   { id: "history.forward", label: "Forward", group: "Going places", keys: "Mod+]" },
   { id: "search.page", label: "Search this page, or find in the book you're reading", group: "Going places", keys: "Mod+F" },
   { id: "palette.toggle", label: "Search and commands", group: "Going places", keys: "Mod+K", whileTyping: true },
-  { id: "add.library", label: "Add to library", group: "Adding things", keys: "Mod+N" },
+  { id: "add.library", label: "Add to library", group: "Adding things", keys: "Mod+Alt+A" },
   { id: "capture.quote", label: "Capture a quote", group: "Adding things", keys: "Mod+Shift+N" },
   { id: "capture.reflection", label: "Write a reflection on this work", group: "Adding things", keys: "Mod+Alt+N" },
   { id: "import.file", label: "Import a file", group: "Adding things", keys: "Mod+O" },
@@ -200,6 +200,10 @@ const RESERVED: Readonly<Record<string, string>> = {
   "Mod+Y": "redoes typing on Windows",
   "Mod+Tab": "switches apps or tabs",
   "Mod+`": "switches between windows on a Mac",
+  // The desktop's File menu and the browser both use these for windows and tabs.
+  "Mod+N": "opens a new window",
+  "Mod+Shift+T": "reopens a closed window",
+  "Mod+T": "opens a new tab in a browser",
 };
 
 /**

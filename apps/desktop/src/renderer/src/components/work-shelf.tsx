@@ -1,3 +1,4 @@
+import { useLibraryRefresh } from "../library-changes";
 import { announceAnnotationsChanged } from "./annotations-changed";
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import type { BookOrganization, Collection, CollectionId, Tag, TagId, WorkId, WorkMedium } from "@leaflogue/contracts";
@@ -169,6 +170,7 @@ export function useWorkOrganization(workId: WorkId) {
     return () => { active = false; };
   }, [workId, version]);
   const reload = useCallback(() => setVersion((value) => value + 1), []);
+  useLibraryRefresh(reload);
   const setOrganization = useCallback((organization: BookOrganization | undefined) => setState((current) => ({ ...current, ...(organization ? { organization } : {}) })), []);
   return { ...state, reload, setOrganization };
 }

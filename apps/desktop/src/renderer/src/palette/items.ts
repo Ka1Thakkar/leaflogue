@@ -189,7 +189,11 @@ export function actionItems(sources: PaletteSources, shell: ShellState, pageComm
   action("import-file", { ...keys("import.file"), title: "Import highlights from a file", keywords: "import kobo kindle koreader clippings", icon: "import", run: () => startImport({ kind: "file" }), secondary: { label: "Open the import page", run: go(href.import()) } });
   action("add-to-library", { ...keys("add.library"), title: "Add to library", keywords: "new create book article capture", icon: "plus", run: addToLibrary });
   if (shell.host.kind === "desktop") {
-    // Files saved on this computer, backups, and updates are the desktop app's own.
+    // Files saved on this computer, backups, updates and windows are the desktop app's own.
+    if (window.leaflogue.windows) {
+      action("new-window", { title: "New window", keywords: "window open another workspace", icon: "pop-out", run: () => void window.leaflogue.windows!.open(href.library()).catch(() => undefined) });
+      action("reopen-window", { title: "Reopen closed window", keywords: "window restore undo closed last", icon: "restore", run: () => void window.leaflogue.windows!.reopen().catch(() => undefined) });
+    }
     action("export", { title: "Export your library", keywords: "markdown json obsidian download", icon: "upload", run: () => openSetting({ id: "export", activate: true }), secondary: { label: "Show in Settings", run: () => openSetting({ id: "export" }) } });
     action("backup", { title: "Create a backup", keywords: "save copy library", icon: "save", run: () => openSetting({ id: "backup-create", activate: true }), secondary: { label: "Show in Settings", run: () => openSetting({ id: "backup-create" }) } });
     action("updates", { title: "Check for updates", keywords: "version upgrade release", icon: "sync", run: () => openSetting({ id: "updates-check", activate: true }), secondary: { label: "Show in Settings", run: () => openSetting({ id: "updates-check" }) } });

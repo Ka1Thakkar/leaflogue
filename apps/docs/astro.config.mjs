@@ -50,7 +50,7 @@ export default defineConfig({
         { label: "Start here", items: ["start/install", "start/first-library", "start/navigation", "start/files-and-settings", "start/release-notes"] },
         { label: "Your library", items: ["library/importing", "library/reading", "library/films-shows-music-games", "library/epub", "library/pdf", "library/calibre", "library/dictionary", "library/dashboards", "library/backups", "library/exporting"] },
         { label: "Widgets", items: ["widgets/custom-widgets", "widgets/plugins"] },
-        { label: "Sync (optional)", items: ["sync/overview", "sync/convex", "sync/postgresql", "sync/conflicts"] },
+        { label: "Sync (optional)", items: ["sync/overview", "sync/convex", "sync/postgresql", "sync/google-sheets", "sync/conflicts"] },
         { label: "AI and agents (optional)", items: ["ai/gemini", "ai/mcp"] },
         { label: "Web app (optional)", items: ["web/overview", "web/postgresql", "web/convex"] },
         { label: "Help", items: ["help/troubleshooting", "help/privacy", "help/support", "help/managed-updates"] },

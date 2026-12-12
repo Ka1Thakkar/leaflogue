@@ -4,39 +4,19 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { AppearanceConfiguration, AppearanceSettingsInput, CustomWidget, DashboardId, DashboardLayouts, DashboardPlacement, SubtitleSettings, SubtitleSettingsInput, ThemeDefinition, WidgetImportReceipt } from "@leaflogue/contracts";
 import { DASHBOARD_IDS, isCustomWidgetSlot, readShortcutOverrides, validateShortcutOverrides, WIDGET_LIMITS, type ShortcutOverrides } from "@leaflogue/contracts";
 import { CUSTOM_WIDGET_ID, customWidgetFile, customWidgetIdFor, parseCustomWidget, parseCustomWidgetFile, parseCustomWidgets, parseDashboardLayout, sameRecipe } from "@leaflogue/domain";
+import type { RemoteConnectionInput } from "@leaflogue/contracts";
+import { remoteConfigFromEnvironment, remoteConfigFromFile, remoteSyncSection, type RemoteConfig } from "./remote-providers";
 import { appearanceConfiguration, applyThemeOverrides, BUILT_IN_THEMES, parseThemeManifest, parseThemeOverrides, validateAppearanceSettings, type ThemeManifest, type ThemeOverrides } from "@leaflogue/appearance";
-import { ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, writeFileAtomically, type ConfigFile } from "./config-file";
+import { readConfigDocument, writeConfigDocument, writeFileAtomically, type ConfigFile } from "./config-file";
 
 const MAX_THEME_BYTES = 32 * 1024;
 const BUILT_IN_THEME_IDS = new Set(BUILT_IN_THEMES.map(({ id }) => id));
 
-export type RemoteConfig =
-  | { readonly provider: "postgres"; readonly connectionString: string; readonly source: "environment" | "config" }
-  | {
-      readonly provider: "convex";
-      readonly deploymentUrl: string;
-      readonly source: "environment" | "config";
-      /** The deployment's `LEAFLOGUE_SYNC_KEY`; absent until the reader saves it. */
-      readonly syncKey?: string;
-    };
-
-export type RemoteConfigInput =
-  | { readonly provider: "postgres"; readonly databaseUrl: string }
-  /** Omitting `syncKey` keeps the saved key when the provider stays Convex. */
-  | { readonly provider: "convex"; readonly deploymentUrl: string; readonly syncKey?: string };
-
-export interface RemoteConfigSummary {
-  readonly configured: boolean;
-  readonly provider?: "postgres" | "convex";
-  readonly source?: "environment" | "config";
-  readonly host?: string;
-  readonly database?: string;
-  readonly deployment?: string;
-  readonly transport?: "tls" | "unspecified";
-  readonly problem?: string;
-  /** Redacted: whether a Convex sync key is available, never its value. */
-  readonly syncKeySaved?: boolean;
-}
+export type { RemoteConfig } from "./remote-providers";
+export type { RemoteConfigSummary } from "./remote-provider";
+export { summarizeRemoteConfig } from "./remote-providers";
+/** Omitting `syncKey` keeps the saved key when the provider stays the same. */
+export type RemoteConfigInput = RemoteConnectionInput;
 
 export const CURRENT_SETUP_VERSION = 1;
 
@@ -372,91 +352,12 @@ export function loadRemoteConfig(options: {
   readonly platform?: NodeJS.Platform;
 }): RemoteConfig | undefined {
   const environment = options.environment ?? process.env;
-  const directEnvironment = environment.LEAFLOGUE_DATABASE_URL?.trim();
-  const convexEnvironment = environment.LEAFLOGUE_CONVEX_URL?.trim();
-  const environmentProvider = environment.LEAFLOGUE_SYNC_PROVIDER?.trim().toLocaleLowerCase("en");
-  if (environmentProvider && environmentProvider !== "postgres" && environmentProvider !== "convex") {
-    throw new Error("LEAFLOGUE_SYNC_PROVIDER must be postgres or convex");
-  }
-  if (environmentProvider === "postgres") {
-    if (!directEnvironment) throw new Error("LEAFLOGUE_DATABASE_URL is unavailable");
-    validatePostgresUrl(directEnvironment);
-    return { provider: "postgres", connectionString: directEnvironment, source: "environment" };
-  }
   const configPath = environment.LEAFLOGUE_CONFIG_FILE?.trim() || options.defaultConfigPath;
-  const convexFromEnvironment = (deploymentUrl: string): RemoteConfig => {
-    validateConvexUrl(deploymentUrl);
-    const file = readConfigDocument(configPath, options.platform ?? process.platform);
-    return { provider: "convex", deploymentUrl, source: "environment", ...convexSyncKey(file?.sync, environment) };
-  };
-  if (environmentProvider === "convex") {
-    if (!convexEnvironment) throw new Error("LEAFLOGUE_CONVEX_URL is unavailable");
-    return convexFromEnvironment(convexEnvironment);
-  }
-  if (directEnvironment && convexEnvironment && !environmentProvider) {
-    throw new Error("Choose one remote provider with LEAFLOGUE_SYNC_PROVIDER");
-  }
-  if (!directEnvironment && convexEnvironment) return convexFromEnvironment(convexEnvironment);
-  if (directEnvironment) {
-    validatePostgresUrl(directEnvironment);
-    return { provider: "postgres", connectionString: directEnvironment, source: "environment" };
-  }
-
-  const file = readConfigDocument(configPath, options.platform ?? process.platform);
-  if (!file) return undefined;
-  if (!file.sync) return undefined;
-  if (file.sync.provider === "convex") {
-    if (typeof file.sync.deploymentUrl !== "string" || !file.sync.deploymentUrl.trim()) {
-      throw new Error("The configured Convex deployment URL is unavailable");
-    }
-    const deploymentUrl = file.sync.deploymentUrl.trim();
-    validateConvexUrl(deploymentUrl);
-    return { provider: "convex", deploymentUrl, source: "config", ...convexSyncKey(file.sync, environment) };
-  }
-  if (file.sync.provider !== "postgres") {
-    throw new Error("Leaflogue sync provider must be postgres or convex");
-  }
-  const environmentName = file.sync.databaseUrlEnv;
-  let connectionString: string | undefined;
-  let source: RemoteConfig["source"] = "config";
-  if (typeof environmentName === "string") {
-    if (!ENVIRONMENT_NAME.test(environmentName)) throw new Error("Database environment variable name is invalid");
-    connectionString = environment[environmentName]?.trim();
-    source = "environment";
-  }
-  if (!connectionString && typeof file.sync.databaseUrl === "string") {
-    connectionString = file.sync.databaseUrl.trim();
-    source = "config";
-  }
-  if (!connectionString) throw new Error("The configured database URL is unavailable");
-  validatePostgresUrl(connectionString);
-  return { provider: "postgres", connectionString, source };
-}
-
-export function summarizeRemoteConfig(config: RemoteConfig | undefined): RemoteConfigSummary {
-  if (!config) return { configured: false };
-  if (config.provider === "convex") {
-    const url = validateConvexUrl(config.deploymentUrl);
-    return {
-      configured: true,
-      provider: "convex",
-      source: config.source,
-      host: url.hostname,
-      deployment: url.hostname.split(".")[0] || url.hostname,
-      transport: url.protocol === "https:" ? "tls" : "unspecified",
-      syncKeySaved: config.syncKey !== undefined,
-    };
-  }
-  const url = validatePostgresUrl(config.connectionString);
-  const sslMode = url.searchParams.get("sslmode")?.toLocaleLowerCase("en");
-  return {
-    configured: true,
-    provider: "postgres",
-    source: config.source,
-    host: url.hostname,
-    database: safeDecode(url.pathname.replace(/^\/+/, "")) || undefined,
-    transport: isRequiredTlsMode(sslMode) ? "tls" : "unspecified",
-  };
+  const readSaved = () => readConfigDocument(configPath, options.platform ?? process.platform)?.sync;
+  const fromEnvironment = remoteConfigFromEnvironment(environment, readSaved);
+  if (fromEnvironment) return fromEnvironment;
+  const saved = readSaved();
+  return saved ? remoteConfigFromFile(saved, environment) : undefined;
 }
 
 export function writeRemoteConfig(
@@ -464,19 +365,6 @@ export function writeRemoteConfig(
   input: RemoteConfigInput,
   options: { readonly sourcePath?: string; readonly platform?: NodeJS.Platform; readonly activate?: () => void } = {},
 ): RemoteConfig {
-  const sync = input.provider === "postgres"
-    ? (() => {
-        const databaseUrl = input.databaseUrl.trim();
-        validatePostgresUrl(databaseUrl);
-        return { provider: "postgres" as const, databaseUrl };
-      })()
-    : (() => {
-        const deploymentUrl = input.deploymentUrl.trim();
-        validateConvexUrl(deploymentUrl);
-        const syncKey = input.syncKey?.trim();
-        if (syncKey !== undefined && syncKey !== "") validateSyncKey(syncKey);
-        return { provider: "convex" as const, deploymentUrl, ...(syncKey ? { syncKey } : {}) };
-      })();
   const platform = options.platform ?? process.platform;
   const destinationExisted = existsSync(path);
   const destinationDocument = readConfigDocument(path, platform) ?? {};
@@ -487,17 +375,8 @@ export function writeRemoteConfig(
     ? readConfigDocument(options.sourcePath, platform)
     : undefined;
   const document = relocating ? rebaseRelativeThemeFile(sourceDocument ?? {}, options.sourcePath) : destinationDocument;
-  // Saving the same deployment without a key keeps the saved key and any key
-  // variable. A different deployment never inherits it: otherwise changing the
-  // URL alone would send the existing key to whatever server it names.
-  const sameDeployment = sync.provider === "convex" && document.sync?.provider === "convex" &&
-    typeof document.sync.deploymentUrl === "string" && sameOrigin(document.sync.deploymentUrl, sync.deploymentUrl);
-  const retained = sync.provider === "convex" && !sync.syncKey && sameDeployment
-    ? { ...(document.sync.syncKey !== undefined ? { syncKey: document.sync.syncKey } : {}),
-        ...(document.sync.syncKeyEnv !== undefined ? { syncKeyEnv: document.sync.syncKeyEnv } : {}) }
-    : {};
-  const updatedDocument: ConfigFile = { ...document, version: 1, sync: { ...sync, ...retained } };
-  writeConfigDocument(path, updatedDocument);
+  const sync = remoteSyncSection(input, document.sync);
+  writeConfigDocument(path, { ...document, version: 1, sync });
   try {
     options.activate?.();
   } catch (error) {
@@ -509,33 +388,7 @@ export function writeRemoteConfig(
     }
     throw error;
   }
-  return input.provider === "postgres"
-    ? { provider: "postgres", connectionString: input.databaseUrl.trim(), source: "config" }
-    : { provider: "convex", deploymentUrl: input.deploymentUrl.trim(), source: "config", ...convexSyncKey(updatedDocument.sync, process.env) };
-}
-
-function convexSyncKey(sync: ConfigFile["sync"] | undefined, environment: NodeJS.ProcessEnv): { syncKey?: string } {
-  const direct = environment.LEAFLOGUE_CONVEX_SYNC_KEY?.trim();
-  if (direct) return { syncKey: validateSyncKey(direct) };
-  if (!sync) return {};
-  if (sync.syncKeyEnv !== undefined) {
-    if (typeof sync.syncKeyEnv !== "string" || !ENVIRONMENT_NAME.test(sync.syncKeyEnv)) {
-      throw new Error("Sync key environment variable name is invalid");
-    }
-    const referenced = environment[sync.syncKeyEnv]?.trim();
-    if (referenced) return { syncKey: validateSyncKey(referenced) };
-  }
-  if (sync.syncKey === undefined) return {};
-  if (typeof sync.syncKey !== "string") throw new Error("The configured Convex sync key is invalid");
-  return { syncKey: validateSyncKey(sync.syncKey.trim()) };
-}
-
-/** Matches the deployment's floor so a too-short key fails here, not on first sync. */
-function validateSyncKey(value: string): string {
-  if (value.length < 32 || value.length > 512 || !/^[\x21-\x7e]+$/u.test(value)) {
-    throw new Error("The Convex sync key must be 32 to 512 printable characters");
-  }
-  return value;
+  return remoteConfigFromFile(sync, process.env);
 }
 
 function rebaseRelativeThemeFile(document: ConfigFile, sourcePath: string | undefined): ConfigFile {
@@ -912,74 +765,7 @@ function readBoundedThemeDocument(descriptor: number): unknown {
   }
 }
 
-function sameOrigin(left: string, right: string): boolean {
-  try {
-    return new URL(left).origin === new URL(right).origin;
-  } catch {
-    return false;
-  }
-}
 
-function safeDecode(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
 
-function validatePostgresUrl(connectionString: string): URL {
-  let url: URL;
-  try {
-    url = new URL(connectionString);
-  } catch {
-    throw new Error("Database URL is invalid");
-  }
-  if ((url.protocol !== "postgres:" && url.protocol !== "postgresql:") || !url.hostname) {
-    throw new Error("Database URL must be a PostgreSQL URL with a host");
-  }
-  // pg reads parameter names exactly as written, so `SSLMODE=require` would
-  // pass a case-insensitive check yet connect without TLS. Require the spelling
-  // pg actually reads.
-  if ([...url.searchParams.keys()].some((key) => key !== key.toLocaleLowerCase("en"))) {
-    throw new Error("PostgreSQL URL query parameter names must be lower case");
-  }
-  const securityParameters = [...url.searchParams.entries()];
-  if (securityParameters.some(([key]) => key === "host" || key === "hostaddr" || key === "ssl")) {
-    throw new Error("PostgreSQL URL query parameters must not override host or TLS settings");
-  }
-  // uselibpqcompat turns off certificate verification under sslmode=require;
-  // client-certificate options make pg read and present local files.
-  if (securityParameters.some(([key]) => ["uselibpqcompat", "sslcert", "sslkey", "sslpassword"].includes(key))) {
-    throw new Error("PostgreSQL URL must not weaken TLS or load client certificates");
-  }
-  const sslModes = securityParameters.filter(([key]) => key === "sslmode").map(([, value]) => value.toLocaleLowerCase("en"));
-  if (sslModes.length > 1) throw new Error("PostgreSQL URL must contain at most one sslmode parameter");
-  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  const sslMode = sslModes[0];
-  if (!loopback && !isRequiredTlsMode(sslMode)) {
-    throw new Error("Remote PostgreSQL URLs must require TLS with sslmode=require, verify-ca, or verify-full");
-  }
-  return url;
-}
 
-function isRequiredTlsMode(value: string | undefined): boolean {
-  return value === "require" || value === "verify-ca" || value === "verify-full";
-}
 
-function validateConvexUrl(deploymentUrl: string): URL {
-  let url: URL;
-  try {
-    url = new URL(deploymentUrl);
-  } catch {
-    throw new Error("Convex deployment URL is invalid");
-  }
-  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (!url.hostname || (url.protocol !== "https:" && !(loopback && url.protocol === "http:"))) {
-    throw new Error("Convex deployment URL must use HTTPS unless it is local");
-  }
-  if (url.username || url.password || url.search || url.hash || (url.pathname !== "" && url.pathname !== "/")) {
-    throw new Error("Convex deployment URL must be a credential-free deployment origin");
-  }
-  return url;
-}

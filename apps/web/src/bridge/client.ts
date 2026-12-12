@@ -2,6 +2,9 @@ import { BackendError, type Transport } from "../transport/transport";
 
 /** One library on the backend: every call carries its `libraryId`. */
 export class LibraryClient {
+  /** Counts the changes this page has asked for, so reads cached before one know they're out of date. */
+  writes = 0;
+
   constructor(readonly transport: Transport, readonly libraryId: string) {}
 
   query<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -9,11 +12,14 @@ export class LibraryClient {
   }
 
   mutation<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    return this.transport.mutation<T>(name, { libraryId: this.libraryId, ...args });
+    this.writes++;
+    return this.transport.mutation<T>(name, { libraryId: this.libraryId, ...args }).finally(() => { this.writes++; });
   }
 
+  /** Actions may write (an import does), so they count as changes too. */
   action<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-    return this.transport.action<T>(name, { libraryId: this.libraryId, ...args });
+    this.writes++;
+    return this.transport.action<T>(name, { libraryId: this.libraryId, ...args }).finally(() => { this.writes++; });
   }
 }
 

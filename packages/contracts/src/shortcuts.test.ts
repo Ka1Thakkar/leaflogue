@@ -18,12 +18,20 @@ describe("shortcut registry", () => {
     expect(new Set(SHORTCUTS.map(({ keys }) => keys)).size).toBe(SHORTCUTS.length);
   });
 
+  it("leaves the window and tab keys to the File menu and the browser", () => {
+    for (const chord of ["Mod+N", "Mod+Shift+T", "Mod+T"]) {
+      expect(SHORTCUTS.map(({ keys }) => keys)).not.toContain(chord);
+      expect(reservedShortcutReason(chord, true)).toBeDefined();
+      expect(readShortcutOverrides({ "capture.quote": chord })).toEqual({});
+    }
+  });
+
   it("keeps the approved defaults", () => {
     const keys = Object.fromEntries(SHORTCUTS.map(({ id, keys }) => [id, keys]));
     expect(keys).toMatchObject({
       "sidebar.toggle": "Mod+B", "panel.toggle": "Mod+Alt+B", "panel.expand": "Mod+Shift+Enter",
       "go.library": "Mod+1", "go.settings": "Mod+,", "history.back": "Mod+[", "palette.toggle": "Mod+K",
-      "add.library": "Mod+N", "capture.quote": "Mod+Shift+N", "capture.reflection": "Mod+Alt+N", "sync.now": "Mod+Alt+S",
+      "add.library": "Mod+Alt+A", "capture.quote": "Mod+Shift+N", "capture.reflection": "Mod+Alt+N", "sync.now": "Mod+Alt+S",
       "reader.bookmark": "Mod+D", "reader.keep": "Mod+E", "help.shortcuts": "Mod+/", close: "Mod+W",
     });
   });
@@ -102,9 +110,9 @@ describe("bindings", () => {
   });
 
   it("never lets two actions share keys, even from a hand-edited file", () => {
-    // ⌘N for Capture, while Add to library keeps its default ⌘N: the override wins and Add loses its keys.
-    const bindings = resolveShortcuts({ "capture.quote": "Mod+N" });
-    expect(bindings["capture.quote"]).toBe("Mod+N");
+    // ⌥⌘A for Capture, while Add to library keeps its default ⌥⌘A: the override wins and Add loses its keys.
+    const bindings = resolveShortcuts({ "capture.quote": "Mod+Alt+A" });
+    expect(bindings["capture.quote"]).toBe("Mod+Alt+A");
     expect(bindings["add.library"]).toBeNull();
     const chords = Object.values(bindings).filter((chord) => chord !== null);
     expect(new Set(chords).size).toBe(chords.length);
@@ -112,14 +120,14 @@ describe("bindings", () => {
 
   it("finds the action already using some keys", () => {
     const bindings = resolveShortcuts();
-    expect(shortcutConflict(bindings, "capture.quote", "Mod+N")).toBe("add.library");
-    expect(shortcutConflict(bindings, "add.library", "Mod+N")).toBeUndefined();
+    expect(shortcutConflict(bindings, "capture.quote", "Mod+Alt+A")).toBe("add.library");
+    expect(shortcutConflict(bindings, "add.library", "Mod+Alt+A")).toBeUndefined();
     expect(shortcutConflict(bindings, "add.library", "Mod+Alt+J")).toBeUndefined();
   });
 
   it("keeps only what differs from the defaults", () => {
-    const swapped = { ...resolveShortcuts(), "add.library": "Mod+Shift+N", "capture.quote": "Mod+N" };
-    expect(shortcutOverridesFrom(swapped)).toEqual({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+N" });
+    const swapped = { ...resolveShortcuts(), "add.library": "Mod+Shift+N", "capture.quote": "Mod+Alt+A" };
+    expect(shortcutOverridesFrom(swapped)).toEqual({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+Alt+A" });
     expect(shortcutOverridesFrom(resolveShortcuts())).toEqual({});
   });
 });
@@ -140,9 +148,9 @@ describe("saved overrides", () => {
   });
 
   it("validates strictly before saving", () => {
-    expect(validateShortcutOverrides({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+N" })).toEqual({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+N" });
+    expect(validateShortcutOverrides({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+Alt+A" })).toEqual({ "add.library": "Mod+Shift+N", "capture.quote": "Mod+Alt+A" });
     expect(validateShortcutOverrides({ "go.library": "Mod+1" })).toEqual({});
-    expect(() => validateShortcutOverrides({ "capture.quote": "Mod+N" })).toThrow(/share/u);
+    expect(() => validateShortcutOverrides({ "capture.quote": "Mod+Alt+A" })).toThrow(/share/u);
     expect(() => validateShortcutOverrides({ "no.such.action": "Mod+J" })).toThrow(/invalid/u);
     expect(() => validateShortcutOverrides({ "go.library": "Mod+Q" })).toThrow(/invalid/u);
     expect(() => validateShortcutOverrides([])).toThrow(/invalid/u);

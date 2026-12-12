@@ -55,6 +55,9 @@ the header and sidebar. Turn it off for solid bars in your theme's colours.
 Leaflogue already does this when your system asks for less motion; the
 switch is for when you want it here only.
 
+**Restore windows after restart** (desktop) reopens the windows you had open,
+where you left them, the next time Leaflogue starts. It's off by default.
+
 **Artwork** sets how much a book cover or film poster colours the page around
 it. **Subtle**, the default, adds a soft wash behind the top of the page.
 **Immersive** lets the artwork fill the top of the window. The reading panel

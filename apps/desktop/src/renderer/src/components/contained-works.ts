@@ -1,3 +1,4 @@
+import { useLibraryRefresh } from "../library-changes";
 import { useEffect, useState } from "react";
 import type { Work, WorkLink } from "@leaflogue/contracts";
 
@@ -12,6 +13,7 @@ export function useContainedWorks(parent: Work, enabled = true) {
   const [entries, setEntries] = useState<readonly ContainedEntry[]>();
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
+  useLibraryRefresh(() => setVersion((value) => value + 1));
   // Keyed on the parent's identity and revision, so a new copy of the same work does not read again.
   const { id, revision } = parent;
   useEffect(() => {

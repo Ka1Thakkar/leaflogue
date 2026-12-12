@@ -11,6 +11,7 @@ import {
 import {
   deliverPendingSyncChanges,
   pullSyncChanges,
+  sheetsProblem,
   type SyncBootstrapLedger,
   type SyncBootstrapSource,
   type SyncChangeSource,
@@ -206,6 +207,8 @@ export function describeSyncProblem(phase: SyncProblem["phase"], error: unknown)
     ? error.code
     : "";
   let kind: SyncProblemKind = "stopped";
+  const sheets = sheetsProblem(code);
+  if (sheets) return { phase, kind: code === "LEAFLOGUE_SHEETS_auth" ? "credentials" : "stopped", message: sheets };
   if (["42P01", "LEAFLOGUE_SCHEMA_REQUIRED", "LEAFLOGUE_SCHEMA_NEWER"].includes(code)) kind = "schema";
   else if (code === "LEAFLOGUE_LIBRARY_SELECTION_REQUIRED") kind = "library";
   else if (code === "LEAFLOGUE_MIGRATION_REQUIRED") kind = "schema";
