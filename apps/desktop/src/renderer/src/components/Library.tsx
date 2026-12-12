@@ -1,3 +1,4 @@
+import { useLibraryRefresh } from "../library-changes";
 
 import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
@@ -12,7 +13,7 @@ import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigg
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
-import { Bone, DailyQuoteSkeleton, ShelfSkeleton } from "./skeletons";
+import { Bone, DailyQuoteSkeleton, ShelfSkeleton, TabsSkeleton } from "./skeletons";
 import sheet from "./library.module.css";
 import { AddToLibrary } from "./AddToLibrary";
 import { DailyQuote } from "./DailyQuote";
@@ -80,6 +81,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   // A change made elsewhere, such as a work restored by Undo, re-reads the shelf.
   useEffect(() => onAnnotationsChanged(() => setVersion((current) => current + 1)), []);
   const refresh = useCallback(() => setVersion((current) => current + 1), []);
+  useLibraryRefresh(refresh);
   const [duplicates, setDuplicates] = useState<LibraryDuplicates["books"]>([]);
   const [statistics, setStatistics] = useState<LibraryStatistics>();
   const [statusTab, setStatusTab] = useSessionState<StatusTab>("library.status", "all", (value): value is StatusTab => isString(value));
@@ -325,7 +327,10 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
       )}
       {/* One row: a mixed shelf's medium tabs with its status beside the layout, or a single medium's status tabs. */}
       <div className={sheet.tabsRow}>
-        {showMediumTabs ? (
+        {books === undefined ? (
+          // Until the shelf arrives, tabs the size of a mixed shelf's and its status beside them.
+          <><TabsSkeleton /><Bone w="9rem" h="30px" style={{ alignSelf: "center", marginBottom: 6 }} /></>
+        ) : showMediumTabs ? (
           <div className="ui-tabs" role="tablist" aria-label="Medium">
             {([["all", matching?.length ?? 0] as const, ...mediumCounts]).map(([medium, count]) => (
               <button key={medium} type="button" role="tab" className="ui-tab" aria-selected={mediumTab === medium} onClick={() => chooseMedium(medium)}>

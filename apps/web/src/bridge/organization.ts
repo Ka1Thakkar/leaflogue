@@ -24,6 +24,8 @@ import { passageNotes, toCollection, toTag, toThread, type WireCollection, type 
 export interface ShelfReads {
   shelf(): Promise<readonly WireShelfBook[]>;
   one(id: BookId): Promise<WireShelfBook | null>;
+  /** Every entry, archived ones too, where the backend can list them in one read. */
+  readonly all?: () => Promise<readonly WireShelfBook[]>;
 }
 
 /** Every work's shelf reads when the backend serves every medium, else the book shelf's. */
@@ -31,6 +33,7 @@ export function shelfReads(client: LibraryClient, everyMedium: boolean): ShelfRe
   return everyMedium ? {
     shelf: () => client.query<WireShelfBook[]>("browse:works"),
     one: (workId) => client.query<WireShelfBook | null>("browse:work", { workId }),
+    all: () => client.query<WireShelfBook[]>("browse:works", { includeArchived: true }),
   } : {
     shelf: () => client.query<WireShelfBook[]>("browse:books"),
     one: (bookId) => client.query<WireShelfBook | null>("browse:book", { bookId }),
@@ -64,11 +67,26 @@ export function createOrganization(client: LibraryClient, reads: ShelfReads = sh
     return book ? organizationOf(bookId, book) : undefined;
   }
 
+  // Requests made in the same turn are counted, so a page asking about one
+  // book reads that book alone rather than the whole shelf.
+  let asked: { readonly ids: Set<BookId>; readonly many: Promise<boolean> } | undefined;
+  function askedWithOthers(bookId: BookId): Promise<boolean> {
+    if (!asked) {
+      const ids = new Set<BookId>();
+      asked = { ids, many: new Promise((resolve) => queueMicrotask(() => { asked = undefined; resolve(ids.size > 1); })) };
+    }
+    asked.ids.add(bookId);
+    return asked.many;
+  }
+
   async function getBook(bookId: BookId): Promise<BookOrganization | undefined> {
+    if (!await askedWithOthers(bookId)) return readBook(bookId);
     // Archived books are not on the shelf, so they are read on their own.
     const book = (await shelfBooks()).get(bookId);
     return book ? organizationOf(bookId, book) : readBook(bookId);
   }
+
+  const all = reads.all;
 
   async function refreshed(bookId: BookId): Promise<BookOrganization> {
     const organization = await readBook(bookId);
@@ -80,6 +98,8 @@ export function createOrganization(client: LibraryClient, reads: ShelfReads = sh
     listCollections: async () => (await client.query<WireCollection[]>("browse:collections")).map(toCollection),
     listTags: async () => (await client.query<WireTag[]>("browse:tags")).map(toTag),
     getBook,
+    // The library page's every-work organization, archived works included, in one read.
+    ...(all ? { listBooks: async () => (await all()).map((book) => organizationOf(book.id as BookId, book)) } : {}),
     createCollection: (input) => client.mutation<Collection>("organizationRuntime:createCollection", { id: newId<CollectionId>(), ...input }),
     updateCollection: (input) => client.mutation<Collection>("organizationRuntime:updateCollection", { ...input }),
     deleteCollection: async (input) => { await client.mutation("organizationRuntime:deleteCollection", { ...input }); },

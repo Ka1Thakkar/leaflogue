@@ -1,8 +1,12 @@
+import { DraftScope } from "./drafts";
+import { announceLibraryChange } from "./library-changes";
+import { announceAnnotationsChanged } from "./components/annotations-changed";
+import { NativeDestinationLinks } from "./components/WindowTools";
 import { ArtworkWorkspace } from "./components/ArtworkWorkspace";
 import { UndoToasts } from "./components/undo";
 import { ContextPanel, ContextPanelToggle, ContextWorkspaceProvider } from "./components/ContextPanel";
 import { CaptureButton } from "./components/Capture";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Leaf } from "./components/icons";
 import { openSetting } from "./palette/settings-index";
 import { formatChord, type AssistantProposalCard, type ShortcutId, type SyncStatus, type SystemCapabilities } from "@leaflogue/contracts";
@@ -14,12 +18,9 @@ import { HighlightsPage } from "./components/Highlights";
 import { ConflictsPage, ImportNotifications, ImportTool, type ImportRecord } from "./components/Imports";
 import { WorkRoute } from "./components/WorkRoute";
 import { LibraryPage } from "./components/Library";
-import { SettingsPage } from "./components/Settings";
-import { SyncConflictsPage } from "./components/SyncConflicts";
 import { FirstRunSetup } from "./components/Setup";
-import { CrumbProvider, ImportDialogProvider, Page } from "./components/shared";
-import { ThreadsPage } from "./components/Threads";
-import { StatisticsPage } from "./components/Statistics";
+import { CrumbProvider, ImportDialogProvider, Loading, Page } from "./components/shared";
+import { StatisticsSkeleton, ThreadsSkeleton } from "./components/skeletons";
 import { href, navigate, parseRoute, useHash, type Route } from "./router";
 import { Dictionary } from "./components/Dictionary";
 import { CommandPalette } from "./palette/CommandPalette";
@@ -28,6 +29,37 @@ import { ShortcutProvider, useShortcutKeys, useShortcuts } from "./shortcuts/Sho
 import { useKeyHints } from "./shortcuts/key-hints";
 import { useAppShortcuts } from "./shortcuts/app-shortcuts";
 import { HelpSheet } from "./shortcuts/HelpSheet";
+
+// Pages most visits never open load on first use, so the first screen downloads less.
+// They fetch in the background once the first screen is up, so opening one rarely waits.
+const pageModules = {
+  settings: () => import("./components/Settings"),
+  statistics: () => import("./components/Statistics"),
+  threads: () => import("./components/Threads"),
+  syncConflicts: () => import("./components/SyncConflicts"),
+};
+const SettingsPage = lazy(() => pageModules.settings().then(({ SettingsPage }) => ({ default: SettingsPage })));
+const StatisticsPage = lazy(() => pageModules.statistics().then(({ StatisticsPage }) => ({ default: StatisticsPage })));
+const ThreadsPage = lazy(() => pageModules.threads().then(({ ThreadsPage }) => ({ default: ThreadsPage })));
+const SyncConflictsPage = lazy(() => pageModules.syncConflicts().then(({ SyncConflictsPage }) => ({ default: SyncConflictsPage })));
+
+function preloadPages(): () => void {
+  const load = () => { for (const module of Object.values(pageModules)) void module().catch(() => undefined); };
+  if (typeof window.requestIdleCallback === "function") {
+    const handle = window.requestIdleCallback(load, { timeout: 5_000 });
+    return () => window.cancelIdleCallback(handle);
+  }
+  const handle = window.setTimeout(load, 2_000);
+  return () => window.clearTimeout(handle);
+}
+
+/** What a page shows while its code arrives: the same skeleton it shows while its data does. */
+function pageFallback(route: Route): ReactNode {
+  if (route.name === "statistics") return <StatisticsSkeleton />;
+  if (route.name === "threads" || route.name === "thread") return <ThreadsSkeleton />;
+  if (route.name === "sync-conflicts") return <Loading>Loading changes…</Loading>;
+  return null;
+}
 
 
 const links = [
@@ -125,6 +157,7 @@ function Application() {
   const route = parseRoute(pageHash);
   const [capabilities, setCapabilities] = useState<SystemCapabilities>();
   const [failed, setFailed] = useState(false);
+  useEffect(preloadPages, []);
   const [crumb, setCrumb] = useState<readonly Crumb[]>();
   const [importHistory, setImportHistory] = useState<readonly ImportRecord[]>([]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
@@ -132,6 +165,8 @@ function Application() {
   const [syncConflicts, setSyncConflicts] = useState(0);
   const [updateVersion, setUpdateVersion] = useState<string>();
   const previousHash = useRef(pageHash);
+  useEffect(() => window.leaflogue.changes?.onChanged(() => { announceLibraryChange(); announceAnnotationsChanged(); }), []);
+  useEffect(() => { if (libraryVersion) { announceLibraryChange(); announceAnnotationsChanged(); } }, [libraryVersion]);
 
   // Import is a page; anything that offers it goes there.
   const openImport = useCallback(() => navigate(href.import()), []);
@@ -171,7 +206,7 @@ function Application() {
     }
     previousHash.current = pageHash;
     document.querySelectorAll("details[open]").forEach((details) => { if (!details.closest("[data-settings-overlay]")) details.removeAttribute("open"); });
-    document.title = `${titles[shownRoute.name]} | Leaflogue`;
+    document.title = `${crumb?.at(-1)?.label ?? titles[shownRoute.name]} | Leaflogue`;
   }, [hash, shownRoute.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const countSyncConflicts = useCallback(() => {
@@ -221,12 +256,14 @@ function Application() {
   const pageKey = route.name === "import"
     ? route.name
     : route.name === "threads" || route.name === "thread"
-    ? `threads:${libraryVersion}`
+    ? `threads:`
     : route.name === "highlights"
-    ? `highlights:${route.search ?? ""}:${route.tagId ?? ""}:${route.bookId ?? ""}:${libraryVersion}`
+    ? `highlights:${route.search ?? ""}:${route.tagId ?? ""}:${route.bookId ?? ""}:`
     : route.name === "library"
-    ? `library:${route.collectionId ?? ""}:${route.tagId ?? ""}:${libraryVersion}`
-    : `${route.name}:${"bookId" in route ? route.bookId : "workId" in route ? route.workId : ""}:${libraryVersion}`;
+    ? `library:${route.collectionId ?? ""}:${route.tagId ?? ""}:`
+    : `${route.name}:${"bookId" in route ? route.bookId : "workId" in route ? route.workId : ""}:`;
+
+  useEffect(() => { document.title = `${crumb?.at(-1)?.label ?? titles[shownRoute.name]} | Leaflogue`; }, [crumb, shownRoute.name]);
 
   const crumbs = [...baseCrumbs(route), ...(crumb ?? [])];
   const { expanded: sidebarExpanded, toggle: toggleSidebar } = sidebar;
@@ -252,6 +289,7 @@ function Application() {
   const showSidebar = sidebar.expanded ? undefined : <RailToggle expanded={false} onExpandedChange={sidebar.setExpanded} {...(sidebarKeys ? { shortcut: sidebarKeys.label, ariaShortcut: sidebarKeys.aria } : {})} />;
 
   return (
+    <DraftScope.Provider value={window.leaflogue.dataScope?.key ?? capabilities?.storagePaths.libraryFile ?? "__pending__"}>
     <HostContext.Provider value={host}>
     <ImportDialogProvider value={openImport}>
     <CrumbProvider value={setCrumb}>
@@ -259,6 +297,7 @@ function Application() {
       <a href="#content" className="ll-skip" onClick={(event) => { event.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <Dictionary />
       <UndoToasts />
+      <NativeDestinationLinks />
       <div className="ui-frame">
         {/* The artwork spans the whole window, so the sidebar frosts over it as the header does. */}
         <ArtworkWorkspace>
@@ -297,6 +336,7 @@ function Application() {
           </AppHeader>
           <div id="content" tabIndex={-1} className="ui-main">
             <Page key={pageKey}>
+              <Suspense fallback={pageFallback(route)}>
               {route.name === "library" && <LibraryPage {...(route.collectionId ? { initialCollectionId: route.collectionId } : {})} {...(route.tagId ? { initialTagId: route.tagId } : {})} />}
               {/* Keyed by book as well as by page, so a late reply for the previous book can never land on this one. */}
               {route.name === "book" && <WorkRoute key={route.bookId} id={route.bookId} expected="book" focusHighlightId={route.highlightId} focusNoteId={route.noteId} mergeWith={route.mergeWith} />}
@@ -307,18 +347,19 @@ function Application() {
               {route.name === "import" && <ImportTool history={importHistory} onImported={recordImport} />}
               {route.name === "conflicts" && <ConflictsPage />}
               {route.name === "sync-conflicts" && <SyncConflictsPage onChanged={countSyncConflicts} />}
+              </Suspense>
             </Page>
           </div>
           </div>
           <ContextPanel sidebarToggle={showSidebar} />
         </ArtworkWorkspace>
       </div>
-      {settingsOpen && <SettingsPage
+      {settingsOpen && <Suspense fallback={null}><SettingsPage
         capabilities={capabilities}
         onLibraryReplaced={() => setLibraryVersion((current) => current + 1)}
         onConfigLocationChanged={() => void window.leaflogue.system.getCapabilities().then(setCapabilities)}
         onClose={closeSettings}
-      />}
+      /></Suspense>}
       <HelpSheet open={helpOpen} onClose={() => setHelpOpen(false)} />
       {capabilities?.setupRequired && (
         <FirstRunSetup capabilities={capabilities} onComplete={completeSetup} />
@@ -327,6 +368,7 @@ function Application() {
     </CrumbProvider>
     </ImportDialogProvider>
     </HostContext.Provider>
+    </DraftScope.Provider>
   );
 }
 

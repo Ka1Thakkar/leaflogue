@@ -18,7 +18,12 @@ Every medium in one library. Full notes: [`docs/releases/1.0.0.md`](docs/release
 - Writing replaces Highlights; reflections can be about a whole work; Capture
   (⇧⌘N) saves from anywhere; an Archived tab with Undo and bulk status changes.
 - Statistics, search, exports, backups and both sync providers cover every
-  medium. The Convex web app shows them read-only.
+  medium. The Convex web app supports editing across every medium.
+- Independent desktop windows, reader pop-out, reopening closed windows and
+  optional window restoration. Recoverable writing drafts and links to sources.
+- Experimental self-hosted Google Sheets sync with copyable setup scripts.
+  Live uploads work, while complete live round-trip verification remains incomplete.
+- Patch Convex and Convex Auth security dependencies in the app and backend bundle.
 - An Assistant that uses your library through tools you allow, on any API
   provider or a Claude Code or Codex subscription; MCP agents can read every
   medium and, if allowed, suggest changes.
@@ -26,7 +31,7 @@ Every medium in one library. Full notes: [`docs/releases/1.0.0.md`](docs/release
   frosted bars, customisable shortcuts, Settings over the current page, and
   gentle motion with a Reduce motion setting.
 - Stable and beta update channels in Settings, and a managed policy file.
-- Compatibility: SQLite 25; PostgreSQL 20; Convex schema 19 / mutation
+- Compatibility: SQLite 26; PostgreSQL 20; Convex schema 19 / mutation
   contract 26.
 
 ## 0.1.1-beta.6 — 2026-11-17

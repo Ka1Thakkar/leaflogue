@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { QuoteLocation, WorkMedium } from "@leaflogue/contracts";
 import { formatTimestamp, getWorkAdapter, normalizeQuoteLocation } from "@leaflogue/domain";
 import { Select, SelectItem } from "@leaflogue/ui";
@@ -66,36 +66,40 @@ function MarkField({ name, label, value, placeholder }: { readonly name: string;
  * track, or simply who says it. A book's page is kept with its text, so a
  * book quote only names who says it; one already marked by page is left as it is.
  */
-export function QuoteLocationFields({ medium, location }: { readonly medium: WorkMedium; readonly location?: QuoteLocation | undefined }) {
+export function QuoteLocationFields({ medium, location, recovered }: { readonly medium: WorkMedium; readonly location?: QuoteLocation | undefined; readonly recovered?: Record<string, string> | undefined }) {
   const kinds = markKinds(medium);
   const saved = location && location.kind !== "page" && kinds.includes(location.kind) ? location : undefined;
-  const [kind, setKind] = useState<MarkKind | undefined>(saved?.kind ?? kinds[0]);
+  const [kind, setKind] = useState<MarkKind | undefined>(recovered?.markKind && kinds.includes(recovered.markKind as MarkKind) ? recovered.markKind as MarkKind : saved?.kind ?? kinds[0]);
+  // Choosing another kind is an edit too: tell the form, so a draft keeps it, once the hidden field shows the new kind.
+  const fieldset = useRef<HTMLFieldSetElement>(null);
+  const [kindChoices, setKindChoices] = useState(0);
+  useEffect(() => { if (kindChoices > 0) fieldset.current?.dispatchEvent(new Event("input", { bubbles: true })); }, [kindChoices]);
   if (!kind || location?.kind === "page") return null;
   const scene = sceneField(medium);
   const savedScene = saved?.kind === "scene" ? saved : undefined;
   const savedTime = saved?.kind === "time" ? saved : undefined;
   return (
-    <fieldset className={styles.quoteMark}>
+    <fieldset ref={fieldset} className={styles.quoteMark}>
       {/* A book's mark is one field, already labelled; a heading over it would only repeat it. */}
       <legend className={medium === "book" ? "sr-only" : "ll-label"}>{medium === "book" ? "Who says it" : `Where in the ${getWorkAdapter(medium).label.toLowerCase()}`}</legend>
       <input type="hidden" name="markKind" value={kind} />
       {kinds.length > 1 && (
         <label className="ll-label">
           Mark by
-          <Select className="ll-field" aria-label="Mark by" value={kind} onValueChange={(next) => setKind(next as MarkKind)}>
+          <Select className="ll-field" aria-label="Mark by" value={kind} onValueChange={(next) => { setKind(next as MarkKind); setKindChoices((count) => count + 1); }}>
             {kinds.map((option) => <SelectItem key={option} value={option}>{KIND_LABELS[option]}</SelectItem>)}
           </Select>
         </label>
       )}
       {kind === "time" ? (
         <>
-          <MarkField name="at" label="At" value={savedTime?.at === undefined ? undefined : formatTimestamp(savedTime.at)} placeholder={timePlaceholder} />
-          <MarkField name="speaker" label={speakerLabel(medium)} value={savedTime?.speaker} />
+          <MarkField name="at" label="At" value={recovered?.at ?? (savedTime?.at === undefined ? undefined : formatTimestamp(savedTime.at))} placeholder={timePlaceholder} />
+          <MarkField name="speaker" label={speakerLabel(medium)} value={recovered?.speaker ?? savedTime?.speaker} />
         </>
       ) : (
         <>
-          {scene && <MarkField name={scene.name} label={scene.label} value={savedScene?.[scene.name]} placeholder={scene.name === "episode" ? "S2E5, or its title" : undefined} />}
-          {hasCharacters(medium) && <MarkField name="character" label={speakerLabel(medium)} value={savedScene?.character} />}
+          {scene && <MarkField name={scene.name} label={scene.label} value={recovered?.[scene.name] ?? savedScene?.[scene.name]} placeholder={scene.name === "episode" ? "S2E5, or its title" : undefined} />}
+          {hasCharacters(medium) && <MarkField name="character" label={speakerLabel(medium)} value={recovered?.character ?? savedScene?.character} />}
           {/* Kept, not edited here: parts of a mark this medium's form doesn't show, which an import, another device, or an earlier version added. */}
           {(["scene", "episode", "chapter"] as const).filter((part) => part !== scene?.name && savedScene?.[part]).map((part) => <input key={part} type="hidden" name={part} value={savedScene![part]} />)}
         </>

@@ -76,10 +76,13 @@ function Gate({ client, convexUrl, install, onChangeDeployment }: {
     void (async () => {
       const transport = convexTransport(client);
       try {
-        const [library] = await transport.query<{ libraryId: string }[]>("access:myLibraries", {});
+        // Asked together: neither answer depends on the other. A host without the
+        // standalone account query still opens; the panel just shows no email.
+        const [[library], account] = await Promise.all([
+          transport.query<{ libraryId: string }[]>("access:myLibraries", {}),
+          transport.query<{ email?: string } | null>("auth:account", {}).catch(() => null),
+        ]);
         if (!library) throw new Error("Your account has no library on this deployment yet. Sign out and in again, or ask whoever runs it to add you.");
-        // A host without the standalone account query still opens; the panel just shows no email.
-        const account = await transport.query<{ email?: string } | null>("auth:account", {}).catch(() => null);
         install(createWebBridge({
           transport,
           libraryId: library.libraryId,

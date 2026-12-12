@@ -328,8 +328,12 @@ function resetPage(generation: number) {
   };
 }
 
-async function resolveSyncedState(
-  ctx: QueryContext,
+/**
+ * An entity's current state as the change a desktop would pull, under the
+ * claim of whoever last wrote it; null while the claim and the row disagree.
+ */
+export async function resolveSyncedState(
+  ctx: Pick<QueryContext, "db">,
   libraryId: string,
   entityType: SyncEntityType,
   entityId: string,
@@ -579,7 +583,7 @@ function claimedLiveRow(
 }
 
 async function claimedTombstone(
-  ctx: QueryContext,
+  ctx: Pick<QueryContext, "db">,
   libraryId: string,
   entityType: SyncEntityType,
   entityId: string,

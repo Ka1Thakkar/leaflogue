@@ -564,6 +564,48 @@ describe("Convex synced daily picks", () => {
   }
 });
 
+describe("Convex synced repeated deletions", () => {
+  const THREAD = "efefefef-efef-4fef-8fef-efefefefefef";
+  const tombstone = (entityType: string, entityId: string, deviceRevision: number, bookId?: string) =>
+    ({ entityType, operation: "tombstone", deviceId: DEVICE_B, deviceRevision, entityId, ...(bookId ? { bookId } : {}) });
+  const threadUpsert = { entityType: "thread", operation: "upsert", deviceId: DEVICE_A, deviceRevision: 1,
+    thread: { id: THREAD, name: "Halls", passageCount: 0, createdAt: 1, updatedAt: 2, revision: 1 } };
+  const cases = [
+    { entityType: "book", table: "books", entityId: BOOK_A, upsert: () => bookUpsert(DEVICE_A, 1) },
+    { entityType: "highlight", table: "highlights", entityId: HIGHLIGHT, bookId: BOOK_A,
+      upsert: () => highlightUpsert(DEVICE_A, 1, BOOK_A, "Gone") },
+    { entityType: "note", table: "notes", entityId: NOTE, bookId: BOOK_A, upsert: () => noteUpsert(DEVICE_A, 1, BOOK_A, "Gone") },
+    { entityType: "collection", table: "collections", entityId: COLLECTION, upsert: () => collectionUpsert(COLLECTION, DEVICE_A, 1, "Shelf") },
+    { entityType: "tag", table: "tags", entityId: TAG, upsert: () => tagUpsert(TAG, DEVICE_A, 1, "Wonder") },
+    { entityType: "thread", table: "threads", entityId: THREAD, upsert: () => threadUpsert },
+  ] as const;
+
+  for (const { entityType, table, entityId, bookId, upsert } of cases as readonly {
+    entityType: string; table: "books" | "highlights" | "notes" | "collections" | "tags" | "threads";
+    entityId: string; bookId?: string; upsert: () => Record<string, unknown>;
+  }[]) {
+    it(`keeps a ${entityType}'s row, tombstone, and writer on one revision when its deletion arrives twice`, async () => {
+      const t = convexTest(schema, convexModules);
+      await seed(t);
+      if (entityType === "note") await t.mutation(apply, { libraryId: LIBRARY, change: highlightUpsert(DEVICE_A, 1, BOOK_A, "Parent") });
+      await t.mutation(apply, { libraryId: LIBRARY, change: upsert() });
+      await expect(t.mutation(apply, { libraryId: LIBRARY, change: tombstone(entityType, entityId, 1, bookId) })).resolves.toBe("applied");
+      await expect(t.mutation(apply, { libraryId: LIBRARY, change: tombstone(entityType, entityId, 2, bookId) })).resolves.toBe("applied");
+      const state = await t.run(async (ctx) => ({
+        row: (await ctx.db.query(table).collect()).find((row) => row.id === entityId),
+        tombstone: await ctx.db.query("syncTombstones").withIndex("by_library_entity", (q) =>
+          q.eq("libraryId", LIBRARY).eq("entityType", entityType as "book").eq("entityId", entityId)).unique(),
+        writer: await ctx.db.query("syncedWriters").withIndex("by_library_entity", (q) =>
+          q.eq("libraryId", LIBRARY).eq("entityType", entityType as "book").eq("entityId", entityId)).unique(),
+      }));
+      expect(state.row?.deletedAt).toEqual(expect.any(Number));
+      expect(state.writer).toMatchObject({ operation: "tombstone", deviceRevision: 2 });
+      expect(state.tombstone?.revision).toBe(state.writer?.entityRevision);
+      expect(state.row?.revision).toBe(state.writer?.entityRevision);
+    });
+  }
+});
+
 async function organizationState(t: ReturnType<typeof convexTest>) {
   return t.run(async (ctx) => ({
     collections: await ctx.db.query("collections").collect(),

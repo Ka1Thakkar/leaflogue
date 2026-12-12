@@ -1,4 +1,4 @@
-import { CONVEX_SCHEMA_VERSION, validateShortcutOverrides, type ShortcutOverrides } from "@leaflogue/contracts";
+import { CONVEX_SCHEMA_VERSION, describeRemoteProvider, validateShortcutOverrides, type RemoteProviderId, type RemoteSetupInput, type ShortcutOverrides } from "@leaflogue/contracts";
 import { previewReader } from "./preview-reader";
 import { AiFailure, aiProviderName, aiTrainsOnFreeTier, isLocalAiProvider, markAiFailure } from "@leaflogue/ai";
 import { chosenAiConnection } from "@leaflogue/contracts";
@@ -6,6 +6,9 @@ import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AssistantProg
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
 import { previewMediaStatistics } from "./preview-statistics";
+
+/** Sample hosts the preview shows after a save. */
+const PREVIEW_REMOTE_HOSTS: Partial<Record<RemoteProviderId, string>> = { postgres: "saved.example.test", convex: "quiet-otter-123.convex.cloud" };
 
 /**
  * An in-memory library for running the interface in a plain browser during
@@ -642,23 +645,25 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
         setDailyMedia: async () => { throw new Error("The preview cannot change daily media"); },
       }),
       remote: Object.freeze({
+        google: async () => false,
         describe: async () => previewRemoteConfig,
-        save: async (input: { provider: "postgres"; databaseUrl: string; location: "default" | "choose" } | { provider: "convex"; deploymentUrl: string; syncKey?: string; location: "default" | "choose" }) => {
-          previewRemoteConfig = input.provider === "postgres" ? {
-            configured: true, provider: "postgres", source: "config", host: "saved.example.test",
-            database: "leaflogue", transport: "tls",
-          } : {
-            configured: true, provider: "convex", source: "config", host: "quiet-otter-123.convex.cloud",
-            deployment: "quiet-otter-123", transport: "tls",
-            syncKeySaved: Boolean(input.syncKey) || Boolean(previewRemoteConfig.provider === "convex" && previewRemoteConfig.syncKeySaved),
+        save: async (input: RemoteSetupInput) => {
+          const { detail, syncKey } = describeRemoteProvider(input.provider);
+          const host = PREVIEW_REMOTE_HOSTS[input.provider] ?? `${input.provider}.example.test`;
+          const keptKey = previewRemoteConfig.provider === input.provider && previewRemoteConfig.syncKeySaved === true;
+          previewRemoteConfig = {
+            configured: true, provider: input.provider, source: "config", host, transport: "tls",
+            [detail.summaryField]: detail.summaryField === "database" ? "leaflogue" : host.split(".")[0],
+            ...(syncKey ? { syncKeySaved: Boolean("syncKey" in input && input.syncKey) || keptKey } : {}),
           };
           return previewRemoteConfig;
         },
         check: async () => previewRemoteConfig.configured ? ({
           ...previewRemoteConfig,
           reachable: true,
-          initialized: previewRemoteConfig.provider === "convex",
-          ...(previewRemoteConfig.provider === "convex" ? { schemaVersion: CONVEX_SCHEMA_VERSION } : {}),
+          // A provider whose own tools create the schema is ready once reachable.
+          ...(previewRemoteConfig.provider && !describeRemoteProvider(previewRemoteConfig.provider).initialize
+            ? { initialized: true, schemaVersion: CONVEX_SCHEMA_VERSION } : { initialized: false }),
         }) : ({ configured: false, reachable: false, initialized: false, problem: "Save a connection before checking it." }),
         initialize: async () => ({
           ...previewRemoteConfig,

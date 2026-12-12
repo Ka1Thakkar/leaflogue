@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./chat-frame.module.css";
 
-/** One local scroll surface; the composer and provider controls never scroll away. */
+/** One local scroll surface; the composer and provider controls never scroll away. Without controls there is no composer box. */
 export function ChatFrame({ children, controls, revision }: { readonly children: ReactNode; readonly controls: ReactNode; readonly revision: string }) {
   const viewport = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -16,6 +16,6 @@ export function ChatFrame({ children, controls, revision }: { readonly children:
       setAtEnd(following.current);
     }}>{children}</div>
     {!atEnd && <button type="button" className={`ll-button-secondary ${styles.jump}`} onClick={bottom}>Jump to latest</button>}
-    <div className={styles.controls} data-chat-controls onSubmitCapture={() => { following.current = true; }}>{controls}</div>
+    {controls !== null && controls !== undefined && controls !== false && <div className={styles.controls} data-chat-controls onSubmitCapture={() => { following.current = true; }}>{controls}</div>}
   </div>;
 }

@@ -11,7 +11,7 @@ import type {
 import type { Transport } from "../transport/transport";
 import { createAi } from "./ai";
 import { createAppearance } from "./appearance";
-import { booksAsWorks, createWorks, everyMediumReads } from "./works";
+import { booksAsWorks, createWorks, everyMediumReads, everyMediumWrites } from "./works";
 import { desktopOnly, LibraryClient } from "./client";
 import { createDashboards, createWidgets } from "./dashboards";
 import { createLibrary } from "./library";
@@ -57,12 +57,30 @@ function annotation(json: string): ImportAnnotation {
 }
 
 
+const QUIET_CALLS = new Set(["catalogRuntime:search", "aiRuntime:companion", "dailyRuntime:ensureDailySelection"]);
+
 /** The interface's `window.leaflogue`, over a library on a hosted backend. */
 export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
-  const client = new LibraryClient(options.transport, options.libraryId);
+  const listeners = new Set<() => void>();
+  let channel: BroadcastChannel | undefined;
+  const notify = () => { client.writes++; for (const listener of listeners) listener(); };
+  // Every other call changes the library and tells this tab and the others. A refresh runs these, so announcing
+  // them would refresh again, forever: a search, a companion answer, and today's pick, which every tab agrees on.
+  const changed = <T>(name: string, value: T): T => {
+    if (!QUIET_CALLS.has(name)) { notify(); channel?.postMessage("changed"); }
+    return value;
+  };
+  const transport: Transport = {
+    // Delegated by name, not spread: the real transports are classes whose methods live on the prototype.
+    query: <T>(name: string, args: Record<string, unknown>) => options.transport.query<T>(name, args),
+    mutation: async <T>(name: string, args: Record<string, unknown>) => changed(name, await options.transport.mutation<T>(name, args)),
+    action: async <T>(name: string, args: Record<string, unknown>) => changed(name, await options.transport.action<T>(name, args)),
+  };
+  const client = new LibraryClient(transport, options.libraryId);
   // Convex reads films, shows, music and games as well as books; apps/server holds books only.
   const everyMedium = options.host.backend === "convex";
   const shelf = shelfReads(client, everyMedium);
+  const workReads = everyMediumReads(client, shelf);
   const { library, statistics } = createLibrary(client, everyMedium);
   const fileImports = createFileImports(client);
 
@@ -79,6 +97,18 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
 
   return {
     host: options.host,
+    dataScope: { key: `${options.host.deployment ?? location.origin}:${options.libraryId}` },
+    changes: { onChanged(listener) {
+      if (!listeners.size) {
+        if (typeof BroadcastChannel !== "undefined") {
+          channel = new BroadcastChannel(`leaflogue:${options.host.deployment}:${options.libraryId}`);
+          channel.onmessage = () => notify();
+        }
+        window.addEventListener("focus", notify);
+      }
+      listeners.add(listener);
+      return () => { listeners.delete(listener); if (!listeners.size) { channel?.close(); channel = undefined; window.removeEventListener("focus", notify); } };
+    } },
     system: {
       getCapabilities: async () => capabilities(),
       completeSetup: async () => capabilities(),
@@ -183,8 +213,9 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
       save: () => desktopOnly("Connecting a sync database"),
       check: () => desktopOnly("Connecting a sync database"),
       initialize: () => desktopOnly("Connecting a sync database"),
+      google: () => desktopOnly("Connecting Google Sheets"),
     },
-    works: createWorks(everyMedium ? everyMediumReads(client, shelf) : booksAsWorks(library)),
+    works: everyMedium ? createWorks(workReads, everyMediumWrites(client, workReads)) : createWorks(booksAsWorks(library)),
     ai: createAi(client, everyMedium),
     appearance: createAppearance(),
   };

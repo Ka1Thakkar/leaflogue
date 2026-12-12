@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { WORK_MEDIA, type DailyHighlight, type HighlightListEntry, type QuoteLocation, type ResolvedCoverImage, type Work, type WorkMedium } from "@leaflogue/contracts";
-import { dailyIndex, describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
+import { dailyWorkPick, describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { canEditWork, useEditsEveryMedium } from "../host";
 import { href } from "../router";
 import { artStyle, Cover, creatorsLabel, Dialog, Loading } from "./shared";
@@ -60,9 +60,12 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
     let active = true;
     const day = today();
     void Promise.all(otherMedia.map(async (medium): Promise<Pick | undefined> => {
-      const offset = dailyIndex(`${day}:${medium}`, counts.get(medium) ?? 1);
-      const { entries } = await window.leaflogue.library.listHighlights({ medium, sort: "oldest", offset, limit: 1 });
-      const entry = entries[0];
+      // One work's quotes are one indexed read; a whole medium's would scan every quote on the web.
+      const place = dailyWorkPick(`${day}:${medium}`, works.filter((work) => work.medium === medium));
+      if (!place) return undefined;
+      const read = (offset: number) => window.leaflogue.library.listHighlights({ bookId: place.workId as Work["id"], sort: "oldest", offset, limit: 1 });
+      // A count that ran ahead of the quotes still lands on the work's first one.
+      const entry = (await read(place.offset)).entries[0] ?? (place.offset > 0 ? (await read(0)).entries[0] : undefined);
       const work = entry ? byId.get(entry.bookId) : undefined;
       return entry && work ? { medium, work, entry, quote: { id: entry.id, text: entry.text, ...(entry.location ? { location: entry.location } : {}) } } : undefined;
     }).map((read) => read.catch(() => undefined))).then((picks) => { if (active) setOthers(picks.filter((pick): pick is Pick => pick !== undefined)); });

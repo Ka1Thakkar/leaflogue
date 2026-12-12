@@ -70,6 +70,8 @@ export const createHighlightArgs = {
   bookId: v.string(),
   text: v.string(),
   sourceLocation: v.optional(v.string()),
+  /** Where in a film, show, song or game it was said; checked against the work's medium. */
+  location: v.optional(quoteLocationValidator),
   colour: v.optional(highlightColourValidator),
   noteId: v.optional(v.string()),
   noteMarkdown: v.optional(v.string()),
@@ -91,6 +93,8 @@ export const updateHighlightArgs = {
   bookId: v.string(),
   text: v.string(),
   sourceLocation: v.optional(v.string()),
+  /** Omitted keeps the saved location; null clears it. */
+  location: v.optional(v.union(quoteLocationValidator, v.null())),
   colour: v.optional(highlightColourValidator),
   expectedRevision: v.number(),
 };

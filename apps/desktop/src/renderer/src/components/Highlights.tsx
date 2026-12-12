@@ -1,3 +1,4 @@
+import { useLibraryVersion } from "../library-changes";
 import { HighlightColourPicker } from "./HighlightColourPicker";
 import { PinQuoteButton } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
@@ -22,7 +23,7 @@ import { scheduleDelete } from "./undo";
 import { DatePicker } from "./DatePicker";
 import { Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
-import { Bone, CardsSkeleton } from "./skeletons";
+import { CardsSkeleton, TabsSkeleton } from "./skeletons";
 import sheet from "./highlights.module.css";
 import { HighlightForm, NoteCard, NoteForm } from "./PassageForms";
 import { HighlightTags, HighlightThreads, ImportedOriginal, PassageContext } from "./PassageActions";
@@ -506,7 +507,7 @@ export function HighlightList({
         {search && <p className="sr-only" role="status">Search results are sorted by relevance</p>}
         <InlineError>{error}</InlineError>
         {results === undefined ? (
-          <CardsSkeleton />
+          <CardsSkeleton showWork={!bookId} count={bookId ? 2 : 6} />
         ) : (
           <>
             {items.length === 0 && !error && !filtered && empty}
@@ -616,7 +617,7 @@ export function HighlightBrowser({
   const browser = (
     <>
       {/* Held open while the works load, so the toolbar doesn't drop when the tabs arrive. */}
-      {!fixedBookId && books === undefined && <div className="ui-tabs" aria-hidden="true"><span className="ui-tab"><Bone w="64px" h="12px" /></span></div>}
+      {!fixedBookId && books === undefined && <TabsSkeleton />}
       {!fixedBookId && mediumCounts.length > 1 && (
         <div className="ui-tabs" role="tablist" aria-label="Medium">
           {([["any", "All", total], ...mediumCounts.map(([medium, count]) => [medium, getWorkAdapter(medium).plural, count] as const)] as const).map(([value, label, count]) => (
@@ -729,10 +730,12 @@ export function HighlightBrowser({
 
 /** Writing: every quote you kept, from every medium, to read and return to. Numbers live on Statistics. */
 export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: { readonly initialSearch?: string; readonly initialTagId?: TagId; readonly initialBookId?: BookId } = {}) {
+  // A change from another window or a sync re-reads the list without losing the filters.
+  const version = useLibraryVersion();
   return (
     <div className={`${styles.knowledgePage} ${sheet.page}`}>
       <TitleRow title="Writing" />
-      <HighlightBrowser {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
+      <HighlightBrowser version={version} {...(initialSearch ? { initialSearch } : {})} {...(initialTagId ? { initialTagId } : {})} {...(initialBookId ? { initialBookId } : {})} />
     </div>
   );
 }

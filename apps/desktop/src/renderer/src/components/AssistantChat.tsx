@@ -41,7 +41,8 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
   });
 
   const empty = <div><h2>What stayed with you?</h2><p className="ll-muted">Ask a question, or choose Explain on a quote to talk it through here.</p></div>;
-  if (!desktop) return <ChatFrame revision="web" controls={null}>{empty}<p className="ll-muted">General chat is available in the desktop app. You can explain a saved quote here.</p></ChatFrame>;
+  // Here only Explain talks, so the intro says so instead of offering a question box.
+  if (!desktop) return <ChatFrame revision="web" controls={null}><div><h2>What stayed with you?</h2><p className="ll-muted">Choose Explain on a quote to talk it through here. General chat is in the desktop app.</p></div></ChatFrame>;
 
   // What stands between the reader and a first message, if anything: each points to the one place that changes it.
   const blocker = !summary ? <p className="ll-muted">Checking AI connections…</p>

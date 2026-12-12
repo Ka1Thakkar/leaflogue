@@ -60,6 +60,7 @@ import {
   REMOTE_CHECK_CHANNEL,
   REMOTE_DESCRIBE_CHANNEL,
   REMOTE_INITIALIZE_CHANNEL,
+  REMOTE_GOOGLE_CHANNEL,
   WORKS_LIST_CHANNEL,
   WORKS_CONTENTS_CHANNEL,
   WORKS_PREVIEW_MEDIUM_CHANNEL,
@@ -143,7 +144,7 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate"]);
-    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "subtitles", "sync", "system", "threads", "updates", "widgets", "works"]);
+    expect(Object.keys(bridge).sort()).toEqual(["ai", "appearance", "articles", "backups", "calibre", "catalog", "changes", "covers", "daily", "dashboards", "exports", "imports", "library", "organization", "reader", "remote", "sources", "statistics", "subtitles", "sync", "system", "threads", "updates", "widgets", "windows", "works"]);
     expect(Object.keys(bridge.works).sort()).toEqual(["changeMedium", "create", "createContained", "createLink", "deleteLink", "get", "getContents", "getDailyMedia", "getMany", "list", "listAll", "listContained", "listContainsLinks", "listLinks", "pinQuote", "previewMediumChange", "setContainedStatus", "setDailyMedia", "setStatus", "updateLink", "updateMetadata"]);
   });
 
@@ -260,6 +261,7 @@ describe("preload IPC bridge", () => {
     await bridge.remote.save({ provider: "postgres", databaseUrl: "postgresql://example", location: "default" });
     await bridge.remote.check();
     await bridge.remote.initialize();
+    await bridge.remote.google("connect");
     await bridge.works.list({ medium: "film" });
     await bridge.works.getContents(bookId);
     await bridge.works.previewMediumChange(bookId, "film");
@@ -345,6 +347,7 @@ describe("preload IPC bridge", () => {
       [REMOTE_SAVE_CHANNEL, { provider: "postgres", databaseUrl: "postgresql://example", location: "default" }],
       [REMOTE_CHECK_CHANNEL],
       [REMOTE_INITIALIZE_CHANNEL],
+      [REMOTE_GOOGLE_CHANNEL, "connect"],
       [WORKS_LIST_CHANNEL, { medium: "film" }],
       [WORKS_CONTENTS_CHANNEL, bookId],
       [WORKS_PREVIEW_MEDIUM_CHANNEL, bookId, "film"],

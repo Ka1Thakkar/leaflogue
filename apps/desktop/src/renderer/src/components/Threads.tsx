@@ -1,3 +1,5 @@
+import { useDraftForm } from "../drafts";
+import { DestinationActions } from "./DestinationActions";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { onAnnotationsChanged } from "./annotations-changed";
 import { Network, Pencil, Plus, Trash2, X } from "../components/icons";
@@ -9,7 +11,7 @@ import { MarkdownText, PlainText } from "./MarkdownText";
 import { useConfirm } from "./Confirm";
 import { countOf, Cover, Empty, InlineError, useCrumb } from "./shared";
 import styles from "./threads.module.css";
-import { Bone, FiguresSkeleton, RowsSkeleton } from "./skeletons";
+import { RowsSkeleton, ThreadsSkeleton } from "./skeletons";
 import { useAction } from "./useAction";
 
 const shortDate = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -91,9 +93,11 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     await run(async () => {
       const thread = await window.leaflogue.threads.create(formValues(form));
+      target.dispatchEvent(new Event("leaflogue:draft-committed"));
       setCreating(false);
       await load();
       navigate(href.thread(thread.id));
@@ -112,18 +116,13 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const counted = listFigures !== undefined;
 
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
+  if (threads === undefined && !error) return <ThreadsSkeleton />;
   return (
     <div className={styles.page}>
-      <TitleRow title="Threads" actions={threads === undefined ? <Bone w="124px" h="30px" /> : threads.length > 0 ? newButton : undefined} />
+      <TitleRow title="Threads" actions={threads && threads.length > 0 ? newButton : undefined} />
       {creating && <ThreadForm pending={pending} onSubmit={(event) => void create(event)} onCancel={() => setCreating(false)} />}
       <InlineError>{error}</InlineError>
-      {threads === undefined ? (
-        <div className={styles.loadingLayout}>
-          <FiguresSkeleton count={4} />
-          {/* The list of threads beside the open one, as the page lays them out. */}
-          <div className={styles.layout}><RowsSkeleton label="Opening your threads…" rows={2} /><RowsSkeleton label="Opening the thread…" rows={3} /></div>
-        </div>
-      ) : threads.length === 0 && !selectedId ? (
+      {threads === undefined ? null : threads.length === 0 && !selectedId ? (
         !creating && (
           <section className={styles.empty} aria-labelledby="empty-threads-title">
             <div className={styles.emptyLead}>
@@ -197,12 +196,14 @@ function formValues(form: FormData) {
 
 function ThreadForm({ pending, initial, onSubmit, onCancel }: {
   readonly pending: boolean;
-  readonly initial?: Pick<Thread, "name" | "description">;
+  readonly initial?: Thread;
   readonly onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   readonly onCancel: () => void;
 }) {
+  const { form: draftForm, save: saveDraft, revision: draftRevision, status: draftStatus } = useDraftForm(`thread:${initial?.id ?? "new"}`, initial?.revision);
   return (
-    <form className={styles.form} onSubmit={onSubmit}>
+    <form ref={draftForm} onInput={saveDraft} className={styles.form} onSubmit={(event) => { event.currentTarget.dataset.draftRevision = String(draftRevision() ?? ""); onSubmit(event); }}>
+      {draftStatus}
       <label className="ll-label">Thread name<input autoFocus className="ll-field" name="name" required maxLength={120} defaultValue={initial?.name} placeholder="Power, exile, belonging…" /></label>
       <label className="ll-label">What connects these passages? <span className="ll-muted">Optional</span><textarea className="ll-field" name="description" rows={3} maxLength={1000} defaultValue={initial?.description} /></label>
       <div className={styles.actions}>
@@ -255,9 +256,11 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!thread) return;
-    const form = new FormData(event.currentTarget);
+    const target = event.currentTarget;
+    const form = new FormData(target);
     await run(async () => {
-      await window.leaflogue.threads.update({ id: thread.thread.id, ...formValues(form), expectedRevision: thread.thread.revision });
+      await window.leaflogue.threads.update({ id: thread.thread.id, ...formValues(form), expectedRevision: Number(target.dataset.draftRevision) || thread.thread.revision });
+      target.dispatchEvent(new Event("leaflogue:draft-committed"));
       setEditing(false);
       await Promise.all([load(), onChanged()]);
     }, "That thread could not be saved. Its name must be unique and up to date.");
@@ -326,7 +329,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   return (
     <section className={`ui-panel ${styles.detail}`} aria-labelledby="thread-title">
       <header className={styles.head}>
-        {editing ? (
+      {editing ? (
           <ThreadForm pending={pending} initial={thread.thread} onSubmit={(event) => void save(event)} onCancel={() => setEditing(false)} />
         ) : (
           <>
@@ -334,6 +337,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
               <p className={styles.eyebrow}>Thread · {countOf(passages.length, "quote")} · {countOf(perBook.size, "work")}</p>
               <h2 id="thread-title">{name}</h2>
               {description && <MarkdownText className="ui-sub" text={description} />}
+              <DestinationActions destination={href.thread(threadId)} />
             </div>
             <div className={styles.headActions}>
               <button type="button" className="ll-button-secondary ll-button-square" aria-label={`Edit ${name}`} title="Edit thread" disabled={pending} onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" /></button>

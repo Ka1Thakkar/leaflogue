@@ -12,6 +12,9 @@ and no Leaflogue account.
 
 ## Choose a database
 
+For a small personal library you can also try [Google Sheets](/sync/google-sheets/).
+It requires your own Apps Script project and runs only when you choose **Sync now**.
+
 | | [Convex](/sync/convex/) | [PostgreSQL](/sync/postgresql/) |
 | --- | --- | --- |
 | What it is | A hosted database service | A database server you run or rent |
@@ -22,7 +25,7 @@ and no Leaflogue account.
 
 - **Your computer always has the whole library.** Leaflogue keeps working
   offline; changes wait on this computer until the next sync.
-- **Sync runs by itself when Leaflogue opens.** After that, choose the refresh
+- **Convex and PostgreSQL sync when Leaflogue opens.** After that, choose the refresh
   button at the top of the window, or **Sync now** in Settings, whenever you
   want to catch up. A large sync keeps going until it is finished.
 - **The top of the window shows where sync stands:** syncing, synced, paused,

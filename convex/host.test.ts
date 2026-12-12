@@ -28,6 +28,12 @@ const deleteHighlight = makeFunctionReference<"mutation", { libraryId: string; i
 const listBooks = makeFunctionReference<"query", {
   libraryId: string; paginationOpts: { numItems: number; cursor: string | null };
 }, { page: Array<{ title: string }> }>("reading:listBooks");
+const updateBookMetadata = makeFunctionReference<"mutation", {
+  libraryId: string; id: string; expectedRevision: number; title: string; authors: string[];
+}, unknown>("runtime:updateBookMetadata");
+const pushSyncedChange = makeFunctionReference<"mutation", {
+  libraryId: string; syncKey: string; deviceId: string; change: Record<string, unknown>;
+}, string>("syncRuntime:pushSyncedChange");
 const ensureLibrary = makeFunctionReference<"mutation", { syncKey: string }, { libraryId: string }>("syncRuntime:ensureLibrary");
 const pull = makeFunctionReference<"query", {
   libraryId: string; syncKey: string; cursor: { generation: number; afterSequence: number }; limit: number;
@@ -66,6 +72,26 @@ describe("hosting Leaflogue's backend in another Convex app", () => {
       deviceId: WEB_DEVICE_ID,
       book: expect.objectContaining({ title: "Notes on Tidewater" }),
     }));
+  });
+
+  it("claims a web edit above the claim it replaces, so every desktop takes it", async () => {
+    const t = convexTest(hostSchema, convexModules);
+    const { libraryId } = await t.mutation(ensureLibrary, { syncKey: KEY });
+    await t.mutation(provisionHostOwner, { identityTokenIdentifier: OWNER });
+    const bookId = "99999999-9999-4999-8999-999999999999";
+    const deviceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    // A desktop's claim can run ahead of the stored revision; a web edit at the stored revision + 1 would lose to it.
+    await t.mutation(pushSyncedChange, { libraryId, syncKey: KEY, deviceId, change: {
+      entityType: "book", operation: "upsert", deviceId, deviceRevision: 5, collectionIds: [], tagIds: [],
+      book: { id: bookId, title: "Notes on Tidewater", authors: [], status: "unread", archived: false, createdAt: 1, updatedAt: 1, revision: 1, highlightCount: 0 },
+    } });
+    const owner = t.withIdentity({ tokenIdentifier: OWNER });
+    const stored = await t.run(async (ctx) => (await ctx.db.query("books").collect())[0]!.revision);
+    await owner.mutation(updateBookMetadata, { libraryId, id: bookId, expectedRevision: stored, title: "Tidewater", authors: [] });
+    const pulled = await t.query(pull, { libraryId, syncKey: KEY, cursor: { generation: 1, afterSequence: 0 }, limit: 20 });
+    const latest = pulled.changes.filter((change) => change?.entityType === "book").at(-1);
+    expect(latest).toMatchObject({ deviceId: WEB_DEVICE_ID, book: { title: "Tidewater" } });
+    expect(latest!.deviceRevision as number).toBeGreaterThan(5);
   });
 
   it("sends web deletions to the desktop as tombstones", async () => {
