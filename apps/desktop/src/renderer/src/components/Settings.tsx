@@ -931,11 +931,12 @@ function SheetsSetupGuide() {
   return <div className={styles.workflow}>
     <h3>Google Sheets setup</h3>
     <ol>
-      <li>Use a new, empty spreadsheet and one private API executable from <code>deploy/google-sheets</code>. Use the same Google Cloud project for the script and desktop OAuth client.</li>
+      <li>Copy the script and manifest from the setup guide and deploy a private API executable for a new, empty spreadsheet. Use the same Google Cloud project for the script and desktop OAuth client.</li>
       <li>Replace <code>/edit</code> and everything after the spreadsheet ID with <code>#</code> and your deployment ID. Save this same link on each desktop.</li>
       <li>Choose Connect Google, select your desktop client JSON and sign in. Check the connection, initialize once, then choose Sync now.</li>
     </ol>
     <p className="ll-muted">Manual sync for small libraries. Google grants access to spreadsheets in your account. Use only your own script. Tabs are generated previews. Edits there won’t sync back. Deleted text remains in the hidden history.</p>
+    <button className="ll-button-secondary" onClick={() => { void window.leaflogue.system.openExternal("https://leaflogue.ka1thakkar.com/sync/google-sheets/"); }}>Setup guide and script</button>
   </div>;
 }
 

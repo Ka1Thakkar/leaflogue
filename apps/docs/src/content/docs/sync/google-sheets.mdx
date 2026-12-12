@@ -3,13 +3,19 @@ title: Google Sheets (experimental)
 description: Sync a small personal library through a private Google spreadsheet and Apps Script.
 ---
 
+import SheetsScript from "../../../components/SheetsScript.astro";
+
 Use **Sync now** on each desktop. All windows share one sync run. A second
 computer can use the same spreadsheet with the same Google account. The
 web app does not connect to Sheets. EPUBs and PDFs stay on each computer.
 
-**Start with a disposable spreadsheet and a test library.** This experimental
-provider still needs live Google verification. Keep a local backup. Changing
-remotes can upload your entire local library to the new destination.
+**Start with a disposable spreadsheet and a test library.** Live sign-in,
+initialization, migration and uploads have been exercised. A complete live
+round trip of a large library remains unverified. Keep a local backup.
+Changing remotes can upload your entire local library to the new destination.
+
+You own the spreadsheet, Cloud project, deployment and OAuth client.
+Setup requires no Leaflogue account, hosted service or approval from a maintainer.
 
 ## Set up Google once
 
@@ -17,8 +23,8 @@ remotes can upload your entire local library to the new destination.
    `/d/` and `/edit` in its URL.
 2. Create a standalone Apps Script project. In Project Settings, show the
    manifest and set a script property named `SPREADSHEET_ID` to that ID.
-   Copy `deploy/google-sheets/Code.gs` and `deploy/google-sheets/appsscript.json`
-   from the same Leaflogue source version into that project.
+   Copy the two [code blocks below](#script-and-manifest) into the corresponding
+   files in the script editor. Each block has a copy button.
 3. Link the script to a **standard Google Cloud project** using its project
    number. Enable the Apps Script API and Google Sheets API there. Configure
    Google Auth Platform for your own account, add yourself as a test user
@@ -48,6 +54,13 @@ Choose **Check connection**. On the first desktop only, choose **Initialize
 schema** to replace the empty tab with Leaflogue's tabs. Choose **Sync now**
 to send and receive changes. Sheets skips automatic sync at launch.
 
+## Script and manifest
+
+These scrollable code blocks come directly from Leaflogue's deployment
+sources. Copy each complete block into the matching Apps Script file.
+
+<SheetsScript />
+
 ## What the spreadsheet contains
 
 Books, Quotes, Reflections and Threads show previews of up to 500 characters.
@@ -60,6 +73,11 @@ Anyone who can read the spreadsheet can read this history.
 Version 2 appends changes and reads history in pages. The original history
 size limit is gone. The spreadsheet still grows with each edit, and large
 libraries can take several minutes to sync.
+
+Google imposes API quotas and execution limits. A first sync can stop partway
+through. Wait, then choose **Sync now** again. Accepted operations remain
+acknowledged and unsent changes remain queued locally. This integration is
+experimental, and throughput depends on your library and Google's limits.
 
 ## Upgrade an existing spreadsheet
 
