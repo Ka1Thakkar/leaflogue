@@ -511,7 +511,7 @@ async function applySyncedContainer(
       await ctx.scheduler.runAfter(0, drainSyncedContainerLinksReference,
         { libraryId, entityType: change.entityType, containerId: entityId });
     }
-    const revision = await recordSyncedTombstone(ctx, libraryId, change.entityType, entityId, entityId, rowRevision, now);
+    const revision = await recordSyncedTombstone(ctx, libraryId, change.entityType, entityId, entityId, rowRevision, now, current);
     await recordChanges(ctx, library, [{ entityType: change.entityType, entityId, revision }], now);
     return;
   }
@@ -561,7 +561,7 @@ async function applySyncedThread(
     if (!(await removeContainerLinks(ctx, libraryId, "thread", entityId))) {
       await ctx.scheduler.runAfter(0, drainSyncedContainerLinksReference, { libraryId, entityType: "thread", containerId: entityId });
     }
-    const revision = await recordSyncedTombstone(ctx, libraryId, "thread", entityId, entityId, rowRevision, now);
+    const revision = await recordSyncedTombstone(ctx, libraryId, "thread", entityId, entityId, rowRevision, now, current);
     await recordChanges(ctx, library, [{ entityType: "thread", entityId, revision }], now);
     return;
   }
@@ -1201,7 +1201,7 @@ async function tombstoneBook(ctx: MutationContext, library: DocumentByName<DataM
   if (!book?.archived) await setBookCandidatesActive(ctx, libraryId, entityId, false, book ? mediumOf(book) : "book");
   await replaceSyncedLinks(ctx, libraryId, "collection", entityId, entityId, [], now);
   await replaceSyncedLinks(ctx, libraryId, "book-tag", entityId, entityId, [], now);
-  revision = await recordSyncedTombstone(ctx, libraryId, "book", entityId, entityId, revision, now);
+  revision = await recordSyncedTombstone(ctx, libraryId, "book", entityId, entityId, revision, now, book);
   return revision;
 }
 
@@ -1475,7 +1475,7 @@ async function applySyncedHighlight(
     if (candidates.length > 1) throw new Error("Synced highlight has duplicate daily candidates");
     if (candidates[0]) await ctx.db.delete(candidates[0]._id);
     revision = await recordSyncedTombstone(ctx, String(library.externalId), "highlight", entityId, actualBookId,
-      current && wasActive ? Number(current.revision) + 1 : undefined, now);
+      current && wasActive ? Number(current.revision) + 1 : undefined, now, current);
   } else {
     const book = await findBook(ctx, String(library.externalId), suppliedBookId);
     if (!book || book.deletedAt !== undefined) throw new Error("Synced highlight's book no longer exists");
@@ -1535,7 +1535,7 @@ async function applySyncedNote(
       await ctx.db.patch(current._id, { deletedAt: now, revision, updatedAt: now });
     }
     revision = await recordSyncedTombstone(ctx, String(library.externalId), "note", entityId, actualBookId,
-      current && wasActive ? Number(current.revision) + 1 : undefined, now);
+      current && wasActive ? Number(current.revision) + 1 : undefined, now, current);
     // A deleted reflection leaves its tags and threads in the same transaction.
     await replaceNoteMemberships(ctx, String(library.externalId), "tag", entityId, [], now);
     await replaceNoteMemberships(ctx, String(library.externalId), "thread", entityId, [], now);
@@ -1838,6 +1838,12 @@ async function updateSyncedWriterRevision(
   await ctx.db.patch(writer._id, { entityRevision: Number(tombstone.revision) });
 }
 
+/**
+ * Record a tombstone and return its revision. A deleted row that stays (`row`)
+ * must carry that revision too: pulls send a tombstone only when the row, the
+ * tombstone, and the writer claim agree. A deletion arriving again for a row
+ * already deleted advances the tombstone, so the row follows it.
+ */
 async function recordSyncedTombstone(
   ctx: MutationContext,
   libraryId: string,
@@ -1846,12 +1852,15 @@ async function recordSyncedTombstone(
   bookId: string,
   rowRevision: number | undefined,
   now: number,
+  row?: { readonly _id: ReplayDocument["_id"]; readonly revision: number } | null,
 ): Promise<number> {
   const existing = await ctx.db.query("syncTombstones").withIndex("by_library_entity", (q) =>
     q.eq("libraryId", libraryId).eq("entityType", entityType).eq("entityId", entityId)).unique();
   const revision = existing ? Math.max(Number(existing.revision) + 1, rowRevision ?? 1) : rowRevision ?? 1;
   if (existing) await ctx.db.patch(existing._id, { bookId, revision, deletedAt: now });
   else await ctx.db.insert("syncTombstones", { libraryId, entityType, entityId, bookId, revision, deletedAt: now });
+  // A row the caller just deleted carries `rowRevision`; one deleted before still has its own.
+  if (row && (rowRevision ?? Number(row.revision)) !== revision) await ctx.db.patch(row._id, { revision, updatedAt: now });
   return revision;
 }
 
