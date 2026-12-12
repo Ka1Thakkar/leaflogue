@@ -50,7 +50,7 @@ export const NOT_LIBRARY_WRITES: ChannelGroups = {
   dashboards: ["describe"],
   widgets: ["evaluate", "export"],
   updates: ["check", "install", "describe", "setAutomaticCheck", "setChannel"],
-  remote: ["describe", "save", "check", "initialize"],
+  remote: ["describe", "save", "check", "initialize", "google"],
   works: ["list", "get", "getContents", "listAll", "getMany", "listContainsLinks", "previewMediumChange", "listLinks", "listContained", "getDailyMedia"],
   sources: ["get", "listReferences"],
   ai: ["describe", "save", "saveAssistantAccess", "acceptTerms", "describeExplainTask", "chat", "explainPassage", "cancel", "localClaude", "saveConnection", "removeConnection"],

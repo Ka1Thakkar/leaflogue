@@ -2579,6 +2579,7 @@ export const WIDGETS_IMPORT_CHANNEL = "widgets:import";
 export const REMOTE_DESCRIBE_CHANNEL = "remote:describe";
 export const REMOTE_CHECK_CHANNEL = "remote:check";
 export const REMOTE_INITIALIZE_CHANNEL = "remote:initialize";
+export const REMOTE_GOOGLE_CHANNEL = "remote:google";
 export const REMOTE_SAVE_CHANNEL = "remote:save";
 export const AI_DESCRIBE_CHANNEL = "ai:describe";
 export const WORKS_LIST_CHANNEL = "works:list";
@@ -2965,6 +2966,7 @@ export interface LeaflogueBridge {
     save(input: RemoteSetupInput): Promise<RemoteConfigurationSummary | undefined>;
     check(): Promise<RemoteDatabaseStatus>;
     initialize(): Promise<RemoteDatabaseStatus>;
+    google(action: "connect" | "disconnect"): Promise<boolean>;
   };
   /**
    * Every medium's works: books, films, shows and episodes, albums and songs,
@@ -3116,7 +3118,7 @@ export const BRIDGE_CHANNELS = {
   dashboards: { describe: DASHBOARDS_DESCRIBE_CHANNEL, save: DASHBOARDS_SAVE_CHANNEL },
   widgets: { save: WIDGETS_SAVE_CHANNEL, delete: WIDGETS_DELETE_CHANNEL, evaluate: WIDGETS_EVALUATE_CHANNEL, export: WIDGETS_EXPORT_CHANNEL, import: WIDGETS_IMPORT_CHANNEL },
   updates: { check: UPDATES_CHECK_CHANNEL, install: UPDATES_INSTALL_CHANNEL, describe: UPDATES_DESCRIBE_CHANNEL, setAutomaticCheck: UPDATES_SET_AUTOMATIC_CHANNEL, setChannel: UPDATES_SET_CHANNEL_CHANNEL },
-  remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL },
+  remote: { describe: REMOTE_DESCRIBE_CHANNEL, save: REMOTE_SAVE_CHANNEL, check: REMOTE_CHECK_CHANNEL, initialize: REMOTE_INITIALIZE_CHANNEL, google: REMOTE_GOOGLE_CHANNEL },
   works: {
     list: WORKS_LIST_CHANNEL, get: WORKS_GET_CHANNEL, getContents: WORKS_CONTENTS_CHANNEL, create: WORKS_CREATE_CHANNEL,
     updateMetadata: WORKS_UPDATE_METADATA_CHANNEL, setStatus: WORKS_SET_STATUS_CHANNEL, setContainedStatus: WORKS_SET_CONTAINED_STATUS_CHANNEL,

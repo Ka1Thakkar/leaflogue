@@ -58,6 +58,15 @@ export const REMOTE_PROVIDER_DESCRIPTIONS = {
     syncKey: { label: "Sync key", placeholder: "The value of LEAFLOGUE_SYNC_KEY", minLength: 32 },
     detail: { label: "Deployment", summaryField: "deployment" },
   },
+  sheets: {
+    label: "Google Sheets (experimental)",
+    choice: "Use a private spreadsheet and your own Apps Script deployment.",
+    icon: "cloud",
+    setupLead: "Save your spreadsheet link with the API deployment ID after #. Connect Google in Settings before syncing.",
+    connection: { field: "sheetsUrl", label: "Spreadsheet link with deployment ID", placeholder: "https://docs.google.com/spreadsheets/d/SPREADSHEET_ID#DEPLOYMENT_ID", secret: false },
+    detail: { label: "Spreadsheet", summaryField: "database" },
+    initialize: { confirm: "Create Leaflogue tabs in this empty spreadsheet? Leaflogue replaces the blank tab and manages the new tabs." },
+  },
 } as const satisfies Readonly<Record<string, RemoteProviderDescription>>;
 
 type Descriptions = typeof REMOTE_PROVIDER_DESCRIPTIONS;

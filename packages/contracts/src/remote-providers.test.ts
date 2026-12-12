@@ -3,8 +3,8 @@ import { REMOTE_PROVIDER_IDS, describeRemoteProvider, isRemoteProviderId, remote
 
 describe("remote provider descriptions", () => {
   it("names every provider once and recognises only those", () => {
-    expect(REMOTE_PROVIDER_IDS).toEqual(["postgres", "convex"]);
-    expect(remoteProviderList()).toBe("postgres or convex");
+    expect(REMOTE_PROVIDER_IDS).toEqual(["postgres", "convex", "sheets"]);
+    expect(remoteProviderList()).toBe("postgres, convex or sheets");
     expect(isRemoteProviderId("convex")).toBe(true);
     expect(isRemoteProviderId("toString")).toBe(false);
     expect(isRemoteProviderId(undefined)).toBe(false);

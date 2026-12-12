@@ -1,6 +1,7 @@
 import { isRemoteProviderId, remoteProviderList, type RemoteConnectionInput, type RemoteProviderId } from "@leaflogue/contracts";
 import { convexProvider } from "./convex-provider";
 import { postgresProvider } from "./postgres-provider";
+import { sheetsProvider } from "./sheets-provider";
 import type {
   RemoteConfigSummary,
   RemoteConnectionStatus,
@@ -18,6 +19,7 @@ import type {
 export const REMOTE_PROVIDERS = {
   postgres: postgresProvider,
   convex: convexProvider,
+  sheets: sheetsProvider,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each entry keeps its own config type; `id` ties it to its key.
 } as const satisfies { readonly [Id in RemoteProviderId]: RemoteProvider<any> & { readonly id: Id } };
 

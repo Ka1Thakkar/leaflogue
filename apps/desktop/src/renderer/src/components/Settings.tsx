@@ -924,7 +924,20 @@ const PROVIDER_GUIDES: Partial<Record<RemoteProviderId, {
   readonly upgrade?: (props: { readonly backendUpdate: SyncBackendUpdate; readonly version: string }) => ReactElement;
 }>> = {
   convex: { setup: ConvexSetupGuide, upgrade: ConvexUpgradeGuide },
+  sheets: { setup: SheetsSetupGuide },
 };
+
+function SheetsSetupGuide() {
+  return <div className={styles.workflow}>
+    <h3>Google Sheets setup</h3>
+    <ol>
+      <li>Use a new, empty spreadsheet and one private API executable from <code>deploy/google-sheets</code>. Use the same Google Cloud project for the script and desktop OAuth client.</li>
+      <li>Replace <code>/edit</code> and everything after the spreadsheet ID with <code>#</code> and your deployment ID. Save this same link on each desktop.</li>
+      <li>Choose Connect Google, select your desktop client JSON and sign in. Check the connection, initialize once, then choose Sync now.</li>
+    </ol>
+    <p className="ll-muted">Manual sync for small libraries. Google grants access to spreadsheets in your account. Use only your own script. Tabs are generated previews. Edits there won’t sync back. Deleted text remains in the hidden history.</p>
+  </div>;
+}
 
 function ConvexUpgradeGuide({ backendUpdate, version: safeVersion }: { readonly backendUpdate: SyncBackendUpdate; readonly version: string }) {
   return (
@@ -1066,6 +1079,19 @@ function RemoteSection({ onConfigLocationChanged, onDirtyChange }: {
         </p>
       )}
       <div className={styles.formActions}>
+        {provider === "sheets" && savedProviderSelected && (["connect", "disconnect"] as const).map(action =>
+          <button key={action} className="ll-button-secondary" disabled={pending || syncing} onClick={async () => {
+            if (action === "disconnect" && !await confirm({ title: "Disconnect Google?", message: "Remove this spreadsheet’s credentials from this computer. Your local library and spreadsheet will stay intact.", confirmLabel: "Disconnect" })) return;
+            setPending(true); setStatus(undefined); setMessage("");
+            try {
+              if (!await window.leaflogue.remote.google(action)) {
+                setMessage("Google connection unchanged. Check the desktop client file, account and system credential store.");
+              } else if (action === "connect") {
+                setStatus(await window.leaflogue.remote.check());
+              } else setMessage("Google disconnected on this computer.");
+            } catch { setMessage("Could not change the Google connection."); }
+            finally { setPending(false); }
+          }}>{action === "connect" ? "Connect Google" : "Disconnect Google"}</button>)}
         <button {...settingAnchor("sync-check")} className="ll-button-secondary" disabled={pending || !savedProviderSelected} onClick={async () => {
           setPending(true); setStatus(undefined);
           try { setStatus(await window.leaflogue.remote.check()); }

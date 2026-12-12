@@ -2,6 +2,7 @@ import { WINDOW_OPEN_CHANNEL, WINDOW_REOPEN_CHANNEL, WORKSPACE_SETTINGS_CHANNEL,
 import { WindowWorkspace, defaultWindowSize, internalWindowRoute, type SavedWindow } from "./window-workspace";
 import { currentRequestSender, observeLibraryMutations } from "./ipc-security";
 import { ResumeWrites } from "./resume-writes";
+import { sheetsCredentials } from "./sheets-auth";
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
 import { AiFailure, aiProviderName, effectiveAiEffort, aiTrainsOnFreeTier, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type AiEffort, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
@@ -49,6 +50,7 @@ import {
   nativeTheme,
   net,
   protocol,
+  safeStorage,
   session,
   shell,
 } from "electron";
@@ -131,6 +133,7 @@ import {
   REMOTE_CHECK_CHANNEL,
   REMOTE_DESCRIBE_CHANNEL,
   REMOTE_INITIALIZE_CHANNEL,
+  REMOTE_GOOGLE_CHANNEL,
   REMOTE_SAVE_CHANNEL,
   AI_DESCRIBE_CHANNEL,
   AI_SAVE_CHANNEL,
@@ -362,6 +365,8 @@ const coverCache = new CoverCache(desktopPaths.cacheDirectory, {
   fetcher: fetchPublicResource,
   accentFromImage: dominantCoverAccent,
 });
+const google = sheetsCredentials(app.getPath("userData"), safeStorage);
+let authorizingGoogle = false;
 const syncService = createDesktopSyncService({
   getLibrary: () => library,
   readConfig: () => readRemoteConfig(),
@@ -1354,6 +1359,29 @@ void app.whenReady().then(async () => {
   handle(REMOTE_CHECK_CHANNEL, async () => {
     return checkRemote();
   });
+  handle(REMOTE_GOOGLE_CHANNEL, async (action) => {
+    const config = readRemoteConfig();
+    if (config?.provider !== "sheets" || authorizingGoogle || syncService.isRunning) return false;
+    authorizingGoogle = true;
+    try {
+      if (action === "connect") {
+        const selected = await dialog.showOpenDialog(originWindow(), {
+          title: "Choose your Google Desktop OAuth client JSON", properties: ["openFile"],
+          filters: [{ name: "Google Desktop client", extensions: ["json"] }],
+        });
+        const path = selected.filePaths[0];
+        if (selected.canceled || !path || statSync(path).size > 64_000) return false;
+        await google.connect(config.sheetsUrl, readFileSync(path, "utf8"), url => shell.openExternal(url));
+      } else if (action === "disconnect") {
+        google.disconnect(config.sheetsUrl);
+      } else return false;
+      syncTracker.configurationChanged();
+      return true;
+    } catch {
+      // Never forward OAuth errors, paths or the selected client document to a renderer.
+      return false;
+    } finally { authorizingGoogle = false; }
+  });
   handle(REMOTE_INITIALIZE_CHANNEL, async () => {
     return initializeRemote();
   });
@@ -1435,7 +1463,9 @@ void app.whenReady().then(async () => {
   else createWindow();
   // Catch up with the reader's other devices once the window has painted.
   setTimeout(() => {
-    if (library && !fileOperationInProgress && syncTracker.current().state === "idle") void syncTracker.run().catch(() => undefined);
+    if (library && !fileOperationInProgress && syncTracker.current().state === "idle" && describeRemote().provider !== "sheets") {
+      void syncTracker.run().catch(() => undefined);
+    }
   }, 2_000);
   restartAppearanceWatcher();
   nativeTheme.on("updated", () => {
@@ -2121,7 +2151,8 @@ function recoverInterruptedRestore(liveLibraryPath: string): void {
 }
 
 function readRemoteConfig() {
-  return loadRemoteConfig({ defaultConfigPath: remoteConfigPath() });
+  const config = loadRemoteConfig({ defaultConfigPath: remoteConfigPath() });
+  return config?.provider === "sheets" ? google.attach(config) : config;
 }
 
 /** Sync is set up once a provider can be reached without asking the reader for anything. */
@@ -2151,6 +2182,7 @@ function remoteConfigPath(): string {
 }
 
 async function saveRemote(value: unknown): Promise<RemoteConfigurationSummary | undefined> {
+  if (authorizingGoogle) throw new Error("Finish Google sign-in first.");
   if (syncService.isRunning) throw new Error("Wait for synchronization to finish before changing the remote connection");
   if (!lastFocusedWindow || typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("Remote setup is invalid");
@@ -2202,6 +2234,7 @@ async function saveRemote(value: unknown): Promise<RemoteConfigurationSummary | 
 }
 
 function syncServerHost(provider: RemoteProviderId, url: string): string | undefined {
+  if (provider === "sheets") return url;
   try {
     return `${provider}:${new URL(url).host}`;
   } catch {
@@ -2223,7 +2256,7 @@ async function confirmSyncServer(setup: Parameters<typeof writeRemoteConfig>[1])
     current = undefined;
   }
   if (current === next) return true;
-  const host = new URL(nextUrl).host;
+  const host = setup.provider === "sheets" ? nextUrl : new URL(nextUrl).host;
   const { response } = await dialog.showMessageBox(originWindow(), {
     type: "question",
     title: "Sync with a new server?",
