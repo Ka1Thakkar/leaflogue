@@ -67,6 +67,29 @@ async function authorize(client: Client, open: (url: string) => Promise<void>) {
   }
 }
 
+/** Authorize a local desktop client without persisting its grant. */
+export async function authorizeSheets(json: string, open: (url: string) => Promise<void>) {
+  const installed = (JSON.parse(json) as { installed?: Client } | null)?.installed;
+  if (!installed || typeof installed.client_id !== "string" || !installed.client_id.endsWith(".apps.googleusercontent.com") ||
+      typeof installed.client_secret !== "string" || !installed.client_secret) throw new Error("Choose a Google desktop OAuth client.");
+  const client = { client_id: installed.client_id, client_secret: installed.client_secret };
+  const refresh_token = await authorize(client, open);
+  return { ...client, refresh_token };
+}
+
+/** Tokens remain in this closure. Both desktop and terminal tests use it. */
+export function sheetsAccessToken(readGrant: () => Client & { refresh_token: string }): NonNullable<SheetsConfig["accessToken"]> {
+  let cached: { token: string; until: number } | undefined;
+  return async signal => {
+    if (cached && cached.until > Date.now()) return cached.token;
+    const grant = readGrant();
+    const result = await tokens(grant, { grant_type: "refresh_token", refresh_token: grant.refresh_token }, signal);
+    if (!result.access_token) throw new Error("Reconnect Google.");
+    cached = { token: result.access_token, until: Date.now() + ((result.expires_in ?? 0) - 60) * 1000 };
+    return cached.token;
+  };
+}
+
 export function sheetsCredentials(directory: string, vault: Vault) {
   const path = (url: string) => join(directory, `sheets-${sha(url)}.bin`);
   function requireSecureStorage() {
@@ -77,15 +100,11 @@ export function sheetsCredentials(directory: string, vault: Vault) {
   return {
     async connect(sheetsUrl: string, json: string, open: (url: string) => Promise<void>) {
       requireSecureStorage();
-      const installed = (JSON.parse(json) as { installed?: Client } | null)?.installed;
-      if (!installed || typeof installed.client_id !== "string" || !installed.client_id.endsWith(".apps.googleusercontent.com") ||
-          typeof installed.client_secret !== "string" || !installed.client_secret) throw new Error("Choose a Google desktop OAuth client.");
-      const client = { client_id: installed.client_id, client_secret: installed.client_secret };
-      const refresh_token = await authorize(client, open);
+      const grant = await authorizeSheets(json, open);
       const file = path(sheetsUrl);
       const temp = file + "." + random();
       try {
-        writeFileSync(temp, vault.encryptString(JSON.stringify({ ...client, refresh_token, sheetsUrl })), { mode: 0o600, flag: "wx" });
+        writeFileSync(temp, vault.encryptString(JSON.stringify({ ...grant, sheetsUrl })), { mode: 0o600, flag: "wx" });
         renameSync(temp, file);
       } finally { rmSync(temp, { force: true }); }
     },
@@ -93,17 +112,12 @@ export function sheetsCredentials(directory: string, vault: Vault) {
     attach(config: SheetsConfig): SheetsConfig {
       const file = path(config.sheetsUrl);
       if (!existsSync(file)) return config;
-      let cached: { token: string; until: number } | undefined;
-      return { ...config, async accessToken(signal) {
-        if (cached && cached.until > Date.now()) return cached.token;
+      return { ...config, accessToken: sheetsAccessToken(() => {
         requireSecureStorage();
         const grant = JSON.parse(vault.decryptString(readFileSync(file))) as Grant;
         if (grant.sheetsUrl !== config.sheetsUrl) throw new Error("Reconnect this spreadsheet.");
-        const result = await tokens(grant, { grant_type: "refresh_token", refresh_token: grant.refresh_token }, signal);
-        if (!result.access_token) throw new Error("Reconnect Google.");
-        cached = { token: result.access_token, until: Date.now() + ((result.expires_in ?? 0) - 60) * 1000 };
-        return cached.token;
-      } };
+        return grant;
+      }) };
     },
   };
 }
