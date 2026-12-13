@@ -116,7 +116,7 @@ change them by hand to match your site:
 
 | Option | Values | Default |
 | --- | --- | --- |
-| `theme` | `light`, `dark` | follows each visitor's light or dark setting |
+| `theme` | `light`, `dark` | follows each visitor's light or dark setting; with `card` or `text` set, whichever suits those colours |
 | `background` | `transparent` hides the card, so the passage sits on your page | the card is shown |
 | `size` | `small`, `large` | regular |
 | `notes` | `1` shows the reflections you published with the passage | hidden |

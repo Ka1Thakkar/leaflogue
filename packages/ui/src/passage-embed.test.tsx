@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_EMBED_OPTIONS, EMBED_HEIGHT_MESSAGE, embedCode, embedColour, embedSource, parseEmbedOptions, PassageEmbed, PassagePage, passagePageSource, reportEmbedHeight } from "./passage-embed";
+import { DEFAULT_EMBED_OPTIONS, EMBED_HEIGHT_MESSAGE, embedCode, embedColour, embedSource, embedTheme, parseEmbedOptions, PassageEmbed, PassagePage, passagePageSource, reportEmbedHeight } from "./passage-embed";
 
 describe("embed options", () => {
   it("reads only the values it knows and falls back to the defaults", () => {
@@ -58,6 +58,17 @@ describe("passage card", () => {
     expect(html).toContain("Susanna Clarke");
     expect(html).not.toContain("<a ");
     expect(card({ href: "/p/abc" })).toContain('href="/p/abc" target="_blank" rel="noopener noreferrer"');
+  });
+
+  it("draws a site's colours in the theme they belong to, so they stay readable", () => {
+    expect(embedTheme("system", undefined)).toBe("system");
+    expect(embedTheme("system", { text: "160f02", accent: "c87c3d" })).toBe("light");
+    expect(embedTheme("system", { text: "f3e9d2" })).toBe("dark");
+    expect(embedTheme("system", { card: "d3ab10", text: "f3e9d2" })).toBe("light");
+    expect(embedTheme("system", { card: "1a1714" })).toBe("dark");
+    expect(embedTheme("system", { accent: "c87c3d" })).toBe("system");
+    expect(embedTheme("dark", { text: "160f02" })).toBe("dark");
+    expect(card({ colours: { text: "160f02" } })).toContain('data-theme="light"');
   });
 
   it("gives a passage's own page the same theme and colours as its card", () => {

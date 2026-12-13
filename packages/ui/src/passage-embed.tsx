@@ -50,6 +50,30 @@ export function embedColour(value: string | undefined): string | undefined {
   return bare && HEX.test(bare) ? bare.toLowerCase() : undefined;
 }
 
+/** Whether a hex colour reads better under white text than black (WCAG relative luminance). */
+function isDark(hex: string): boolean {
+  const channel = (offset: number) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  return 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.05;
+}
+
+/**
+ * The theme a card is drawn in. A site that sets its own card or text colour
+ * but no theme gets the theme that colour belongs to, not the visitor's: dark
+ * text on the dark theme's card (or the reverse) would be unreadable.
+ */
+export function embedTheme(theme: EmbedTheme, colours: EmbedColours | undefined): EmbedTheme {
+  if (theme !== "system") return theme;
+  const card = embedColour(colours?.card);
+  if (card) return isDark(card) ? "dark" : "light";
+  const text = embedColour(colours?.text);
+  if (text) return isDark(text) ? "light" : "dark";
+  return "system";
+}
+
 /** The message an embed posts to the page around it, so that page can size the frame to fit. */
 export const EMBED_HEIGHT_MESSAGE = "embed-height";
 
@@ -182,7 +206,7 @@ export function PassagePage({ theme, colours, children }: {
   readonly colours?: EmbedColours | undefined;
   readonly children: ReactNode;
 }) {
-  return <div className="ll-passage-page" data-theme={theme} {...customColours(colours)}>{children}</div>;
+  return <div className="ll-passage-page" data-theme={embedTheme(theme, colours)} {...customColours(colours)}>{children}</div>;
 }
 
 /**
@@ -202,7 +226,7 @@ export function PassageEmbed({ passage, title, authors, notes = [], href, theme,
   readonly colours?: EmbedColours | undefined;
 }) {
   return (
-    <figure className="ll-passage-embed" data-theme={theme} data-background={background} data-size={size} {...customColours(colours)}>
+    <figure className="ll-passage-embed" data-theme={embedTheme(theme, colours)} data-background={background} data-size={size} {...customColours(colours)}>
       <blockquote className="ll-passage-embed-quote">{passage}</blockquote>
       {notes.length > 0 && (
         <div className="ll-passage-embed-notes">
