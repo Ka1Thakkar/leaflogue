@@ -58,7 +58,6 @@ describe("passage card", () => {
     expect(html).toContain("Susanna Clarke");
     expect(html).not.toContain("<a ");
     expect(card({ href: "/p/abc" })).toContain('href="/p/abc" target="_blank" rel="noopener noreferrer"');
-    expect(card({ href: "/p/abc" })).toContain('Open on <span translate="no">Leaflogue</span>');
   });
 
   it("gives a passage's own page the same theme and colours as its card", () => {

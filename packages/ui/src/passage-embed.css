@@ -145,17 +145,8 @@
   letter-spacing: 0.02em;
   text-decoration: none;
 }
-/* With a page to open, the credit becomes a small button. */
-a.ll-passage-embed-open {
-  padding: 0.4em 0.72em;
-  border: 1px solid var(--embed-edge);
-  border-radius: 6px;
-  color: var(--embed-ink);
-  transition: border-color 140ms ease, color 140ms ease;
-}
-a.ll-passage-embed-open:hover { border-color: var(--embed-pen); color: var(--embed-pen); }
-a.ll-passage-embed-open:focus-visible { outline: 2px solid var(--embed-pen); outline-offset: 2px; }
-.ll-passage-embed-open svg:last-of-type { opacity: 0.7; }
+a.ll-passage-embed-brand:hover { color: var(--embed-pen); }
+a.ll-passage-embed-brand:focus-visible { outline: 2px solid var(--embed-pen); outline-offset: 3px; border-radius: 3px; }
 
 /* A passage's own page: the window in the card's palette, a shade off the card. */
 .ll-passage-page {

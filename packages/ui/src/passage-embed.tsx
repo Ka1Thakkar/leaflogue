@@ -163,15 +163,6 @@ function Leaf() {
   );
 }
 
-/** An arrow out of the frame, beside the button's label. */
-function OpenArrow() {
-  return (
-    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M7 17 17 7M8 7h9v9" />
-    </svg>
-  );
-}
-
 /** A site's colours as the card's custom properties. Only validated hex reaches the style, so a crafted address can't inject CSS. */
 function customColours(colours: EmbedColours | undefined) {
   const style = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
@@ -196,8 +187,8 @@ export function PassagePage({ theme, colours, children }: {
 
 /**
  * The passage card. Needs passage-embed.css. Pure markup, so a host can draw
- * it on the server; `href` is the passage's public page, which the card
- * offers as a button.
+ * it on the server; `href` is the passage's public page, which the
+ * Leaflogue credit links to.
  */
 export function PassageEmbed({ passage, title, authors, notes = [], href, theme, background, size = "regular", colours }: {
   readonly passage: string;
@@ -229,7 +220,7 @@ export function PassageEmbed({ passage, title, authors, notes = [], href, theme,
           {authors.length > 0 && <span>{authors.join(", ")}</span>}
         </span>
         {href
-          ? <a className="ll-passage-embed-brand ll-passage-embed-open" href={href} target="_blank" rel="noopener noreferrer"><Leaf /><span>Open on <span translate="no">Leaflogue</span></span><OpenArrow /><span className="ll-passage-embed-sr"> (the whole passage, in a new tab)</span></a>
+          ? <a className="ll-passage-embed-brand" href={href} target="_blank" rel="noopener noreferrer"><Leaf /><span translate="no">Leaflogue</span><span className="ll-passage-embed-sr"> (opens the passage in a new tab)</span></a>
           : <span className="ll-passage-embed-brand"><Leaf /><span translate="no">Leaflogue</span></span>}
       </figcaption>
     </figure>

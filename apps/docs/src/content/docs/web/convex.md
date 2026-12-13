@@ -130,8 +130,8 @@ For example, a dark card in your site's colours with large text:
 
 Anything the embed doesn't recognise is ignored and the default is used.
 
-**Open on Leaflogue**, at the foot of the card, opens the passage's own page
-in a new tab, in the same theme and colours. That page takes `theme`, `card`,
+**Leaflogue**, at the foot of the card, opens the passage's own page in a new
+tab, in the same theme and colours. That page takes `theme`, `card`,
 `text` and `accent` too, so you can also link to it directly:
 `https://reading.example.com/p/…?theme=dark&card=1a1714`.
 
