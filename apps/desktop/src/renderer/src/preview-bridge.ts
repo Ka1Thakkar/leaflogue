@@ -241,6 +241,28 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
           cancel: async () => undefined,
         },
       } : {}),
+      // ?publishing: a host with public pages, so passages offer Publish and its embed options.
+      ...(new URLSearchParams(window.location.search).has("publishing") ? {
+        publishing: (() => {
+          const published = new Map<string, { publicId: string; noteIds: readonly string[] }>();
+          return {
+            passageUrl: (publicId: string) => `https://example.org/p/${publicId}`,
+            embedUrl: (publicId: string) => `https://example.org/embed/${publicId}`,
+            settings: async (highlightId: string) => {
+              const entry = published.get(highlightId);
+              return entry ? { ...entry, active: true, needsReview: false } : null;
+            },
+            publish: async ({ highlightId, noteIds }: { highlightId: string; noteIds: readonly string[] }) => {
+              const publicId = published.get(highlightId)?.publicId ?? "preview-passage";
+              published.set(highlightId, { publicId, noteIds });
+              return { publicId };
+            },
+            withdraw: async (publicId: string) => {
+              for (const [key, entry] of published) if (entry.publicId === publicId) published.delete(key);
+            },
+          };
+        })(),
+      } : {}),
       library: Object.freeze({
         findDuplicates: async () => ({ books: [], passages: [] }),
         listBooks: async (options?: { includeArchived?: boolean }) => [previewBook, targetBook].filter((book) => !deletedBooks.has(book.id) && (options?.includeArchived || !book.archived)),
