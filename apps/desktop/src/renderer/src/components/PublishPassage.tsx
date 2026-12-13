@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { HighlightListEntry, PassagePublication } from "@leaflogue/contracts";
-import { DEFAULT_EMBED_OPTIONS, embedCode, embedColour, embedSource, PassageEmbed, type EmbedBackground, type EmbedColours, type EmbedOptions, type EmbedSize, type EmbedTheme } from "@leaflogue/ui/passage-embed";
+import { DEFAULT_EMBED_OPTIONS, embedCode, embedColour, embedSource, PassageEmbed, passagePageSource, type EmbedBackground, type EmbedColours, type EmbedOptions, type EmbedSize, type EmbedTheme } from "@leaflogue/ui/passage-embed";
 import "@leaflogue/ui/passage-embed.css";
 import { useConfirm } from "./Confirm";
 import { Copy, Globe } from "./icons";
@@ -164,6 +164,7 @@ export function PublishPassage({ publishing, highlight, onClose }: {
           background={live ? embed.background : "card"}
           size={live ? embed.size : "regular"}
           colours={live ? embed.colours : undefined}
+          href={live ? passagePageSource(link, embed) : undefined}
         />
       </section>
 
