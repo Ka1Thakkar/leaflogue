@@ -9,7 +9,9 @@
     ".": "./src/index.tsx",
     "./ui.css": "./src/ui.css",
     "./app-icons": "./src/app-icons.tsx",
-    "./scrollbars": "./src/scrollbars.ts"
+    "./scrollbars": "./src/scrollbars.ts",
+    "./passage-embed": "./src/passage-embed.tsx",
+    "./passage-embed.css": "./src/passage-embed.css"
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",

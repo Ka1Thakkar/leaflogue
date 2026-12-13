@@ -1,0 +1,191 @@
+import type { CSSProperties, ReactNode } from "react";
+
+/**
+ * A published passage as it appears on someone else's page: the card a host's
+ * embed page draws, and the same card the Publish dialog previews. Hosts that
+ * serve public passages (such as Libredex) render it at /embed/<id>, reading
+ * the options below from the page's query string.
+ */
+
+export type EmbedTheme = "system" | "light" | "dark";
+export type EmbedBackground = "card" | "transparent";
+/** The scale of the card's text and spacing. Its width is the frame's; its height fits the passage. */
+export type EmbedSize = "small" | "regular" | "large";
+
+/**
+ * Colours a site can pass to match its own design, as six-digit hex without
+ * the "#" (in the address: card=, text=, accent=). Each one left out keeps
+ * the theme's own; the softer tones are mixed from the text and card colours.
+ */
+export interface EmbedColours {
+  /** The card's fill, and what the softer tones are mixed toward. */
+  readonly card?: string;
+  /** The passage and title. */
+  readonly text?: string;
+  /** The opening quotation mark and the link's hover. */
+  readonly accent?: string;
+}
+
+export interface EmbedOptions {
+  /** The colours the card uses; "system" follows the visitor's light or dark setting. */
+  readonly theme: EmbedTheme;
+  /** "transparent" drops the card's fill and edge so the passage sits on the page behind it. */
+  readonly background: EmbedBackground;
+  /** Show the reflections published with the passage. */
+  readonly notes: boolean;
+  /** The text size, from the address's size=small|large; regular when left out. */
+  readonly size?: EmbedSize;
+  /** A site's own colours, over the theme's. */
+  readonly colours?: EmbedColours;
+}
+
+export const DEFAULT_EMBED_OPTIONS: EmbedOptions = Object.freeze({ theme: "system", background: "card", notes: false, size: "regular" });
+
+const COLOUR_KEYS = ["card", "text", "accent"] as const;
+const HEX = /^[0-9a-f]{6}$/i;
+
+/** A colour as the address carries it (six hex digits, with or without "#"), or nothing if it isn't one. */
+export function embedColour(value: string | undefined): string | undefined {
+  const bare = value?.trim().replace(/^#/, "");
+  return bare && HEX.test(bare) ? bare.toLowerCase() : undefined;
+}
+
+/** The message an embed posts to the page around it, so that page can size the frame to fit. */
+export const EMBED_HEIGHT_MESSAGE = "embed-height";
+
+type Query = URLSearchParams | Readonly<Record<string, string | readonly string[] | undefined>>;
+
+function first(query: Query, key: string): string | undefined {
+  if (query instanceof URLSearchParams) return query.get(key) ?? undefined;
+  const value = query[key];
+  return typeof value === "string" ? value : value?.[0];
+}
+
+/** Reads an embed page's options from its query string; anything unknown falls back to the default. */
+export function parseEmbedOptions(query: Query): EmbedOptions {
+  const theme = first(query, "theme");
+  const colours = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
+    const colour = embedColour(first(query, key));
+    return colour ? [[key, colour]] : [];
+  })) as EmbedColours;
+  const size = first(query, "size");
+  return {
+    theme: theme === "light" || theme === "dark" ? theme : "system",
+    background: first(query, "background") === "transparent" ? "transparent" : "card",
+    notes: first(query, "notes") === "1",
+    size: size === "small" || size === "large" ? size : "regular",
+    ...(Object.keys(colours).length ? { colours } : {}),
+  };
+}
+
+/** The embed page's address with the chosen options; defaults are left out so the address stays short. */
+export function embedSource(base: string, options: EmbedOptions): string {
+  const query = new URLSearchParams();
+  if (options.theme !== "system") query.set("theme", options.theme);
+  if (options.background === "transparent") query.set("background", "transparent");
+  if (options.notes) query.set("notes", "1");
+  if (options.size && options.size !== "regular") query.set("size", options.size);
+  for (const key of COLOUR_KEYS) {
+    const colour = embedColour(options.colours?.[key]);
+    if (colour) query.set(key, colour);
+  }
+  const search = query.toString();
+  return search ? `${base}?${search}` : base;
+}
+
+const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/**
+ * The code a reader pastes into a page. The frame starts at a typical card
+ * height; the script beside it resizes the frame to the card's real height
+ * when the embed reports it. Pages that strip scripts still show the card.
+ */
+export function embedCode(src: string, title: string): string {
+  const frame = `<iframe src="${attribute(src)}" title="${attribute(`Passage from ${title}`)}" loading="lazy" data-leaflogue-embed style="display:block;width:100%;max-width:640px;height:240px;border:0;color-scheme:normal"></iframe>`;
+  const script = `<script>addEventListener("message",function(e){var d=e.data;if(!d||d.type!=="${EMBED_HEIGHT_MESSAGE}"||!(d.height>0&&d.height<5000))return;document.querySelectorAll("iframe[data-leaflogue-embed]").forEach(function(f){if(f.contentWindow===e.source)f.style.height=Math.ceil(d.height)+"px"})});</script>`;
+  return `${frame}\n${script}`;
+}
+
+/**
+ * Tells the page around an embed how tall the embed's content is, now and
+ * whenever it changes (fonts loading, a narrower frame wrapping more lines).
+ * Measure the content, not the document: the document fills the frame, so it
+ * would only echo the frame's current height. Returns a function that stops.
+ */
+export function reportEmbedHeight(content: HTMLElement, target: Window = window): () => void {
+  if (target.parent === target) return () => {};
+  let last = 0;
+  const send = () => {
+    const style = target.getComputedStyle(content);
+    const height = Math.ceil(content.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom));
+    if (height === last) return;
+    last = height;
+    target.parent.postMessage({ type: EMBED_HEIGHT_MESSAGE, height }, "*");
+  };
+  send();
+  const observer = new ResizeObserver(send);
+  observer.observe(content);
+  void target.document.fonts?.ready.then(send);
+  return () => observer.disconnect();
+}
+
+export interface EmbedNote {
+  readonly body: ReactNode;
+  readonly ai: boolean;
+}
+
+/** Leaflogue's leaf, drawn in the current text colour. */
+function Leaf() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 19C5 10 10 5 20 5c0 10-5 15-14 15M5 19l8-8" />
+    </svg>
+  );
+}
+
+/**
+ * The passage card. Needs passage-embed.css. Pure markup, so a host can draw
+ * it on the server; `href` is the passage's public page.
+ */
+export function PassageEmbed({ passage, title, authors, notes = [], href, theme, background, size = "regular", colours }: {
+  readonly passage: string;
+  readonly title: string;
+  readonly authors: readonly string[];
+  readonly notes?: readonly EmbedNote[];
+  readonly href?: string;
+  readonly theme: EmbedTheme;
+  readonly background: EmbedBackground;
+  readonly size?: EmbedSize | undefined;
+  readonly colours?: EmbedColours | undefined;
+}) {
+  // Only validated hex reaches the style, so a crafted address can't inject CSS.
+  const custom = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
+    const colour = embedColour(colours?.[key]);
+    return colour ? [[`--embed-custom-${key}`, `#${colour}`]] : [];
+  })) as CSSProperties;
+  const customised = Object.keys(custom).length > 0;
+  return (
+    <figure className="ll-passage-embed" data-theme={theme} data-background={background} data-size={size} {...(customised ? { "data-custom": "", style: custom } : {})}>
+      <blockquote className="ll-passage-embed-quote">{passage}</blockquote>
+      {notes.length > 0 && (
+        <div className="ll-passage-embed-notes">
+          {notes.map((note, index) => (
+            <section key={index} className="ll-passage-embed-note" aria-label={note.ai ? "AI explanation" : "Reflection"}>
+              <p className="ll-passage-embed-label" aria-hidden="true">{note.ai ? "AI explanation" : "Reflection"}</p>
+              {note.body}
+            </section>
+          ))}
+        </div>
+      )}
+      <figcaption className="ll-passage-embed-source">
+        <span className="ll-passage-embed-work">
+          <cite>{title}</cite>
+          {authors.length > 0 && <span>{authors.join(", ")}</span>}
+        </span>
+        {href
+          ? <a className="ll-passage-embed-brand" href={href} target="_blank" rel="noopener noreferrer"><Leaf /><span translate="no">Leaflogue</span><span className="ll-passage-embed-sr"> (opens the passage in a new tab)</span></a>
+          : <span className="ll-passage-embed-brand"><Leaf /><span translate="no">Leaflogue</span></span>}
+      </figcaption>
+    </figure>
+  );
+}

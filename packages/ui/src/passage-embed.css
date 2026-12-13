@@ -1,0 +1,153 @@
+/* A published passage on someone else's page (see passage-embed.tsx). Self-
+   contained: it brings its own fonts and the Leaflogue theme's colours, so it
+   reads the same inside the app's preview and on any site that embeds it. */
+
+@import "@fontsource/barlow/400.css";
+@import "@fontsource/barlow/600.css";
+@import "@fontsource-variable/newsreader/opsz.css";
+
+.ll-passage-embed {
+  /* Leaflogue's light palette. */
+  --embed-theme-card: #fffdf8;
+  --embed-theme-ink: #1d1a16;
+  --embed-theme-dim: #5a5148;
+  --embed-theme-pen: #23518c;
+  --embed-theme-wash: #f3eee3;
+  --embed-theme-edge: #1d1a1624;
+  /* A site's own colours (set inline from card=, text=, accent=) win over the theme's. */
+  --embed-card: var(--embed-custom-card, var(--embed-theme-card));
+  --embed-ink: var(--embed-custom-text, var(--embed-theme-ink));
+  --embed-pen: var(--embed-custom-accent, var(--embed-theme-pen));
+  --embed-dim: var(--embed-theme-dim);
+  --embed-wash: var(--embed-theme-wash);
+  --embed-edge: var(--embed-theme-edge);
+  --embed-mark: var(--embed-custom-accent, color-mix(in srgb, var(--embed-dim) 55%, transparent));
+  color-scheme: light;
+  box-sizing: border-box;
+  display: grid;
+  /* Every size below is in em of this one, so size= scales the whole card. */
+  font: 400 14px/1.5 "Barlow", system-ui, sans-serif;
+  gap: 1.143em;
+  margin: 0;
+  padding: 1.571em 1.714em 1.286em;
+  border: 1px solid var(--embed-edge);
+  border-radius: 10px;
+  background: var(--embed-card);
+  color: var(--embed-ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+.ll-passage-embed *, .ll-passage-embed *::before, .ll-passage-embed *::after { box-sizing: border-box; }
+.ll-passage-embed[data-size="small"] { font-size: 12.5px; }
+.ll-passage-embed[data-size="large"] { font-size: 16.5px; }
+
+.ll-passage-embed[data-theme="dark"] {
+  /* Leaflogue's dark palette. */
+  --embed-theme-card: #211f1c;
+  --embed-theme-ink: #ece7dd;
+  --embed-theme-dim: #b3aa99;
+  --embed-theme-pen: #9fc0f0;
+  --embed-theme-wash: #2a2824;
+  --embed-theme-edge: #ece7dd24;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  .ll-passage-embed[data-theme="system"] {
+    --embed-theme-card: #211f1c;
+    --embed-theme-ink: #ece7dd;
+    --embed-theme-dim: #b3aa99;
+    --embed-theme-pen: #9fc0f0;
+    --embed-theme-wash: #2a2824;
+    --embed-theme-edge: #ece7dd24;
+    color-scheme: dark;
+  }
+}
+/* With a site's own colours, the softer tones are mixed from its text and card. */
+.ll-passage-embed[data-custom] {
+  --embed-dim: color-mix(in srgb, var(--embed-ink) 68%, var(--embed-card));
+  --embed-wash: color-mix(in srgb, var(--embed-ink) 7%, var(--embed-card));
+  --embed-edge: color-mix(in srgb, var(--embed-ink) 16%, transparent);
+}
+
+/* No fill or edge: the passage sits on the page around it. */
+.ll-passage-embed[data-background="transparent"] {
+  padding: 0.286em 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.ll-passage-embed-quote {
+  margin: 0;
+  font-family: "Newsreader Variable", Georgia, serif;
+  font-size: 1.357em;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  text-wrap: pretty;
+}
+/* An opening quotation mark above the passage, in the quieter ink. */
+.ll-passage-embed-quote::before {
+  content: "\201C";
+  display: block;
+  height: 0.5em;
+  margin-bottom: 0.08em;
+  color: var(--embed-mark);
+  font-size: 2.6em;
+  line-height: 0.9;
+}
+
+.ll-passage-embed-notes { display: grid; gap: 0.714em; }
+.ll-passage-embed-note {
+  padding: 0.7em 0.966em 0.83em;
+  border-radius: 6px;
+  background: var(--embed-wash);
+  font-size: 1.036em;
+  line-height: 1.55;
+}
+.ll-passage-embed[data-background="transparent"] .ll-passage-embed-note {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.ll-passage-embed-note > :where(p, ul, ol) { margin: 0; }
+.ll-passage-embed-note > :where(p, ul, ol) + :where(p, ul, ol) { margin-top: 0.5em; }
+.ll-passage-embed-label {
+  margin: 0 0 0.36em;
+  color: var(--embed-dim);
+  font-size: 0.76em;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ll-passage-embed-source {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.571em 1.143em;
+  flex-wrap: wrap;
+  padding-top: 0.857em;
+  border-top: 1px solid var(--embed-edge);
+}
+.ll-passage-embed-work { display: grid; min-width: 0; }
+.ll-passage-embed-work cite { font-style: normal; font-weight: 600; font-size: 1.036em; }
+.ll-passage-embed-work span { color: var(--embed-dim); font-size: 0.964em; }
+.ll-passage-embed-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48em;
+  color: var(--embed-dim);
+  font-size: 0.893em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+}
+a.ll-passage-embed-brand:hover { color: var(--embed-pen); }
+a.ll-passage-embed-brand:focus-visible { outline: 2px solid var(--embed-pen); outline-offset: 3px; border-radius: 3px; }
+.ll-passage-embed-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .ll-passage-embed:not([data-background="transparent"]) { padding: 1.286em 1.286em 1em; }
+  .ll-passage-embed-quote { font-size: 1.25em; }
+}

@@ -103,3 +103,34 @@ Each passage then gets a **Publish passage** button. It publishes a snapshot
 of the passage, plus any reflections you choose, at a link you can withdraw at
 any time. The rest of your library stays private. Without this setting the
 button doesn't appear.
+
+Once a passage is published, the same window gives you its link and the code
+to embed it on another website. Pick the colours, background and text size
+there and a preview shows the passage as visitors will see it. The frame
+grows or shrinks to fit the passage.
+
+### Embed options
+
+The embed is an `iframe`, and the options sit in its address, so you can also
+change them by hand to match your site:
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `theme` | `light`, `dark` | follows each visitor's light or dark setting |
+| `background` | `transparent` hides the card, so the passage sits on your page | the card is shown |
+| `size` | `small`, `large` | regular |
+| `notes` | `1` shows the reflections you published with the passage | hidden |
+| `card`, `text`, `accent` | a six-digit colour without the `#`, such as `1a1714` | the theme's colours |
+
+For example, a dark card in your site's colours with large text:
+
+```html
+<iframe src="https://reading.example.com/embed/…?size=large&card=1a1714&text=f3e9d2&accent=cfae3f" …></iframe>
+```
+
+Anything the embed doesn't recognise is ignored and the default is used.
+
+The embed code also includes a short script that sets the frame's height to
+fit the passage. If your site removes scripts, set the frame's height yourself.
+If your site already listens for messages, the embed sends
+`{ type: "embed-height", height }` whenever its height changes.
