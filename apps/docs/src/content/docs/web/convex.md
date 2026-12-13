@@ -116,7 +116,7 @@ change them by hand to match your site:
 
 | Option | Values | Default |
 | --- | --- | --- |
-| `theme` | `light`, `dark` | follows each visitor's light or dark setting |
+| `theme` | `light`, `dark` | follows each visitor's light or dark setting; with `card` or `text` set, whichever suits those colours |
 | `background` | `transparent` hides the card, so the passage sits on your page | the card is shown |
 | `size` | `small`, `large` | regular |
 | `notes` | `1` shows the reflections you published with the passage | hidden |
@@ -129,6 +129,17 @@ For example, a dark card in your site's colours with large text:
 ```
 
 Anything the embed doesn't recognise is ignored and the default is used.
+
+**Leaflogue**, at the foot of the card, opens the passage's own page in a new
+tab, in the same theme and colours. That page takes `theme`, `card`,
+`text` and `accent` too, so you can also link to it directly:
+`https://reading.example.com/p/…?theme=dark&card=1a1714`.
+
+To give that page a different look from the embed, add `pageTheme`,
+`pageCard`, `pageText` or `pageAccent` to the embed's address. The embed
+ignores them; each one left out uses the embed's own value. For example,
+dark text on your page, opening a dark page:
+`?background=transparent&text=160f02&pageTheme=dark&pageCard=160f02&pageText=f2e8cb`.
 
 The embed code also includes a short script that sets the frame's height to
 fit the passage. If your site removes scripts, set the frame's height yourself.

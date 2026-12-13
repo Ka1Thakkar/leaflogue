@@ -37,6 +37,17 @@ export interface EmbedOptions {
   readonly size?: EmbedSize;
   /** A site's own colours, over the theme's. */
   readonly colours?: EmbedColours;
+  /**
+   * A different look for the passage's own page, which the credit opens
+   * (pageTheme=, pageCard=, pageText=, pageAccent=). The embed ignores it.
+   */
+  readonly page?: PageLook;
+}
+
+/** The passage page's own theme and colours, over the embed's. */
+export interface PageLook {
+  readonly theme?: EmbedTheme;
+  readonly colours?: EmbedColours;
 }
 
 export const DEFAULT_EMBED_OPTIONS: EmbedOptions = Object.freeze({ theme: "system", background: "card", notes: false, size: "regular" });
@@ -48,6 +59,30 @@ const HEX = /^[0-9a-f]{6}$/i;
 export function embedColour(value: string | undefined): string | undefined {
   const bare = value?.trim().replace(/^#/, "");
   return bare && HEX.test(bare) ? bare.toLowerCase() : undefined;
+}
+
+/** Whether a hex colour reads better under white text than black (WCAG relative luminance). */
+function isDark(hex: string): boolean {
+  const channel = (offset: number) => {
+    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  return 1.05 / (luminance + 0.05) > (luminance + 0.05) / 0.05;
+}
+
+/**
+ * The theme a card is drawn in. A site that sets its own card or text colour
+ * but no theme gets the theme that colour belongs to, not the visitor's: dark
+ * text on the dark theme's card (or the reverse) would be unreadable.
+ */
+export function embedTheme(theme: EmbedTheme, colours: EmbedColours | undefined): EmbedTheme {
+  if (theme !== "system") return theme;
+  const card = embedColour(colours?.card);
+  if (card) return isDark(card) ? "dark" : "light";
+  const text = embedColour(colours?.text);
+  if (text) return isDark(text) ? "light" : "dark";
+  return "system";
 }
 
 /** The message an embed posts to the page around it, so that page can size the frame to fit. */
@@ -63,19 +98,54 @@ function first(query: Query, key: string): string | undefined {
 
 /** Reads an embed page's options from its query string; anything unknown falls back to the default. */
 export function parseEmbedOptions(query: Query): EmbedOptions {
-  const theme = first(query, "theme");
-  const colours = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
-    const colour = embedColour(first(query, key));
-    return colour ? [[key, colour]] : [];
-  })) as EmbedColours;
+  const colours = readColours(query, "");
+  const page = { ...withTheme(readTheme(first(query, "pageTheme"))), ...withColours(readColours(query, "page")) };
   const size = first(query, "size");
   return {
-    theme: theme === "light" || theme === "dark" ? theme : "system",
+    theme: readTheme(first(query, "theme")) ?? "system",
     background: first(query, "background") === "transparent" ? "transparent" : "card",
     notes: first(query, "notes") === "1",
     size: size === "small" || size === "large" ? size : "regular",
-    ...(Object.keys(colours).length ? { colours } : {}),
+    ...withColours(colours),
+    ...(Object.keys(page).length ? { page } : {}),
   };
+}
+
+const readTheme = (value: string | undefined): EmbedTheme | undefined => value === "light" || value === "dark" ? value : undefined;
+const withTheme = (theme: EmbedTheme | undefined) => theme ? { theme } : {};
+const withColours = (colours: EmbedColours) => Object.keys(colours).length ? { colours } : {};
+/** The address key for a colour: card, or pageCard for the passage page's own. */
+const colourKey = (prefix: "" | "page", key: typeof COLOUR_KEYS[number]) => prefix ? `${prefix}${key[0]!.toUpperCase()}${key.slice(1)}` : key;
+
+function readColours(query: Query, prefix: "" | "page"): EmbedColours {
+  return Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
+    const colour = embedColour(first(query, colourKey(prefix, key)));
+    return colour ? [[key, colour]] : [];
+  })) as EmbedColours;
+}
+
+function withQuery(base: string, query: URLSearchParams): string {
+  const search = query.toString();
+  return search ? `${base}?${search}` : base;
+}
+
+function setColours(query: URLSearchParams, colours: EmbedColours | undefined, prefix: "" | "page" = "") {
+  for (const key of COLOUR_KEYS) {
+    const colour = embedColour(colours?.[key]);
+    if (colour) query.set(colourKey(prefix, key), colour);
+  }
+}
+
+/**
+ * The passage page's look: its own theme and colours where the site gave
+ * them, the embed's otherwise. Page colours without a page theme let those
+ * colours pick the theme, rather than inheriting one chosen for the embed's.
+ */
+export function pageLook(options: Pick<EmbedOptions, "theme" | "colours" | "page">): Required<Pick<EmbedOptions, "theme">> & Pick<EmbedOptions, "colours"> {
+  const own = options.page?.colours ?? {};
+  const colours = { ...options.colours, ...own };
+  const theme = options.page?.theme ?? (Object.keys(own).length ? "system" : options.theme);
+  return { theme, ...withColours(colours) };
 }
 
 /** The embed page's address with the chosen options; defaults are left out so the address stays short. */
@@ -85,12 +155,23 @@ export function embedSource(base: string, options: EmbedOptions): string {
   if (options.background === "transparent") query.set("background", "transparent");
   if (options.notes) query.set("notes", "1");
   if (options.size && options.size !== "regular") query.set("size", options.size);
-  for (const key of COLOUR_KEYS) {
-    const colour = embedColour(options.colours?.[key]);
-    if (colour) query.set(key, colour);
-  }
-  const search = query.toString();
-  return search ? `${base}?${search}` : base;
+  setColours(query, options.colours);
+  if (options.page?.theme) query.set("pageTheme", options.page.theme);
+  setColours(query, options.page?.colours, "page");
+  return withQuery(base, query);
+}
+
+/**
+ * The passage's own page (/p/<id>), which an embed's credit opens, in the
+ * look the embedding site chose for it (see pageLook). The page reads it back
+ * with parseEmbedOptions; its layout ignores the rest.
+ */
+export function passagePageSource(base: string, options: Pick<EmbedOptions, "theme" | "colours" | "page">): string {
+  const { theme, colours } = pageLook(options);
+  const query = new URLSearchParams();
+  if (theme !== "system") query.set("theme", theme);
+  setColours(query, colours);
+  return withQuery(base, query);
 }
 
 const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -143,9 +224,32 @@ function Leaf() {
   );
 }
 
+/** A site's colours as the card's custom properties. Only validated hex reaches the style, so a crafted address can't inject CSS. */
+function customColours(colours: EmbedColours | undefined) {
+  const style = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
+    const colour = embedColour(colours?.[key]);
+    return colour ? [[`--embed-custom-${key}`, `#${colour}`]] : [];
+  })) as CSSProperties;
+  return Object.keys(style).length > 0 ? { "data-custom": "", style } : {};
+}
+
+/**
+ * The page around a passage on its own public page: it fills the window in
+ * the card's theme, or in the colours the embedding site passed on, so the
+ * page a visitor opens from an embed still looks like that site.
+ */
+export function PassagePage({ theme, colours, children }: {
+  readonly theme: EmbedTheme;
+  readonly colours?: EmbedColours | undefined;
+  readonly children: ReactNode;
+}) {
+  return <div className="ll-passage-page" data-theme={embedTheme(theme, colours)} {...customColours(colours)}>{children}</div>;
+}
+
 /**
  * The passage card. Needs passage-embed.css. Pure markup, so a host can draw
- * it on the server; `href` is the passage's public page.
+ * it on the server; `href` is the passage's public page, which the
+ * Leaflogue credit links to.
  */
 export function PassageEmbed({ passage, title, authors, notes = [], href, theme, background, size = "regular", colours }: {
   readonly passage: string;
@@ -158,14 +262,8 @@ export function PassageEmbed({ passage, title, authors, notes = [], href, theme,
   readonly size?: EmbedSize | undefined;
   readonly colours?: EmbedColours | undefined;
 }) {
-  // Only validated hex reaches the style, so a crafted address can't inject CSS.
-  const custom = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
-    const colour = embedColour(colours?.[key]);
-    return colour ? [[`--embed-custom-${key}`, `#${colour}`]] : [];
-  })) as CSSProperties;
-  const customised = Object.keys(custom).length > 0;
   return (
-    <figure className="ll-passage-embed" data-theme={theme} data-background={background} data-size={size} {...(customised ? { "data-custom": "", style: custom } : {})}>
+    <figure className="ll-passage-embed" data-theme={embedTheme(theme, colours)} data-background={background} data-size={size} {...customColours(colours)}>
       <blockquote className="ll-passage-embed-quote">{passage}</blockquote>
       {notes.length > 0 && (
         <div className="ll-passage-embed-notes">

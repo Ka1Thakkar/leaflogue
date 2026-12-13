@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_EMBED_OPTIONS, EMBED_HEIGHT_MESSAGE, embedCode, embedColour, embedSource, parseEmbedOptions, PassageEmbed, reportEmbedHeight } from "./passage-embed";
+import { DEFAULT_EMBED_OPTIONS, EMBED_HEIGHT_MESSAGE, embedCode, embedColour, embedSource, embedTheme, parseEmbedOptions, PassageEmbed, PassagePage, passagePageSource, reportEmbedHeight } from "./passage-embed";
 
 describe("embed options", () => {
   it("reads only the values it knows and falls back to the defaults", () => {
@@ -28,6 +28,26 @@ describe("embed options", () => {
     expect(parseEmbedOptions(new URL(source).searchParams)).toEqual(options);
   });
 
+  it("carries only the theme and colours on to the passage's own page", () => {
+    const options = { theme: "dark", background: "transparent", notes: true, size: "small", colours: { card: "1a1714", accent: "cfae3f" } } as const;
+    expect(passagePageSource("/p/abc", options)).toBe("/p/abc?theme=dark&card=1a1714&accent=cfae3f");
+    expect(passagePageSource("/p/abc", DEFAULT_EMBED_OPTIONS)).toBe("/p/abc");
+    expect(passagePageSource("/p/abc", { ...DEFAULT_EMBED_OPTIONS, colours: { card: "red;x" } })).toBe("/p/abc");
+  });
+
+  it("gives the passage page its own look when the site asks, falling back to the embed's", () => {
+    const donut = parseEmbedOptions(new URLSearchParams("background=transparent&text=160f02&accent=c87c3d&pageTheme=dark&pageCard=160f02&pageText=f2e8cb&pageAccent=d3ab10"));
+    expect(donut.colours).toEqual({ text: "160f02", accent: "c87c3d" });
+    expect(donut.page).toEqual({ theme: "dark", colours: { card: "160f02", text: "f2e8cb", accent: "d3ab10" } });
+    expect(passagePageSource("/p/abc", donut)).toBe("/p/abc?theme=dark&card=160f02&text=f2e8cb&accent=d3ab10");
+    // One page colour overrides just that one; without pageTheme the colours pick the theme.
+    expect(passagePageSource("/p/abc", parseEmbedOptions({ theme: "light", text: "160f02", pageCard: "1a1714" }))).toBe("/p/abc?card=1a1714&text=160f02");
+    expect(parseEmbedOptions({ pageTheme: "neon", pageCard: "url(x)" }).page).toBeUndefined();
+    const options = { ...DEFAULT_EMBED_OPTIONS, page: { theme: "dark", colours: { card: "160f02" } } } as const;
+    expect(embedSource("/embed/abc", options)).toBe("/embed/abc?pageTheme=dark&pageCard=160f02");
+    expect(parseEmbedOptions(new URL(embedSource("https://x.example/embed/abc", options)).searchParams)).toEqual(options);
+  });
+
   it("escapes the title and frame address in the embed code, and resizes only its own frame", () => {
     const code = embedCode("https://libredex.example/embed/abc?theme=dark&notes=1", 'A "B" & <C>');
     expect(code).toContain('src="https://libredex.example/embed/abc?theme=dark&amp;notes=1"');
@@ -51,6 +71,27 @@ describe("passage card", () => {
     expect(html).toContain("Susanna Clarke");
     expect(html).not.toContain("<a ");
     expect(card({ href: "/p/abc" })).toContain('href="/p/abc" target="_blank" rel="noopener noreferrer"');
+  });
+
+  it("draws a site's colours in the theme they belong to, so they stay readable", () => {
+    expect(embedTheme("system", undefined)).toBe("system");
+    expect(embedTheme("system", { text: "160f02", accent: "c87c3d" })).toBe("light");
+    expect(embedTheme("system", { text: "f3e9d2" })).toBe("dark");
+    expect(embedTheme("system", { card: "d3ab10", text: "f3e9d2" })).toBe("light");
+    expect(embedTheme("system", { card: "1a1714" })).toBe("dark");
+    expect(embedTheme("system", { accent: "c87c3d" })).toBe("system");
+    expect(embedTheme("dark", { text: "160f02" })).toBe("dark");
+    expect(card({ colours: { text: "160f02" } })).toContain('data-theme="light"');
+  });
+
+  it("gives a passage's own page the same theme and colours as its card", () => {
+    const html = renderToStaticMarkup(<PassagePage theme="dark" colours={{ card: "1a1714", text: "url(x)" }}><p>Inside</p></PassagePage>);
+    expect(html).toContain('class="ll-passage-page"');
+    expect(html).toContain('data-theme="dark"');
+    expect(html).toContain("--embed-custom-card:#1a1714");
+    expect(html).not.toContain("url(x)");
+    expect(html).toContain("<p>Inside</p>");
+    expect(renderToStaticMarkup(<PassagePage theme="system"><p /></PassagePage>)).not.toContain("data-custom");
   });
 
   it("labels reflections and AI explanations", () => {
