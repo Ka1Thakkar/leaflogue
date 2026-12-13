@@ -73,8 +73,13 @@ starlight-theme-select select { font: 13px var(--ui-font); }
   font: 600 12px/1.4 var(--ui-font-condensed); letter-spacing: 0.08em; text-transform: uppercase;
 }
 .sidebar-content a { border-radius: var(--ui-radius-sm); font-size: 13.5px; }
-.sidebar-content a[aria-current="page"], .sidebar-content a[aria-current="page"]:hover {
-  background: var(--ui-raised); color: var(--ui-text); box-shadow: inset 2px 0 var(--ui-chart); font-weight: 600;
+/* The current page sits on the group's rail: coloured text and a short accent
+   stretch of the rail itself, with no filled pill behind it. */
+.sidebar-content a[aria-current="page"], .sidebar-content a[aria-current="page"]:is(:hover, :focus) {
+  background: none; color: var(--ui-accent); font-weight: 600;
+}
+.sidebar-content li:has(> a[aria-current="page"]) {
+  border-inline-start-color: var(--ui-accent); box-shadow: inset 1px 0 var(--ui-accent);
 }
 .pagination-links a { border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-panel); box-shadow: none; color: var(--ui-dim); }
 .pagination-links a:hover { border-color: var(--ui-control); }
