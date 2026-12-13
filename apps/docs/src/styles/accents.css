@@ -9,6 +9,7 @@
    the site uses red, the Salon's own drapery colour. */
 :root, :root[data-accent="red"], [data-accent-option="red"] {
   --acc-deep: #9c3d2a; --acc-bright: #ec8c70; --acc-pale: #f6cbbf; --acc-night: #55291f;
+  --acc-wall-mix: 60%; /* how much pale goes into the light accent wall; gold sets its own */
 }
 :root[data-accent="blue"], [data-accent-option="blue"] {
   --acc-deep: #23518c; --acc-bright: #9fc0f0; --acc-pale: #cfdff4; --acc-night: #233a58;

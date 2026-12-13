@@ -24,6 +24,31 @@ for (const mode of ["light", "dark"] as const) {
   });
 }
 
+for (const mode of ["light", "dark"] as const) {
+  test(`guides read clearly in ${mode}`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme: mode });
+    await page.goto("/library/reading/");
+    await page.evaluate(() => document.fonts.ready);
+    // The header stays solid so the page doesn't show through it while scrolling.
+    const headerAlpha = await page.locator("header.header").evaluate(element => getComputedStyle(element).backgroundColor);
+    expect(headerAlpha, "header background").not.toMatch(/^rgba\(.*,\s*0\)$|^transparent$/);
+    // Section titles use the display serif; running text and sub-headings use the sans.
+    const font = (selector: string) => page.locator(selector).first().evaluate(element => getComputedStyle(element).fontFamily);
+    expect(await font(".sl-markdown-content h2")).toContain("Gloock");
+    expect(await font(".sl-markdown-content > p")).toContain("Instrument Sans");
+    expect(await font(".sl-markdown-content h3")).toContain("Instrument Sans");
+    if (info.project.name !== "desktop") return;
+    // The current page is marked by colour and the rail, without a filled pill.
+    const current = page.locator('.sidebar-content a[aria-current="page"]');
+    expect(await current.evaluate(element => getComputedStyle(element).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+    // Sidebar, guide and table of contents start on the same line.
+    const top = (selector: string) => page.locator(selector).first().evaluate(element => Math.round(element.getBoundingClientRect().top));
+    const sidebar = await top(".sidebar-content summary");
+    expect(Math.abs(sidebar - await top(".sl-markdown-content h2"))).toBeLessThanOrEqual(2);
+    expect(Math.abs(sidebar - await top("starlight-toc h2"))).toBeLessThanOrEqual(2);
+  });
+}
+
 test("the blog is in the header and keeps drafts unpublished", async ({ page }) => {
   await page.goto("/start/install/");
   await expect(page.locator('header nav a[href="/blog/"]')).toHaveText("Blog");
