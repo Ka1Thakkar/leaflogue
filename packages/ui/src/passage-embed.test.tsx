@@ -35,6 +35,19 @@ describe("embed options", () => {
     expect(passagePageSource("/p/abc", { ...DEFAULT_EMBED_OPTIONS, colours: { card: "red;x" } })).toBe("/p/abc");
   });
 
+  it("gives the passage page its own look when the site asks, falling back to the embed's", () => {
+    const donut = parseEmbedOptions(new URLSearchParams("background=transparent&text=160f02&accent=c87c3d&pageTheme=dark&pageCard=160f02&pageText=f2e8cb&pageAccent=d3ab10"));
+    expect(donut.colours).toEqual({ text: "160f02", accent: "c87c3d" });
+    expect(donut.page).toEqual({ theme: "dark", colours: { card: "160f02", text: "f2e8cb", accent: "d3ab10" } });
+    expect(passagePageSource("/p/abc", donut)).toBe("/p/abc?theme=dark&card=160f02&text=f2e8cb&accent=d3ab10");
+    // One page colour overrides just that one; without pageTheme the colours pick the theme.
+    expect(passagePageSource("/p/abc", parseEmbedOptions({ theme: "light", text: "160f02", pageCard: "1a1714" }))).toBe("/p/abc?card=1a1714&text=160f02");
+    expect(parseEmbedOptions({ pageTheme: "neon", pageCard: "url(x)" }).page).toBeUndefined();
+    const options = { ...DEFAULT_EMBED_OPTIONS, page: { theme: "dark", colours: { card: "160f02" } } } as const;
+    expect(embedSource("/embed/abc", options)).toBe("/embed/abc?pageTheme=dark&pageCard=160f02");
+    expect(parseEmbedOptions(new URL(embedSource("https://x.example/embed/abc", options)).searchParams)).toEqual(options);
+  });
+
   it("escapes the title and frame address in the embed code, and resizes only its own frame", () => {
     const code = embedCode("https://libredex.example/embed/abc?theme=dark&notes=1", 'A "B" & <C>');
     expect(code).toContain('src="https://libredex.example/embed/abc?theme=dark&amp;notes=1"');

@@ -37,6 +37,17 @@ export interface EmbedOptions {
   readonly size?: EmbedSize;
   /** A site's own colours, over the theme's. */
   readonly colours?: EmbedColours;
+  /**
+   * A different look for the passage's own page, which the credit opens
+   * (pageTheme=, pageCard=, pageText=, pageAccent=). The embed ignores it.
+   */
+  readonly page?: PageLook;
+}
+
+/** The passage page's own theme and colours, over the embed's. */
+export interface PageLook {
+  readonly theme?: EmbedTheme;
+  readonly colours?: EmbedColours;
 }
 
 export const DEFAULT_EMBED_OPTIONS: EmbedOptions = Object.freeze({ theme: "system", background: "card", notes: false, size: "regular" });
@@ -87,19 +98,30 @@ function first(query: Query, key: string): string | undefined {
 
 /** Reads an embed page's options from its query string; anything unknown falls back to the default. */
 export function parseEmbedOptions(query: Query): EmbedOptions {
-  const theme = first(query, "theme");
-  const colours = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
-    const colour = embedColour(first(query, key));
-    return colour ? [[key, colour]] : [];
-  })) as EmbedColours;
+  const colours = readColours(query, "");
+  const page = { ...withTheme(readTheme(first(query, "pageTheme"))), ...withColours(readColours(query, "page")) };
   const size = first(query, "size");
   return {
-    theme: theme === "light" || theme === "dark" ? theme : "system",
+    theme: readTheme(first(query, "theme")) ?? "system",
     background: first(query, "background") === "transparent" ? "transparent" : "card",
     notes: first(query, "notes") === "1",
     size: size === "small" || size === "large" ? size : "regular",
-    ...(Object.keys(colours).length ? { colours } : {}),
+    ...withColours(colours),
+    ...(Object.keys(page).length ? { page } : {}),
   };
+}
+
+const readTheme = (value: string | undefined): EmbedTheme | undefined => value === "light" || value === "dark" ? value : undefined;
+const withTheme = (theme: EmbedTheme | undefined) => theme ? { theme } : {};
+const withColours = (colours: EmbedColours) => Object.keys(colours).length ? { colours } : {};
+/** The address key for a colour: card, or pageCard for the passage page's own. */
+const colourKey = (prefix: "" | "page", key: typeof COLOUR_KEYS[number]) => prefix ? `${prefix}${key[0]!.toUpperCase()}${key.slice(1)}` : key;
+
+function readColours(query: Query, prefix: "" | "page"): EmbedColours {
+  return Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
+    const colour = embedColour(first(query, colourKey(prefix, key)));
+    return colour ? [[key, colour]] : [];
+  })) as EmbedColours;
 }
 
 function withQuery(base: string, query: URLSearchParams): string {
@@ -107,11 +129,23 @@ function withQuery(base: string, query: URLSearchParams): string {
   return search ? `${base}?${search}` : base;
 }
 
-function setColours(query: URLSearchParams, colours: EmbedColours | undefined) {
+function setColours(query: URLSearchParams, colours: EmbedColours | undefined, prefix: "" | "page" = "") {
   for (const key of COLOUR_KEYS) {
     const colour = embedColour(colours?.[key]);
-    if (colour) query.set(key, colour);
+    if (colour) query.set(colourKey(prefix, key), colour);
   }
+}
+
+/**
+ * The passage page's look: its own theme and colours where the site gave
+ * them, the embed's otherwise. Page colours without a page theme let those
+ * colours pick the theme, rather than inheriting one chosen for the embed's.
+ */
+export function pageLook(options: Pick<EmbedOptions, "theme" | "colours" | "page">): Required<Pick<EmbedOptions, "theme">> & Pick<EmbedOptions, "colours"> {
+  const own = options.page?.colours ?? {};
+  const colours = { ...options.colours, ...own };
+  const theme = options.page?.theme ?? (Object.keys(own).length ? "system" : options.theme);
+  return { theme, ...withColours(colours) };
 }
 
 /** The embed page's address with the chosen options; defaults are left out so the address stays short. */
@@ -122,18 +156,21 @@ export function embedSource(base: string, options: EmbedOptions): string {
   if (options.notes) query.set("notes", "1");
   if (options.size && options.size !== "regular") query.set("size", options.size);
   setColours(query, options.colours);
+  if (options.page?.theme) query.set("pageTheme", options.page.theme);
+  setColours(query, options.page?.colours, "page");
   return withQuery(base, query);
 }
 
 /**
- * The passage's own page (/p/<id>), opened from an embed's button, in the
- * same theme and colours the embedding site chose for the card. The page
- * reads them back with parseEmbedOptions; its layout ignores the rest.
+ * The passage's own page (/p/<id>), which an embed's credit opens, in the
+ * look the embedding site chose for it (see pageLook). The page reads it back
+ * with parseEmbedOptions; its layout ignores the rest.
  */
-export function passagePageSource(base: string, options: Pick<EmbedOptions, "theme" | "colours">): string {
+export function passagePageSource(base: string, options: Pick<EmbedOptions, "theme" | "colours" | "page">): string {
+  const { theme, colours } = pageLook(options);
   const query = new URLSearchParams();
-  if (options.theme !== "system") query.set("theme", options.theme);
-  setColours(query, options.colours);
+  if (theme !== "system") query.set("theme", theme);
+  setColours(query, colours);
   return withQuery(base, query);
 }
 

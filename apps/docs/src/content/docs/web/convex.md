@@ -135,6 +135,12 @@ tab, in the same theme and colours. That page takes `theme`, `card`,
 `text` and `accent` too, so you can also link to it directly:
 `https://reading.example.com/p/…?theme=dark&card=1a1714`.
 
+To give that page a different look from the embed, add `pageTheme`,
+`pageCard`, `pageText` or `pageAccent` to the embed's address. The embed
+ignores them; each one left out uses the embed's own value. For example,
+dark text on your page, opening a dark page:
+`?background=transparent&text=160f02&pageTheme=dark&pageCard=160f02&pageText=f2e8cb`.
+
 The embed code also includes a short script that sets the frame's height to
 fit the passage. If your site removes scripts, set the frame's height yourself.
 If your site already listens for messages, the embed sends
