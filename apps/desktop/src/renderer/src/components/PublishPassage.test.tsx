@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BookId, HighlightId, HighlightListEntry, PassagePublication } from "@leaflogue/contracts";
-import { embedCode, PublishPassage } from "./PublishPassage";
+import { PublishPassage } from "./PublishPassage";
 
 const highlight: HighlightListEntry = {
   id: "12345678-1234-4234-8234-000000000002" as HighlightId, bookId: "12345678-1234-4234-8234-000000000001" as BookId,
@@ -83,8 +83,26 @@ it("hides a link whose passage changed until it is published again", async () =>
   expect(publishing.publish).not.toHaveBeenCalled();
 });
 
-it("escapes the title in embed code", () => {
-  expect(embedCode("https://libredex.example/embed/abc", 'A "B" & C')).toBe(
-    '<iframe src="https://libredex.example/embed/abc" title="Shared passage from A &quot;B&quot; &amp; C" loading="lazy" style="width:100%;border:0;min-height:260px"></iframe>',
-  );
+it("builds embed code from the chosen appearance and previews it", async () => {
+  stored = { publicId: "abc123", active: true, noteIds: ["note-1"], needsReview: false };
+  await act(async () => root.render(<PublishPassage publishing={{ ...publishing }} highlight={highlight} onClose={() => undefined} />));
+  await flush();
+  const code = () => host.querySelector<HTMLTextAreaElement>("textarea[aria-label='Embed code']")!.value;
+  const radio = (name: string, value: string) => host.querySelector<HTMLInputElement>(`input[name=${name}][value=${value}]`)!;
+  expect(code()).toContain('src="https://libredex.example/embed/abc123"');
+
+  await act(async () => { radio("embed-theme", "dark").click(); radio("embed-background", "transparent").click(); radio("embed-size", "large").click(); });
+  await act(async () => { [...host.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find((input) => input.parentElement?.textContent?.includes("Show published reflections"))!.click(); });
+  expect(code()).toContain('src="https://libredex.example/embed/abc123?theme=dark&amp;background=transparent&amp;notes=1&amp;size=large"');
+  const card = host.querySelector(".ll-passage-embed")!;
+  expect(card.getAttribute("data-theme")).toBe("dark");
+  expect(card.getAttribute("data-background")).toBe("transparent");
+  expect(card.textContent).toContain("Kindness as a way of seeing.");
+  expect(card.textContent).not.toContain("Private aside.");
+
+  // Custom colours start from Leaflogue's light card and go into the address.
+  await act(async () => { radio("embed-theme", "custom").click(); });
+  expect(code()).toContain("theme=light");
+  expect(code()).toContain("card=fffdf8&amp;text=1d1a16&amp;accent=8a7f70");
+  expect(card.getAttribute("data-custom")).toBe("");
 });

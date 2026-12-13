@@ -2753,7 +2753,12 @@ export interface LeaflogueBridge {
   readonly publishing?: {
     /** The host's public page for a published passage. */
     passageUrl(publicId: string): string;
-    /** The host's embeddable page for a published passage. */
+    /**
+     * The host's embeddable page for a published passage. It draws the shared
+     * card from @leaflogue/ui/passage-embed and reads that module's options
+     * from its query string (theme, background, notes, size, card, text,
+     * accent), and reports its height to the page around the frame.
+     */
     embedUrl(publicId: string): string;
     settings(highlightId: HighlightId): Promise<PassagePublication | null>;
     publish(input: { readonly highlightId: HighlightId; readonly noteIds: readonly string[]; readonly rightsConfirmed: boolean }): Promise<{ readonly publicId: string }>;
