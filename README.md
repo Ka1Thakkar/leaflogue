@@ -126,8 +126,8 @@ Per-highlight colours sync across desktop and web clients and adapt to each them
 Add book searches Google Books as you type, with Open Library fallback.
 Desktop imports review existing books after sync, and Settings shows live sync
 phases, transfer counts, and queued edits.
-See the [reader guide](https://leaflogue.ka1thakkar.com/library/epub/) and
-[Calibre guide](https://leaflogue.ka1thakkar.com/library/calibre/).
+See the [reader guide](https://leaflogue.ka1thakkar.com/reading/books/) and
+[Calibre guide](https://leaflogue.ka1thakkar.com/reading/calibre/).
 
 Book files, links, and reading positions remain local and are excluded from
 SQLite backups and library exports. File sync and cross-device progress,

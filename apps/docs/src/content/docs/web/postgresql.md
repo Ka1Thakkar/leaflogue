@@ -36,8 +36,7 @@ Fill in `.env`:
 - `AUTH_ALLOWED_EMAILS`: the emails that may sign in, separated by commas.
 - `POSTGRES_PASSWORD`: a long random password, for example from
   `openssl rand -base64 32`.
-- Optionally `GEMINI_API_KEY`, to offer the AI. See
-  [Explain a passage with AI](/ai/gemini/) for getting a free key.
+- Optionally `GEMINI_API_KEY`, to offer the [Assistant](/ai/assistant/).
 
 Then start it:
 

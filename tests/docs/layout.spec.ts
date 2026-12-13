@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 for (const mode of ["light", "dark"] as const) {
   test(`marketing and guides share the UI in ${mode}`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: mode });
-    for (const path of ["/", "/start/install/", "/widgets/plugins/", "/web/convex/", "/blog/"]) {
+    for (const path of ["/", "/start/install/", "/customise/widget-gallery/", "/web/convex/", "/blog/"]) {
       await page.goto(path);
       await page.evaluate(() => document.fonts.ready);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
@@ -27,7 +27,7 @@ for (const mode of ["light", "dark"] as const) {
 for (const mode of ["light", "dark"] as const) {
   test(`guides read clearly in ${mode}`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: mode });
-    await page.goto("/library/reading/");
+    await page.goto("/library/search/");
     await page.evaluate(() => document.fonts.ready);
     // The header stays solid so the page doesn't show through it while scrolling.
     const headerAlpha = await page.locator("header.header").evaluate(element => getComputedStyle(element).backgroundColor);
