@@ -78,6 +78,18 @@ export function parseEmbedOptions(query: Query): EmbedOptions {
   };
 }
 
+function withQuery(base: string, query: URLSearchParams): string {
+  const search = query.toString();
+  return search ? `${base}?${search}` : base;
+}
+
+function setColours(query: URLSearchParams, colours: EmbedColours | undefined) {
+  for (const key of COLOUR_KEYS) {
+    const colour = embedColour(colours?.[key]);
+    if (colour) query.set(key, colour);
+  }
+}
+
 /** The embed page's address with the chosen options; defaults are left out so the address stays short. */
 export function embedSource(base: string, options: EmbedOptions): string {
   const query = new URLSearchParams();
@@ -85,12 +97,20 @@ export function embedSource(base: string, options: EmbedOptions): string {
   if (options.background === "transparent") query.set("background", "transparent");
   if (options.notes) query.set("notes", "1");
   if (options.size && options.size !== "regular") query.set("size", options.size);
-  for (const key of COLOUR_KEYS) {
-    const colour = embedColour(options.colours?.[key]);
-    if (colour) query.set(key, colour);
-  }
-  const search = query.toString();
-  return search ? `${base}?${search}` : base;
+  setColours(query, options.colours);
+  return withQuery(base, query);
+}
+
+/**
+ * The passage's own page (/p/<id>), opened from an embed's button, in the
+ * same theme and colours the embedding site chose for the card. The page
+ * reads them back with parseEmbedOptions; its layout ignores the rest.
+ */
+export function passagePageSource(base: string, options: Pick<EmbedOptions, "theme" | "colours">): string {
+  const query = new URLSearchParams();
+  if (options.theme !== "system") query.set("theme", options.theme);
+  setColours(query, options.colours);
+  return withQuery(base, query);
 }
 
 const attribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -143,9 +163,41 @@ function Leaf() {
   );
 }
 
+/** An arrow out of the frame, beside the button's label. */
+function OpenArrow() {
+  return (
+    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M7 17 17 7M8 7h9v9" />
+    </svg>
+  );
+}
+
+/** A site's colours as the card's custom properties. Only validated hex reaches the style, so a crafted address can't inject CSS. */
+function customColours(colours: EmbedColours | undefined) {
+  const style = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
+    const colour = embedColour(colours?.[key]);
+    return colour ? [[`--embed-custom-${key}`, `#${colour}`]] : [];
+  })) as CSSProperties;
+  return Object.keys(style).length > 0 ? { "data-custom": "", style } : {};
+}
+
+/**
+ * The page around a passage on its own public page: it fills the window in
+ * the card's theme, or in the colours the embedding site passed on, so the
+ * page a visitor opens from an embed still looks like that site.
+ */
+export function PassagePage({ theme, colours, children }: {
+  readonly theme: EmbedTheme;
+  readonly colours?: EmbedColours | undefined;
+  readonly children: ReactNode;
+}) {
+  return <div className="ll-passage-page" data-theme={theme} {...customColours(colours)}>{children}</div>;
+}
+
 /**
  * The passage card. Needs passage-embed.css. Pure markup, so a host can draw
- * it on the server; `href` is the passage's public page.
+ * it on the server; `href` is the passage's public page, which the card
+ * offers as a button.
  */
 export function PassageEmbed({ passage, title, authors, notes = [], href, theme, background, size = "regular", colours }: {
   readonly passage: string;
@@ -158,14 +210,8 @@ export function PassageEmbed({ passage, title, authors, notes = [], href, theme,
   readonly size?: EmbedSize | undefined;
   readonly colours?: EmbedColours | undefined;
 }) {
-  // Only validated hex reaches the style, so a crafted address can't inject CSS.
-  const custom = Object.fromEntries(COLOUR_KEYS.flatMap((key) => {
-    const colour = embedColour(colours?.[key]);
-    return colour ? [[`--embed-custom-${key}`, `#${colour}`]] : [];
-  })) as CSSProperties;
-  const customised = Object.keys(custom).length > 0;
   return (
-    <figure className="ll-passage-embed" data-theme={theme} data-background={background} data-size={size} {...(customised ? { "data-custom": "", style: custom } : {})}>
+    <figure className="ll-passage-embed" data-theme={theme} data-background={background} data-size={size} {...customColours(colours)}>
       <blockquote className="ll-passage-embed-quote">{passage}</blockquote>
       {notes.length > 0 && (
         <div className="ll-passage-embed-notes">
@@ -183,7 +229,7 @@ export function PassageEmbed({ passage, title, authors, notes = [], href, theme,
           {authors.length > 0 && <span>{authors.join(", ")}</span>}
         </span>
         {href
-          ? <a className="ll-passage-embed-brand" href={href} target="_blank" rel="noopener noreferrer"><Leaf /><span translate="no">Leaflogue</span><span className="ll-passage-embed-sr"> (opens the passage in a new tab)</span></a>
+          ? <a className="ll-passage-embed-brand ll-passage-embed-open" href={href} target="_blank" rel="noopener noreferrer"><Leaf /><span>Open on <span translate="no">Leaflogue</span></span><OpenArrow /><span className="ll-passage-embed-sr"> (the whole passage, in a new tab)</span></a>
           : <span className="ll-passage-embed-brand"><Leaf /><span translate="no">Leaflogue</span></span>}
       </figcaption>
     </figure>

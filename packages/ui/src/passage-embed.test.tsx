@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_EMBED_OPTIONS, EMBED_HEIGHT_MESSAGE, embedCode, embedColour, embedSource, parseEmbedOptions, PassageEmbed, reportEmbedHeight } from "./passage-embed";
+import { DEFAULT_EMBED_OPTIONS, EMBED_HEIGHT_MESSAGE, embedCode, embedColour, embedSource, parseEmbedOptions, PassageEmbed, PassagePage, passagePageSource, reportEmbedHeight } from "./passage-embed";
 
 describe("embed options", () => {
   it("reads only the values it knows and falls back to the defaults", () => {
@@ -28,6 +28,13 @@ describe("embed options", () => {
     expect(parseEmbedOptions(new URL(source).searchParams)).toEqual(options);
   });
 
+  it("carries only the theme and colours on to the passage's own page", () => {
+    const options = { theme: "dark", background: "transparent", notes: true, size: "small", colours: { card: "1a1714", accent: "cfae3f" } } as const;
+    expect(passagePageSource("/p/abc", options)).toBe("/p/abc?theme=dark&card=1a1714&accent=cfae3f");
+    expect(passagePageSource("/p/abc", DEFAULT_EMBED_OPTIONS)).toBe("/p/abc");
+    expect(passagePageSource("/p/abc", { ...DEFAULT_EMBED_OPTIONS, colours: { card: "red;x" } })).toBe("/p/abc");
+  });
+
   it("escapes the title and frame address in the embed code, and resizes only its own frame", () => {
     const code = embedCode("https://libredex.example/embed/abc?theme=dark&notes=1", 'A "B" & <C>');
     expect(code).toContain('src="https://libredex.example/embed/abc?theme=dark&amp;notes=1"');
@@ -51,6 +58,17 @@ describe("passage card", () => {
     expect(html).toContain("Susanna Clarke");
     expect(html).not.toContain("<a ");
     expect(card({ href: "/p/abc" })).toContain('href="/p/abc" target="_blank" rel="noopener noreferrer"');
+    expect(card({ href: "/p/abc" })).toContain('Open on <span translate="no">Leaflogue</span>');
+  });
+
+  it("gives a passage's own page the same theme and colours as its card", () => {
+    const html = renderToStaticMarkup(<PassagePage theme="dark" colours={{ card: "1a1714", text: "url(x)" }}><p>Inside</p></PassagePage>);
+    expect(html).toContain('class="ll-passage-page"');
+    expect(html).toContain('data-theme="dark"');
+    expect(html).toContain("--embed-custom-card:#1a1714");
+    expect(html).not.toContain("url(x)");
+    expect(html).toContain("<p>Inside</p>");
+    expect(renderToStaticMarkup(<PassagePage theme="system"><p /></PassagePage>)).not.toContain("data-custom");
   });
 
   it("labels reflections and AI explanations", () => {

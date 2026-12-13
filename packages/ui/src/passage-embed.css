@@ -6,7 +6,9 @@
 @import "@fontsource/barlow/600.css";
 @import "@fontsource-variable/newsreader/opsz.css";
 
-.ll-passage-embed {
+/* The card and a passage's own page share one palette, so the page a visitor
+   opens from an embed keeps the theme and colours the site chose. */
+.ll-passage-embed, .ll-passage-page {
   /* Leaflogue's light palette. */
   --embed-theme-card: #fffdf8;
   --embed-theme-ink: #1d1a16;
@@ -23,6 +25,8 @@
   --embed-edge: var(--embed-theme-edge);
   --embed-mark: var(--embed-custom-accent, color-mix(in srgb, var(--embed-dim) 55%, transparent));
   color-scheme: light;
+}
+.ll-passage-embed {
   box-sizing: border-box;
   display: grid;
   /* Every size below is in em of this one, so size= scales the whole card. */
@@ -42,7 +46,7 @@
 .ll-passage-embed[data-size="small"] { font-size: 12.5px; }
 .ll-passage-embed[data-size="large"] { font-size: 16.5px; }
 
-.ll-passage-embed[data-theme="dark"] {
+:is(.ll-passage-embed, .ll-passage-page)[data-theme="dark"] {
   /* Leaflogue's dark palette. */
   --embed-theme-card: #211f1c;
   --embed-theme-ink: #ece7dd;
@@ -53,7 +57,7 @@
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  .ll-passage-embed[data-theme="system"] {
+  :is(.ll-passage-embed, .ll-passage-page)[data-theme="system"] {
     --embed-theme-card: #211f1c;
     --embed-theme-ink: #ece7dd;
     --embed-theme-dim: #b3aa99;
@@ -64,7 +68,7 @@
   }
 }
 /* With a site's own colours, the softer tones are mixed from its text and card. */
-.ll-passage-embed[data-custom] {
+:is(.ll-passage-embed, .ll-passage-page)[data-custom] {
   --embed-dim: color-mix(in srgb, var(--embed-ink) 68%, var(--embed-card));
   --embed-wash: color-mix(in srgb, var(--embed-ink) 7%, var(--embed-card));
   --embed-edge: color-mix(in srgb, var(--embed-ink) 16%, transparent);
@@ -141,8 +145,27 @@
   letter-spacing: 0.02em;
   text-decoration: none;
 }
-a.ll-passage-embed-brand:hover { color: var(--embed-pen); }
-a.ll-passage-embed-brand:focus-visible { outline: 2px solid var(--embed-pen); outline-offset: 3px; border-radius: 3px; }
+/* With a page to open, the credit becomes a small button. */
+a.ll-passage-embed-open {
+  padding: 0.4em 0.72em;
+  border: 1px solid var(--embed-edge);
+  border-radius: 6px;
+  color: var(--embed-ink);
+  transition: border-color 140ms ease, color 140ms ease;
+}
+a.ll-passage-embed-open:hover { border-color: var(--embed-pen); color: var(--embed-pen); }
+a.ll-passage-embed-open:focus-visible { outline: 2px solid var(--embed-pen); outline-offset: 2px; }
+.ll-passage-embed-open svg:last-of-type { opacity: 0.7; }
+
+/* A passage's own page: the window in the card's palette, a shade off the card. */
+.ll-passage-page {
+  --embed-page: color-mix(in srgb, var(--embed-ink) 5%, var(--embed-card));
+  box-sizing: border-box;
+  min-height: 100dvh;
+  background: var(--embed-page);
+  color: var(--embed-ink);
+  font: 400 14px/1.5 "Barlow", system-ui, sans-serif;
+}
 .ll-passage-embed-sr {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }
