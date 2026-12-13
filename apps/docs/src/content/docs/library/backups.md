@@ -6,71 +6,52 @@ description: Save your whole library to one file and restore it later.
 A backup is one file holding your library. Make one before big changes, and
 keep copies somewhere other than this computer.
 
-## What a backup includes
-
-| Included | Not included |
-| --- | --- |
-| Books, films, shows, music and games, with their details and credits | The book files themselves (EPUBs and PDFs) |
-| Which episodes belong to which show, album track order, and related works | Links to book files and to your Calibre library |
-| Quotes and reflections, including reflections on whole works | Reading positions and bookmarks |
-| Tags, collections, and threads | Reader display settings, such as text size, font, and margins |
-| Statuses and their history, which your statistics are built from | App settings and saved keys |
-
-Settings shows the same list beside **Create backup**, and again when a backup
-is saved or restored.
-
 ## Make a backup
 
-Open **Settings → Backups and your data** and choose **Create backup**, then choose where to
-save the file. It is named like `Leaflogue-backup-2026-10-01.sqlite` and only
-your user account can read it.
+Open **Settings → Backups and your data → Create backup** and choose where to
+save it. The file is named like `Leaflogue-backup-2026-10-01.sqlite`, and
+only your user account can read it.
 
 ## Restore a backup
 
-Open **Settings → Backups and your data** and choose **Restore backup**, then choose the
+Open **Settings → Backups and your data → Restore backup** and choose the
 file.
 
 :::caution
-Restoring **replaces** your current library with the one in the backup. It
-does not merge them.
+Restoring **replaces** your current library with the backup. It doesn't merge
+them.
 :::
 
-Leaflogue checks the backup completely before it replaces anything. If the
-file is damaged or is not a Leaflogue backup, you see "That backup could not
-be restored. Your current library was kept." and nothing changes.
+Leaflogue checks the whole backup first. If it's damaged or isn't a Leaflogue
+backup, nothing changes. If you use sync, the next sync after a restore
+compares the restored library with your database from the start.
 
-## Backups and exports are different
+## What a backup holds
+
+A backup holds every work with its details and credits, your quotes and
+reflections, tags, collections and threads, and statuses with their history.
+It doesn't hold your settings or saved keys.
+
+## What stays on this computer
+
+These stay on each computer: they don't sync, and they aren't in backups or
+exports.
+
+- Your book files, and the links to them and to Calibre.
+- Reading positions, bookmarks and reader settings.
+- The full text of saved web articles.
+- Lyrics and transcripts.
+
+Keep your own copies of your books or your Calibre library. To keep links,
+positions, bookmarks and article text too, copy these from beside
+`library.sqlite` in your [data folder](/help/files/) while Leaflogue is
+closed: `library.sqlite.epubs/`, `library.sqlite.calibre.json` and
+`library.sqlite.articles/`.
+
+## Backups and exports
 
 | | Backup | [Export](/library/exporting/) |
 | --- | --- | --- |
-| Purpose | Restore this library exactly | Read or move your data |
-| Format | A copy of the library database (`.sqlite`) | Markdown or readable JSON |
-| Restores with | **Restore backup** | JSON: **Import**; Markdown: open in your notes app |
-
-Neither contains your settings or saved keys. If you use sync, restoring a
-backup resets this computer's sync progress: the next sync compares
-the restored library with your database from the start instead of picking up
-where it left off.
-
-
-## Book files, reading positions, and reader settings
-
-The reader opens your EPUBs and PDFs where they already are, so backups and
-exports keep your highlights and reflections but not the files. Back up your book
-files or Calibre library separately.
-
-Backups also leave out file and Calibre links, reading positions, bookmarks,
-and reader display settings. Restoring a backup doesn't change them: they stay
-as they were on this computer. On another computer, link your books again and
-set the reader up the way you like it.
-
-To keep links, positions, and bookmarks too, copy
-`<library.sqlite>.epubs/` and `<library.sqlite>.calibre.json` from beside your
-library while Leaflogue is closed.
-
-
-Captured article text is stored separately in the `.articles` directory beside
-the library database. Database backups and portable exports do not include it.
-For full article reading-context recovery, retain that directory and the existing
-reader sidecars as well as the database. Saved quotations and reflections remain in the
-database and are included normally.
+| For | Restoring this library exactly | Reading or moving your data |
+| Format | The library database (`.sqlite`) | Markdown or JSON |
+| Bring it back with | **Restore backup** | JSON: **Import**. Markdown: your notes app |

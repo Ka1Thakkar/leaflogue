@@ -1,42 +1,33 @@
 ---
 title: Sync with PostgreSQL
-description: Use a PostgreSQL database you run as Leaflogue's sync provider.
+description: Use a PostgreSQL database you run to sync Leaflogue.
 ---
 
 If you already run PostgreSQL, Leaflogue can sync through it. You need
 **PostgreSQL 16 or newer**, a database and user for Leaflogue, and a
-connection URL.
-
-## The connection URL
+connection URL:
 
 ```text
 postgresql://leaflogue:PASSWORD@db.example.com:5432/leaflogue?sslmode=require
 ```
 
-- For any server other than this computer, the URL must require TLS with
-  `sslmode=require`, `verify-ca`, or `verify-full`. Leaflogue refuses a remote
-  URL without it.
-- A database on this computer (`localhost`) may connect without TLS.
-- The URL contains a password, so treat it like one. Once saved, it is never
-  shown in the interface again.
+A database on another computer must use TLS (`sslmode=require`, `verify-ca`
+or `verify-full`). One on this computer (`localhost`) needn't. The URL
+contains a password, so keep it private.
 
 ## Connect
 
-1. Open **Settings → Remote library** and choose **PostgreSQL**.
-2. Paste the connection URL and choose **Save connection**.
-3. Choose **Check connection**. A new database reports that it has not been
-   initialised for Leaflogue yet.
-4. Choose **Initialize schema** and confirm. This creates Leaflogue's tables
-   inside a `leaflogue` schema in that database and nowhere else. Running it
+1. Open **Settings → Sync → Remote library** and choose **PostgreSQL**.
+2. Paste the URL and choose **Save connection**.
+3. Choose **Check connection**, then **Initialize schema**. This creates
+   Leaflogue's tables in a `leaflogue` schema and nowhere else; running it
    again is safe.
-5. Choose **Sync now**.
+4. Choose **Sync now**.
 
-On each other computer, save the same URL and choose **Sync now**; there is
-no need to initialise the schema again. From then on, Leaflogue syncs each
-time it opens and whenever you choose sync.
+On each other computer, save the same URL and choose **Sync now**.
 
 ## Updating
 
-When a new Leaflogue release changes the database layout, **Check
-connection** says so, and **Initialize schema** applies the update. Update
-Leaflogue on every computer before you do.
+When a new release changes the database, **Check connection** says so.
+Update Leaflogue on every computer, then choose **Initialize schema** to apply
+the change.
