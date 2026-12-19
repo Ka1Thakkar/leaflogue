@@ -205,7 +205,10 @@ export async function launch(profile: Profile, options: { readonly env?: Readonl
         const value = (globalThis as unknown as { __leaflogueE2E: { blocked: string[]; unexpectedDialogs: string[]; queue: Record<string, unknown[]> } }).__leaflogueE2E;
         return { blocked: value.blocked, unexpectedDialogs: value.unexpectedDialogs, unused: value.queue.open!.length + value.queue.save!.length };
       });
-      const confirms = await page.evaluate(() => (window as unknown as { __leaflogueConfirms: { expected: string[]; unexpected: string[] } }).__leaflogueConfirms);
+      // Confirmations are watched in the first window; a test that closed it on purpose has none left to check there.
+      const confirms = page.isClosed()
+        ? { expected: [], unexpected: [] }
+        : await page.evaluate(() => (window as unknown as { __leaflogueConfirms: { expected: string[]; unexpected: string[] } }).__leaflogueConfirms);
       running.delete(app);
       await app.close();
       expect(state.blocked, "requests left the app").toEqual([]);

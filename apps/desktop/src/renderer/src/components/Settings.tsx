@@ -1,5 +1,5 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type BackgroundSettings, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
@@ -28,6 +28,7 @@ import type {
 } from "@leaflogue/contracts";
 import { activateAppearance } from "../appearance";
 import { useDesktop, useHost } from "../host";
+import { isMac } from "../shortcuts/keys";
 import { setNavigationBlocker } from "../router";
 import { focusSetting, SETTINGS, settingAnchor, settingRequests, settingsSections, type SettingRequest, type SettingsSectionId } from "../palette/settings-index";
 import { APPEARANCE_SAVED_EVENT } from "../palette/actions";
@@ -172,7 +173,7 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
             <div hidden={hide("settings-appearance")}><AppearancePanel configFile={capabilities?.storagePaths.configFile} /></div>
             {desktop && <div hidden={hide("settings-shortcuts")}><ShortcutSettings /></div>}
             <div hidden={hide("settings-library")}><LibrarySettings desktop={desktop} /></div>
-            {!desktop && <div hidden={hide("settings-imports")}><AutomaticImportPanel web /></div>}
+            <div hidden={hide("settings-imports")}><AutomaticImportPanel /></div>
             {desktop
               ? <div id="settings-sync" hidden={hide("settings-sync")}><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
               : <div hidden={hide("settings-account")}><AccountPanel /></div>}
@@ -185,7 +186,6 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
                   <BackupPanel onLibraryReplaced={onLibraryReplaced} />
                   <section className={styles.panel}><Download size={20} aria-hidden="true" /><div {...settingAnchor("export")}><h2>Your data</h2><ExportLibrary /></div></section>
                   {capabilities && <UpdatesPanel currentVersion={capabilities.appVersion} />}
-                  <AutomaticImportPanel />
                 </div>
                 {capabilities && (
                   <details className={`ll-disclosure ${styles.storage}`} {...settingAnchor("storage-locations")}>
@@ -498,11 +498,12 @@ function restoredSummary(result: RestoreReceipt): string {
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
 
 /**
- * Readers approved for automatic import, and a way to stop each. On the
- * desktop it is a card under Backups and your data; the web app gives it a
- * section of its own, which also says where automatic import works.
+ * Readers approved for automatic import, and a way to stop each, in a
+ * section of their own. A browser that can't connect drives is told where
+ * automatic import works instead.
  */
-function AutomaticImportPanel({ web = false }: { readonly web?: boolean }) {
+function AutomaticImportPanel() {
+  const desktop = useHost().kind === "desktop";
   const { listApprovals, removeApproval } = window.leaflogue.imports;
   const [approvals, setApprovals] = useState<readonly ReaderApproval[]>();
   const [error, setError] = useState("");
@@ -512,29 +513,51 @@ function AutomaticImportPanel({ web = false }: { readonly web?: boolean }) {
     listApprovals().then((list) => { if (active) setApprovals(list); }, () => { if (active) setError("Leaflogue couldn't list the readers that import automatically."); });
     return () => { active = false; };
   }, [listApprovals]);
-  if (web) {
-    return (
-      <section id="settings-imports" className={`ui-panel ${styles.imports}`} aria-labelledby="settings-imports-title">
-        <div className="ui-panel-head"><h2 id="settings-imports-title" className="ui-label"><Usb size={13} aria-hidden="true" /> Automatic import</h2></div>
-        <div {...settingAnchor("web-auto-import")}>
-          {listApprovals && removeApproval
-            ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
-            : <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page to import from it automatically.</p>}
-          <InlineError>{error}</InlineError>
-        </div>
-      </section>
-    );
-  }
-  if (!listApprovals || !removeApproval) return null;
   return (
-    <section className={styles.panel}>
-      <Usb size={20} aria-hidden="true" />
-      <div {...settingAnchor("auto-import")}>
-        <h2>Automatic import</h2>
-        <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
+    <section id="settings-imports" className={`ui-panel ${styles.imports}`} aria-labelledby="settings-imports-title">
+      <div className="ui-panel-head"><h2 id="settings-imports-title" className="ui-label"><Usb size={13} aria-hidden="true" /> Automatic import</h2></div>
+      <div className={styles.readers} {...settingAnchor("auto-import")}>
+        {listApprovals && removeApproval
+          ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
+          : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page to import from it automatically.</p>}
         <InlineError>{error}</InlineError>
       </div>
+      {desktop && <BackgroundSettingsRows />}
     </section>
+  );
+}
+
+/** Desktop: keep importing with no window open, and from when you log in. Both start off. */
+function BackgroundSettingsRows() {
+  const background = window.leaflogue.windows?.background;
+  const [settings, setSettings] = useState<BackgroundSettings>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!background) return;
+    let active = true;
+    background().then((current) => { if (active) setSettings(current); }, () => { if (active) setError("These settings could not be read."); });
+    return () => { active = false; };
+  }, [background]);
+  if (!background) return null;
+  const place = isMac() ? "menu bar" : "tray";
+  const change = (patch: Partial<Record<keyof BackgroundSettings, boolean>>) => {
+    setError("");
+    background(patch).then(setSettings, () => setError("This setting could not be saved."));
+  };
+  return (
+    <div className={styles.background}>
+      <div className={styles.row}>
+        <div><label htmlFor="settings-keep-running">Keep running in the {place}</label><small className="ui-sub">When you close Leaflogue's windows, it stays in the {place} and keeps importing from approved readers. Quit it from there.</small></div>
+        <span className={styles.rowSwitch}><input id="settings-keep-running" type="checkbox" role="switch" {...settingAnchor("keep-running")} checked={settings?.keepRunning ?? false} disabled={!settings} onChange={(event) => change({ keepRunning: event.target.checked })} /></span>
+      </div>
+      {settings?.openAtLogin !== undefined && (
+        <div className={styles.row}>
+          <div><label htmlFor="settings-open-at-login">Open in the background when you log in</label><small className="ui-sub">Leaflogue starts in the {place}, without a window, so readers import from the moment you plug them in.</small></div>
+          <span className={styles.rowSwitch}><input id="settings-open-at-login" type="checkbox" role="switch" {...settingAnchor("open-at-login")} checked={settings.openAtLogin} onChange={(event) => change({ openAtLogin: event.target.checked })} /></span>
+        </div>
+      )}
+      <InlineError>{error}</InlineError>
+    </div>
   );
 }
 

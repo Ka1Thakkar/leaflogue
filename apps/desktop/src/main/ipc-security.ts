@@ -30,7 +30,7 @@ export const LIBRARY_WRITES: ChannelGroups = {
   sources: ["importFile", "saveText", "remove", "addReference", "removeReference"],
 };
 export const NOT_LIBRARY_WRITES: ChannelGroups = {
-  windows: ["open", "reopen", "restoration"],
+  windows: ["open", "reopen", "restoration", "background"],
   catalog: ["search", "searchWorks", "findShows", "findAlbums", "findSubtitles"],
   subtitles: ["describe"],
   calibre: ["describe", "choose", "search"],
@@ -42,7 +42,7 @@ export const NOT_LIBRARY_WRITES: ChannelGroups = {
   organization: ["listCollections", "listTags", "getBook", "listBooks"],
   threads: ["list", "get", "overview", "getHighlightMembership"],
   daily: ["get", "ensure"],
-  imports: ["chooseFile", "chooseFolder", "listReaders", "chooseReader", "listConflicts", "listApprovals", "approveReader", "removeApproval"],
+  imports: ["chooseFile", "chooseFolder", "listReaders", "chooseReader", "listConflicts", "listApprovals", "approveReader", "removeApproval", "recentAutomaticImports"],
   sync: ["listConflicts", "status"],
   backups: ["create"],
   exports: ["create", "createMarkdown"],

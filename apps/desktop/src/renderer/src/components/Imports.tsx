@@ -47,7 +47,8 @@ export interface ImportRecord {
 
 /** How an automatic import from an approved reader is listed with the others. */
 export function automaticImportRecord(event: AutomaticImport): ImportRecord {
-  const base = { id: crypto.randomUUID(), fileName: event.reader.label, finishedAt: event.finishedAt, automatic: true } as const;
+  // The same event, heard live and listed again from this session's recent imports, is one record.
+  const base = { id: `automatic:${event.reader.id}:${event.finishedAt}:${event.outcome}`, fileName: event.reader.label, finishedAt: event.finishedAt, automatic: true } as const;
   if (event.outcome === "imported") return { ...base, sourceName: event.sourceName, receipt: event.receipt };
   if (event.outcome === "review") return { ...base, sourceName: "", review: event.reader };
   return { ...base, sourceName: "", failed: true };
