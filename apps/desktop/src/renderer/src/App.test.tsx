@@ -708,6 +708,27 @@ describe("settings", () => {
     expect(restore).not.toHaveBeenCalled();
   });
 
+  it("keeps Leaflogue running in the background and opens it at login only when asked", async () => {
+    const background = vi.fn((change?: { keepRunning?: boolean }) => Promise.resolve({ keepRunning: change?.keepRunning ?? false, openAtLogin: false }));
+    override({ windows: { restoration: vi.fn().mockResolvedValue(false), background } as never });
+    await render("#/settings");
+    const keep = document.querySelector<HTMLInputElement>("[data-setting='keep-running']")!;
+    expect(keep.checked).toBe(false);
+    expect(document.querySelector("label[for='settings-keep-running']")?.textContent).toMatch(/^Keep running in the (menu bar|tray)$/u);
+    await click(keep);
+    expect(background).toHaveBeenLastCalledWith({ keepRunning: true });
+    expect(keep.checked).toBe(true);
+    await click(document.querySelector<HTMLInputElement>("[data-setting='open-at-login']")!);
+    expect(background).toHaveBeenLastCalledWith({ openAtLogin: true });
+  });
+
+  it("leaves out opening at login where this copy can't", async () => {
+    override({ windows: { restoration: vi.fn().mockResolvedValue(false), background: vi.fn().mockResolvedValue({ keepRunning: false }) } as never });
+    await render("#/settings");
+    expect(document.querySelector("[data-setting='keep-running']")).not.toBeNull();
+    expect(document.querySelector("[data-setting='open-at-login']")).toBeNull();
+  });
+
   it("lists readers that import automatically and stops one", async () => {
     const removeApproval = vi.fn().mockResolvedValue(undefined);
     override({ imports: {
@@ -3947,6 +3968,19 @@ describe("connected readers", () => {
     expect(window.location.hash).toBe("#/import");
     expect(chooseReader).toHaveBeenCalledWith(kobo.id);
   });
+
+  it("lists automatic imports from before the window opened once, even when one is also heard live", async () => {
+    const earlier = { outcome: "imported", reader: kobo, sourceName: "My Kobo", receipt, finishedAt: 1 };
+    let announce: ((event: unknown) => void) | undefined;
+    override({ imports: {
+      recentAutomaticImports: vi.fn().mockResolvedValue([earlier]),
+      onAutomaticImport: vi.fn((listener: (event: unknown) => void) => { announce = listener; return () => undefined; }),
+    } as never });
+    await render();
+    await act(async () => { announce!(earlier); });
+    const popover = document.querySelector("section[aria-label='Import notifications']")!;
+    expect(popover.textContent?.match(/Imported automatically: 4 added/gu)).toHaveLength(1);
+  });
 });
 
 describe("synced change review", () => {
@@ -4331,7 +4365,7 @@ describe("command palette", () => {
     override({
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), saveAssistantAccess: vi.fn().mockResolvedValue(enabledAi) },
       remote: { describe: vi.fn().mockResolvedValue({ configured: true, provider: "convex", host: "example.convex.cloud", deployment: "example", source: "file", transport: "tls", syncKeySaved: true }) },
-      windows: { open: vi.fn().mockResolvedValue(undefined), reopen: vi.fn().mockResolvedValue(undefined), restoration: vi.fn().mockResolvedValue(false) },
+      windows: { open: vi.fn().mockResolvedValue(undefined), reopen: vi.fn().mockResolvedValue(undefined), restoration: vi.fn().mockResolvedValue(false), background: vi.fn().mockResolvedValue({ keepRunning: false, openAtLogin: false }) },
     });
     await render("#/settings");
     await settle(50);

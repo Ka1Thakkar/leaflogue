@@ -1,5 +1,5 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type BackgroundSettings, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
@@ -28,6 +28,7 @@ import type {
 } from "@leaflogue/contracts";
 import { activateAppearance } from "../appearance";
 import { useDesktop, useHost } from "../host";
+import { isMac } from "../shortcuts/keys";
 import { setNavigationBlocker } from "../router";
 import { focusSetting, SETTINGS, settingAnchor, settingRequests, settingsSections, type SettingRequest, type SettingsSectionId } from "../palette/settings-index";
 import { APPEARANCE_SAVED_EVENT } from "../palette/actions";
@@ -515,13 +516,48 @@ function AutomaticImportPanel() {
   return (
     <section id="settings-imports" className={`ui-panel ${styles.imports}`} aria-labelledby="settings-imports-title">
       <div className="ui-panel-head"><h2 id="settings-imports-title" className="ui-label"><Usb size={13} aria-hidden="true" /> Automatic import</h2></div>
-      <div {...settingAnchor("auto-import")}>
+      <div className={styles.readers} {...settingAnchor("auto-import")}>
         {listApprovals && removeApproval
           ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
           : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page to import from it automatically.</p>}
         <InlineError>{error}</InlineError>
       </div>
+      {desktop && <BackgroundSettingsRows />}
     </section>
+  );
+}
+
+/** Desktop: keep importing with no window open, and from when you log in. Both start off. */
+function BackgroundSettingsRows() {
+  const background = window.leaflogue.windows?.background;
+  const [settings, setSettings] = useState<BackgroundSettings>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!background) return;
+    let active = true;
+    background().then((current) => { if (active) setSettings(current); }, () => { if (active) setError("These settings could not be read."); });
+    return () => { active = false; };
+  }, [background]);
+  if (!background) return null;
+  const place = isMac() ? "menu bar" : "tray";
+  const change = (patch: Partial<Record<keyof BackgroundSettings, boolean>>) => {
+    setError("");
+    background(patch).then(setSettings, () => setError("This setting could not be saved."));
+  };
+  return (
+    <div className={styles.background}>
+      <div className={styles.row}>
+        <div><label htmlFor="settings-keep-running">Keep running in the {place}</label><small className="ui-sub">When you close Leaflogue's windows, it stays in the {place} and keeps importing from approved readers. Quit it from there.</small></div>
+        <span className={styles.rowSwitch}><input id="settings-keep-running" type="checkbox" role="switch" {...settingAnchor("keep-running")} checked={settings?.keepRunning ?? false} disabled={!settings} onChange={(event) => change({ keepRunning: event.target.checked })} /></span>
+      </div>
+      {settings?.openAtLogin !== undefined && (
+        <div className={styles.row}>
+          <div><label htmlFor="settings-open-at-login">Open in the background when you log in</label><small className="ui-sub">Leaflogue starts in the {place}, without a window, so readers import from the moment you plug them in.</small></div>
+          <span className={styles.rowSwitch}><input id="settings-open-at-login" type="checkbox" role="switch" {...settingAnchor("open-at-login")} checked={settings.openAtLogin} onChange={(event) => change({ openAtLogin: event.target.checked })} /></span>
+        </div>
+      )}
+      <InlineError>{error}</InlineError>
+    </div>
   );
 }
 
