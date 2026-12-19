@@ -66,6 +66,19 @@ choose **Stop** beside the reader. Its highlights stay in your library.
 Leaflogue recognises the reader itself, not the computer port or drive letter
 it uses. Two readers of the same kind are kept apart.
 
+### With Leaflogue closed
+
+Readers import only while Leaflogue is running. In **Settings → Automatic
+import**, two switches keep it running when you're not using it:
+
+- **Keep running in the menu bar** (the tray on Windows and Linux): closing
+  Leaflogue's windows leaves it there, still importing. A notification says
+  what came in, and the bell lists it when you open Leaflogue again. Choose
+  **Quit Leaflogue** from the icon to stop it.
+- **Open in the background when you log in**: Leaflogue starts in the menu bar
+  or tray without a window. This isn't offered in the Flatpak, which can't
+  add itself to your desktop's startup list.
+
 ### In the web app
 
 In Chrome or Edge, a browser tab can remember your reader's drive:

@@ -1,4 +1,4 @@
-import { WINDOW_OPEN_CHANNEL, WINDOW_REOPEN_CHANNEL, WORKSPACE_SETTINGS_CHANNEL, LIBRARY_CHANGED_CHANNEL } from "@leaflogue/contracts";
+import { WINDOW_OPEN_CHANNEL, WINDOW_REOPEN_CHANNEL, WORKSPACE_SETTINGS_CHANNEL, BACKGROUND_SETTINGS_CHANNEL, LIBRARY_CHANGED_CHANNEL, type AutomaticImport } from "@leaflogue/contracts";
 import { WindowWorkspace, defaultWindowSize, internalWindowRoute, type SavedWindow } from "./window-workspace";
 import { currentRequestSender, observeLibraryMutations } from "./ipc-security";
 import { ResumeWrites } from "./resume-writes";
@@ -49,11 +49,15 @@ import {
   nativeImage,
   nativeTheme,
   net,
+  Notification,
   protocol,
   safeStorage,
   session,
   shell,
+  Tray,
 } from "electron";
+import { BACKGROUND_ARGUMENT, BackgroundPreferences, launchedInBackground, loginStartFor, type LoginStart } from "./background";
+import { TRAY_COLOR, TRAY_TEMPLATE } from "./tray-icon";
 import {
   LIBRARY_CREATE_CHANNEL,
   LIBRARY_UPDATE_METADATA_CHANNEL,
@@ -109,6 +113,7 @@ import {
   IMPORT_READER_APPROVE_CHANNEL,
   IMPORT_APPROVAL_REMOVE_CHANNEL,
   IMPORT_AUTOMATIC_CHANNEL,
+  IMPORT_AUTOMATIC_RECENT_CHANNEL,
   IMPORT_COMMIT_CHANNEL,
   IMPORT_CONFLICTS_LIST_CHANNEL,
   IMPORT_CONFLICT_RESOLVE_CHANNEL,
@@ -339,6 +344,44 @@ const windows = new Set<BrowserWindow>();
 const resumeWrites = new ResumeWrites();
 let windowWorkspace: WindowWorkspace | undefined;
 let quitting = false;
+/** Closing the last window leaves Leaflogue in the menu bar or tray (Settings → Automatic import). */
+let keepRunningPreference = false;
+/** Started by the operating system at login, in the background. */
+let startedInBackground = false;
+let tray: Tray | undefined;
+const keepsRunning = () => !mcpMode && (keepRunningPreference || startedInBackground);
+const hideFromDock = (hidden: boolean) => {
+  if (process.platform !== "darwin" || process.env.LEAFLOGUE_E2E_BACKGROUND === "1") return;
+  if (hidden) app.dock?.hide(); else void app.dock?.show();
+};
+
+/** Open a window from the menu bar or tray: the last one used, or a new one. */
+function showLeaflogue(): void {
+  const window = lastFocusedWindow && !lastFocusedWindow.isDestroyed() ? lastFocusedWindow : undefined;
+  if (!window) { createWindow(); return; }
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+/** The menu bar or tray icon, there while Leaflogue keeps running in the background. */
+function updateTray(): void {
+  if (!keepsRunning()) { tray?.destroy(); tray = undefined; return; }
+  // Background test runs leave the reader's menu bar alone, as they leave the Dock.
+  if (tray || process.env.LEAFLOGUE_E2E_BACKGROUND === "1") return;
+  const sizes = process.platform === "darwin" ? TRAY_TEMPLATE : TRAY_COLOR;
+  const image = nativeImage.createFromBuffer(Buffer.from(sizes[1], "base64"));
+  image.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(sizes[2], "base64") });
+  if (process.platform === "darwin") image.setTemplateImage(true);
+  tray = new Tray(image);
+  tray.setToolTip("Leaflogue");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Open Leaflogue", click: showLeaflogue },
+    { type: "separator" },
+    { label: "Quit Leaflogue", click: () => app.quit() },
+  ]));
+  if (process.platform !== "darwin") tray.on("click", showLeaflogue);
+}
 function originWindow(): BrowserWindow {
   const sender = currentRequestSender();
   const window = sender !== undefined && sender >= 0
@@ -467,6 +510,7 @@ function createWindow(saved?: SavedWindow): void {
 
   lastFocusedWindow = window;
   windows.add(window);
+  hideFromDock(false);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.once("ready-to-show", () => {
@@ -480,9 +524,16 @@ function createWindow(saved?: SavedWindow): void {
   window.on("focus", () => { lastFocusedWindow = window; });
   window.on("close", () => {
     if (!quitting) { remember(); windowWorkspace?.closed(remembered); recordedClose = true; }
-    if (!quitting && windows.size === 1 && process.platform !== "darwin") { saveWorkspace(); quitting = true; }
+    if (!quitting && windows.size === 1 && process.platform !== "darwin" && !keepsRunning()) { saveWorkspace(); quitting = true; }
   });
-  window.once("closed", () => { if (!quitting && !recordedClose) windowWorkspace?.closed(remembered); windows.delete(window); if (lastFocusedWindow === window) lastFocusedWindow = [...windows].at(-1); saveWorkspace(); });
+  window.once("closed", () => {
+    if (!quitting && !recordedClose) windowWorkspace?.closed(remembered);
+    windows.delete(window);
+    if (lastFocusedWindow === window) lastFocusedWindow = [...windows].at(-1);
+    saveWorkspace();
+    // In the background with no windows, Leaflogue lives in the menu bar alone.
+    if (windows.size === 0 && keepsRunning()) hideFromDock(true);
+  });
   window.on("resize", remember);
   window.webContents.on("did-navigate-in-page", remember);
   window.webContents.on("did-finish-load", remember);
@@ -611,6 +662,35 @@ void app.whenReady().then(async () => {
   const menu = applicationMenuTemplate(process.platform, { newWindow: () => createWindow(), reopen: reopenWindow });
   handle(WINDOW_OPEN_CHANNEL, (route: unknown) => { const internal = internalWindowRoute(route); createWindow({ route: internal, ...defaultWindowSize(internal) }); });
   handle(WINDOW_REOPEN_CHANNEL, reopenWindow);
+  const backgroundPreferences = new BackgroundPreferences(join(app.getPath("userData"), "background.json"));
+  const loginItems: LoginStart = {
+    get: () => app.getLoginItemSettings({ args: [BACKGROUND_ARGUMENT] }).openAtLogin,
+    set: (enabled) => app.setLoginItemSettings({ openAtLogin: enabled, args: [BACKGROUND_ARGUMENT] }),
+  };
+  const loginStart = loginStartFor({ platform: process.platform, packaged: app.isPackaged, env: process.env, executable: process.execPath, home: app.getPath("home"), loginItems });
+  keepRunningPreference = backgroundPreferences.keepRunning;
+  startedInBackground = !mcpMode && loginStart !== undefined
+    && launchedInBackground(process.argv, process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin === true);
+  updateTray();
+  handle(BACKGROUND_SETTINGS_CHANNEL, (change: unknown) => {
+    if (change !== undefined) {
+      if (!change || typeof change !== "object" || Array.isArray(change)) throw new Error("Invalid background setting");
+      const { keepRunning, openAtLogin, ...other } = change as Record<string, unknown>;
+      if (Object.keys(other).length > 0 || (keepRunning !== undefined && typeof keepRunning !== "boolean") || (openAtLogin !== undefined && typeof openAtLogin !== "boolean")) {
+        throw new Error("Invalid background setting");
+      }
+      if (typeof openAtLogin === "boolean") {
+        if (!loginStart) throw new Error("This copy of Leaflogue can't open when you log in");
+        loginStart.set(openAtLogin);
+      }
+      if (typeof keepRunning === "boolean") {
+        backgroundPreferences.keepRunning = keepRunning;
+        keepRunningPreference = keepRunning;
+        updateTray();
+      }
+    }
+    return { keepRunning: keepRunningPreference, ...(loginStart ? { openAtLogin: loginStart.get() } : {}) };
+  });
   handle(WORKSPACE_SETTINGS_CHANNEL, (enabled: unknown) => {
     if (!windowWorkspace) return false;
     if (enabled !== undefined) {
@@ -1221,7 +1301,11 @@ void app.whenReady().then(async () => {
       return receipt;
     },
     discard: (token) => { pendingImports.delete(token); readerImports.delete(token); },
-    notify: (event) => { broadcast(IMPORT_AUTOMATIC_CHANNEL, event); },
+    notify: (event) => {
+      recentAutomaticImports = [...recentAutomaticImports, event].slice(-20);
+      broadcast(IMPORT_AUTOMATIC_CHANNEL, event);
+      if (windows.size === 0) notifyInBackground(event);
+    },
   });
   const readerWatch = watchConnectedReaders({
     roots: readerMountRoots(),
@@ -1234,6 +1318,7 @@ void app.whenReady().then(async () => {
   autoImporter.readersChanged(readerWatch.current());
   stopReaderWatch = () => { readerWatch.stop(); autoImporter.stop(); };
   handle(IMPORT_READERS_LIST_CHANNEL, () => readerWatch.current().map(publicReader));
+  handle(IMPORT_AUTOMATIC_RECENT_CHANNEL, () => recentAutomaticImports);
   handle(IMPORT_READER_CHOOSE_CHANNEL, async (id: unknown) => {
     const reader = readerWatch.current().find((candidate) => candidate.id === readerId(id));
     if (!reader) throw new Error("That reader is no longer connected");
@@ -1516,7 +1601,9 @@ void app.whenReady().then(async () => {
 
   windowsReady = true;
   const restored = windowWorkspace?.state.restore ? [...windowWorkspace.state.windows] : [];
-  if (restored.length) for (const saved of restored) createWindow(saved);
+  // Started at login: stay in the menu bar or tray until a window is asked for.
+  if (startedInBackground) hideFromDock(true);
+  else if (restored.length) for (const saved of restored) createWindow(saved);
   else createWindow();
   // Catch up with the reader's other devices once the window has painted.
   setTimeout(() => {
@@ -1551,8 +1638,25 @@ async function runExclusiveFileOperation<Result>(operation: () => Promise<Result
 }
 
 app.on("window-all-closed", () => {
-  if (!mcpMode && process.platform !== "darwin") app.quit();
+  if (!mcpMode && process.platform !== "darwin" && !keepsRunning()) app.quit();
 });
+
+/** Automatic imports this session, so a window opened later lists them too. */
+let recentAutomaticImports: readonly AutomaticImport[] = [];
+
+/** With no window open, a system notification is the only way to hear about an automatic import. */
+function notifyInBackground(event: AutomaticImport): void {
+  if (!Notification.isSupported()) return;
+  const { label } = event.reader;
+  const body = event.outcome === "imported"
+    ? `New highlights from ${label} are in ${event.sourceName || "your library"}.`
+    : event.outcome === "review"
+      ? `Some books from ${label} need a choice before they're imported. Open Leaflogue to review them.`
+      : `The automatic import from ${label} didn't finish. Your library was not changed.`;
+  const notification = new Notification({ title: "Leaflogue", body, silent: true });
+  notification.on("click", showLeaflogue);
+  notification.show();
+}
 
 let shutdownReady = false;
 app.on("before-quit", (event) => {

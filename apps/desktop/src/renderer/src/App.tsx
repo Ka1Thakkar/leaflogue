@@ -230,11 +230,18 @@ function Application() {
   }, [sync, countSyncConflicts]);
 
   const recordImport = useCallback((record: ImportRecord) => {
-    setImportHistory((current) => [record, ...current].slice(0, 50));
+    setImportHistory((current) => current.some(({ id }) => id === record.id) ? current : [record, ...current].slice(0, 50));
     if (record.receipt) setLibraryVersion((current) => current + 1);
   }, []);
-  // Approved readers import by themselves; each result is listed like any other import.
-  useEffect(() => window.leaflogue.imports.onAutomaticImport?.((event) => recordImport(automaticImportRecord(event))), [recordImport]);
+  // Approved readers import by themselves; each result is listed like any other import,
+  // including those from before this window opened.
+  useEffect(() => {
+    const { onAutomaticImport, recentAutomaticImports } = window.leaflogue.imports;
+    const stop = onAutomaticImport?.((event) => recordImport(automaticImportRecord(event)));
+    let active = true;
+    recentAutomaticImports?.().then((events) => { if (active) for (const event of events) recordImport(automaticImportRecord(event)); }, () => undefined);
+    return () => { active = false; stop?.(); };
+  }, [recordImport]);
   const notifications = importHistory.filter((record) => !dismissed.has(record.id));
   // Changes outside agents suggested: looked for when the window comes back and when the bell opens.
   const [agentSuggestions, setAgentSuggestions] = useState<readonly AssistantProposalCard[]>([]);

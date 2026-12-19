@@ -2,6 +2,7 @@ import type { RemoteProviderId, RemoteSetupInput } from "./remote-providers";
 export const WINDOW_OPEN_CHANNEL = "window:open";
 export const WINDOW_REOPEN_CHANNEL = "window:reopen";
 export const WORKSPACE_SETTINGS_CHANNEL = "window:workspace-settings";
+export const BACKGROUND_SETTINGS_CHANNEL = "window:background-settings";
 export const LIBRARY_CHANGED_CHANNEL = "library:changed";
 export type EntityId<Kind extends string> = string & { readonly __kind: Kind };
 
@@ -2581,6 +2582,7 @@ export const IMPORT_APPROVALS_LIST_CHANNEL = "import:list-approvals";
 export const IMPORT_READER_APPROVE_CHANNEL = "import:approve-reader";
 export const IMPORT_APPROVAL_REMOVE_CHANNEL = "import:remove-approval";
 export const IMPORT_AUTOMATIC_CHANNEL = "import:automatic";
+export const IMPORT_AUTOMATIC_RECENT_CHANNEL = "import:recent-automatic";
 export const IMPORT_CONFLICTS_LIST_CHANNEL = "import:list-conflicts";
 export const IMPORT_CONFLICT_RESOLVE_CHANNEL = "import:resolve-conflict";
 export const SYNC_CONFLICTS_LIST_CHANNEL = "sync:list-conflicts";
@@ -2772,12 +2774,25 @@ export interface PassagePublication {
   readonly needsReview: boolean;
 }
 
+/**
+ * Whether the desktop app stays running with no windows open, so approved
+ * readers keep importing, and whether it starts that way when you log in.
+ */
+export interface BackgroundSettings {
+  /** Closing the last window leaves Leaflogue in the menu bar (macOS) or tray. */
+  readonly keepRunning: boolean;
+  /** Start in the background when you log in. Absent where this build can't, such as a development build or Flatpak. */
+  readonly openAtLogin?: boolean;
+}
+
 export interface LeaflogueBridge {
   readonly dataScope?: { readonly key: string };
   readonly windows?: {
     open(route: string): Promise<void>;
     reopen(): Promise<void>;
     restoration(enabled?: boolean): Promise<boolean>;
+    /** Read the background settings, or change some and get them all back. */
+    background?(this: void, change?: Partial<Record<keyof BackgroundSettings, boolean>>): Promise<BackgroundSettings>;
   };
   readonly changes?: { onChanged(listener: () => void): () => void };
   /**
@@ -2951,6 +2966,8 @@ export interface LeaflogueBridge {
     /** Web only: let Leaflogue read a remembered drive again. Call from a click. */
     allowReader?(this: void, readerId: string): Promise<void>;
     onAutomaticImport?(this: void, listener: (event: AutomaticImport) => void): () => void;
+    /** Desktop: this session's automatic imports, oldest first, including any from while no window was open. */
+    recentAutomaticImports?(this: void): Promise<readonly AutomaticImport[]>;
     commit(input: CommitImport): Promise<ImportReceipt>;
     listConflicts(): Promise<readonly ImportConflict[]>;
     resolveConflict(input: ResolveImportConflict): Promise<void>;
@@ -3114,7 +3131,7 @@ type BridgeChannelTable = {
  * declared once. Event subscriptions (`on…`) are not requests and are not here.
  */
 export const BRIDGE_CHANNELS = {
-  windows: { open: WINDOW_OPEN_CHANNEL, reopen: WINDOW_REOPEN_CHANNEL, restoration: WORKSPACE_SETTINGS_CHANNEL },
+  windows: { open: WINDOW_OPEN_CHANNEL, reopen: WINDOW_REOPEN_CHANNEL, restoration: WORKSPACE_SETTINGS_CHANNEL, background: BACKGROUND_SETTINGS_CHANNEL },
   catalog: { search: CATALOG_SEARCH_CHANNEL, searchWorks: CATALOG_SEARCH_WORKS_CHANNEL, findShows: CATALOG_FIND_SHOWS_CHANNEL, addEpisodes: CATALOG_ADD_EPISODES_CHANNEL,
     findAlbums: CATALOG_FIND_ALBUMS_CHANNEL, addTracks: CATALOG_ADD_TRACKS_CHANNEL, findLyrics: CATALOG_FIND_LYRICS_CHANNEL,
     findSubtitles: CATALOG_FIND_SUBTITLES_CHANNEL, saveSubtitles: CATALOG_SAVE_SUBTITLES_CHANNEL },
@@ -3164,6 +3181,7 @@ export const BRIDGE_CHANNELS = {
     chooseReader: IMPORT_READER_CHOOSE_CHANNEL, commit: IMPORT_COMMIT_CHANNEL, listConflicts: IMPORT_CONFLICTS_LIST_CHANNEL,
     resolveConflict: IMPORT_CONFLICT_RESOLVE_CHANNEL, listApprovals: IMPORT_APPROVALS_LIST_CHANNEL,
     approveReader: IMPORT_READER_APPROVE_CHANNEL, removeApproval: IMPORT_APPROVAL_REMOVE_CHANNEL,
+    recentAutomaticImports: IMPORT_AUTOMATIC_RECENT_CHANNEL,
   },
   sync: { listConflicts: SYNC_CONFLICTS_LIST_CHANNEL, resolveConflict: SYNC_CONFLICT_RESOLVE_CHANNEL, run: SYNC_RUN_CHANNEL, status: SYNC_STATUS_CHANNEL },
   backups: { create: BACKUP_CREATE_CHANNEL, restore: BACKUP_RESTORE_CHANNEL },
