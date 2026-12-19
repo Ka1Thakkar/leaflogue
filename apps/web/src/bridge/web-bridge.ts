@@ -15,7 +15,7 @@ import { booksAsWorks, createWorks, everyMediumReads, everyMediumWrites } from "
 import { desktopOnly, LibraryClient } from "./client";
 import { createDashboards, createWidgets } from "./dashboards";
 import { createLibrary } from "./library";
-import { createFileImports } from "./imports";
+import { createReaderImports } from "./readers";
 import { createDaily, createOrganization, createThreads, shelfReads } from "./organization";
 import { createPublishing } from "./publishing";
 import type { WireShelfBook } from "./wire";
@@ -82,7 +82,8 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
   const shelf = shelfReads(client, everyMedium);
   const workReads = everyMediumReads(client, shelf);
   const { library, statistics } = createLibrary(client, everyMedium);
-  const fileImports = createFileImports(client);
+  // `stop` is for tests; the page keeps checking drives for as long as it is open.
+  const readers = createReaderImports(client);
 
   const capabilities = (): SystemCapabilities => ({
     host: options.host,
@@ -139,11 +140,21 @@ export function createWebBridge(options: WebBridgeOptions): LeaflogueBridge {
     threads: createThreads(client),
     daily: createDaily(client, everyMedium),
     imports: {
-      ...fileImports,
-      chooseFolder: () => desktopOnly("Choosing a folder or a plugged-in reader"),
-      listReaders: async () => [],
-      chooseReader: () => desktopOnly("Choosing a folder or a plugged-in reader"),
-      onReadersChanged: () => () => undefined,
+      // Files, and e-reader drives connected in the browser (see readers.ts).
+      chooseFile: readers.chooseFile,
+      commit: readers.commit,
+      chooseFolder: readers.chooseFolder,
+      listReaders: readers.listReaders,
+      chooseReader: readers.chooseReader,
+      onReadersChanged: readers.onReadersChanged,
+      ...(readers.connectReader ? {
+        connectReader: readers.connectReader,
+        allowReader: readers.allowReader,
+        listApprovals: readers.listApprovals,
+        approveReader: readers.approveReader,
+        removeApproval: readers.removeApproval,
+        onAutomaticImport: readers.onAutomaticImport,
+      } : {}),
       async listConflicts() {
         const conflicts = await client.query<WireImportConflict[]>("importRuntime:listConflicts");
         const titles = new Map<BookId, Promise<string>>();

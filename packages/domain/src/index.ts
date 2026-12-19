@@ -188,3 +188,4 @@ export * from "./medium-change";
 export * from "./quote-locations";
 export * from "./sources";
 export * from "./status-tidy";
+export * from "./auto-import";

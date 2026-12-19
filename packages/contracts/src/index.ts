@@ -1841,6 +1841,11 @@ export interface ConnectedReader {
   readonly kind: "kobo" | "kindle" | "koreader" | "pocketbook" | "tolino" | "boox";
   /** The drive's name, e.g. "KOBOeReader". */
   readonly label: string;
+  /**
+   * In the web app, a drive the browser wants the reader to allow again
+   * (usually after it restarts). It may or may not be plugged in.
+   */
+  readonly access?: "needs-permission";
 }
 
 /**
@@ -2941,6 +2946,10 @@ export interface LeaflogueBridge {
      */
     approveReader?(this: void, readerId: string): Promise<ReaderApproval>;
     removeApproval?(this: void, readerId: string): Promise<void>;
+    /** Web only: choose a reader's drive with the browser's folder picker and remember it. */
+    connectReader?(this: void): Promise<ConnectedReader | undefined>;
+    /** Web only: let Leaflogue read a remembered drive again. Call from a click. */
+    allowReader?(this: void, readerId: string): Promise<void>;
     onAutomaticImport?(this: void, listener: (event: AutomaticImport) => void): () => void;
     commit(input: CommitImport): Promise<ImportReceipt>;
     listConflicts(): Promise<readonly ImportConflict[]>;

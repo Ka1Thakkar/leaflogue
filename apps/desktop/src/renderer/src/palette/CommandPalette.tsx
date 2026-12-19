@@ -66,7 +66,8 @@ async function loadSources(): Promise<PaletteSources> {
     tags: value(tags, []),
     collections: value(collections, []),
     threads: value(threads, []),
-    readers: value(readers, []),
+    // A drive the browser wants allowed again is offered on the Import page, not here.
+    readers: value(readers, []).filter((reader) => !reader.access),
     ai: aiAvailable(value(ai, undefined)),
     ...(appearance.status === "fulfilled" && appearance.value ? { appearance: appearance.value } : {}),
   };
