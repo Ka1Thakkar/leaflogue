@@ -182,7 +182,12 @@ export function createReaderDrives(options: {
       const drives = await options.store.list();
       let existing: StoredDrive | undefined;
       for (const drive of drives) if (await drive.handle.isSameEntry(handle).catch(() => false)) existing = drive;
-      if (!existing && drives.length >= MAX_DRIVES) throw new Error(`Leaflogue remembers at most ${MAX_DRIVES} drives. Stop using one in Settings first.`);
+      if (!existing && drives.length >= MAX_DRIVES) {
+        // Make room by forgetting a drive that doesn't import automatically; it can be connected again.
+        const spare = drives.find((drive) => !drive.approval);
+        if (!spare) throw new Error(`Leaflogue imports automatically from at most ${MAX_DRIVES} drives. Stop one in Settings → Automatic import first.`);
+        await options.store.delete(spare.id);
+      }
       const drive: StoredDrive = { ...existing, id: existing?.id ?? newDriveId(), kind: found.kind, label: handle.name, handle };
       await options.store.put(drive);
       await refresh();

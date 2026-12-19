@@ -74,4 +74,25 @@ describe("reader drives in the browser", () => {
     expect(await drives.approvals()).toEqual([]);
     expect(drives.list().map((reader) => reader.id)).toEqual([id]);
   });
+
+  it("forgets a drive that doesn't import automatically to make room, and never an approved one", async () => {
+    let next = fakeDrive("Kindle 0", { "documents/My Clippings.txt": CLIPPINGS });
+    const { drives, store } = setup(async () => next);
+    const ids: string[] = [];
+    for (let index = 0; index < 16; index += 1) {
+      next = fakeDrive(`Kindle ${index}`, { "documents/My Clippings.txt": CLIPPINGS });
+      ids.push((await drives.connect())!.id);
+    }
+    for (const id of ids.slice(1)) await drives.approve(id, { provider: "kindle", sourceId: "s-kindle", approvedAt: 1 });
+
+    next = fakeDrive("Kindle 16", { "documents/My Clippings.txt": CLIPPINGS });
+    await drives.connect();
+    const kept = (await store.list()).map(({ label }) => label);
+    expect(kept).toHaveLength(16);
+    expect(kept).not.toContain("Kindle 0");
+
+    next = fakeDrive("Kindle 17", { "documents/My Clippings.txt": CLIPPINGS });
+    await drives.approve((await store.list()).find(({ label }) => label === "Kindle 16")!.id, { provider: "kindle", sourceId: "s-kindle", approvedAt: 1 });
+    await expect(drives.connect()).rejects.toThrow("Stop one in Settings → Automatic import first");
+  });
 });

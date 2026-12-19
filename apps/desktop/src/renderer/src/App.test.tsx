@@ -1246,7 +1246,7 @@ describe("in the web app", () => {
     expect(document.body.textContent).not.toContain("Themes folder");
     expect(button("Open folder")).toBeUndefined();
     expect(button("Export theme")).toBeUndefined();
-    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Library", "Account", "Optional AI"]);
+    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Library", "Automatic import", "Account", "Optional AI"]);
   });
 });
 
@@ -4360,6 +4360,28 @@ describe("command palette", () => {
       await render("#/settings");
       await settle(50);
       expect(web.filter((id) => !document.querySelector(`[data-setting='${id}']`))).toEqual([]);
+    });
+
+    it("lists drives that import automatically and stops one, where the browser can connect drives", async () => {
+      await asWebApp();
+      const removeApproval = vi.fn().mockResolvedValue(undefined);
+      override({ imports: {
+        listApprovals: vi.fn().mockResolvedValue([{ readerId: "a".repeat(32), kind: "kindle", label: "Kindle", sourceName: "My Kindle", approvedAt: 1 }]),
+        removeApproval,
+      } });
+      await render("#/settings");
+      const section = document.querySelector("#settings-imports")!;
+      expect(section.textContent).toContain("KindleKindle · into My Kindle");
+      expect(document.querySelector("[data-setting='web-auto-import']")).not.toBeNull();
+      await click(button("Stop importing from Kindle automatically", section as HTMLElement));
+      expect(removeApproval).toHaveBeenCalledWith("a".repeat(32));
+    });
+
+    it("says where automatic import works in a browser that can't connect drives", async () => {
+      await asWebApp();
+      override({ imports: { listApprovals: undefined, removeApproval: undefined } });
+      await render("#/settings");
+      expect(document.querySelector("#settings-imports")?.textContent).toContain("In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page");
     });
 
     it("searches the library and offers only what a browser can do", async () => {
