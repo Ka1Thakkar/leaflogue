@@ -54,6 +54,7 @@ const SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName>> = {
   "settings-appearance": "palette",
   "settings-shortcuts": "keyboard",
   "settings-library": "library",
+  "settings-imports": "import",
   "settings-sync": "cloud",
   "settings-account": "profile",
   "settings-mcp": "threads",
@@ -171,6 +172,7 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
             <div hidden={hide("settings-appearance")}><AppearancePanel configFile={capabilities?.storagePaths.configFile} /></div>
             {desktop && <div hidden={hide("settings-shortcuts")}><ShortcutSettings /></div>}
             <div hidden={hide("settings-library")}><LibrarySettings desktop={desktop} /></div>
+            {!desktop && <div hidden={hide("settings-imports")}><AutomaticImportPanel web /></div>}
             {desktop
               ? <div id="settings-sync" hidden={hide("settings-sync")}><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
               : <div hidden={hide("settings-account")}><AccountPanel /></div>}
@@ -495,8 +497,12 @@ function restoredSummary(result: RestoreReceipt): string {
 }
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
 
-/** Readers approved for automatic import on this computer, and a way to stop each. */
-function AutomaticImportPanel() {
+/**
+ * Readers approved for automatic import, and a way to stop each. On the
+ * desktop it is a card under Backups and your data; the web app gives it a
+ * section of its own, which also says where automatic import works.
+ */
+function AutomaticImportPanel({ web = false }: { readonly web?: boolean }) {
   const { listApprovals, removeApproval } = window.leaflogue.imports;
   const [approvals, setApprovals] = useState<readonly ReaderApproval[]>();
   const [error, setError] = useState("");
@@ -506,40 +512,67 @@ function AutomaticImportPanel() {
     listApprovals().then((list) => { if (active) setApprovals(list); }, () => { if (active) setError("Leaflogue couldn't list the readers that import automatically."); });
     return () => { active = false; };
   }, [listApprovals]);
+  if (web) {
+    return (
+      <section id="settings-imports" className={`ui-panel ${styles.imports}`} aria-labelledby="settings-imports-title">
+        <div className="ui-panel-head"><h2 id="settings-imports-title" className="ui-label"><Usb size={13} aria-hidden="true" /> Automatic import</h2></div>
+        <div {...settingAnchor("web-auto-import")}>
+          {listApprovals && removeApproval
+            ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
+            : <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page to import from it automatically.</p>}
+          <InlineError>{error}</InlineError>
+        </div>
+      </section>
+    );
+  }
   if (!listApprovals || !removeApproval) return null;
   return (
     <section className={styles.panel}>
       <Usb size={20} aria-hidden="true" />
       <div {...settingAnchor("auto-import")}>
         <h2>Automatic import</h2>
-        <p className="ui-sub">When an approved reader is connected while Leaflogue is open, its new highlights are imported. Approve a reader on the Import page, after importing from it.</p>
-        {approvals === undefined ? (!error && <Loading>Loading readers…</Loading>) : approvals.length === 0 ? (
-          <p className="ui-sub">No readers import automatically.</p>
-        ) : (
-          <ul className={styles.approvals} aria-label="Readers that import automatically">
-            {approvals.map((approval) => (
-              <li key={approval.readerId}>
-                <div>
-                  <strong>{approval.label}</strong>
-                  <span className="ui-sub">
-                    {IMPORT_PROVIDER_NAMES[approval.kind]}{approval.sourceName ? ` · into ${approval.sourceName}` : " · its source is no longer in this library"}
-                    {approval.lastImportedAt ? ` · last imported ${new Date(approval.lastImportedAt).toLocaleString()}` : ""}
-                  </span>
-                </div>
-                <button type="button" className="ll-button-secondary" aria-label={`Stop importing from ${approval.label} automatically`} onClick={async () => {
-                  setError("");
-                  try {
-                    await removeApproval(approval.readerId);
-                    setApprovals((current) => current?.filter(({ readerId }) => readerId !== approval.readerId));
-                  } catch { setError("That reader could not be removed."); }
-                }}>Stop</button>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
         <InlineError>{error}</InlineError>
       </div>
     </section>
+  );
+}
+
+function ApprovedReaders({ approvals, setApprovals, error, setError }: {
+  readonly approvals: readonly ReaderApproval[] | undefined;
+  readonly setApprovals: (update: (current: readonly ReaderApproval[] | undefined) => readonly ReaderApproval[] | undefined) => void;
+  readonly error: string;
+  readonly setError: (error: string) => void;
+}) {
+  const { removeApproval } = window.leaflogue.imports;
+  return (
+    <>
+      <p className="ui-sub">When an approved reader is connected while Leaflogue is open, its new highlights are imported. Approve a reader on the Import page, after importing from it.</p>
+      {approvals === undefined ? (!error && <Loading>Loading readers…</Loading>) : approvals.length === 0 ? (
+        <p className="ui-sub">No readers import automatically.</p>
+      ) : (
+        <ul className={styles.approvals} aria-label="Readers that import automatically">
+          {approvals.map((approval) => (
+            <li key={approval.readerId}>
+              <div>
+                <strong>{approval.label}</strong>
+                <span className="ui-sub">
+                  {IMPORT_PROVIDER_NAMES[approval.kind]}{approval.sourceName ? ` · into ${approval.sourceName}` : " · its source is no longer in this library"}
+                  {approval.lastImportedAt ? ` · last imported ${new Date(approval.lastImportedAt).toLocaleString()}` : ""}
+                </span>
+              </div>
+              <button type="button" className="ll-button-secondary" aria-label={`Stop importing from ${approval.label} automatically`} onClick={async () => {
+                setError("");
+                try {
+                  await removeApproval?.(approval.readerId);
+                  setApprovals((current) => current?.filter(({ readerId }) => readerId !== approval.readerId));
+                } catch { setError("That reader could not be removed."); }
+              }}>Stop</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
