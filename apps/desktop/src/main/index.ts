@@ -1646,7 +1646,7 @@ let recentAutomaticImports: readonly AutomaticImport[] = [];
 
 /** With no window open, a system notification is the only way to hear about an automatic import. */
 function notifyInBackground(event: AutomaticImport): void {
-  if (!Notification.isSupported()) return;
+  if (!Notification.isSupported() || event.outcome === "needs-permission") return;
   const { label } = event.reader;
   const body = event.outcome === "imported"
     ? `New highlights from ${label} are in ${event.sourceName || "your library"}.`

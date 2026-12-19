@@ -206,6 +206,10 @@ export interface ReaderDrives {
   approve(id: string, approval: DriveApproval): Promise<void>;
   recordImport(id: string, label: string, fingerprint: string, at: number): Promise<void>;
   removeApproval(id: string): Promise<void>;
+  /** Every remembered drive, plugged in or not. */
+  remembered(): Promise<readonly ConnectedReader[]>;
+  /** Forget a drive and its approval; it can be connected again. */
+  forget(id: string): Promise<void>;
   refresh(): Promise<void>;
   stop(): void;
 }
@@ -325,6 +329,15 @@ export function createReaderDrives(options: {
     async removeApproval(id) {
       const drive = await find(id);
       await options.store.put({ id: drive.id, kind: drive.kind, label: drive.label, handle: drive.handle });
+    },
+    async remembered() {
+      return (await options.store.list())
+        .map(({ id, kind, label }) => ({ id, kind, label }))
+        .sort((a, b) => a.label.localeCompare(b.label) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+    },
+    async forget(id) {
+      await options.store.delete(id);
+      await refresh();
     },
     refresh,
     stop: () => clearInterval(timer),

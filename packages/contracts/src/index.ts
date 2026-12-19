@@ -1873,7 +1873,9 @@ export interface ReaderApproval {
 export type AutomaticImport =
   | { readonly outcome: "imported"; readonly reader: ConnectedReader; readonly sourceName: string; readonly receipt: ImportReceipt; readonly finishedAt: number }
   | { readonly outcome: "review"; readonly reader: ConnectedReader; readonly finishedAt: number }
-  | { readonly outcome: "failed"; readonly reader: ConnectedReader; readonly finishedAt: number };
+  | { readonly outcome: "failed"; readonly reader: ConnectedReader; readonly finishedAt: number }
+  /** Web: an approved drive is back, but the browser wants your OK before Leaflogue reads it. */
+  | { readonly outcome: "needs-permission"; readonly reader: ConnectedReader; readonly finishedAt: number };
 
 /** Likely duplicates; suggestions only, nothing is changed automatically. */
 export interface LibraryDuplicates {
@@ -2965,6 +2967,10 @@ export interface LeaflogueBridge {
     connectReader?(this: void): Promise<ConnectedReader | undefined>;
     /** Web only: let Leaflogue read a remembered drive again. Call from a click. */
     allowReader?(this: void, readerId: string): Promise<void>;
+    /** Web only: every drive this browser remembers, plugged in or not. */
+    listRememberedReaders?(this: void): Promise<readonly ConnectedReader[]>;
+    /** Web only: forget a drive, and stop importing from it automatically. */
+    forgetReader?(this: void, readerId: string): Promise<void>;
     onAutomaticImport?(this: void, listener: (event: AutomaticImport) => void): () => void;
     /** Desktop: this session's automatic imports, oldest first, including any from while no window was open. */
     recentAutomaticImports?(this: void): Promise<readonly AutomaticImport[]>;

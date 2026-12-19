@@ -43,6 +43,8 @@ export interface ImportRecord {
   readonly automatic?: boolean;
   /** An approved reader whose import waits for a person to choose. */
   readonly review?: ConnectedReader;
+  /** Web: an approved drive the browser wants your OK to read again. */
+  readonly permission?: ConnectedReader;
 }
 
 /** How an automatic import from an approved reader is listed with the others. */
@@ -51,12 +53,35 @@ export function automaticImportRecord(event: AutomaticImport): ImportRecord {
   const base = { id: `automatic:${event.reader.id}:${event.finishedAt}:${event.outcome}`, fileName: event.reader.label, finishedAt: event.finishedAt, automatic: true } as const;
   if (event.outcome === "imported") return { ...base, sourceName: event.sourceName, receipt: event.receipt };
   if (event.outcome === "review") return { ...base, sourceName: "", review: event.reader };
+  if (event.outcome === "needs-permission") return { ...base, sourceName: "", permission: event.reader };
   return { ...base, sourceName: "", failed: true };
+}
+
+/**
+ * The browser's own "Allow" asks only from a click, so the notification
+ * carries the button; once allowed, the drive imports as it was approved to.
+ */
+function AllowReading({ reader, onAllowed }: { readonly reader: ConnectedReader; readonly onAllowed: () => void }) {
+  const { allowReader } = window.leaflogue.imports;
+  const [error, setError] = useState("");
+  if (!allowReader) return null;
+  return (
+    <>
+      <button type="button" className="ll-text-button" onClick={() => {
+        setError("");
+        allowReader(reader.id).then(onAllowed, () => setError(`Leaflogue couldn't read ${reader.label}. Check it's plugged in, then try again.`));
+      }}>
+        Allow reading {reader.label}
+      </button>
+      <InlineError>{error}</InlineError>
+    </>
+  );
 }
 
 /** What a notification about an import says under its name. */
 function recordSummary(record: ImportRecord): string {
   if (record.review) return "Some books need a choice before they're imported. Nothing was saved yet.";
+  if (record.permission) return `Your browser needs your OK to read ${record.permission.label} again before it imports.`;
   if (record.receipt) return `${record.automatic ? "Imported automatically: " : ""}${receiptSummary(record.receipt, record.noun)}`;
   return record.automatic ? "The automatic import didn't finish. Your library was not changed." : "Import needs attention";
 }
@@ -476,13 +501,14 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
   useDetailsDismiss(popover);
   const suggested = agentSuggestions.length > 0 ? `${agentSuggestions.length.toLocaleString()} ${agentSuggestions.length === 1 ? "change" : "changes"} suggested by an agent` : "";
   const reviews = history.filter((record) => record.review).length;
-  const waiting = syncConflicts + (updateVersion ? 1 : 0) + agentSuggestions.length + reviews;
+  const permissions = history.filter((record) => record.permission).length;
+  const waiting = syncConflicts + (updateVersion ? 1 : 0) + agentSuggestions.length + reviews + permissions;
   return (
     <details ref={popover} className="ll-notifications" onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }}>
       <summary
         className="ll-icon-button"
         aria-label={waiting > 0
-          ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : "", suggested, reviews ? `${countOf(reviews, "reader")} to review` : ""].filter(Boolean).join(", ")}`
+          ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : "", suggested, reviews ? `${countOf(reviews, "reader")} to review` : "", permissions ? `${countOf(permissions, "reader")} waiting for your OK` : ""].filter(Boolean).join(", ")}`
           : "Import notifications"}
         title="Notifications"
       >
@@ -522,7 +548,7 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
             {history.slice(0, 10).map((record) => (
               <li key={record.id}>
                 <div>
-                  {record.failed || record.review ? <CircleAlert size={16} className="ll-status-alert" aria-hidden="true" /> : <Check size={16} className="ll-status-ok" aria-hidden="true" />}
+                  {record.failed || record.review || record.permission ? <CircleAlert size={16} className="ll-status-alert" aria-hidden="true" /> : <Check size={16} className="ll-status-ok" aria-hidden="true" />}
                   <p>{record.fileName}</p>
                   <button type="button" className="ll-icon-button" aria-label={`Dismiss ${record.fileName}`} title="Dismiss notification" onClick={() => onDismiss(record.id)}><X size={16} aria-hidden="true" /></button>
                 </div>
@@ -539,6 +565,7 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
                     Review import
                   </button>
                 )}
+                {record.permission && <AllowReading reader={record.permission} onAllowed={() => onDismiss(record.id)} />}
               </li>
             ))}
           </ul>

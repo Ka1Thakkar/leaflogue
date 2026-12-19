@@ -6,7 +6,8 @@ import { createFileImports } from "./imports";
 
 type Imports = LeaflogueBridge["imports"];
 type ReaderMethods = Pick<Imports, "chooseFile" | "commit" | "chooseFolder" | "listReaders" | "chooseReader" | "onReadersChanged"
-  | "listApprovals" | "approveReader" | "removeApproval" | "onAutomaticImport" | "connectReader" | "allowReader">;
+  | "listApprovals" | "approveReader" | "removeApproval" | "onAutomaticImport" | "connectReader" | "allowReader"
+  | "listRememberedReaders" | "forgetReader">;
 
 interface WireSource { readonly id: string; readonly provider: ImportProvider; readonly name: string }
 
@@ -83,8 +84,25 @@ export function createReaderImports(client: LibraryClient, options: {
   });
   // Only drives that can be read are imported from; ones waiting for "Allow" are not yet.
   const connected = (readers: readonly ConnectedReader[]) => readers.filter((reader) => !reader.access);
-  const stopFeeding = drives?.onChange((readers) => importer?.readersChanged(connected(readers)));
-  if (drives && importer) importer.readersChanged(connected(drives.list()));
+  /** Approved drives already announced as waiting for the browser's OK, until they can be read or go. */
+  const announced = new Set<string>();
+  async function announceWaiting(readers: readonly ConnectedReader[]): Promise<void> {
+    const waiting = readers.filter((reader) => reader.access === "needs-permission");
+    for (const id of [...announced]) if (!waiting.some((reader) => reader.id === id)) announced.delete(id);
+    for (const reader of waiting) {
+      if (announced.has(reader.id)) continue;
+      announced.add(reader.id);
+      if (!await drives?.approval(reader.id)) continue;
+      const event: AutomaticImport = { outcome: "needs-permission", reader: { id: reader.id, kind: reader.kind, label: reader.label }, finishedAt: now() };
+      for (const listener of listeners) listener(event);
+    }
+  }
+  const onReaders = (readers: readonly ConnectedReader[]) => {
+    importer?.readersChanged(connected(readers));
+    void announceWaiting(readers).catch(() => undefined);
+  };
+  const stopFeeding = drives?.onChange(onReaders);
+  if (drives && importer) onReaders(drives.list());
 
   async function describe(id: string, sources: readonly WireSource[]): Promise<ReaderApproval | undefined> {
     const approval = await drives?.approval(id);
@@ -111,6 +129,11 @@ export function createReaderImports(client: LibraryClient, options: {
     ...(drives ? {
       connectReader: () => drives.connect(),
       allowReader: (id: string) => drives.allow(id),
+      listRememberedReaders: () => drives.remembered(),
+      async forgetReader(id: string) {
+        await drives.forget(id);
+        lastImports.delete(id);
+      },
       async listApprovals() {
         const [stored, sources] = await Promise.all([drives.approvals(), client.query<WireSource[]>("importRuntime:listSources")]);
         const described = await Promise.all(stored.map(({ id }) => describe(id, sources)));

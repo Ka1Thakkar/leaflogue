@@ -103,6 +103,42 @@ describe("e-reader drives in the web app", () => {
     expect(annotationCalls()).toBe(2);
   });
 
+  it("asks for the browser's OK in the bell, once, for an approved drive it can't read yet", async () => {
+    const events: AutomaticImport[] = [];
+    flow.onAutomaticImport!((event) => events.push(event));
+    const reader = await importByHand();
+    await flow.approveReader!(reader.id);
+    kindle.plugged = false;
+    await wait(1_000);
+    kindle.plugged = true;
+    kindle.permission = "prompt";
+    await wait(3_000);
+    expect(events).toEqual([{ outcome: "needs-permission", reader: { id: reader.id, kind: "kindle", label: "Kindle" }, finishedAt: 77 }]);
+    await wait(3_000);
+    expect(events).toHaveLength(1);
+
+    await flow.allowReader!(reader.id);
+    await wait(3_000);
+    expect(events.map(({ outcome }) => outcome)).toEqual(["needs-permission"]);
+  });
+
+  it("says nothing about a drive it can't read that doesn't import automatically, and forgets a drive with its approval", async () => {
+    const events: AutomaticImport[] = [];
+    flow.onAutomaticImport!((event) => events.push(event));
+    const reader = await importByHand();
+    kindle.permission = "prompt";
+    await wait(3_000);
+    expect(events).toEqual([]);
+
+    await flow.approveReader!(reader.id);
+    expect(await flow.listRememberedReaders!()).toEqual([{ id: reader.id, kind: "kindle", label: "Kindle" }]);
+    await flow.forgetReader!(reader.id);
+    expect(await flow.listRememberedReaders!()).toEqual([]);
+    expect(await flow.listApprovals!()).toEqual([]);
+    expect(await flow.listReaders()).toEqual([]);
+    await expect(flow.approveReader!(reader.id)).rejects.toThrow("Import from this reader first");
+  });
+
   it("reads KOReader on a connected drive into an import review", async () => {
     kindle.files["koreader/settings.reader.lua"] = "return {}";
     kindle.files["documents/The Glass Orchard.sdr/metadata.epub.lua"] = koreaderSidecar("Every pane held a season.");
