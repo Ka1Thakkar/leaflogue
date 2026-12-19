@@ -53,7 +53,7 @@ test("imports from an approved reader by itself each time it is connected", asyn
 
     // Settings lists the approved reader, and stopping it is one click.
     await page.keyboard.press("Escape");
-    await openSettings(page, "Backups and your data");
+    await openSettings(page, "Automatic import");
     const approved = page.getByRole("list", { name: "Readers that import automatically" });
     await expect(approved).toContainText("Kindle");
     await expect(approved).toContainText("into My Kindle");

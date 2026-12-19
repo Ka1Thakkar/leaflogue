@@ -16,7 +16,7 @@ export async function openRail(page: Page, name: "Library" | "Writing" | "Settin
   await navigation.getByRole("link", { name: new RegExp(`^${name}`, "u") }).click();
 }
 
-export type SettingsSection = "Appearance" | "Keyboard shortcuts" | "Sync" | "Agent access" | "Optional AI" | "Backups and your data";
+export type SettingsSection = "Appearance" | "Keyboard shortcuts" | "Sync" | "Agent access" | "Optional AI" | "Backups and your data" | "Automatic import";
 
 /** Settings opens over the page; each section is chosen from its own list. */
 export async function openSettings(page: Page, section?: SettingsSection): Promise<void> {

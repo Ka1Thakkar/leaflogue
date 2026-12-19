@@ -4372,7 +4372,7 @@ describe("command palette", () => {
       await render("#/settings");
       const section = document.querySelector("#settings-imports")!;
       expect(section.textContent).toContain("KindleKindle · into My Kindle");
-      expect(document.querySelector("[data-setting='web-auto-import']")).not.toBeNull();
+      expect(document.querySelector("[data-setting='auto-import']")).not.toBeNull();
       await click(button("Stop importing from Kindle automatically", section as HTMLElement));
       expect(removeApproval).toHaveBeenCalledWith("a".repeat(32));
     });
