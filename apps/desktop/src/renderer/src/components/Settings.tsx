@@ -1,5 +1,5 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type BackgroundSettings, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type BackgroundSettings, type ConnectedReader, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
@@ -519,11 +519,52 @@ function AutomaticImportPanel() {
       <div className={styles.readers} {...settingAnchor("auto-import")}>
         {listApprovals && removeApproval
           ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
-          : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page to import from it automatically.</p>}
+          : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive on the Import page to import from it automatically.</p>}
         <InlineError>{error}</InlineError>
       </div>
       {desktop && <BackgroundSettingsRows />}
+      {!desktop && <RememberedDrives />}
     </section>
+  );
+}
+
+/** Web: the drives this browser remembers, and a way to forget each. */
+function RememberedDrives() {
+  const { listRememberedReaders, forgetReader } = window.leaflogue.imports;
+  const [drives, setDrives] = useState<readonly ConnectedReader[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!listRememberedReaders) return;
+    let active = true;
+    listRememberedReaders().then((list) => { if (active) setDrives(list); }, () => { if (active) setError("Leaflogue couldn't list the drives this browser remembers."); });
+    return () => { active = false; };
+  }, [listRememberedReaders]);
+  if (!listRememberedReaders || !forgetReader) return null;
+  const named = (drive: ConnectedReader) => drive.kind === "koreader" ? `KOReader on ${drive.label}` : drive.label;
+  return (
+    <div className={styles.readers} {...settingAnchor("remembered-drives")}>
+      <h3>Drives this browser remembers</h3>
+      {drives === undefined ? (!error && <Loading>Loading drives…</Loading>) : drives.length === 0 ? (
+        <p className="ui-sub">None yet. Connect a reader's drive on the Import page.</p>
+      ) : (<>
+      <p className="ui-sub">Forgetting one stops it importing automatically. Connect it again on the Import page whenever you like.</p>
+      <ul className={styles.approvals} aria-label="Drives this browser remembers">
+        {drives.map((drive) => (
+          <li key={drive.id}>
+            <div><strong>{named(drive)}</strong><span className="ui-sub">{IMPORT_PROVIDER_NAMES[drive.kind]}</span></div>
+            <button type="button" className="ll-button-secondary" aria-label={`Forget ${named(drive)}`} onClick={async () => {
+              setError("");
+              try {
+                await forgetReader(drive.id);
+                setDrives((current) => current?.filter(({ id }) => id !== drive.id));
+              } catch { setError(`Leaflogue couldn't forget ${named(drive)}.`); }
+            }}>Forget</button>
+          </li>
+        ))}
+      </ul>
+      </>)}
+      <InlineError>{error}</InlineError>
+    </div>
   );
 }
 

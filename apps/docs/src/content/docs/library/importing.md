@@ -91,11 +91,13 @@ In Chrome or Edge, a browser tab can remember your reader's drive:
 
 Sometimes the browser wants your permission again after the reader is
 unplugged. The Import page then says **Your browser needs your OK to read
-Kindle again**. Choose **Allow reading Kindle**, and the import runs.
+Kindle again**, and for a reader that imports automatically, so does the bell.
+Choose **Allow reading Kindle** in either place, and the import runs.
 
 The web app connects Kobo, Kindle, PocketBook and Tolino drives, and KOReader
 on any of them, which shows as a reader of its own. For Boox, choose the
-files. To stop, open **Settings → Automatic import**.
+files. To stop, open **Settings → Automatic import**. It also lists the
+drives this browser remembers; **Forget** one you no longer use.
 Firefox and Safari can't connect a drive; choose the file there instead.
 
 ## Import again

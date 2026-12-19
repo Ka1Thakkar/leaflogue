@@ -3969,6 +3969,25 @@ describe("connected readers", () => {
     expect(chooseReader).toHaveBeenCalledWith(kobo.id);
   });
 
+  it("asks for the browser's OK from the bell when an approved drive can't be read, and clears once allowed", async () => {
+    let announce: ((event: unknown) => void) | undefined;
+    const allowReader = vi.fn().mockResolvedValue(undefined);
+    override({ imports: {
+      allowReader,
+      onAutomaticImport: vi.fn((listener: (event: unknown) => void) => { announce = listener; return () => undefined; }),
+    } as never });
+    await render();
+    const kindle = { id: "b".repeat(32), kind: "kindle", label: "Kindle" };
+    await act(async () => { announce!({ outcome: "needs-permission", reader: kindle, finishedAt: 3 }); });
+    const bell = document.querySelector<HTMLElement>("summary[aria-label^='Notifications']")!;
+    expect(bell.getAttribute("aria-label")).toContain("1 reader waiting for your OK");
+    const popover = document.querySelector("section[aria-label='Import notifications']")!;
+    expect(popover.textContent).toContain("Your browser needs your OK to read Kindle again before it imports.");
+    await click(button("Allow reading Kindle", popover as HTMLElement));
+    expect(allowReader).toHaveBeenCalledWith(kindle.id);
+    expect(button("Allow reading Kindle", popover as HTMLElement)).toBeUndefined();
+  });
+
   it("lists automatic imports from before the window opened once, even when one is also heard live", async () => {
     const earlier = { outcome: "imported", reader: kobo, sourceName: "My Kobo", receipt, finishedAt: 1 };
     let announce: ((event: unknown) => void) | undefined;
@@ -4389,6 +4408,8 @@ describe("command palette", () => {
       const { settingsFor } = await import("./palette/settings-index");
       installPaletteLibrary();
       await asWebApp();
+      // A browser that can connect drives, as Chrome and Edge can.
+      override({ imports: { listRememberedReaders: vi.fn().mockResolvedValue([]), forgetReader: vi.fn() } });
       const web = settingsFor({ kind: "web", backend: "convex" }).map(({ id }) => id);
       for (const desktopOnly of ["themes-folder", "theme-import", "sync-url", "backup-create", "backup-restore", "export", "updates-check", "storage-locations"]) expect(web).not.toContain(desktopOnly);
       await render("#/settings");
@@ -4411,11 +4432,31 @@ describe("command palette", () => {
       expect(removeApproval).toHaveBeenCalledWith("a".repeat(32));
     });
 
+    it("lists the drives this browser remembers and forgets one", async () => {
+      await asWebApp();
+      const forgetReader = vi.fn().mockResolvedValue(undefined);
+      override({ imports: {
+        listApprovals: vi.fn().mockResolvedValue([]),
+        removeApproval: vi.fn(),
+        listRememberedReaders: vi.fn().mockResolvedValue([
+          { id: "a".repeat(32), kind: "kobo", label: "KOBOeReader" },
+          { id: "c".repeat(32), kind: "koreader", label: "KOBOeReader" },
+        ]),
+        forgetReader,
+      } });
+      await render("#/settings");
+      const list = document.querySelector("ul[aria-label='Drives this browser remembers']")!;
+      expect(list.textContent).toContain("KOReader on KOBOeReader");
+      await click(button("Forget KOReader on KOBOeReader", list as HTMLElement));
+      expect(forgetReader).toHaveBeenCalledWith("c".repeat(32));
+      expect(list.textContent).not.toContain("KOReader on KOBOeReader");
+    });
+
     it("says where automatic import works in a browser that can't connect drives", async () => {
       await asWebApp();
       override({ imports: { listApprovals: undefined, removeApproval: undefined } });
       await render("#/settings");
-      expect(document.querySelector("#settings-imports")?.textContent).toContain("In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page");
+      expect(document.querySelector("#settings-imports")?.textContent).toContain("In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive on the Import page");
     });
 
     it("searches the library and offers only what a browser can do", async () => {
