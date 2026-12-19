@@ -22,7 +22,7 @@ on your reader, and nothing is uploaded.
 
 | Reader | Where the file is |
 | --- | --- |
-| Kobo | `.kobo/KoboReader.sqlite` on the reader. The folder is hidden; show hidden files (usually <kbd>Ctrl</kbd>+<kbd>H</kbd>). |
+| Kobo | `.kobo/KoboReader.sqlite` on the reader. The folder is hidden; show hidden files (usually <kbd>Ctrl</kbd>+<kbd>H</kbd>). In the web app, if `KoboReader.sqlite-wal` is beside it, choose both: your newest highlights may be in it. |
 | Kindle | `documents/My Clippings.txt` on the reader. |
 | KOReader | **Choose folder** and pick the reader's drive, or your books folder. |
 | PocketBook or Vivlio | `system/config/books.db` (on some readers, `system/profiles/default/config/books.db`). If new highlights are missing, eject the reader properly once and try again. |
@@ -81,9 +81,8 @@ unplugged. The Import page then says **Your browser needs your OK to read
 Kindle again**. Choose **Allow reading Kindle**, and the import runs.
 
 The web app connects Kobo, Kindle, PocketBook and Tolino drives. For KOReader
-and Boox, choose the files. On a Kobo, the newest highlights may come one
-connection late. To stop, open **Settings → Automatic import**. Firefox and
-Safari can't connect a drive; choose the file there instead.
+and Boox, choose the files. To stop, open **Settings → Automatic import**.
+Firefox and Safari can't connect a drive; choose the file there instead.
 
 ## Import again
 

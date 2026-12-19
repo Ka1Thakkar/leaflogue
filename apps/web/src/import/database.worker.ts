@@ -2,8 +2,10 @@ import initSqlJs from "sql.js";
 import type { ImportPreview } from "@leaflogue/contracts";
 import { extractKoboDatabase, extractPocketBookDatabase, isPocketBookDatabase } from "@leaflogue/importers";
 import { readonlyDatabase } from "./sqlite";
+import { applyWriteAheadLog } from "./wal";
 
-export type DatabaseRequest = { readonly bytes: ArrayBuffer; readonly wasmUrl: string };
+/** The database, its `-wal` log when there is one, and where sql.js's WebAssembly is. */
+export type DatabaseRequest = { readonly bytes: ArrayBuffer; readonly log?: ArrayBuffer; readonly wasmUrl: string };
 export type DatabaseReply =
   | { readonly ok: true; readonly provider: "kobo" | "pocketbook"; readonly preview: ImportPreview }
   | { readonly ok: false };
@@ -17,7 +19,8 @@ self.onmessage = async (event: MessageEvent<DatabaseRequest>) => {
   const reply = (message: DatabaseReply) => self.postMessage(message);
   try {
     const SQL = await initSqlJs({ locateFile: () => event.data.wasmUrl });
-    const database = new SQL.Database(new Uint8Array(event.data.bytes));
+    const bytes = new Uint8Array(event.data.bytes);
+    const database = new SQL.Database(event.data.log ? applyWriteAheadLog(bytes, new Uint8Array(event.data.log)) : bytes);
     try {
       const reader = readonlyDatabase(database);
       reply(isPocketBookDatabase(reader)

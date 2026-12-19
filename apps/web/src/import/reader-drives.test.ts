@@ -16,6 +16,10 @@ describe("reader drives in the browser", () => {
     expect((await findReaderFile(fakeDrive("Kindle", { "documents/My Clippings.txt": CLIPPINGS })))?.kind).toBe("kindle");
     expect((await findReaderFile(fakeDrive("KOBOeReader", { ".kobo/KoboReader.sqlite": "x" })))?.kind).toBe("kobo");
     expect(await findReaderFile(fakeDrive("Backups", { "photos/one.jpg": "x" }))).toBeUndefined();
+    // A Kobo's newest highlights may still be in the database's log.
+    const kobo = await findReaderFile(fakeDrive("KOBOeReader", { ".kobo/KoboReader.sqlite": "x", ".kobo/KoboReader.sqlite-wal": "log" }));
+    expect([kobo?.file.name, await kobo?.log?.text()]).toEqual(["KoboReader.sqlite", "log"]);
+    expect((await findReaderFile(fakeDrive("KOBOeReader", { ".kobo/KoboReader.sqlite": "x" })))?.log).toBeUndefined();
   });
 
   it("connects a drive once, lists it while it can be read, and reads its file", async () => {
@@ -25,7 +29,7 @@ describe("reader drives in the browser", () => {
     expect(reader).toMatchObject({ kind: "kindle", label: "Kindle" });
     expect(reader!.id).toMatch(/^[0-9a-f]{32}$/u);
     expect(drives.list()).toEqual([reader]);
-    expect(await (await drives.read(reader!.id)).text()).toBe(CLIPPINGS);
+    expect(await Promise.all((await drives.read(reader!.id)).map((file) => file.text()))).toEqual([CLIPPINGS]);
     // Choosing the same drive again keeps one entry with the same ID.
     expect((await drives.connect())?.id).toBe(reader!.id);
   });

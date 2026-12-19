@@ -92,6 +92,13 @@ export default tseslint.config(
     },
   },
   {
+    // Web tests run in Node and may build real fixtures with it (say, SQLite files); the app itself may not.
+    files: ["apps/web/src/**/*.test.ts"],
+    rules: {
+      "no-restricted-imports": ["error", { paths: ["electron", "pg", "@leaflogue/remote", "@leaflogue/storage"] }],
+    },
+  },
+  {
     files: ["packages/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {

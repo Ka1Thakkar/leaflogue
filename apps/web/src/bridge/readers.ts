@@ -48,7 +48,7 @@ export function createReaderImports(client: LibraryClient, options: {
 
   async function prepare(reader: ConnectedReader): Promise<PendingImport> {
     if (!drives) throw new Error("This browser can't read a reader's drive");
-    const pending = await files.fromFiles([await drives.read(reader.id)]);
+    const pending = await files.fromFiles(await drives.read(reader.id));
     fromDrive.set(pending.token, { readerId: reader.id, pending });
     return pending;
   }

@@ -86,17 +86,28 @@ export function memoryDriveStore(initial: readonly StoredDrive[] = []): DriveSto
   };
 }
 
-/** The reader's highlights file on a drive, or undefined when it has none (or is unplugged). */
-export async function findReaderFile(handle: DirectoryHandleLike): Promise<{ readonly kind: DriveKind; readonly file: File } | undefined> {
+/**
+ * The reader's highlights file on a drive, or undefined when it has none (or
+ * is unplugged). A database comes with its `-wal` log when the reader left
+ * one, since its newest highlights may be there.
+ */
+export async function findReaderFile(handle: DirectoryHandleLike): Promise<{ readonly kind: DriveKind; readonly file: File; readonly log?: File } | undefined> {
   for (const { kind, parts } of READER_FILES) {
+    let folder = handle;
+    let file: File;
+    const name = parts[parts.length - 1]!;
     try {
-      let folder = handle;
       for (const part of parts.slice(0, -1)) folder = await folder.getDirectoryHandle(part);
-      const file = await (await folder.getFileHandle(parts[parts.length - 1]!)).getFile();
-      return { kind, file };
+      file = await (await folder.getFileHandle(name)).getFile();
     } catch {
       // Not this reader, or the drive is gone.
+      continue;
     }
+    if (!name.endsWith(".txt")) {
+      const log = await folder.getFileHandle(`${name}-wal`).then((found) => found.getFile(), () => undefined);
+      if (log) return { kind, file, log };
+    }
+    return { kind, file };
   }
   return undefined;
 }
@@ -117,7 +128,8 @@ export interface ReaderDrives {
   onChange(listener: (readers: readonly ConnectedReader[]) => void): () => void;
   /** Ask the browser to let Leaflogue read a remembered drive again; call from a click. */
   allow(id: string): Promise<void>;
-  read(id: string): Promise<File>;
+  /** The reader's highlights file, and its database's `-wal` log when there is one. */
+  read(id: string): Promise<readonly File[]>;
   approval(id: string): Promise<(DriveApproval & { readonly kind: DriveKind; readonly label: string }) | undefined>;
   approvals(): Promise<readonly StoredDrive[]>;
   approve(id: string, approval: DriveApproval): Promise<void>;
@@ -206,7 +218,7 @@ export function createReaderDrives(options: {
       const drive = await find(id);
       const found = await findReaderFile(drive.handle);
       if (!found || found.kind !== drive.kind) throw new Error("That reader is no longer connected");
-      return found.file;
+      return found.log ? [found.file, found.log] : [found.file];
     },
     async approval(id) {
       const drive = (await options.store.list()).find((candidate) => candidate.id === id);
