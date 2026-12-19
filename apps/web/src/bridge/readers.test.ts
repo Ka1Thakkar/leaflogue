@@ -4,7 +4,7 @@ import { LibraryClient } from "./client";
 import { FakeTransport } from "./fake-transport";
 import { createReaderImports, importFingerprint } from "./readers";
 import { createReaderDrives, memoryDriveStore, type ReaderDrives } from "../import/reader-drives";
-import { CLIPPINGS, fakeDrive, type FakeDrive } from "../import/reader-drives.test-support";
+import { CLIPPINGS, fakeDrive, koreaderSidecar, type FakeDrive } from "../import/reader-drives.test-support";
 
 const LIBRARY = "a0000000-0000-4000-8000-000000000001";
 const NEW_HIGHLIGHT = "Harbour of Small Lights (Tomas Reyes)\r\n- Your Highlight on Location 200-201 | Added on Tuesday, January 6, 2026 8:00:00 PM\r\n\r\nA harbour remembers every boat.\r\n==========\r\n";
@@ -101,6 +101,17 @@ describe("e-reader drives in the web app", () => {
     await flow.allowReader!(reader.id);
     await wait(3_000);
     expect(annotationCalls()).toBe(2);
+  });
+
+  it("reads KOReader on a connected drive into an import review", async () => {
+    kindle.files["koreader/settings.reader.lua"] = "return {}";
+    kindle.files["documents/The Glass Orchard.sdr/metadata.epub.lua"] = koreaderSidecar("Every pane held a season.");
+    await flow.connectReader!();
+    const koreader = (await flow.listReaders()).find(({ kind }) => kind === "koreader")!;
+    const pending = (await flow.chooseReader(koreader.id))!;
+    expect(pending.provider).toBe("koreader");
+    expect(pending.preview.document.annotations.map(({ text }) => text)).toEqual(["Every pane held a season."]);
+    expect(pending.preview.document.books.map(({ title }) => title)).toEqual(["The Glass Orchard"]);
   });
 
   it("fingerprints what would be written", async () => {

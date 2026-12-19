@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createReaderDrives, findReaderFile, memoryDriveStore, type DirectoryHandleLike, type ReaderDrives } from "./reader-drives";
-import { CLIPPINGS, fakeDrive } from "./reader-drives.test-support";
+import { collectKOReaderFiles, createReaderDrives, findReaderFile, KOREADER_WALK, memoryDriveStore, type DirectoryHandleLike, type ReaderDrives } from "./reader-drives";
+import { CLIPPINGS, fakeDrive, koreaderSidecar } from "./reader-drives.test-support";
 
 let drives: ReaderDrives | undefined;
 afterEach(() => { drives?.stop(); drives = undefined; vi.useRealTimers(); });
@@ -59,11 +59,42 @@ describe("reader drives in the browser", () => {
   });
 
   it("refuses a drive with no reader on it, and does nothing when the picker is closed", async () => {
-    await expect(setup(fakeDrive("Backups", {})).drives.connect()).rejects.toThrow("found no Kobo, Kindle, PocketBook or Tolino highlights");
+    await expect(setup(fakeDrive("Backups", {})).drives.connect()).rejects.toThrow("found no Kobo, Kindle, PocketBook, Tolino or KOReader highlights");
     drives?.stop();
     const closed = setup(async () => { throw new DOMException("closed", "AbortError"); });
     expect(await closed.drives.connect()).toBeUndefined();
     expect(await closed.store.list()).toEqual([]);
+  });
+
+  it("lists KOReader on a drive beside the reader itself, and reads each book's sidecar with its path", async () => {
+    const kobo = fakeDrive("KOBOeReader", {
+      ".kobo/KoboReader.sqlite": "x",
+      ".adds/koreader/settings.reader.lua": "return {}",
+      "Books/The Glass Orchard.sdr/metadata.epub.lua": koreaderSidecar("Every pane held a season."),
+      "Books/The Glass Orchard.epub": "book",
+      ".adds/koreader/docsettings/mnt/onboard/Harbour.sdr/metadata.epub.lua": koreaderSidecar("A harbour remembers every boat."),
+      "Books/Notes.sdr/readme.txt": "not a sidecar",
+      ".hidden/Elsewhere.sdr/metadata.epub.lua": koreaderSidecar("Never read."),
+    });
+    const { drives } = setup(kobo);
+    expect((await drives.connect())?.kind).toBe("kobo");
+    expect(drives.list().map(({ kind, label }) => [kind, label])).toEqual([["kobo", "KOBOeReader"], ["koreader", "KOBOeReader"]]);
+    const koreader = drives.list().find(({ kind }) => kind === "koreader")!;
+    const files = await drives.read(koreader.id);
+    expect(files.map((file) => file.webkitRelativePath)).toEqual([
+      ".adds/koreader/docsettings/mnt/onboard/Harbour.sdr/metadata.epub.lua",
+      "Books/The Glass Orchard.sdr/metadata.epub.lua",
+    ]);
+
+    // Connecting the same drive again adds nothing.
+    await drives.connect();
+    expect(drives.list()).toHaveLength(2);
+  });
+
+  it("stops walking a drive with more files than it reads at once", async () => {
+    const files = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`Books/${index}.sdr/metadata.epub.lua`, koreaderSidecar("x")]));
+    await expect(collectKOReaderFiles(fakeDrive("Kindle", files), { ...KOREADER_WALK, entries: 20 })).rejects.toThrow("too many files");
+    await expect(collectKOReaderFiles(fakeDrive("Kindle", files), { ...KOREADER_WALK, sidecars: 10 })).rejects.toThrow("too many KOReader books");
   });
 
   it("keeps an approval with the drive, records imports, and removes it", async () => {

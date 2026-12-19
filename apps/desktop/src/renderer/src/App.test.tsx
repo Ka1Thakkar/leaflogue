@@ -1211,7 +1211,7 @@ describe("in the web app", () => {
     const chooseReader = vi.fn().mockRejectedValue(new Error("unreadable"));
     await asWebApp({ imports: { connectReader, chooseReader, listReaders: vi.fn().mockResolvedValue([]) } });
     await render("#/import");
-    expect(document.body.textContent).toContain("Connect a Kobo, Kindle, PocketBook or Tolino once");
+    expect(document.body.textContent).toContain("Connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive once");
     await click(button("Connect a reader's drive"));
     expect(connectReader).toHaveBeenCalledOnce();
     expect(chooseReader).toHaveBeenCalledWith(kobo.id);
