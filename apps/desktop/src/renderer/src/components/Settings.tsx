@@ -519,7 +519,7 @@ function AutomaticImportPanel() {
       <div className={styles.readers} {...settingAnchor("auto-import")}>
         {listApprovals && removeApproval
           ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
-          : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive on the Import page to import from it automatically.</p>}
+          : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive, or a folder of Boox exports, on the Import page to import from it automatically.</p>}
         <InlineError>{error}</InlineError>
       </div>
       {desktop && <BackgroundSettingsRows />}
@@ -545,7 +545,7 @@ function RememberedDrives() {
     <div className={styles.readers} {...settingAnchor("remembered-drives")}>
       <h3>Drives this browser remembers</h3>
       {drives === undefined ? (!error && <Loading>Loading drives…</Loading>) : drives.length === 0 ? (
-        <p className="ui-sub">None yet. Connect a reader's drive on the Import page.</p>
+        <p className="ui-sub">None yet. Connect a reader's drive or a folder of Boox exports on the Import page.</p>
       ) : (<>
       <p className="ui-sub">Forgetting one stops it importing automatically. Connect it again on the Import page whenever you like.</p>
       <ul className={styles.approvals} aria-label="Drives this browser remembers">

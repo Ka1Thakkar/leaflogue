@@ -1,5 +1,5 @@
 import type { ConnectedReader, ImportProvider } from "@leaflogue/contracts";
-import { KOREADER_FOLDERS, MAX_KOREADER_SIDECARS, READER_FILES } from "@leaflogue/importers";
+import { BOOX_FOLDERS, KOREADER_FOLDERS, looksLikeBooxExport, MAX_KOREADER_SIDECARS, READER_FILES } from "@leaflogue/importers";
 
 /**
  * E-reader drives the reader connected in this browser (Chrome and Edge can
@@ -9,7 +9,8 @@ import { KOREADER_FOLDERS, MAX_KOREADER_SIDECARS, READER_FILES } from "@leaflogu
  * again is offered with an "Allow" button, and an unplugged one is left out.
  * Only the reader's own highlights files are read; nothing is written to it.
  * A drive with KOReader on it as well is remembered once for each, as the
- * desktop lists both.
+ * desktop lists both. A folder of Boox exports on the computer is connected
+ * the same way, and imported from again whenever its exports change.
  */
 
 /** The parts of the File System Access API this uses, so tests can stand in for a drive. */
@@ -31,8 +32,8 @@ export interface DirectoryHandleLike {
   isSameEntry(other: DirectoryHandleLike): Promise<boolean>;
 }
 
-/** Readers whose highlights live in one file, and KOReader, whose files are beside each book. */
-export type DriveKind = (typeof READER_FILES)[number]["kind"] | "koreader";
+/** Readers whose highlights live in one file, KOReader, whose files are beside each book, and a folder of Boox exports. */
+export type DriveKind = (typeof READER_FILES)[number]["kind"] | "koreader" | "boox";
 
 export interface DriveApproval {
   readonly provider: ImportProvider;
@@ -139,7 +140,75 @@ async function hasKOReader(handle: DirectoryHandleLike): Promise<boolean> {
 /** The readers on a drive, the one with a highlights file first. */
 async function readerKinds(handle: DirectoryHandleLike): Promise<DriveKind[]> {
   const found = await findReaderFile(handle);
-  return [...(found ? [found.kind] : []), ...(await hasKOReader(handle) ? ["koreader" as const] : [])];
+  const boox = await collectBooxExports(handle).then((files) => files.length > 0, () => false);
+  return [...(found ? [found.kind] : []), ...(await hasKOReader(handle) ? ["koreader" as const] : []), ...(boox ? ["boox" as const] : [])];
+}
+
+/** The desktop's limits for a folder of Boox exports. */
+export const BOOX_WALK: Readonly<Record<"files" | "fileBytes" | "totalBytes", number>> = Object.freeze({
+  files: 2_000, fileBytes: 16 * 1024 * 1024, totalBytes: 64 * 1024 * 1024,
+});
+/** Enough of a text file to see NeoReader's "Reading Notes | <<Title>>" first line. */
+const BOOX_SNIFF_BYTES = 4 * 1024;
+
+/** Where a folder's Boox exports are: a Boox's own notes folder when there is one, or the folder itself. */
+async function booxFolder(handle: DirectoryHandleLike): Promise<DirectoryHandleLike> {
+  for (const parts of BOOX_FOLDERS) {
+    try {
+      let folder = handle;
+      for (const part of parts) folder = await folder.getDirectoryHandle(part);
+      return folder;
+    } catch {
+      // Not here.
+    }
+  }
+  return handle;
+}
+
+/** The text files directly in a folder of Boox exports, by name; subfolders are not read. */
+async function booxTextFiles(handle: DirectoryHandleLike, limits = BOOX_WALK): Promise<FileHandleLike[]> {
+  const texts: FileHandleLike[] = [];
+  for await (const child of (await booxFolder(handle)).values()) {
+    if (child.kind !== "file" || child.name.startsWith(".") || !/\.txt$/iu.test(child.name)) continue;
+    texts.push(child);
+    if (texts.length > limits.files) throw new Error("That folder has too many text files.");
+  }
+  return texts.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The Boox exports in a folder: text files whose first line is NeoReader's
+ * header. Only the first 4 KiB of each text file is read to check, and every
+ * byte read counts toward the total, as on the desktop.
+ */
+export async function collectBooxExports(handle: DirectoryHandleLike, limits = BOOX_WALK): Promise<File[]> {
+  const found: File[] = [];
+  let bytes = 0;
+  for (const text of await booxTextFiles(handle, limits)) {
+    const file = await text.getFile();
+    if (file.size === 0 || file.size > limits.fileBytes) continue;
+    bytes += Math.min(file.size, BOOX_SNIFF_BYTES);
+    if (bytes > limits.totalBytes) throw new Error("Boox exports in that folder are larger than Leaflogue reads at once.");
+    if (!looksLikeBooxExport(await file.slice(0, BOOX_SNIFF_BYTES).text())) continue;
+    bytes += file.size;
+    if (bytes > limits.totalBytes) throw new Error("Boox exports in that folder are larger than Leaflogue reads at once.");
+    found.push(file);
+  }
+  return found;
+}
+
+/**
+ * What a folder of Boox exports holds, from each text file's name, size and
+ * time, so a new or changed export is noticed without reading it. Undefined
+ * when the folder can't be read.
+ */
+async function booxRevision(handle: DirectoryHandleLike): Promise<string | undefined> {
+  try {
+    const files = await Promise.all((await booxTextFiles(handle)).map((text) => text.getFile()));
+    return files.map((file) => `${file.name}\0${file.size}\0${file.lastModified}`).join("\n");
+  } catch {
+    return undefined;
+  }
 }
 
 /** The desktop's KOReader limits, with fewer entries: a browser walks a drive more slowly. */
@@ -206,6 +275,8 @@ export interface ReaderDrives {
   approve(id: string, approval: DriveApproval): Promise<void>;
   recordImport(id: string, label: string, fingerprint: string, at: number): Promise<void>;
   removeApproval(id: string): Promise<void>;
+  /** What a connected folder of Boox exports holds, which changes when an export is added or changed. */
+  revision(id: string): string | undefined;
   /** Every remembered drive, plugged in or not. */
   remembered(): Promise<readonly ConnectedReader[]>;
   /** Forget a drive and its approval; it can be connected again. */
@@ -223,6 +294,7 @@ export function createReaderDrives(options: {
   const visible = options.visible ?? (() => document.visibilityState === "visible");
   const listeners = new Set<(readers: readonly ConnectedReader[]) => void>();
   let current: readonly ConnectedReader[] = [];
+  let revisions = new Map<string, string>();
   let refreshing: Promise<void> | undefined;
 
   const find = async (id: string) => {
@@ -233,18 +305,28 @@ export function createReaderDrives(options: {
 
   async function check(): Promise<void> {
     const next: ConnectedReader[] = [];
+    const nextRevisions = new Map<string, string>();
     for (const drive of await options.store.list()) {
       let permission: PermissionState;
       try { permission = await drive.handle.queryPermission({ mode: "read" }); } catch { continue; }
       if (permission === "prompt") { next.push({ id: drive.id, kind: drive.kind, label: drive.label, access: "needs-permission" }); continue; }
       if (permission !== "granted") continue;
+      if (drive.kind === "boox") {
+        const revision = await booxRevision(drive.handle);
+        if (revision === undefined) continue;
+        nextRevisions.set(drive.id, revision);
+        next.push({ id: drive.id, kind: drive.kind, label: drive.label });
+        continue;
+      }
       const present = drive.kind === "koreader" ? await hasKOReader(drive.handle) : (await findReaderFile(drive.handle))?.kind === drive.kind;
       if (present) next.push({ id: drive.id, kind: drive.kind, label: drive.label });
     }
     // As the desktop lists them: by name, then the reader on the drive before KOReader beside it.
     next.sort((a, b) => a.label.localeCompare(b.label) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
-    if (sameReaders(current, next)) return;
+    const sameRevisions = nextRevisions.size === revisions.size && [...nextRevisions].every(([id, revision]) => revisions.get(id) === revision);
+    if (sameReaders(current, next) && sameRevisions) return;
     current = next;
+    revisions = nextRevisions;
     for (const listener of listeners) listener(current);
   }
 
@@ -272,7 +354,7 @@ export function createReaderDrives(options: {
         throw error;
       }
       const kinds = await readerKinds(handle);
-      if (!kinds.length) throw new Error("Leaflogue found no Kobo, Kindle, PocketBook, Tolino or KOReader highlights on that drive.");
+      if (!kinds.length) throw new Error("Leaflogue found no Kobo, Kindle, PocketBook, Tolino, KOReader or Boox highlights there.");
       const connected: StoredDrive[] = [];
       for (const kind of kinds) {
         const drives = await options.store.list();
@@ -308,6 +390,11 @@ export function createReaderDrives(options: {
         if (!files.length) throw new Error("KOReader has no highlights on that drive yet.");
         return files;
       }
+      if (drive.kind === "boox") {
+        const files = await collectBooxExports(drive.handle);
+        if (!files.length) throw new Error("That folder has no Boox exports yet.");
+        return files;
+      }
       const found = await findReaderFile(drive.handle);
       if (!found || found.kind !== drive.kind) throw new Error("That reader is no longer connected");
       return found.log ? [found.file, found.log] : [found.file];
@@ -330,6 +417,7 @@ export function createReaderDrives(options: {
       const drive = await find(id);
       await options.store.put({ id: drive.id, kind: drive.kind, label: drive.label, handle: drive.handle });
     },
+    revision: (id) => revisions.get(id),
     async remembered() {
       return (await options.store.list())
         .map(({ id, kind, label }) => ({ id, kind, label }))

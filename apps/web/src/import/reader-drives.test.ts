@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectKOReaderFiles, createReaderDrives, findReaderFile, KOREADER_WALK, memoryDriveStore, type DirectoryHandleLike, type ReaderDrives } from "./reader-drives";
-import { CLIPPINGS, fakeDrive, koreaderSidecar } from "./reader-drives.test-support";
+import { BOOX_WALK, collectBooxExports, collectKOReaderFiles, createReaderDrives, findReaderFile, KOREADER_WALK, memoryDriveStore, type DirectoryHandleLike, type ReaderDrives } from "./reader-drives";
+import { booxExport, CLIPPINGS, fakeDrive, koreaderSidecar } from "./reader-drives.test-support";
 
 let drives: ReaderDrives | undefined;
 afterEach(() => { drives?.stop(); drives = undefined; vi.useRealTimers(); });
@@ -59,7 +59,7 @@ describe("reader drives in the browser", () => {
   });
 
   it("refuses a drive with no reader on it, and does nothing when the picker is closed", async () => {
-    await expect(setup(fakeDrive("Backups", {})).drives.connect()).rejects.toThrow("found no Kobo, Kindle, PocketBook, Tolino or KOReader highlights");
+    await expect(setup(fakeDrive("Backups", {})).drives.connect()).rejects.toThrow("found no Kobo, Kindle, PocketBook, Tolino, KOReader or Boox highlights");
     drives?.stop();
     const closed = setup(async () => { throw new DOMException("closed", "AbortError"); });
     expect(await closed.drives.connect()).toBeUndefined();
@@ -95,6 +95,65 @@ describe("reader drives in the browser", () => {
     const files = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`Books/${index}.sdr/metadata.epub.lua`, koreaderSidecar("x")]));
     await expect(collectKOReaderFiles(fakeDrive("Kindle", files), { ...KOREADER_WALK, entries: 20 })).rejects.toThrow("too many files");
     await expect(collectKOReaderFiles(fakeDrive("Kindle", files), { ...KOREADER_WALK, sidecars: 10 })).rejects.toThrow("too many KOReader books");
+  });
+
+  it("connects a folder of Boox exports, or a Boox's notes folder, and reads only the exports", async () => {
+    const exports = fakeDrive("Boox notes", {
+      "The Glass Orchard.txt": booxExport("The Glass Orchard", "Every pane held a season."),
+      "shopping list.txt": "eggs",
+      ".Harbour.txt": booxExport("Harbour", "Hidden."),
+      "older/Harbour.txt": booxExport("Harbour", "In a subfolder."),
+    });
+    const { drives } = setup(exports);
+    const reader = (await drives.connect())!;
+    expect(reader).toMatchObject({ kind: "boox", label: "Boox notes" });
+    expect(drives.list()).toEqual([reader]);
+    expect((await drives.read(reader.id)).map((file) => file.name)).toEqual(["The Glass Orchard.txt"]);
+    drives.stop();
+
+    const boox = fakeDrive("NoteAir", { "note/Harbour.txt": booxExport("Harbour", "A harbour remembers every boat."), "Books/Harbour.epub": "book" });
+    const device = setup(boox).drives;
+    const shelf = (await device.connect())!;
+    expect(shelf.kind).toBe("boox");
+    expect((await device.read(shelf.id)).map((file) => file.name)).toEqual(["Harbour.txt"]);
+  });
+
+  it("notices a new or changed Boox export while the folder stays connected", async () => {
+    vi.useFakeTimers();
+    const folder = fakeDrive("Boox notes", { "The Glass Orchard.txt": booxExport("The Glass Orchard", "Every pane held a season.") });
+    const { drives } = setup(folder);
+    const reader = (await drives.connect())!;
+    const before = drives.revision(reader.id);
+    expect(before).toBeDefined();
+    const changes = vi.fn();
+    drives.onChange(changes);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(changes).not.toHaveBeenCalled();
+
+    folder.files["Harbour.txt"] = booxExport("Harbour", "A harbour remembers every boat.");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(changes).toHaveBeenLastCalledWith([reader]);
+    expect(drives.revision(reader.id)).not.toBe(before);
+    expect(await drives.read(reader.id)).toHaveLength(2);
+
+    // Every export gone: still connected, but nothing to import.
+    folder.files = { "shopping list.txt": "eggs" };
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(drives.read(reader.id)).rejects.toThrow("no Boox exports yet");
+
+    // Unplugged, or the folder is gone: not connected, and no revision.
+    folder.plugged = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(drives.list()).toEqual([]);
+    expect(drives.revision(reader.id)).toBeUndefined();
+  });
+
+  it("stops reading a folder with more Boox exports than it reads at once", async () => {
+    const files = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`${index}.txt`, booxExport(`Book ${index}`, "x")]));
+    await expect(collectBooxExports(fakeDrive("Boox notes", files), { ...BOOX_WALK, files: 10 })).rejects.toThrow("too many text files");
+    await expect(collectBooxExports(fakeDrive("Boox notes", files), { ...BOOX_WALK, totalBytes: 500 })).rejects.toThrow("larger than Leaflogue reads");
+    expect(await collectBooxExports(fakeDrive("Boox notes", files), { ...BOOX_WALK, fileBytes: 10 })).toEqual([]);
   });
 
   it("keeps an approval with the drive, records imports, and removes it", async () => {

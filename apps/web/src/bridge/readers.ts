@@ -11,7 +11,7 @@ type ReaderMethods = Pick<Imports, "chooseFile" | "commit" | "chooseFolder" | "l
 
 interface WireSource { readonly id: string; readonly provider: ImportProvider; readonly name: string }
 
-const READER_PROVIDERS = new Set<ImportProvider>(["kobo", "kindle", "koreader", "pocketbook", "tolino"]);
+const READER_PROVIDERS = new Set<ImportProvider>(["kobo", "kindle", "koreader", "pocketbook", "tolino", "boox"]);
 
 /** What an import would write, as a SHA-256 hex digest, so unchanged highlights are recognised. */
 export async function importFingerprint(pending: Pick<PendingImport, "provider" | "preview">): Promise<string> {
@@ -27,8 +27,9 @@ export function canConnectDrives(): boolean {
 
 /**
  * Importing in the browser, with e-readers: file imports as before, plus drives
- * connected through the browser's folder picker, which import automatically
- * once approved, as plugged-in readers do on the desktop.
+ * (and folders of Boox exports) connected through the browser's folder picker,
+ * which import automatically once approved, as plugged-in readers do on the
+ * desktop.
  */
 export function createReaderImports(client: LibraryClient, options: {
   readonly drives?: ReaderDrives;
@@ -80,6 +81,8 @@ export function createReaderImports(client: LibraryClient, options: {
     discard: (token) => { files.discard(token); fromDrive.delete(token); },
     notify: (event) => { for (const listener of listeners) listener(event); },
     ...(options.settleMs !== undefined ? { settleMs: options.settleMs } : {}),
+    // A folder of Boox exports stays connected; a new export imports it again.
+    revision: (reader) => drives.revision(reader.id),
     now,
   });
   // Only drives that can be read are imported from; ones waiting for "Allow" are not yet.

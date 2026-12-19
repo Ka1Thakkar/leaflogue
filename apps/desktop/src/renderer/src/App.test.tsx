@@ -1232,7 +1232,7 @@ describe("in the web app", () => {
     const chooseReader = vi.fn().mockRejectedValue(new Error("unreadable"));
     await asWebApp({ imports: { connectReader, chooseReader, listReaders: vi.fn().mockResolvedValue([]) } });
     await render("#/import");
-    expect(document.body.textContent).toContain("Connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive once");
+    expect(document.body.textContent).toContain("Connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive, or a folder of Boox exports, once");
     await click(button("Connect a reader's drive"));
     expect(connectReader).toHaveBeenCalledOnce();
     expect(chooseReader).toHaveBeenCalledWith(kobo.id);
@@ -4456,7 +4456,7 @@ describe("command palette", () => {
       await asWebApp();
       override({ imports: { listApprovals: undefined, removeApproval: undefined } });
       await render("#/settings");
-      expect(document.querySelector("#settings-imports")?.textContent).toContain("In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive on the Import page");
+      expect(document.querySelector("#settings-imports")?.textContent).toContain("In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive, or a folder of Boox exports, on the Import page");
     });
 
     it("searches the library and offers only what a browser can do", async () => {

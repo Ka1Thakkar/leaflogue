@@ -4,7 +4,7 @@ import { LibraryClient } from "./client";
 import { FakeTransport } from "./fake-transport";
 import { createReaderImports, importFingerprint } from "./readers";
 import { createReaderDrives, memoryDriveStore, type ReaderDrives } from "../import/reader-drives";
-import { CLIPPINGS, fakeDrive, koreaderSidecar, type FakeDrive } from "../import/reader-drives.test-support";
+import { booxExport, CLIPPINGS, fakeDrive, koreaderSidecar, type FakeDrive } from "../import/reader-drives.test-support";
 
 const LIBRARY = "a0000000-0000-4000-8000-000000000001";
 const NEW_HIGHLIGHT = "Harbour of Small Lights (Tomas Reyes)\r\n- Your Highlight on Location 200-201 | Added on Tuesday, January 6, 2026 8:00:00 PM\r\n\r\nA harbour remembers every boat.\r\n==========\r\n";
@@ -148,6 +148,32 @@ describe("e-reader drives in the web app", () => {
     expect(pending.provider).toBe("koreader");
     expect(pending.preview.document.annotations.map(({ text }) => text)).toEqual(["Every pane held a season."]);
     expect(pending.preview.document.books.map(({ title }) => title)).toEqual(["The Glass Orchard"]);
+  });
+
+  it("imports a new export from an approved Boox folder by itself, without it being reconnected", async () => {
+    const events: AutomaticImport[] = [];
+    flow.onAutomaticImport!((event) => events.push(event));
+    kindle = fakeDrive("Boox notes", { "The Glass Orchard.txt": booxExport("The Glass Orchard", "Every pane held a season.") });
+    const reader = (await flow.connectReader!())!;
+    expect(reader.kind).toBe("boox");
+    const pending = (await flow.chooseReader(reader.id))!;
+    expect(pending.provider).toBe("boox");
+    await flow.commit({ token: pending.token, sourceId: pending.newSourceId, newSourceName: "My Boox" });
+    await flow.approveReader!(reader.id);
+    await wait(4_000);
+    expect(annotationCalls()).toBe(1);
+
+    kindle.files["Harbour.txt"] = booxExport("Harbour", "A harbour remembers every boat.");
+    await wait(1_000);
+    expect(annotationCalls()).toBe(1);
+    await wait(3_000);
+    expect(annotationCalls()).toBe(2);
+    expect(transport.called("importRuntime:importAnnotations")[1]?.args.sourceId).toBe("s-server");
+    expect(events).toEqual([expect.objectContaining({ outcome: "imported", reader: { id: reader.id, kind: "boox", label: "Boox notes" }, sourceName: "My Boox" })]);
+
+    // Nothing new: nothing more is sent.
+    await wait(5_000);
+    expect(annotationCalls()).toBe(2);
   });
 
   it("fingerprints what would be written", async () => {
