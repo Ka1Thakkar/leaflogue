@@ -36,10 +36,54 @@ file manager.
 Kobo passages keep their chapter and how far through the book they are, such
 as "Part 2 · 41%". Kindle and Tolino files in other languages work too.
 
-In the [web app](/web/overview/), choose the file itself: a browser can't
-open a folder or see a plugged-in reader. For KOReader, choose all the
-`metadata.*.lua` files from your books' `.sdr` folders at once; for Boox,
+In the [web app](/web/overview/), choose the file itself, or, in Chrome or
+Edge, [connect your reader's drive](#in-the-web-app). For KOReader, choose all
+the `metadata.*.lua` files from your books' `.sdr` folders at once; for Boox,
 choose all the exported `.txt` files.
+
+## Import automatically
+
+Once you've imported from a reader, Leaflogue can do it for you each time you
+plug it in.
+
+1. Import from your reader as above.
+2. On the receipt, choose **Import from KOBOeReader automatically** (with your
+   reader's name).
+3. From then on, plug the reader in while Leaflogue is open. After a few
+   seconds, its new highlights are imported into the same source, and the bell
+   shows what was added. **Import history** marks the import **Imported
+   automatically**.
+
+If nothing changed on the reader, nothing is imported. Leaflogue never decides
+anything for you: if a book might match more than one in your library, the
+source was removed, or the reader now holds a different kind of file, nothing
+is saved. The bell shows **Review import** instead, and Import history says
+**Needs a choice**. Choose **Review import** to finish it yourself.
+
+To stop, open **Settings → Backups and your data → Automatic import** and
+choose **Stop** beside the reader. Its highlights stay in your library.
+
+Leaflogue recognises the reader itself, not the computer port or drive letter
+it uses. Two readers of the same kind are kept apart.
+
+### In the web app
+
+In Chrome or Edge, a browser tab can remember your reader's drive:
+
+1. On the Import page, choose **Connect a reader's drive**, and pick the drive
+   itself, such as KOBOeReader or Kindle. Its import opens straight away.
+2. After importing, choose **Import from … automatically** on the receipt.
+3. Plug the reader in while Leaflogue is open in a tab you can see, and its new
+   highlights are imported as on the desktop.
+
+Sometimes the browser wants your permission again after the reader is
+unplugged. The Import page then says **Your browser needs your OK to read
+Kindle again**. Choose **Allow reading Kindle**, and the import runs.
+
+The web app connects Kobo, Kindle, PocketBook and Tolino drives. For KOReader
+and Boox, choose the files. On a Kobo, the newest highlights may come one
+connection late. To stop, open **Settings → Automatic import**. Firefox and
+Safari can't connect a drive; choose the file there instead.
 
 ## Import again
 

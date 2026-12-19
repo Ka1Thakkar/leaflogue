@@ -34,14 +34,17 @@ PostgreSQL, it shows your books.
 ## What's different
 
 At the top right, **Saved online** replaces the sync status: every change is
-saved as you make it. **Settings** has Appearance, **Account** (who you're
-signed in as, and **Sign out**) and Optional AI.
+saved as you make it. **Settings** has Appearance, Library, **Automatic
+import**, **Account** (who you're signed in as, and **Sign out**) and
+Optional AI.
 
 A browser can't reach the files on your computer, so these stay in the
 desktop app:
 
-- Choosing a folder or a plugged-in reader to import from. In the browser,
-  choose the files themselves.
+- Choosing a folder to import from. In the browser, choose the files
+  themselves. In Chrome or Edge you can also
+  [connect a Kobo, Kindle, PocketBook or Tolino](/library/importing/#in-the-web-app),
+  and it imports automatically when plugged in.
 - The [EPUB and PDF reader](/reading/books/), [Calibre](/reading/calibre/),
   [web articles](/reading/web-articles/) and the
   [dictionary](/reading/dictionary/).
