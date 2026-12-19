@@ -6,11 +6,11 @@ import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Check, CheckCheck, CircleAlert, Download, FolderOpen, History, Usb, X } from "../components/icons";
 import { Panel, StatTile, TitleRow } from "@leaflogue/ui";
-import type { AssistantProposalCard, BookId, ConnectedReader, ImportAnnotation, ImportBook, ImportConflict, ImportReceipt, PendingImport } from "@leaflogue/contracts";
+import type { AssistantProposalCard, AutomaticImport, BookId, ConnectedReader, ImportAnnotation, ImportBook, ImportConflict, ImportReceipt, PendingImport } from "@leaflogue/contracts";
 import { ProposalCards } from "./ProposalCards";
 import { useDesktop } from "../host";
 import { href } from "../router";
-import { importRequests } from "../palette/actions";
+import { importRequests, startImport } from "../palette/actions";
 import { countOf, Empty, ImportTrigger, InlineError, Loading, PageHeader } from "./shared";
 import { useDetailsDismiss } from "./dismiss";
 import sheet from "./import.module.css";
@@ -39,6 +39,25 @@ export interface ImportRecord {
   readonly failed?: boolean;
   /** What the import's titles are called, such as films. */
   readonly noun?: { readonly one: string; readonly many: string };
+  /** Imported, or tried, from an approved reader without being asked. */
+  readonly automatic?: boolean;
+  /** An approved reader whose import waits for a person to choose. */
+  readonly review?: ConnectedReader;
+}
+
+/** How an automatic import from an approved reader is listed with the others. */
+export function automaticImportRecord(event: AutomaticImport): ImportRecord {
+  const base = { id: crypto.randomUUID(), fileName: event.reader.label, finishedAt: event.finishedAt, automatic: true } as const;
+  if (event.outcome === "imported") return { ...base, sourceName: event.sourceName, receipt: event.receipt };
+  if (event.outcome === "review") return { ...base, sourceName: "", review: event.reader };
+  return { ...base, sourceName: "", failed: true };
+}
+
+/** What a notification about an import says under its name. */
+function recordSummary(record: ImportRecord): string {
+  if (record.review) return "Some books need a choice before they're imported. Nothing was saved yet.";
+  if (record.receipt) return `${record.automatic ? "Imported automatically: " : ""}${receiptSummary(record.receipt, record.noun)}`;
+  return record.automatic ? "The automatic import didn't finish. Your library was not changed." : "Import needs attention";
 }
 
 /** Per-source wording; `about` explains, in the review, how the source's records become Leaflogue's. */
@@ -96,7 +115,31 @@ export function ImportTool({ history, onImported }: {
   const [receipt, setReceipt] = useState<ImportReceipt>();
   const [receiptNoun, setReceiptNoun] = useState<{ readonly one: string; readonly many: string }>();
   const [readers, setReaders] = useState<readonly ConnectedReader[]>([]);
+  /** The reader being imported from, and the one the receipt is for, which can be approved. */
+  const [fromReader, setFromReader] = useState<ConnectedReader>();
+  const [importedReader, setImportedReader] = useState<ConnectedReader>();
+  const [approved, setApproved] = useState<ReadonlySet<string>>(new Set());
+  const [approvalError, setApprovalError] = useState("");
   const desktop = useDesktop();
+  const { approveReader, listApprovals } = window.leaflogue.imports;
+
+  useEffect(() => {
+    if (!desktop || !listApprovals) return;
+    let active = true;
+    listApprovals().then((list) => { if (active) setApproved(new Set(list.map(({ readerId }) => readerId))); }, () => undefined);
+    return () => { active = false; };
+  }, [desktop, listApprovals]);
+
+  async function approve(reader: ConnectedReader) {
+    if (!approveReader) return;
+    setApprovalError("");
+    try {
+      await approveReader(reader.id);
+      setApproved((current) => new Set([...current, reader.id]));
+    } catch {
+      setApprovalError(`Leaflogue couldn't remember ${reader.label}. Import from it again, then try once more.`);
+    }
+  }
 
   // Offer a plugged-in Kobo or Kindle directly, so no file has to be found.
   useEffect(() => {
@@ -114,6 +157,9 @@ export function ImportTool({ history, onImported }: {
     setBusy(true);
     setError("");
     setReceipt(undefined);
+    setImportedReader(undefined);
+    setApprovalError("");
+    setFromReader(typeof from === "object" ? from : undefined);
     setStage(from === "file" ? (desktop ? "Reading the file on this computer…" : "Reading the file…") : from === "folder" ? "Looking for highlights in that folder…" : `Reading your ${IMPORT_PROVIDER_NAMES[from.kind]}…`);
     try {
       const next = from === "file"
@@ -159,6 +205,7 @@ export function ImportTool({ history, onImported }: {
       });
       setReceipt(result);
       setReceiptNoun(noun);
+      setImportedReader(fromReader);
       setStage("");
       onImported({ id: crypto.randomUUID(), fileName: pending.fileName, sourceName: creating ? sourceName.trim() : chosenProfile?.name ?? "", finishedAt: Date.now(), receipt: result, noun });
       setPending(undefined);
@@ -337,6 +384,23 @@ export function ImportTool({ history, onImported }: {
             </>
           )}
         </div>
+        {receipt && importedReader && approveReader && (
+          <div className={sheet.automatic}>
+            {approved.has(importedReader.id) ? (
+              <p className="ui-sub" role="status">
+                <Check size={15} aria-hidden="true" /> {importedReader.label} imports automatically whenever it's connected while Leaflogue is open. <a className="ll-text-link" href={href.settings()}>Change this in Settings</a>
+              </p>
+            ) : (
+              <>
+                <button type="button" className="ll-button-secondary" onClick={() => void approve(importedReader)}>
+                  <Usb size={15} aria-hidden="true" />Import from {importedReader.label} automatically
+                </button>
+                <span className="ui-sub">Each time it's connected, new highlights go into the same source. If a book needs a choice, Leaflogue asks first.</span>
+              </>
+            )}
+            <InlineError>{approvalError}</InlineError>
+          </div>
+        )}
       </form>
       <Panel title="Import history" actions={<a className="ui-sub" href={href.conflicts()}>Review import conflicts</a>}>
         {history.length === 0 ? (
@@ -345,12 +409,13 @@ export function ImportTool({ history, onImported }: {
           <ul className={sheet.history}>
             {history.map((record) => (
               <li key={record.id}>
-                <div><strong>{record.fileName}</strong><span className="ui-chip" data-tone={record.failed ? "danger" : "accent"}>{record.failed ? "Failed" : "Completed"}</span></div>
+                <div><strong>{record.fileName}</strong><span className="ui-chip" data-tone={record.failed ? "danger" : record.review ? "mark" : "accent"}>{record.failed ? "Failed" : record.review ? "Needs a choice" : record.automatic ? "Imported automatically" : "Completed"}</span></div>
                 <p className="ui-sub">{new Date(record.finishedAt).toLocaleString()}{record.sourceName ? ` · ${record.sourceName}` : ""}</p>
                 {record.receipt && <p>{receiptSummary(record.receipt, record.noun)}</p>}
                 {!!record.receipt?.conflictsCreated && (
                   <p><a className="ll-text-link" href={href.conflicts()}>{record.receipt.conflictsCreated} conflicting {record.receipt.conflictsCreated === 1 ? "version" : "versions"} saved for review</a></p>
                 )}
+                {record.review && <p><button type="button" className="ll-text-button" onClick={() => void choose(record.review!)}>Review the import from {record.review.label}</button></p>}
                 {record.failed && <p className="ll-inline-error">{desktop ? "The import was rolled back. Your library was not changed." : "The import stopped before it finished. Import the same file again to finish."}</p>}
               </li>
             ))}
@@ -378,13 +443,14 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
   const popover = useRef<HTMLDetailsElement>(null);
   useDetailsDismiss(popover);
   const suggested = agentSuggestions.length > 0 ? `${agentSuggestions.length.toLocaleString()} ${agentSuggestions.length === 1 ? "change" : "changes"} suggested by an agent` : "";
-  const waiting = syncConflicts + (updateVersion ? 1 : 0) + agentSuggestions.length;
+  const reviews = history.filter((record) => record.review).length;
+  const waiting = syncConflicts + (updateVersion ? 1 : 0) + agentSuggestions.length + reviews;
   return (
     <details ref={popover} className="ll-notifications" onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }}>
       <summary
         className="ll-icon-button"
         aria-label={waiting > 0
-          ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : "", suggested].filter(Boolean).join(", ")}`
+          ? `Notifications, ${[syncConflicts ? syncReviewLabel(syncConflicts) : "", updateVersion ? `Leaflogue ${updateVersion} is available` : "", suggested, reviews ? `${countOf(reviews, "reader")} to review` : ""].filter(Boolean).join(", ")}`
           : "Import notifications"}
         title="Notifications"
       >
@@ -424,11 +490,23 @@ export function ImportNotifications({ history, syncConflicts = 0, updateVersion,
             {history.slice(0, 10).map((record) => (
               <li key={record.id}>
                 <div>
-                  {record.failed ? <CircleAlert size={16} className="ll-status-alert" aria-hidden="true" /> : <Check size={16} className="ll-status-ok" aria-hidden="true" />}
+                  {record.failed || record.review ? <CircleAlert size={16} className="ll-status-alert" aria-hidden="true" /> : <Check size={16} className="ll-status-ok" aria-hidden="true" />}
                   <p>{record.fileName}</p>
                   <button type="button" className="ll-icon-button" aria-label={`Dismiss ${record.fileName}`} title="Dismiss notification" onClick={() => onDismiss(record.id)}><X size={16} aria-hidden="true" /></button>
                 </div>
-                <p className="ll-muted">{record.receipt ? receiptSummary(record.receipt, record.noun) : "Import needs attention"}</p>
+                <p className="ll-muted">{recordSummary(record)}</p>
+                {record.review && (
+                  <button
+                    type="button"
+                    className="ll-text-button"
+                    onClick={(event) => {
+                      event.currentTarget.closest("details")?.removeAttribute("open");
+                      startImport({ kind: "reader", reader: record.review! });
+                    }}
+                  >
+                    Review import
+                  </button>
+                )}
               </li>
             ))}
           </ul>

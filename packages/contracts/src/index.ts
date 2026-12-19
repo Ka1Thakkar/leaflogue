@@ -1843,6 +1843,32 @@ export interface ConnectedReader {
   readonly label: string;
 }
 
+/**
+ * A reader the reader approved for automatic import: whenever it is plugged
+ * in while Leaflogue is open, its highlights go into the same source as the
+ * import it was approved from.
+ */
+export interface ReaderApproval {
+  readonly readerId: string;
+  readonly kind: ConnectedReader["kind"];
+  /** The drive's name when it was approved or last imported. */
+  readonly label: string;
+  /** Absent when the source is no longer in this library. */
+  readonly sourceName?: string;
+  readonly approvedAt: number;
+  readonly lastImportedAt?: number;
+}
+
+/**
+ * What an automatic import did. `review` means nothing was saved because a
+ * person has to choose, such as which existing book a title belongs to.
+ * An approved reader whose highlights have not changed sends nothing.
+ */
+export type AutomaticImport =
+  | { readonly outcome: "imported"; readonly reader: ConnectedReader; readonly sourceName: string; readonly receipt: ImportReceipt; readonly finishedAt: number }
+  | { readonly outcome: "review"; readonly reader: ConnectedReader; readonly finishedAt: number }
+  | { readonly outcome: "failed"; readonly reader: ConnectedReader; readonly finishedAt: number };
+
 /** Likely duplicates; suggestions only, nothing is changed automatically. */
 export interface LibraryDuplicates {
   /** Active books that look like the same book, oldest first in each group. */
@@ -2546,6 +2572,10 @@ export const IMPORT_COMMIT_CHANNEL = "import:commit";
 export const IMPORT_READERS_LIST_CHANNEL = "import:list-readers";
 export const IMPORT_READER_CHOOSE_CHANNEL = "import:choose-reader";
 export const IMPORT_READERS_CHANGED_CHANNEL = "import:readers-changed";
+export const IMPORT_APPROVALS_LIST_CHANNEL = "import:list-approvals";
+export const IMPORT_READER_APPROVE_CHANNEL = "import:approve-reader";
+export const IMPORT_APPROVAL_REMOVE_CHANNEL = "import:remove-approval";
+export const IMPORT_AUTOMATIC_CHANNEL = "import:automatic";
 export const IMPORT_CONFLICTS_LIST_CHANNEL = "import:list-conflicts";
 export const IMPORT_CONFLICT_RESOLVE_CHANNEL = "import:resolve-conflict";
 export const SYNC_CONFLICTS_LIST_CHANNEL = "sync:list-conflicts";
@@ -2903,6 +2933,15 @@ export interface LeaflogueBridge {
     /** Read a connected reader's annotations file for review, without a file dialog. */
     chooseReader(id: string): Promise<PendingImport | undefined>;
     onReadersChanged(listener: (readers: readonly ConnectedReader[]) => void): () => void;
+    /** Readers approved for automatic import on this computer. Desktop only. */
+    listApprovals?(this: void): Promise<readonly ReaderApproval[]>;
+    /**
+     * Approve a connected reader for automatic import into the source its
+     * last import in this session went to. Desktop only.
+     */
+    approveReader?(this: void, readerId: string): Promise<ReaderApproval>;
+    removeApproval?(this: void, readerId: string): Promise<void>;
+    onAutomaticImport?(this: void, listener: (event: AutomaticImport) => void): () => void;
     commit(input: CommitImport): Promise<ImportReceipt>;
     listConflicts(): Promise<readonly ImportConflict[]>;
     resolveConflict(input: ResolveImportConflict): Promise<void>;
@@ -3114,7 +3153,8 @@ export const BRIDGE_CHANNELS = {
   imports: {
     chooseFile: IMPORT_CHOOSE_CHANNEL, chooseFolder: IMPORT_CHOOSE_FOLDER_CHANNEL, listReaders: IMPORT_READERS_LIST_CHANNEL,
     chooseReader: IMPORT_READER_CHOOSE_CHANNEL, commit: IMPORT_COMMIT_CHANNEL, listConflicts: IMPORT_CONFLICTS_LIST_CHANNEL,
-    resolveConflict: IMPORT_CONFLICT_RESOLVE_CHANNEL,
+    resolveConflict: IMPORT_CONFLICT_RESOLVE_CHANNEL, listApprovals: IMPORT_APPROVALS_LIST_CHANNEL,
+    approveReader: IMPORT_READER_APPROVE_CHANNEL, removeApproval: IMPORT_APPROVAL_REMOVE_CHANNEL,
   },
   sync: { listConflicts: SYNC_CONFLICTS_LIST_CHANNEL, resolveConflict: SYNC_CONFLICT_RESOLVE_CHANNEL, run: SYNC_RUN_CHANNEL, status: SYNC_STATUS_CHANNEL },
   backups: { create: BACKUP_CREATE_CHANNEL, restore: BACKUP_RESTORE_CHANNEL },

@@ -1,11 +1,11 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
+import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound, Usb } from "../components/icons";
 import { BUILT_IN_THEMES, themeAccents } from "@leaflogue/appearance";
 import { Icon, type IconName } from "@leaflogue/ui";
 import type {
@@ -183,6 +183,7 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
                   <BackupPanel onLibraryReplaced={onLibraryReplaced} />
                   <section className={styles.panel}><Download size={20} aria-hidden="true" /><div {...settingAnchor("export")}><h2>Your data</h2><ExportLibrary /></div></section>
                   {capabilities && <UpdatesPanel currentVersion={capabilities.appVersion} />}
+                  <AutomaticImportPanel />
                 </div>
                 {capabilities && (
                   <details className={`ll-disclosure ${styles.storage}`} {...settingAnchor("storage-locations")}>
@@ -493,6 +494,54 @@ function restoredSummary(result: RestoreReceipt): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? countOf(0, "book");
 }
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
+
+/** Readers approved for automatic import on this computer, and a way to stop each. */
+function AutomaticImportPanel() {
+  const { listApprovals, removeApproval } = window.leaflogue.imports;
+  const [approvals, setApprovals] = useState<readonly ReaderApproval[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!listApprovals) return;
+    let active = true;
+    listApprovals().then((list) => { if (active) setApprovals(list); }, () => { if (active) setError("Leaflogue couldn't list the readers that import automatically."); });
+    return () => { active = false; };
+  }, [listApprovals]);
+  if (!listApprovals || !removeApproval) return null;
+  return (
+    <section className={styles.panel}>
+      <Usb size={20} aria-hidden="true" />
+      <div {...settingAnchor("auto-import")}>
+        <h2>Automatic import</h2>
+        <p className="ui-sub">When an approved reader is connected while Leaflogue is open, its new highlights are imported. Approve a reader on the Import page, after importing from it.</p>
+        {approvals === undefined ? (!error && <Loading>Loading readers…</Loading>) : approvals.length === 0 ? (
+          <p className="ui-sub">No readers import automatically.</p>
+        ) : (
+          <ul className={styles.approvals} aria-label="Readers that import automatically">
+            {approvals.map((approval) => (
+              <li key={approval.readerId}>
+                <div>
+                  <strong>{approval.label}</strong>
+                  <span className="ui-sub">
+                    {IMPORT_PROVIDER_NAMES[approval.kind]}{approval.sourceName ? ` · into ${approval.sourceName}` : " · its source is no longer in this library"}
+                    {approval.lastImportedAt ? ` · last imported ${new Date(approval.lastImportedAt).toLocaleString()}` : ""}
+                  </span>
+                </div>
+                <button type="button" className="ll-button-secondary" aria-label={`Stop importing from ${approval.label} automatically`} onClick={async () => {
+                  setError("");
+                  try {
+                    await removeApproval(approval.readerId);
+                    setApprovals((current) => current?.filter(({ readerId }) => readerId !== approval.readerId));
+                  } catch { setError("That reader could not be removed."); }
+                }}>Stop</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <InlineError>{error}</InlineError>
+      </div>
+    </section>
+  );
+}
 
 function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => void }) {
   const [confirm, confirmDialog] = useConfirm();

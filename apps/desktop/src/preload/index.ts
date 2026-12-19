@@ -3,6 +3,7 @@ import {
   AI_CHAT_PROGRESS_CHANNEL,
   APPEARANCE_CHANGED_CHANNEL,
   BRIDGE_CHANNELS,
+  IMPORT_AUTOMATIC_CHANNEL,
   IMPORT_READERS_CHANGED_CHANNEL,
   SYNC_STATUS_CHANGED_CHANNEL,
   THREAD_GET_HIGHLIGHT_MEMBERSHIP_CHANNEL,
@@ -10,6 +11,7 @@ import {
   WINDOW_FULL_SCREEN_CHANNEL,
   type AppearanceConfiguration,
   type AssistantProgress,
+  type AutomaticImport,
   type BookId,
   type BridgeInvokers,
   type ConnectedReader,
@@ -60,6 +62,8 @@ const bridge: LeaflogueBridge = Object.freeze({
     ...invokers("imports"),
     onReadersChanged: (listener: (readers: readonly ConnectedReader[]) => void) =>
       subscribe(IMPORT_READERS_CHANGED_CHANNEL, (value): value is readonly ConnectedReader[] => Array.isArray(value), listener),
+    onAutomaticImport: (listener: (event: AutomaticImport) => void) =>
+      subscribe(IMPORT_AUTOMATIC_CHANNEL, (value): value is AutomaticImport => isObject(value) && "outcome" in value && "reader" in value, listener),
   }),
   sync: Object.freeze({
     ...invokers("sync"),

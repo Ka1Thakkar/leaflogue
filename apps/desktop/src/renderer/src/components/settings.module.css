@@ -221,3 +221,7 @@
 .library .buttons { margin-top: 0; }
 .rowSwitch { display: flex; }
 .row > div:first-child small { font-weight: 400; }
+
+.approvals { display: grid; gap: 0.5rem; margin-top: 0.75rem; padding: 0; list-style: none; }
+.approvals li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.approvals li > div { display: grid; gap: 2px; min-width: 0; }

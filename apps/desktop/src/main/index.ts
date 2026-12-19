@@ -105,6 +105,10 @@ import {
   IMPORT_READERS_LIST_CHANNEL,
   IMPORT_READER_CHOOSE_CHANNEL,
   IMPORT_READERS_CHANGED_CHANNEL,
+  IMPORT_APPROVALS_LIST_CHANNEL,
+  IMPORT_READER_APPROVE_CHANNEL,
+  IMPORT_APPROVAL_REMOVE_CHANNEL,
+  IMPORT_AUTOMATIC_CHANNEL,
   IMPORT_COMMIT_CHANNEL,
   IMPORT_CONFLICTS_LIST_CHANNEL,
   IMPORT_CONFLICT_RESOLVE_CHANNEL,
@@ -195,8 +199,11 @@ import {
   type ThemeExportReceipt,
   type AppearanceSettingsInput,
   type ImportPreview,
+  type CommitImport,
   type ImportProvider,
+  type ImportReceipt,
   type PendingImport,
+  type ReaderApproval,
   type SystemCapabilities,
   type CollectionId,
   type TagId,
@@ -268,6 +275,7 @@ import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
 import { parseLetterboxdArchive } from "./letterboxd-archive";
 import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
+import { createAutoImporter, importFingerprint, ReaderApprovals, type StoredApproval } from "./auto-import";
 import { createUpdateTransport } from "./update-transport";
 
 /** Answers a bridge channel for this app's own pages; the reply type comes from BRIDGE_CHANNELS. */
@@ -1150,20 +1158,16 @@ void app.whenReady().then(async () => {
   });
   // Plugged-in Kobo and Kindle readers: only the mount folders are listed,
   // and the renderer sees an ID and the drive's name, never its path.
-  const readerWatch = watchConnectedReaders({
-    roots: mountRoots(process.platform, process.env.USER, process.getuid?.()),
-    onChange: (readers) => { broadcast(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader)); },
-  });
-  stopReaderWatch = () => readerWatch.stop();
-  handle(IMPORT_READERS_LIST_CHANNEL, () => readerWatch.current().map(publicReader));
-  handle(IMPORT_READER_CHOOSE_CHANNEL, async (id: unknown) => {
-    if (typeof id !== "string" || !/^[0-9a-f]{32}$/u.test(id)) throw new Error("Reader is invalid");
-    const reader = readerWatch.current().find((candidate) => candidate.id === id);
-    if (!reader) throw new Error("That reader is no longer connected");
-    return reader.kind === "koreader" || reader.kind === "boox" ? prepareFolderImport(reader.path) : prepareImport(reader.path);
-  });
-  handle(IMPORT_COMMIT_CHANNEL, (value: unknown) => {
-    const input = validateCommitImport(value);
+  const readerImports = new Map<string, DetectedReader>();
+  /** The last import from each reader in this session, which approving it repeats. */
+  const lastReaderImports = new Map<string, Omit<StoredApproval, "approvedAt">>();
+  const approvals = new ReaderApprovals(join(app.getPath("userData"), "reader-approvals.json"));
+  const prepareReader = async (reader: DetectedReader) => {
+    const pending = reader.kind === "koreader" || reader.kind === "boox" ? await prepareFolderImport(reader.path) : await prepareImport(reader.path);
+    readerImports.set(pending.token, reader);
+    return pending;
+  };
+  const commitImport = (input: CommitImport): ImportReceipt => {
     const pending = pendingImports.get(input.token);
     if (!pending || !library) throw new Error("Import review has expired");
     const existingSource = pending.sourceProfiles.find(({ id }) => id === input.sourceId);
@@ -1195,11 +1199,64 @@ void app.whenReady().then(async () => {
         warnings: pending.preview.warnings,
       });
       pendingImports.delete(input.token);
+      const reader = readerImports.get(input.token);
+      readerImports.delete(input.token);
+      if (reader && isReaderProvider(pending.provider)) {
+        lastReaderImports.set(reader.id, {
+          readerId: reader.id, kind: reader.kind, label: reader.label, provider: pending.provider, sourceId: input.sourceId,
+          fingerprint: importFingerprint(pending.provider, pending.preview.document), lastImportedAt: Date.now(),
+        });
+      }
       return receipt;
     } finally {
       committingImports.delete(input.token);
     }
+  };
+  const autoImporter = createAutoImporter({
+    approvals,
+    prepare: prepareReader,
+    commit: (input) => {
+      const receipt = commitImport(input);
+      broadcast(LIBRARY_CHANGED_CHANNEL);
+      return receipt;
+    },
+    discard: (token) => { pendingImports.delete(token); readerImports.delete(token); },
+    notify: (event) => { broadcast(IMPORT_AUTOMATIC_CHANNEL, event); },
   });
+  const readerWatch = watchConnectedReaders({
+    roots: readerMountRoots(),
+    onChange: (readers) => {
+      broadcast(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader));
+      autoImporter.readersChanged(readers);
+    },
+  });
+  // A reader already plugged in when Leaflogue opens is imported from too.
+  autoImporter.readersChanged(readerWatch.current());
+  stopReaderWatch = () => { readerWatch.stop(); autoImporter.stop(); };
+  handle(IMPORT_READERS_LIST_CHANNEL, () => readerWatch.current().map(publicReader));
+  handle(IMPORT_READER_CHOOSE_CHANNEL, async (id: unknown) => {
+    const reader = readerWatch.current().find((candidate) => candidate.id === readerId(id));
+    if (!reader) throw new Error("That reader is no longer connected");
+    return prepareReader(reader);
+  });
+  handle(IMPORT_COMMIT_CHANNEL, (value: unknown) => commitImport(validateCommitImport(value)));
+  const describeApproval = (approval: StoredApproval): ReaderApproval => {
+    const source = library?.listImportSources(approval.provider).find(({ id }) => id === approval.sourceId);
+    return {
+      readerId: approval.readerId, kind: approval.kind, label: approval.label, approvedAt: approval.approvedAt,
+      ...(source ? { sourceName: source.name } : {}),
+      ...(approval.lastImportedAt !== undefined ? { lastImportedAt: approval.lastImportedAt } : {}),
+    };
+  };
+  handle(IMPORT_APPROVALS_LIST_CHANNEL, () => approvals.list().map(describeApproval));
+  handle(IMPORT_READER_APPROVE_CHANNEL, (id: unknown) => {
+    const last = lastReaderImports.get(readerId(id));
+    if (!last) throw new Error("Import from this reader first, then approve it");
+    const approval = { ...last, approvedAt: Date.now() };
+    approvals.approve(approval);
+    return describeApproval(approval);
+  });
+  handle(IMPORT_APPROVAL_REMOVE_CHANNEL, (id: unknown) => { approvals.remove(readerId(id)); });
   handle(IMPORT_CONFLICTS_LIST_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
     return library.listImportConflicts();
@@ -1832,6 +1889,22 @@ function revisionField(input: Record<string, unknown>): number {
 
 function publicReader({ id, kind, label }: DetectedReader) {
   return { id, kind, label };
+}
+
+function readerId(value: unknown): string {
+  if (typeof value !== "string" || !/^[0-9a-f]{32}$/u.test(value)) throw new Error("Reader is invalid");
+  return value;
+}
+
+const READER_PROVIDERS = new Set<ImportProvider>(["kobo", "kindle", "koreader", "pocketbook", "tolino", "boox"]);
+function isReaderProvider(provider: ImportProvider): boolean {
+  return READER_PROVIDERS.has(provider);
+}
+
+/** Where to look for readers; end-to-end tests point this at a folder of pretend drives. */
+function readerMountRoots(): string[] {
+  const testRoot = !app.isPackaged ? process.env.LEAFLOGUE_E2E_READER_MOUNTS : undefined;
+  return testRoot ? [testRoot] : mountRoots(process.platform, process.env.USER, process.getuid?.());
 }
 
 async function chooseImportFile(): Promise<PendingImport | undefined> {
