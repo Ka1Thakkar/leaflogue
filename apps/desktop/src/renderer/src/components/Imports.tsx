@@ -121,7 +121,7 @@ export function ImportTool({ history, onImported }: {
   const [approved, setApproved] = useState<ReadonlySet<string>>(new Set());
   const [approvalError, setApprovalError] = useState("");
   const desktop = useDesktop();
-  const { approveReader, listApprovals } = window.leaflogue.imports;
+  const { approveReader, listApprovals, connectReader, allowReader } = window.leaflogue.imports;
 
   useEffect(() => {
     if (!desktop || !listApprovals) return;
@@ -142,13 +142,33 @@ export function ImportTool({ history, onImported }: {
   }
 
   // Offer a plugged-in Kobo or Kindle directly, so no file has to be found.
+  // In the web app these are drives the reader connected in this browser.
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop && !connectReader) return;
     let active = true;
     window.leaflogue.imports.listReaders().then((found) => { if (active) setReaders(found); }, () => undefined);
     const stop = window.leaflogue.imports.onReadersChanged(setReaders);
     return () => { active = false; stop(); };
-  }, [desktop]);
+  }, [desktop, connectReader]);
+
+  /** Web: choose the reader's drive once; its import review opens straight away. */
+  async function connect() {
+    if (!connectReader) return;
+    setError("");
+    try {
+      const reader = await connectReader();
+      if (reader) await choose(reader);
+    } catch (problem) {
+      setError(problem instanceof Error && problem.message.startsWith("Leaflogue") ? problem.message : "Leaflogue couldn't read that drive. Choose the drive itself, such as KOBOeReader.");
+    }
+  }
+
+  async function allow(reader: ConnectedReader) {
+    if (!allowReader) return;
+    setError("");
+    try { await allowReader(reader.id); }
+    catch { setError(`Leaflogue couldn't read ${reader.label}. Check it's plugged in, then try again.`); }
+  }
 
   // The palette's "Import from your Kobo" or "Import from a file" starts here.
   importRequests.useReceiver((request) => void choose(request.kind === "file" ? "file" : request.reader));
@@ -250,7 +270,13 @@ export function ImportTool({ history, onImported }: {
           <Panel title="1 · Choose where it comes from">
             {readers.length > 0 && (
               <ul className={sheet.connected} aria-label="Connected readers">
-                {readers.map((reader) => (
+                {readers.map((reader) => reader.access === "needs-permission" ? (
+                  <li key={reader.id}>
+                    <Usb size={16} aria-hidden="true" />
+                    <span>Your browser needs your OK to read <strong>{reader.label}</strong> again.</span>
+                    <button type="button" className="ll-button-secondary" onClick={() => void allow(reader)}>Allow reading {reader.label}</button>
+                  </li>
+                ) : (
                   <li key={reader.id}>
                     <Usb size={16} aria-hidden="true" />
                     <span>{reader.kind === "koreader" ? <>KOReader highlights are on <strong>{reader.label}</strong>.</> : <>Your {IMPORT_PROVIDER_NAMES[reader.kind]} <strong>{reader.label}</strong> is plugged in.</>}</span>
@@ -279,7 +305,12 @@ export function ImportTool({ history, onImported }: {
                   <button type="button" className="ll-button-secondary" onClick={() => void choose("folder")}>Choose folder</button>
                   <span className="ui-sub">A folder is for KOReader or a set of Boox exports.</span>
                 </>
-              ) : <span className="ui-sub">For KOReader or Boox exports, choose all their files at once.</span>}
+              ) : (
+                <>
+                  {connectReader && <button type="button" className="ll-button-secondary" onClick={() => void connect()}><Usb size={15} aria-hidden="true" />Connect a reader's drive</button>}
+                  <span className="ui-sub">{connectReader ? "Connect a Kobo, Kindle, PocketBook or Tolino once to import from it without finding the file. " : ""}For KOReader or Boox exports, choose all their files at once.</span>
+                </>
+              )}
             </div>
           </Panel>
 

@@ -1,16 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { isImportProvider, type AutomaticImport, type CommitImport, type ConnectedReader, type ImportBookSelection, type ImportDocument, type ImportProvider, type ImportReceipt, type PendingImport } from "@leaflogue/contracts";
-import { importedDocument } from "@leaflogue/domain";
+import { isImportProvider, type ConnectedReader, type ImportDocument, type ImportProvider } from "@leaflogue/contracts";
+import { createAutoImporter as createSharedAutoImporter, type AutoImporterOptions } from "@leaflogue/domain";
 import type { DetectedReader } from "./connected-readers";
 
+export { automaticSelections } from "@leaflogue/domain";
+
 /**
- * Automatic import from approved e-readers. The reader approves a device after
- * importing from it by hand; from then on, plugging it in while Leaflogue is
- * open imports into the same source, through the same review and commit as a
- * manual import. Anything a person would have to choose stops the import and
- * asks instead, and nothing is written when the highlights have not changed.
+ * Automatic import from approved e-readers on the desktop: where approvals are
+ * kept, and how unchanged highlights are recognised. The import itself is
+ * shared with the web app (`createAutoImporter` in @leaflogue/domain).
  */
 
 const READER_KINDS: readonly ConnectedReader["kind"][] = ["kobo", "kindle", "koreader", "pocketbook", "tolino", "boox"];
@@ -99,123 +99,9 @@ export function importFingerprint(provider: ImportProvider, document: ImportDocu
 }
 
 /**
- * The choices an automatic import may make by itself, or undefined when a
- * person has to decide: the approved source is gone or is for another
- * format, or a title matches an existing one that is not a confident match.
- * A confident single match is kept, as the review screen suggests.
+ * The shared automatic importer, recognising unchanged highlights by a hash
+ * of what the import would write.
  */
-export function automaticSelections(pending: PendingImport, sourceId: string): readonly ImportBookSelection[] | undefined {
-  if (!pending.sourceProfiles.some(({ id }) => id === sourceId)) return undefined;
-  const included = new Set(importedDocument(pending.preview.document, false).books.map(({ providerRecordId }) => providerRecordId));
-  const selections: ImportBookSelection[] = [];
-  for (const match of pending.bookMatches ?? []) {
-    if (!included.has(match.providerRecordId) || match.links.some((link) => link.sourceId === sourceId)) continue;
-    const [only] = match.candidates;
-    if (!match.confident || match.candidates.length !== 1 || !only) return undefined;
-    selections.push({ providerRecordId: match.providerRecordId, bookId: only.bookId });
-  }
-  return selections;
-}
-
-export interface AutoImporterOptions {
-  readonly approvals: Pick<ReaderApprovals, "get" | "recordImport">;
-  /** Read the reader and hold its import for review, as choosing it by hand does. */
-  readonly prepare: (reader: DetectedReader) => Promise<PendingImport>;
-  readonly commit: (input: CommitImport) => ImportReceipt;
-  /** Drop a held import that will not be committed. */
-  readonly discard: (token: string) => void;
-  readonly notify: (event: AutomaticImport) => void;
-  /** How long a reader must stay connected before it is read, so a drive still mounting is left alone. */
-  readonly settleMs?: number;
-  readonly now?: () => number;
-}
-
-/**
- * Watches the connected readers and imports from approved ones, once each
- * time one is connected. Returns what the reader watcher reports to, and a
- * way to stop; `idle` resolves when no import is waiting or running.
- */
-export function createAutoImporter(options: AutoImporterOptions): {
-  readersChanged(readers: readonly DetectedReader[]): void;
-  idle(): Promise<void>;
-  stop(): void;
-} {
-  const now = options.now ?? Date.now;
-  const settleMs = options.settleMs ?? 6_000;
-  const connected = new Map<string, DetectedReader>();
-  /** Readers already handled since they were connected. */
-  const handled = new Set<string>();
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  const running = new Map<string, Promise<void>>();
-  let stopped = false;
-
-  async function run(reader: DetectedReader): Promise<void> {
-    const shown: ConnectedReader = { id: reader.id, kind: reader.kind, label: reader.label };
-    const approval = options.approvals.get(reader.id);
-    if (!approval || approval.kind !== reader.kind) return;
-    let pending: PendingImport | undefined;
-    try {
-      pending = await options.prepare(reader);
-      const fingerprint = importFingerprint(pending.provider, pending.preview.document);
-      if (fingerprint === approval.fingerprint) return;
-      const selections = automaticSelections(pending, approval.sourceId);
-      if (!selections || pending.provider !== approval.provider) {
-        options.notify({ outcome: "review", reader: shown, finishedAt: now() });
-        return;
-      }
-      const sourceName = pending.sourceProfiles.find(({ id }) => id === approval.sourceId)?.name ?? "";
-      const receipt = options.commit({
-        token: pending.token,
-        sourceId: approval.sourceId,
-        ...(pending.bookMatches ? { bookSelections: selections } : {}),
-      });
-      pending = undefined;
-      try {
-        options.approvals.recordImport(reader.id, reader.label, fingerprint, now());
-      } catch {
-        // The import is saved; at worst the same highlights are read again next time.
-      }
-      options.notify({ outcome: "imported", reader: shown, sourceName, receipt, finishedAt: now() });
-    } catch {
-      options.notify({ outcome: "failed", reader: shown, finishedAt: now() });
-    } finally {
-      if (pending) options.discard(pending.token);
-    }
-  }
-
-  function start(reader: DetectedReader): void {
-    handled.add(reader.id);
-    const job = run(reader).finally(() => running.delete(reader.id));
-    running.set(reader.id, job);
-  }
-
-  return {
-    readersChanged(readers) {
-      if (stopped) return;
-      const ids = new Set(readers.map(({ id }) => id));
-      // A reader unplugged and plugged back in is imported from again.
-      for (const id of [...handled]) if (!ids.has(id)) handled.delete(id);
-      for (const [id, timer] of timers) if (!ids.has(id)) { clearTimeout(timer); timers.delete(id); }
-      connected.clear();
-      for (const reader of readers) connected.set(reader.id, reader);
-      for (const reader of readers) {
-        if (handled.has(reader.id) || timers.has(reader.id) || running.has(reader.id) || !options.approvals.get(reader.id)) continue;
-        const timer = setTimeout(() => {
-          timers.delete(reader.id);
-          const current = connected.get(reader.id);
-          if (current && !stopped) start(current);
-        }, settleMs);
-        timer.unref?.();
-        timers.set(reader.id, timer);
-      }
-    },
-    async idle() {
-      await Promise.all(running.values());
-    },
-    stop() {
-      stopped = true;
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
-    },
-  };
+export function createAutoImporter(options: Omit<AutoImporterOptions<DetectedReader>, "fingerprint">) {
+  return createSharedAutoImporter<DetectedReader>({ ...options, fingerprint: (pending) => importFingerprint(pending.provider, pending.preview.document) });
 }

@@ -158,6 +158,26 @@ describe("automatic import", () => {
     expect(commit).toHaveBeenCalledTimes(2);
   });
 
+  it("reads a reader again when it is plugged back in while its import is still running", async () => {
+    let text = "Every pane held a season.";
+    let finishRead: () => void = () => undefined;
+    const { importer, prepare, commit, settle } = setup(approval(), () => pending({}, text));
+    const before = pending({}, text);
+    prepare.mockImplementationOnce(() => new Promise<PendingImport>((resolve) => { finishRead = () => resolve(before); }));
+    importer.readersChanged([KOBO]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(prepare).toHaveBeenCalledTimes(1);
+
+    text = "A new highlight";
+    importer.readersChanged([]);
+    importer.readersChanged([KOBO]);
+    finishRead();
+    await settle();
+    await settle();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(commit).toHaveBeenCalledTimes(2);
+  });
+
   it("asks instead of importing when a person has to choose, and saves nothing", async () => {
     const { importer, commit, discard, events, settle } = setup(approval(), () => pending({
       bookMatches: [{ providerRecordId: "book-1", candidates: [{ bookId: "book-id-1" as never, title: "The Glass Orchard", authors: [], archived: false }], links: [], confident: false }],

@@ -1205,6 +1205,29 @@ describe("in the web app", () => {
     expect(document.body.textContent).toContain("Files are read in this browser");
   });
 
+  it("connects a reader's drive in a browser that can, and opens its import straight away", async () => {
+    const kobo = { id: "a".repeat(32), kind: "kobo", label: "KOBOeReader" } as const;
+    const connectReader = vi.fn().mockResolvedValue(kobo);
+    const chooseReader = vi.fn().mockRejectedValue(new Error("unreadable"));
+    await asWebApp({ imports: { connectReader, chooseReader, listReaders: vi.fn().mockResolvedValue([]) } });
+    await render("#/import");
+    expect(document.body.textContent).toContain("Connect a Kobo, Kindle, PocketBook or Tolino once");
+    await click(button("Connect a reader's drive"));
+    expect(connectReader).toHaveBeenCalledOnce();
+    expect(chooseReader).toHaveBeenCalledWith(kobo.id);
+  });
+
+  it("says why a drive the browser stopped reading can't import, and asks again on a click", async () => {
+    const waiting = { id: "a".repeat(32), kind: "kindle", label: "Kindle", access: "needs-permission" } as const;
+    const allowReader = vi.fn().mockResolvedValue(undefined);
+    await asWebApp({ imports: { connectReader: vi.fn(), allowReader, listReaders: vi.fn().mockResolvedValue([waiting]) } });
+    await render("#/import");
+    expect(document.body.textContent).toContain("Your browser needs your OK to read Kindle again.");
+    expect(button("Import from Kindle")).toBeUndefined();
+    await click(button("Allow reading Kindle"));
+    expect(allowReader).toHaveBeenCalledWith(waiting.id);
+  });
+
   it("customises the dashboards with Leaflogue's own widgets only", async () => {
     const evaluate = vi.fn();
     await asWebApp({ widgets: { evaluate } });
