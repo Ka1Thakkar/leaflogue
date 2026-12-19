@@ -572,6 +572,9 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
         chooseReader: async () => undefined,
         chooseFolder: async () => undefined,
         onReadersChanged: () => () => undefined,
+        listApprovals: async () => [],
+        approveReader: async () => { throw new Error("The preview can't approve readers"); },
+        removeApproval: async () => undefined,
         chooseFile: async () => ({
           token: crypto.randomUUID(),
           fileName: "KoboReader.sqlite",

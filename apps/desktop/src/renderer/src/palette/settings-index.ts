@@ -11,7 +11,7 @@ export const SETTINGS_SECTIONS = [
   { id: "settings-appearance", label: "Appearance" },
   { id: "settings-shortcuts", label: "Keyboard shortcuts", host: "desktop" },
   { id: "settings-library", label: "Library" },
-  { id: "settings-imports", label: "Automatic import", host: "web" },
+  { id: "settings-imports", label: "Automatic import" },
   { id: "settings-sync", label: "Sync", host: "desktop" },
   { id: "settings-account", label: "Account", host: "web" },
   { id: "settings-mcp", label: "Agent access", host: "desktop" },
@@ -70,8 +70,7 @@ export const SETTINGS = [
   { id: "updates-check", label: "Check for updates", section: "settings-data", keywords: "version upgrade release new", host: "desktop" },
   { id: "updates-automatic", label: "Check for updates automatically", section: "settings-data", keywords: "daily version upgrade", host: "desktop" },
   { id: "updates-channel", label: "Update channel", section: "settings-data", keywords: "beta stable early preview release track", host: "desktop" },
-  { id: "auto-import", label: "Readers that import automatically", section: "settings-data", keywords: "automatic import kobo kindle e-reader ereader plug usb approved device", host: "desktop" },
-  { id: "web-auto-import", label: "Readers that import automatically", section: "settings-imports", keywords: "automatic import kobo kindle e-reader ereader drive chrome edge approved device", host: "web" },
+  { id: "auto-import", label: "Readers that import automatically", section: "settings-imports", keywords: "automatic import kobo kindle e-reader ereader plug usb drive chrome edge approved device" },
   { id: "storage-locations", label: "Storage locations", section: "settings-data", keywords: "config library cache state paths files folders", host: "desktop" },
 ] as const satisfies readonly SettingDefinition[];
 

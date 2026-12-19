@@ -172,7 +172,7 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
             <div hidden={hide("settings-appearance")}><AppearancePanel configFile={capabilities?.storagePaths.configFile} /></div>
             {desktop && <div hidden={hide("settings-shortcuts")}><ShortcutSettings /></div>}
             <div hidden={hide("settings-library")}><LibrarySettings desktop={desktop} /></div>
-            {!desktop && <div hidden={hide("settings-imports")}><AutomaticImportPanel web /></div>}
+            <div hidden={hide("settings-imports")}><AutomaticImportPanel /></div>
             {desktop
               ? <div id="settings-sync" hidden={hide("settings-sync")}><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
               : <div hidden={hide("settings-account")}><AccountPanel /></div>}
@@ -185,7 +185,6 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
                   <BackupPanel onLibraryReplaced={onLibraryReplaced} />
                   <section className={styles.panel}><Download size={20} aria-hidden="true" /><div {...settingAnchor("export")}><h2>Your data</h2><ExportLibrary /></div></section>
                   {capabilities && <UpdatesPanel currentVersion={capabilities.appVersion} />}
-                  <AutomaticImportPanel />
                 </div>
                 {capabilities && (
                   <details className={`ll-disclosure ${styles.storage}`} {...settingAnchor("storage-locations")}>
@@ -498,11 +497,12 @@ function restoredSummary(result: RestoreReceipt): string {
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
 
 /**
- * Readers approved for automatic import, and a way to stop each. On the
- * desktop it is a card under Backups and your data; the web app gives it a
- * section of its own, which also says where automatic import works.
+ * Readers approved for automatic import, and a way to stop each, in a
+ * section of their own. A browser that can't connect drives is told where
+ * automatic import works instead.
  */
-function AutomaticImportPanel({ web = false }: { readonly web?: boolean }) {
+function AutomaticImportPanel() {
+  const desktop = useHost().kind === "desktop";
   const { listApprovals, removeApproval } = window.leaflogue.imports;
   const [approvals, setApprovals] = useState<readonly ReaderApproval[]>();
   const [error, setError] = useState("");
@@ -512,26 +512,13 @@ function AutomaticImportPanel({ web = false }: { readonly web?: boolean }) {
     listApprovals().then((list) => { if (active) setApprovals(list); }, () => { if (active) setError("Leaflogue couldn't list the readers that import automatically."); });
     return () => { active = false; };
   }, [listApprovals]);
-  if (web) {
-    return (
-      <section id="settings-imports" className={`ui-panel ${styles.imports}`} aria-labelledby="settings-imports-title">
-        <div className="ui-panel-head"><h2 id="settings-imports-title" className="ui-label"><Usb size={13} aria-hidden="true" /> Automatic import</h2></div>
-        <div {...settingAnchor("web-auto-import")}>
-          {listApprovals && removeApproval
-            ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
-            : <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page to import from it automatically.</p>}
-          <InlineError>{error}</InlineError>
-        </div>
-      </section>
-    );
-  }
-  if (!listApprovals || !removeApproval) return null;
   return (
-    <section className={styles.panel}>
-      <Usb size={20} aria-hidden="true" />
+    <section id="settings-imports" className={`ui-panel ${styles.imports}`} aria-labelledby="settings-imports-title">
+      <div className="ui-panel-head"><h2 id="settings-imports-title" className="ui-label"><Usb size={13} aria-hidden="true" /> Automatic import</h2></div>
       <div {...settingAnchor("auto-import")}>
-        <h2>Automatic import</h2>
-        <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
+        {listApprovals && removeApproval
+          ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
+          : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook or Tolino on the Import page to import from it automatically.</p>}
         <InlineError>{error}</InlineError>
       </div>
     </section>

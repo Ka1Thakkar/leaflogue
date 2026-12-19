@@ -60,7 +60,7 @@ source was removed, or the reader now holds a different kind of file, nothing
 is saved. The bell shows **Review import** instead, and Import history says
 **Needs a choice**. Choose **Review import** to finish it yourself.
 
-To stop, open **Settings → Backups and your data → Automatic import** and
+To stop, open **Settings → Automatic import** and
 choose **Stop** beside the reader. Its highlights stay in your library.
 
 Leaflogue recognises the reader itself, not the computer port or drive letter
