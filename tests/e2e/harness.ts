@@ -89,13 +89,14 @@ export interface Session {
  * userData, which `--user-data-dir` redirects. The launch refuses to continue
  * if the app reports any storage path outside the profile.
  */
-export async function launch(profile: Profile): Promise<Session> {
+export async function launch(profile: Profile, options: { readonly env?: Readonly<Record<string, string>> } = {}): Promise<Session> {
   if (!existsSync(mainEntry)) {
     throw new Error("Build the desktop app first: npm run build --workspace @leaflogue/desktop");
   }
   profile.launches += 1;
   const netLog = join(profile.root, `net-log-${profile.launches}.json`);
-  const environment = isolatedProfileEnvironment(profile);
+  // Test-only settings a spec passes on purpose, after inherited ones were dropped.
+  const environment = { ...isolatedProfileEnvironment(profile), ...options.env };
   const background = process.env.LEAFLOGUE_E2E_BACKGROUND === "1";
   if (background) environment.LEAFLOGUE_E2E_MAIN_URL = pathToFileURL(mainEntry).href;
   const app = await _electron.launch({
