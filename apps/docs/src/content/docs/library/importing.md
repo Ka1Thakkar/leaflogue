@@ -93,8 +93,9 @@ Sometimes the browser wants your permission again after the reader is
 unplugged. The Import page then says **Your browser needs your OK to read
 Kindle again**. Choose **Allow reading Kindle**, and the import runs.
 
-The web app connects Kobo, Kindle, PocketBook and Tolino drives. For KOReader
-and Boox, choose the files. To stop, open **Settings → Automatic import**.
+The web app connects Kobo, Kindle, PocketBook and Tolino drives, and KOReader
+on any of them, which shows as a reader of its own. For Boox, choose the
+files. To stop, open **Settings → Automatic import**.
 Firefox and Safari can't connect a drive; choose the file there instead.
 
 ## Import again

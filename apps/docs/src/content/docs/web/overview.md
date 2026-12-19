@@ -43,7 +43,7 @@ desktop app:
 
 - Choosing a folder to import from. In the browser, choose the files
   themselves. In Chrome or Edge you can also
-  [connect a Kobo, Kindle, PocketBook or Tolino](/library/importing/#in-the-web-app),
+  [connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive](/library/importing/#in-the-web-app),
   and it imports automatically when plugged in.
 - The [EPUB and PDF reader](/reading/books/), [Calibre](/reading/calibre/),
   [web articles](/reading/web-articles/) and the

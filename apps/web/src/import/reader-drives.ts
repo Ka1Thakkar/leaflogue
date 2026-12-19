@@ -1,5 +1,5 @@
 import type { ConnectedReader, ImportProvider } from "@leaflogue/contracts";
-import { READER_FILES } from "@leaflogue/importers";
+import { KOREADER_FOLDERS, MAX_KOREADER_SIDECARS, READER_FILES } from "@leaflogue/importers";
 
 /**
  * E-reader drives the reader connected in this browser (Chrome and Edge can
@@ -7,22 +7,32 @@ import { READER_FILES } from "@leaflogue/importers";
  * checked every few seconds while the page is visible: a drive whose
  * highlights file can be read is connected, one the browser wants asked about
  * again is offered with an "Allow" button, and an unplugged one is left out.
- * Only the reader's own highlights file is read; nothing is written to it.
+ * Only the reader's own highlights files are read; nothing is written to it.
+ * A drive with KOReader on it as well is remembered once for each, as the
+ * desktop lists both.
  */
 
 /** The parts of the File System Access API this uses, so tests can stand in for a drive. */
+export interface FileHandleLike {
+  readonly kind: "file";
+  readonly name: string;
+  getFile(): Promise<File>;
+}
+
 export interface DirectoryHandleLike {
   readonly kind: "directory";
   readonly name: string;
   getDirectoryHandle(name: string): Promise<DirectoryHandleLike>;
   getFileHandle(name: string): Promise<{ getFile(): Promise<File> }>;
+  /** The folder's entries, for finding KOReader's files beside each book. */
+  values(): AsyncIterable<DirectoryHandleLike | FileHandleLike>;
   queryPermission(descriptor: { mode: "read" }): Promise<PermissionState>;
   requestPermission(descriptor: { mode: "read" }): Promise<PermissionState>;
   isSameEntry(other: DirectoryHandleLike): Promise<boolean>;
 }
 
-/** Only readers whose highlights live in one file; KOReader and Boox need a folder walk, which the desktop does. */
-export type DriveKind = (typeof READER_FILES)[number]["kind"];
+/** Readers whose highlights live in one file, and KOReader, whose files are beside each book. */
+export type DriveKind = (typeof READER_FILES)[number]["kind"] | "koreader";
 
 export interface DriveApproval {
   readonly provider: ImportProvider;
@@ -112,6 +122,67 @@ export async function findReaderFile(handle: DirectoryHandleLike): Promise<{ rea
   return undefined;
 }
 
+/** Whether KOReader is installed on a drive, where the desktop looks for it too. */
+async function hasKOReader(handle: DirectoryHandleLike): Promise<boolean> {
+  for (const parts of KOREADER_FOLDERS) {
+    try {
+      let folder = handle;
+      for (const part of parts) folder = await folder.getDirectoryHandle(part);
+      return true;
+    } catch {
+      // Not here.
+    }
+  }
+  return false;
+}
+
+/** The readers on a drive, the one with a highlights file first. */
+async function readerKinds(handle: DirectoryHandleLike): Promise<DriveKind[]> {
+  const found = await findReaderFile(handle);
+  return [...(found ? [found.kind] : []), ...(await hasKOReader(handle) ? ["koreader" as const] : [])];
+}
+
+/** The desktop's KOReader limits, with fewer entries: a browser walks a drive more slowly. */
+export const KOREADER_WALK: Readonly<Record<"depth" | "entries" | "sidecars" | "fileBytes" | "totalBytes", number>> = Object.freeze({
+  depth: 12, entries: 50_000, sidecars: MAX_KOREADER_SIDECARS, fileBytes: 8 * 1024 * 1024, totalBytes: 64 * 1024 * 1024,
+});
+const SIDECAR_NAME = /^metadata\.[A-Za-z0-9]{1,12}\.lua$/u;
+/** Hidden folders are skipped except where KOReader lives on a Kobo. */
+const HIDDEN_ALLOWED = new Set([".adds"]);
+
+/**
+ * KOReader's highlights on a drive: each book's `<book>.sdr/metadata.<ext>.lua`,
+ * beside the book or under KOReader's `docsettings` folders, as the desktop
+ * finds them. Each file keeps its path on the drive, which names the book when
+ * the file doesn't.
+ */
+export async function collectKOReaderFiles(root: DirectoryHandleLike, limits = KOREADER_WALK): Promise<File[]> {
+  const found: File[] = [];
+  let entries = 0;
+  let bytes = 0;
+  const pending: { readonly folder: DirectoryHandleLike; readonly path: string; readonly depth: number }[] = [{ folder: root, path: "", depth: 0 }];
+  while (pending.length) {
+    const { folder, path, depth } = pending.pop()!;
+    for await (const child of folder.values()) {
+      if (++entries > limits.entries) throw new Error("That drive has too many files to search for KOReader highlights.");
+      const childPath = path ? `${path}/${child.name}` : child.name;
+      if (child.kind === "directory") {
+        if (depth + 1 >= limits.depth || (child.name.startsWith(".") && !HIDDEN_ALLOWED.has(child.name))) continue;
+        pending.push({ folder: child, path: childPath, depth: depth + 1 });
+      } else if (SIDECAR_NAME.test(child.name) && /\.sdr$/iu.test(path)) {
+        const file = await child.getFile();
+        if (file.size === 0 || file.size > limits.fileBytes) continue;
+        bytes += file.size;
+        if (bytes > limits.totalBytes) throw new Error("KOReader's highlights on that drive are larger than Leaflogue reads at once.");
+        // The importer names a book from its folder, so the file keeps its path.
+        found.push(Object.defineProperty(file, "webkitRelativePath", { value: childPath }));
+        if (found.length > limits.sidecars) throw new Error("That drive has too many KOReader books to import at once.");
+      }
+    }
+  }
+  return found.sort((a, b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath));
+}
+
 function newDriveId(): string {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -163,18 +234,25 @@ export function createReaderDrives(options: {
       try { permission = await drive.handle.queryPermission({ mode: "read" }); } catch { continue; }
       if (permission === "prompt") { next.push({ id: drive.id, kind: drive.kind, label: drive.label, access: "needs-permission" }); continue; }
       if (permission !== "granted") continue;
-      const found = await findReaderFile(drive.handle);
-      if (found?.kind === drive.kind) next.push({ id: drive.id, kind: drive.kind, label: drive.label });
+      const present = drive.kind === "koreader" ? await hasKOReader(drive.handle) : (await findReaderFile(drive.handle))?.kind === drive.kind;
+      if (present) next.push({ id: drive.id, kind: drive.kind, label: drive.label });
     }
-    next.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+    // As the desktop lists them: by name, then the reader on the drive before KOReader beside it.
+    next.sort((a, b) => a.label.localeCompare(b.label) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
     if (sameReaders(current, next)) return;
     current = next;
     for (const listener of listeners) listener(current);
   }
 
+  let queued: Promise<void> | undefined;
+  /** Check the drives; a check already running may have read them before a change, so one more follows it. */
   function refresh(): Promise<void> {
-    refreshing ??= check().catch(() => undefined).finally(() => { refreshing = undefined; });
-    return refreshing;
+    if (!refreshing) {
+      refreshing = check().catch(() => undefined).finally(() => { refreshing = undefined; });
+      return refreshing;
+    }
+    queued ??= refreshing.then(() => { queued = undefined; return refresh(); });
+    return queued;
   }
 
   const timer = setInterval(() => { if (visible()) void refresh(); }, options.intervalMs ?? 4_000);
@@ -189,21 +267,26 @@ export function createReaderDrives(options: {
         if (error instanceof DOMException && error.name === "AbortError") return undefined;
         throw error;
       }
-      const found = await findReaderFile(handle);
-      if (!found) throw new Error("Leaflogue found no Kobo, Kindle, PocketBook or Tolino highlights on that drive.");
-      const drives = await options.store.list();
-      let existing: StoredDrive | undefined;
-      for (const drive of drives) if (await drive.handle.isSameEntry(handle).catch(() => false)) existing = drive;
-      if (!existing && drives.length >= MAX_DRIVES) {
-        // Make room by forgetting a drive that doesn't import automatically; it can be connected again.
-        const spare = drives.find((drive) => !drive.approval);
-        if (!spare) throw new Error(`Leaflogue imports automatically from at most ${MAX_DRIVES} drives. Stop one in Settings → Automatic import first.`);
-        await options.store.delete(spare.id);
+      const kinds = await readerKinds(handle);
+      if (!kinds.length) throw new Error("Leaflogue found no Kobo, Kindle, PocketBook, Tolino or KOReader highlights on that drive.");
+      const connected: StoredDrive[] = [];
+      for (const kind of kinds) {
+        const drives = await options.store.list();
+        let existing: StoredDrive | undefined;
+        for (const drive of drives) if (drive.kind === kind && await drive.handle.isSameEntry(handle).catch(() => false)) existing = drive;
+        if (!existing && drives.length >= MAX_DRIVES) {
+          // Make room by forgetting a drive that doesn't import automatically; it can be connected again.
+          const spare = drives.find((drive) => !drive.approval);
+          if (!spare) throw new Error(`Leaflogue imports automatically from at most ${MAX_DRIVES} drives. Stop one in Settings → Automatic import first.`);
+          await options.store.delete(spare.id);
+        }
+        const drive: StoredDrive = { ...existing, id: existing?.id ?? newDriveId(), kind, label: handle.name, handle };
+        await options.store.put(drive);
+        connected.push(drive);
       }
-      const drive: StoredDrive = { ...existing, id: existing?.id ?? newDriveId(), kind: found.kind, label: handle.name, handle };
-      await options.store.put(drive);
       await refresh();
-      return { id: drive.id, kind: drive.kind, label: drive.label };
+      const [first] = connected;
+      return first && { id: first.id, kind: first.kind, label: first.label };
     },
     list: () => current,
     onChange(listener) {
@@ -216,6 +299,11 @@ export function createReaderDrives(options: {
     },
     async read(id) {
       const drive = await find(id);
+      if (drive.kind === "koreader") {
+        const files = await collectKOReaderFiles(drive.handle);
+        if (!files.length) throw new Error("KOReader has no highlights on that drive yet.");
+        return files;
+      }
       const found = await findReaderFile(drive.handle);
       if (!found || found.kind !== drive.kind) throw new Error("That reader is no longer connected");
       return found.log ? [found.file, found.log] : [found.file];

@@ -309,7 +309,7 @@ export function ImportTool({ history, onImported }: {
               ) : (
                 <>
                   {connectReader && <button type="button" className="ll-button-secondary" onClick={() => void connect()}><Usb size={15} aria-hidden="true" />Connect a reader's drive</button>}
-                  <span className="ui-sub">{connectReader ? "Connect a Kobo, Kindle, PocketBook or Tolino once to import from it without finding the file. " : ""}For KOReader or Boox exports, choose all their files at once.</span>
+                  <span className="ui-sub">{connectReader ? "Connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive once to import from it without finding the file. For Boox exports, choose all their files at once." : "For KOReader or Boox exports, choose all their files at once."}</span>
                 </>
               )}
             </div>

@@ -10,7 +10,7 @@ type ReaderMethods = Pick<Imports, "chooseFile" | "commit" | "chooseFolder" | "l
 
 interface WireSource { readonly id: string; readonly provider: ImportProvider; readonly name: string }
 
-const READER_PROVIDERS = new Set<ImportProvider>(["kobo", "kindle", "pocketbook", "tolino"]);
+const READER_PROVIDERS = new Set<ImportProvider>(["kobo", "kindle", "koreader", "pocketbook", "tolino"]);
 
 /** What an import would write, as a SHA-256 hex digest, so unchanged highlights are recognised. */
 export async function importFingerprint(pending: Pick<PendingImport, "provider" | "preview">): Promise<string> {
