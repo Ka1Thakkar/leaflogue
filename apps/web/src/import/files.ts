@@ -22,13 +22,13 @@ export interface ReadImport {
 }
 
 /** What the file picker offers: the same files the desktop's import dialog does. */
-export const IMPORT_ACCEPT = ".sqlite,.sqlite3,.db,.txt,.json,.lua,.csv";
+export const IMPORT_ACCEPT = ".sqlite,.sqlite3,.db,.sqlite-wal,.db-wal,.txt,.json,.lua,.csv";
 
 const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 const MAX_SIDECAR_BYTES = 8 * 1024 * 1024;
 const SQLITE_MAGIC = "SQLite format 3\0";
 
-export type ReadDatabase = (bytes: ArrayBuffer) => Promise<{ provider: "kobo" | "pocketbook"; preview: ImportPreview }>;
+export type ReadDatabase = (bytes: ArrayBuffer, log?: ArrayBuffer) => Promise<{ provider: "kobo" | "pocketbook"; preview: ImportPreview }>;
 
 const extension = (file: File) => file.name.slice(file.name.lastIndexOf(".")).toLocaleLowerCase("en");
 
@@ -42,7 +42,10 @@ async function text(file: File, maximum: number): Promise<string> {
  * format apart the way the desktop does. Several files are KOReader sidecars
  * or Boox exports; anything that is not text is an e-reader database.
  */
-export async function readImportFiles(files: readonly File[], readDatabase: ReadDatabase = workerDatabase): Promise<ReadImport> {
+export async function readImportFiles(chosen: readonly File[], readDatabase: ReadDatabase = workerDatabase): Promise<ReadImport> {
+  // A database's newest changes may wait in its `-wal` log beside it; read the two together.
+  const log = chosen.length === 2 ? chosen.find((file) => chosen.some((other) => file.name === `${other.name}-wal`)) : undefined;
+  const files = log ? chosen.filter((file) => file !== log) : chosen;
   const [first] = files;
   if (!first) throw new Error("Choose a file to import.");
   const fileName = files.length === 1 ? first.name : `${files.length} files`;
@@ -76,11 +79,12 @@ export async function readImportFiles(files: readonly File[], readDatabase: Read
   if ([...SQLITE_MAGIC].some((character, index) => head[index] !== character.charCodeAt(0))) {
     throw new Error("That file is not an e-reader database Leaflogue can read.");
   }
-  return { ...await readDatabase(bytes), fileName };
+  if (log && log.size > MAX_KOBO_FILE_BYTES) throw new Error("That file is not an e-reader database Leaflogue can read.");
+  return { ...await readDatabase(bytes, log && log.size > 0 ? await log.arrayBuffer() : undefined), fileName };
 }
 
 /** Read a database in a worker, so a large Kobo file does not freeze the page. */
-const workerDatabase: ReadDatabase = (bytes) => new Promise((resolve, reject) => {
+const workerDatabase: ReadDatabase = (bytes, log) => new Promise((resolve, reject) => {
   const worker = new Worker(new URL("./database.worker.ts", import.meta.url), { type: "module" });
   const finish = () => worker.terminate();
   worker.onmessage = (event: MessageEvent<DatabaseReply>) => {
@@ -89,6 +93,6 @@ const workerDatabase: ReadDatabase = (bytes) => new Promise((resolve, reject) =>
     else reject(new Error("Leaflogue could not read that database."));
   };
   worker.onerror = () => { finish(); reject(new Error("Leaflogue could not read that database.")); };
-  const request: DatabaseRequest = { bytes, wasmUrl };
-  worker.postMessage(request, [bytes]);
+  const request: DatabaseRequest = { bytes, wasmUrl, ...(log ? { log } : {}) };
+  worker.postMessage(request, log ? [bytes, log] : [bytes]);
 });

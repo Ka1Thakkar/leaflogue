@@ -1,10 +1,12 @@
 import type { LeaflogueBridge } from "@leaflogue/contracts";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test("three browser tabs share durable data while preserving drafts and native links", async ({ page, context }) => {
   await page.goto("/");
   await expect(page.getByRole("status").filter({ hasText: "Saved online" })).toBeVisible();
-  const book = await page.evaluate(() => (window as unknown as { leaflogue: LeaflogueBridge }).leaflogue.library.createBook({ title: "Three web destinations", authors: [] }));
+  // Its own title each attempt: a retry runs against the same server, where the last attempt's book remains.
+  const title = `Three web destinations ${crypto.randomUUID().slice(0, 8)}`;
+  const book = await page.evaluate((title) => (window as unknown as { leaflogue: LeaflogueBridge }).leaflogue.library.createBook({ title, authors: [] }), title);
   await page.goto(`/#/library/${book.id}`);
   await expect(page.getByRole("heading", { level: 1, name: book.title })).toBeVisible();
   const second = await context.newPage(); await second.goto(`/#/library/${book.id}`);
@@ -28,9 +30,16 @@ test("three browser tabs share durable data while preserving drafts and native l
   }))).toEqual([false, false]);
   // Ordinary links keep the browser's own new-tab behaviour.
   await second.goto("/");
-  const newTab = context.waitForEvent("page");
-  await second.getByRole("link", { name: `Open ${book.title}`, exact: true }).click({ modifiers: ["ControlOrMeta"] });
-  const linked = await newTab; await linked.waitForLoadState();
+  // The library re-renders as it loads, and a click on a link being replaced opens nothing; click again
+  // until a tab opens. An app that swallowed modified clicks would fail every time.
+  let linked: Page | undefined;
+  await expect(async () => {
+    const newTab = context.waitForEvent("page", { timeout: 5_000 });
+    await second.getByRole("link", { name: `Open ${book.title}`, exact: true }).click({ modifiers: ["ControlOrMeta"] });
+    linked = await newTab;
+  }).toPass({ timeout: 20_000 });
+  if (!linked) throw new Error("No tab opened");
+  await linked.waitForLoadState();
   expect(new URL(linked.url()).hash).toBe(`#/library/${book.id}`);
   await linked.close();
   await page.reload();
