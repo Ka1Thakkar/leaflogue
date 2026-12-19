@@ -66,3 +66,8 @@ export function koreaderSidecar(text: string): string {
 }
 `;
 }
+
+/** One book's highlights exported by NeoReader on a Boox. */
+export function booxExport(title: string, text: string): string {
+  return `Reading Notes | <<${title}>>Imogen Vale\n\nThe Orchard\n\n2024-10-27 07:56  |  Page No.: 14\n\n"${text}"\n\n-------------------\n`;
+}

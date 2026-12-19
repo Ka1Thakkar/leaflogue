@@ -102,7 +102,7 @@ describe("what an automatic import may decide", () => {
 });
 
 describe("automatic import", () => {
-  function setup(stored: StoredApproval | null = approval(), read: () => PendingImport = () => pending()) {
+  function setup(stored: StoredApproval | null = approval(), read: () => PendingImport = () => pending(), revision?: (reader: DetectedReader) => string | undefined) {
     vi.useFakeTimers();
     let current = stored ?? undefined;
     const events: AutomaticImport[] = [];
@@ -118,6 +118,7 @@ describe("automatic import", () => {
       notify: (event) => events.push(event),
       settleMs: 1_000,
       now: () => 99,
+      ...(revision ? { revision } : {}),
     });
     const settle = async () => { await vi.advanceTimersByTimeAsync(1_000); await importer.idle(); };
     return { importer, prepare, commit, discard, events, settle, approval: () => current };
@@ -173,6 +174,33 @@ describe("automatic import", () => {
     importer.readersChanged([KOBO]);
     finishRead();
     await settle();
+    await settle();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(commit).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a reader that stays connected again when its files change, once they settle", async () => {
+    let text = "Every pane held a season.";
+    let revision = "one";
+    const { importer, prepare, commit, settle } = setup(approval(), () => pending({}, text), () => revision);
+    importer.readersChanged([KOBO]);
+    await settle();
+    expect(commit).toHaveBeenCalledTimes(1);
+
+    // The same files: nothing more is read.
+    importer.readersChanged([KOBO]);
+    await settle();
+    expect(prepare).toHaveBeenCalledTimes(1);
+
+    // A new export is still being written: each change waits for the files to settle again.
+    text = "A new highlight";
+    revision = "two";
+    importer.readersChanged([KOBO]);
+    await vi.advanceTimersByTimeAsync(700);
+    revision = "three";
+    importer.readersChanged([KOBO]);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(prepare).toHaveBeenCalledTimes(1);
     await settle();
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(commit).toHaveBeenCalledTimes(2);

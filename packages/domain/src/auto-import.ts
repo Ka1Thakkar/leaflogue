@@ -56,12 +56,17 @@ export interface AutoImporterOptions<R extends ConnectedReader> {
   readonly notify: (event: AutomaticImport) => void;
   /** How long a reader must stay connected before it is read, so a drive still mounting is left alone. */
   readonly settleMs?: number;
+  /**
+   * What a reader holds right now, for one that stays connected while its
+   * files change (a folder of exports): a different value imports it again.
+   */
+  readonly revision?: (reader: R) => string | undefined;
   readonly now?: () => number;
 }
 
 /**
  * Watches the connected readers and imports from approved ones, once each
- * time one is connected. Returns what the reader watcher reports to, and a
+ * time one is connected, and again when its revision changes. Returns what the reader watcher reports to, and a
  * way to stop; `idle` resolves when no import is running.
  */
 export function createAutoImporter<R extends ConnectedReader>(options: AutoImporterOptions<R>): {
@@ -74,6 +79,10 @@ export function createAutoImporter<R extends ConnectedReader>(options: AutoImpor
   const connected = new Map<string, R>();
   /** Readers already handled since they were connected. */
   const handled = new Set<string>();
+  const revisionOf = (reader: R) => options.revision?.(reader);
+  /** The revision each reader had when it was handled, or when its wait began. */
+  const handledRevision = new Map<string, string | undefined>();
+  const waitingRevision = new Map<string, string | undefined>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const running = new Map<string, Promise<void>>();
   let stopped = false;
@@ -111,6 +120,7 @@ export function createAutoImporter<R extends ConnectedReader>(options: AutoImpor
 
   function start(reader: R): void {
     handled.add(reader.id);
+    handledRevision.set(reader.id, revisionOf(reader));
     const job = run(reader).finally(() => {
       running.delete(reader.id);
       // Unplugged and plugged back in while this ran: that connection is read too.
@@ -130,6 +140,7 @@ export function createAutoImporter<R extends ConnectedReader>(options: AutoImpor
       }, settleMs);
       (timer as { unref?: () => void }).unref?.();
       timers.set(reader.id, timer);
+      waitingRevision.set(reader.id, revisionOf(reader));
     }
   }
 
@@ -141,7 +152,14 @@ export function createAutoImporter<R extends ConnectedReader>(options: AutoImpor
       for (const id of [...handled]) if (!ids.has(id)) handled.delete(id);
       for (const [id, timer] of timers) if (!ids.has(id)) { clearTimeout(timer); timers.delete(id); }
       connected.clear();
-      for (const reader of readers) connected.set(reader.id, reader);
+      for (const reader of readers) {
+        connected.set(reader.id, reader);
+        const revision = revisionOf(reader);
+        // Changed since it was read: read it again. Changed while waiting to be read: wait for it to settle again.
+        if (handled.has(reader.id) && handledRevision.get(reader.id) !== revision) handled.delete(reader.id);
+        const timer = timers.get(reader.id);
+        if (timer && waitingRevision.get(reader.id) !== revision) { clearTimeout(timer); timers.delete(reader.id); }
+      }
       schedule();
     },
     async idle() {

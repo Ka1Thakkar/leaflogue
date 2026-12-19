@@ -39,7 +39,7 @@ as "Part 2 · 41%". Kindle and Tolino files in other languages work too.
 In the [web app](/web/overview/), choose the file itself, or, in Chrome or
 Edge, [connect your reader's drive](#in-the-web-app). For KOReader, choose all
 the `metadata.*.lua` files from your books' `.sdr` folders at once; for Boox,
-choose all the exported `.txt` files.
+choose all the exported `.txt` files, or connect the folder they're in.
 
 ## Import automatically
 
@@ -95,10 +95,19 @@ Kindle again**, and for a reader that imports automatically, so does the bell.
 Choose **Allow reading Kindle** in either place, and the import runs.
 
 The web app connects Kobo, Kindle, PocketBook and Tolino drives, and KOReader
-on any of them, which shows as a reader of its own. For Boox, choose the
-files. To stop, open **Settings → Automatic import**. It also lists the
+on any of them, which shows as a reader of its own. To stop, open **Settings → Automatic import**. It also lists the
 drives this browser remembers; **Forget** one you no longer use.
 Firefox and Safari can't connect a drive; choose the file there instead.
+
+#### Boox exports
+
+A Boox's NeoReader exports each book's notes as a `.txt` file. Copy them into
+a folder on your computer (or a synced folder the Boox saves to), then choose
+**Connect a reader's drive** and pick that folder, or the reader's own `note`
+folder. Once you've approved it, Leaflogue watches the folder while it's open
+in a tab you can see: a new or updated export is imported a few seconds after
+it appears. Other text files in the folder, and its subfolders, are left
+alone.
 
 ## Import again
 

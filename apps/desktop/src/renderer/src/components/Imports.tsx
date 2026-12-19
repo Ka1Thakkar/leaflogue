@@ -23,7 +23,7 @@ const SOURCES: readonly { readonly name: string; readonly file: string; readonly
   { name: "KOReader", file: "The reader's drive", where: "Or your books folder; every book is found", folder: true, web: { file: "metadata.*.lua", where: "In each book's .sdr folder; choose them all at once" } },
   { name: "PocketBook or Vivlio", file: "books.db", where: "In system/config on the reader" },
   { name: "Tolino", file: "notes.txt", where: "At the top of the reader's drive" },
-  { name: "Boox", file: "Exported highlights", where: "Export from NeoReader, then choose the .txt or its folder", folder: true, web: { file: "Exported highlights", where: "Export from NeoReader, then choose every .txt at once" } },
+  { name: "Boox", file: "Exported highlights", where: "Export from NeoReader, then choose the .txt or its folder", folder: true, web: { file: "Exported highlights", where: "Export from NeoReader, then choose every .txt at once, or connect their folder" } },
   { name: "Goodreads", file: "Library export CSV", where: "My Books → Import and export → Export Library" },
   { name: "Letterboxd", file: "Data export ZIP", where: "Settings → Data → Export your data, on letterboxd.com" },
   { name: "Leaflogue", file: "Library JSON", where: "An export from another Leaflogue library" },
@@ -334,7 +334,7 @@ export function ImportTool({ history, onImported }: {
               ) : (
                 <>
                   {connectReader && <button type="button" className="ll-button-secondary" onClick={() => void connect()}><Usb size={15} aria-hidden="true" />Connect a reader's drive</button>}
-                  <span className="ui-sub">{connectReader ? "Connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive once to import from it without finding the file. For Boox exports, choose all their files at once." : "For KOReader or Boox exports, choose all their files at once."}</span>
+                  <span className="ui-sub">{connectReader ? "Connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive, or a folder of Boox exports, once to import from it without finding the file." : "For KOReader or Boox exports, choose all their files at once."}</span>
                 </>
               )}
             </div>
