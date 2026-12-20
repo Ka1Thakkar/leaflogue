@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
 import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
-import { Icon, Select, SelectItem } from "@leaflogue/ui";
+import { Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -19,7 +19,7 @@ import { useContainedWorks, type ContainedEntry } from "./contained-works";
 import { formatDuration, WorkForm } from "./WorkForm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions, useWorkOrganization } from "./work-shelf";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
-import { ArtStage, artStyle, authorsLabel, countOf, Cover, Dialog, Empty, InlineError, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
 import { WorkSkeleton } from "./skeletons";
@@ -151,7 +151,8 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
           <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
           <div className={sheet.heroText}>
             <p className={sheet.eyebrow}>
-              {(work.archived || statusWord) && <span className={sheet.chip}>{work.archived ? "Archived" : statusWord}</span>}
+              {/* Plain words, not a pill: a chip is only for something to click. */}
+              {(work.archived || statusWord) && <b className={sheet.status}>{work.archived ? "Archived" : statusWord}</b>}
               <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
             </p>
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
@@ -210,8 +211,6 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
           </div>
           <aside className={sheet.side}>
             <WorkDetails work={work} editable={editable} onWorkChanged={onWorkChanged} />
-            <YourNumbers quotes={highlights.length + contained.quoteCount}
-              reflections={standaloneNotes.length + contained.reflections.length + highlights.reduce((sum, highlight) => sum + highlight.notes.length, 0)} />
             <WorkCredits work={work} />
             <RelatedWorks work={work} readOnly={!editable} />
           </aside>
@@ -536,19 +535,6 @@ function LinkWorkForm({ work, onClose, onLinked }: { readonly work: Work; readon
 }
 
 /** How much the reader kept from this work, as the mock's side card shows it: icons and counts, no more. */
-export function YourNumbers({ quotes, reflections }: { readonly quotes: number; readonly reflections: number }) {
-  if (quotes + reflections === 0) return null;
-  return (
-    <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-numbers-heading">
-      <h2 id="work-numbers-heading" className="ui-label">Your numbers</h2>
-      <p className={sheet.numbers}>
-        <span><Icon name="passages" size={14} aria-hidden="true" />{countOf(quotes, "quote")}</span>
-        <span><Icon name="note" size={14} aria-hidden="true" />{countOf(reflections, "reflection")}</span>
-      </p>
-    </section>
-  );
-}
-
 function WorkDetails({ work, editable, onWorkChanged }: { readonly work: Work; readonly editable: boolean; readonly onWorkChanged: (work: Work) => void }) {
   const adapter = getWorkAdapter(work.medium);
   const organization = useWorkOrganization(work.id);

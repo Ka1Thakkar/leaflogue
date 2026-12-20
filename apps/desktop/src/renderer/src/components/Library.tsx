@@ -2,7 +2,7 @@ import { useLibraryRefresh } from "../library-changes";
 
 import { ContextMenu, Icon, MenuItem, MenuSeparator, Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { Archive, ArchiveRestore, ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Sparkles, Tags, Trash2 } from "../components/icons";
+import { Archive, ArchiveRestore, ArrowDownWideNarrow, Folder, History, Library as LibraryIcon, Plus, Search, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter, statusLabelFor, suggestStatusChanges, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
@@ -549,7 +549,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             <Dialog label="Add to library" title="Add to your library" icon={Plus} triggerRef={addTrigger}>
               {(close) => <AddToLibrary onClose={close} />}
             </Dialog>
-            {suggestions.length > 0 && <Dialog label={`Tidy statuses (${suggestions.length})`} title="Tidy statuses" icon={Sparkles} triggerClassName="ll-button-secondary ll-button-square ll-has-dot" iconOnly>
+            {suggestions.length > 0 && <Dialog label={`Tidy statuses (${suggestions.length})`} title="Tidy statuses" icon={History} triggerClassName="ll-button-secondary ll-button-square ll-has-dot" iconOnly>
               {(close) => <TidyStatuses suggestions={suggestions} works={worksById} onDone={() => { refresh(); close(); }} />}
             </Dialog>}
             <Dialog label="Collections" title="Manage collections" icon={Folder} triggerClassName="ll-button-secondary ll-button-square" iconOnly triggerRef={collectionsTrigger}>

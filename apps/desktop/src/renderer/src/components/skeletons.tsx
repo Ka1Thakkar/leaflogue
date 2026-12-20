@@ -108,15 +108,12 @@ export function ShelfSkeleton({ label = "Loading your library…" }: { readonly 
 export function DailyQuoteSkeleton() {
   return <Skeleton label="Choosing today's quote…" className={daily.spot}>
     <div className={`${daily.cover} ${s.dailyCover}`}><Bone w="100%" h="100%" /></div>
+    {/* The band's own body keeps room for the longest quote, so the shelf below never moves. */}
     <div className={daily.body}>
-      <div className={s.row}><Bone w="96px" h="20px" round /><Bone w="120px" h="12px" /></div>
-      {/* The band's own figure keeps room for the longest quote, so the shelf below never moves. */}
-      <div className={daily.figure}>
-        <div className={`${s.lines} ${s.indent}`}><Bone w="min(420px, 92%)" h="20px" /><Bone w="min(380px, 80%)" h="20px" /></div>
-        <Bone w="110px" h="12px" style={{ marginLeft: 21 }} />
-      </div>
-      <div className={daily.actions}><Bone w="96px" h="30px" /><Bone w="30px" h="30px" /><Bone w="30px" h="30px" /></div>
+      <Bone w="140px" h="13px" />
+      <div className={s.lines}><Bone w="min(420px, 92%)" h="20px" /><Bone w="min(380px, 80%)" h="20px" /></div>
     </div>
+    <div className={daily.strip}><Bone w="180px" h="12px" /></div>
   </Skeleton>;
 }
 

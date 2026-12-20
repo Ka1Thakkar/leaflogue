@@ -144,7 +144,7 @@ a.row:hover { background: var(--ui-hover); }
 .tiles dt { display: flex; align-items: center; gap: 5px; color: var(--ui-dim); font-size: 12px; }
 .tiles dt > svg { flex: none; color: var(--ui-accent); }
 .tiles dd { margin: 2px 0 0; font: 600 26px/1.1 var(--ui-font-condensed); font-variant-numeric: tabular-nums; }
-.sec { margin: 0; padding: 4px 12px; color: var(--ui-dim); font: 600 11px var(--ui-font); letter-spacing: 0.1em; text-transform: uppercase; }
+.sec { margin: 0; padding: 4px 12px; color: var(--ui-dim); font: 600 var(--ui-text-xs) var(--ui-font); }
 .bars { margin: 0 0 8px; padding: 0; list-style: none; }
 .bars > li {
   display: grid; grid-template-columns: minmax(0, 118px) 1fr 44px; align-items: center; gap: 8px;

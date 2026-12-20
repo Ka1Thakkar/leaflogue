@@ -2,8 +2,8 @@
 .pull {
   margin: 0; padding: 16px 20px 18px; border-radius: 10px;
   border: 1px solid var(--ui-line);
-  background: color-mix(in srgb, var(--ui-panel) 55%, transparent);
-  backdrop-filter: blur(16px);
+  /* Opaque enough to read over art without a second frosted surface; the chrome is the one glass. */
+  background: color-mix(in srgb, var(--ui-panel) 85%, transparent);
 }
 .pull blockquote {
   margin: 0;

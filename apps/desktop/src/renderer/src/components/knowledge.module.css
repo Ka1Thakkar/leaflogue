@@ -316,7 +316,9 @@
 @media (max-width: 520px) { .inlineCreate { grid-template-columns: 1fr; } }
 /* A quote's tags ride in its strip as quiet pills. */
 .tagChips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; list-style: none; padding: 0; margin: 0; }
-.tagChips li { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 80%, transparent); color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
+/* Tags read as part of the citation, not as pills: they aren't buttons here. */
+.tagChips li { display: inline-flex; align-items: center; gap: 3px; color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
+.tagChips li::before { content: "#"; opacity: 0.6; }
 /* A description reads as Markdown; a single line break inside a paragraph still shows. */
 .description p, .description li { white-space: pre-line; }
 .description > :first-child { margin-top: 0; }

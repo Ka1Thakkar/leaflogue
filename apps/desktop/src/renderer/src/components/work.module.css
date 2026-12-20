@@ -13,14 +13,7 @@
 :root[data-appearance="light"] .heroCover { filter: drop-shadow(0 20px 28px rgb(40 30 20 / 0.25)); }
 .heroText { display: grid; gap: 12px; min-width: 0; padding-bottom: 4px; }
 .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
-.chip {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
-  background: color-mix(in srgb, var(--work-tint) 18%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--work-tint) 35%, transparent);
-  color: var(--ui-text);
-  font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
-  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
-}
+.status { color: var(--ui-text); font-weight: 600; }
 .title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere;
   /* A soft halo in the page's own colour keeps the title clear of a bright or busy cover. */
   text-shadow: 0 1px 22px color-mix(in srgb, var(--ui-bg) 70%, transparent); }
@@ -38,8 +31,6 @@
 /* A work's writing sits on the page: a small card of tabs and toolbar, then each quote its own card, as the mock has it. */
 .writing { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .writingHead { padding: 10px 12px 12px; }
-.numbers { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
-.numbers > span { display: inline-flex; align-items: center; gap: 6px; }
 .panel h2 { margin: 0; }
 .panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .panelHead > h2 { white-space: nowrap; }

@@ -268,7 +268,7 @@ export function PickCards({ items }: { readonly items: readonly CardItem[] }) {
           );
         })}
       </ul>
-      <Strip icon="explain">{countOf(picks.length, "pick")} from your library</Strip>
+      <Strip icon="passages">{countOf(picks.length, "pick")} from your library</Strip>
     </div>
   );
 }

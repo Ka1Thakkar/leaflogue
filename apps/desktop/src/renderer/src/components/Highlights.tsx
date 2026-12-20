@@ -770,9 +770,10 @@ export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: {
   );
 }
 
-export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef, secondary = false, iconOnly = false }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null>; readonly secondary?: boolean; readonly iconOnly?: boolean }) {
+/** `quiet` with `iconOnly` gives a plain icon button, as in a card's strip, rather than a boxed one. */
+export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef, secondary = false, iconOnly = false, quiet = false }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null>; readonly secondary?: boolean; readonly iconOnly?: boolean; readonly quiet?: boolean }) {
   return (
-    <Dialog label="Add quote" title="Keep a quote" icon={Plus} secondary={secondary} {...(iconOnly ? { iconOnly, triggerClassName: "ll-button-secondary ll-button-square" } : {})} {...(triggerRef ? { triggerRef } : {})}>
+    <Dialog label="Add quote" title="Keep a quote" icon={Plus} secondary={secondary} {...(iconOnly ? { iconOnly, ...(quiet ? {} : { triggerClassName: "ll-button-secondary ll-button-square" }) } : {})} {...(triggerRef ? { triggerRef } : {})}>
       {(close) => <HighlightForm bookId={bookId} medium={medium} onClose={close} onSaved={onSaved} />}
     </Dialog>
   );
