@@ -1,4 +1,4 @@
-import type { ReaderDocument } from "@leaflogue/contracts";
+import type { ReaderDocument, ReaderTocEntry } from "@leaflogue/contracts";
 
 /**
  * Anchors a reader keeps for itself: a Kobo span id, a file path or URI, an
@@ -27,7 +27,26 @@ function normalize(text: string): string {
   return text.toLocaleLowerCase("en").replace(/[‘’‛`]/gu, "'").replace(/[“”„]/gu, "\"").replace(/­/gu, "").replace(/\s+/gu, " ");
 }
 
-const OWN_ANCHOR = /^(?:epub|article):[^:]+:(\d+):(\d+)/u;
+/**
+ * The contents entry that names a chapter: the first entry for the last file at or
+ * before it. Where a part's file holds just its one chapter, the chapter names it.
+ * Sections inside the file ("2.1", "2.5 Conclusion") can't be told apart by where
+ * they start, so the chapter's own heading stands for all of them.
+ */
+function tocHeading(toc: readonly ReaderTocEntry[], chapter: number): string | undefined {
+  const file = toc.filter((item) => item.chapter <= chapter).at(-1)?.chapter;
+  const group = toc.filter((item) => item.chapter === file);
+  let pick = group[0];
+  while (pick) {
+    const depth = pick.depth + 1;
+    const below = group.filter((item) => item.depth === depth);
+    if (below.length !== 1) break;
+    pick = below[0];
+  }
+  return pick?.title;
+}
+
+const OWN_ANCHOR =/^(?:epub|article):[^:]+:(\d+):(\d+)/u;
 
 /**
  * Places passages in a linked book: the contents entry they fall under and how
@@ -43,8 +62,7 @@ export function bookPlacer(document: ReaderDocument): (passage: PlacedPassage) =
     const entry = document.chapters[chapter];
     if (!entry) return undefined;
     if (document.format === "pdf") return entry.title;
-    // The last contents entry at or before the chapter names it; a part and its first chapter share one, so the later wins.
-    const heading = [...(document.toc ?? [])].filter((item) => item.chapter <= chapter).at(-1)?.title ?? readablePlace(entry.title);
+    const heading = tocHeading(document.toc ?? [], chapter) ?? readablePlace(entry.title);
     const percent = Math.max(1, Math.round(((starts[chapter]! + offset) / Math.max(total, 1)) * 100));
     return heading ? `${heading} · ${percent}%` : `${percent}%`;
   };

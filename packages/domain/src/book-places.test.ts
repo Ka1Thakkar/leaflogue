@@ -52,6 +52,18 @@ describe("placeInDocument", () => {
     expect(placeInDocument(document, { text: "not in the book", sourceLocation: "epub:abc:2:0:0:0:10" })).toBe("Two · 60%");
   });
 
+  it("names a chapter by its own heading, not the last section listed in its file", () => {
+    const sections = book([chapter("ch2", `${filler}Complexity is anything that makes a system hard to change.${filler}`)], [
+      { title: "2 The Nature of Complexity", chapter: 0, depth: 0 },
+      { title: "2.1 Complexity Defined", chapter: 0, depth: 1 },
+      { title: "2.5 Conclusion", chapter: 0, depth: 1 },
+    ]);
+    expect(placeInDocument(sections, { text: "Complexity is anything that makes a system hard to change." })).toBe("2 The Nature of Complexity · 48%");
+    // A part whose file holds just its one chapter is named by the chapter.
+    const part = book([chapter("p1", "The House is kept.")], [{ title: "Part One", chapter: 0, depth: 0 }, { title: "1 The House", chapter: 0, depth: 1 }]);
+    expect(placeInDocument(part, { text: "The House is kept." })).toBe("1 The House · 1%");
+  });
+
   it("gives a PDF's page, and nothing for words the book doesn't have", () => {
     const pdf = book([chapter("Page 1", "Front matter."), chapter("Page 2", "The House is kept.")], undefined, "pdf");
     expect(placeInDocument(pdf, { text: "The House is kept." })).toBe("Page 2");

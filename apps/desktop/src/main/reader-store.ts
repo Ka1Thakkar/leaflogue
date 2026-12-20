@@ -36,6 +36,8 @@ interface CachedEdition { readonly raw: string; readonly source: string; readonl
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const missing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException)?.code ?? "");
 const CACHED_EDITIONS = 2;
+/** Raised whenever passages are named differently, so saved places are found again. */
+const PLACES_VERSION = 2;
 
 /** Local references only; neither book paths nor bytes participate in library sync. */
 export class ReaderStore {
@@ -190,7 +192,8 @@ export class ReaderStore {
     const { document } = edition;
     const target = this.path(bookId, "places.json");
     const saved = await this.sidecar(bookId, "places.json");
-    const known: Record<string, [string, string | null]> = isRecord(saved) && saved.sha256 === document.sha256 && isRecord(saved.places)
+    // Places from another edition, or named by an older way of naming them, are found again.
+    const known: Record<string, [string, string | null]> = isRecord(saved) && saved.sha256 === document.sha256 && saved.version === PLACES_VERSION && isRecord(saved.places)
       ? Object.fromEntries(Object.entries(saved.places).filter((entry): entry is [string, [string, string | null]] =>
         Array.isArray(entry[1]) && typeof entry[1][0] === "string" && (typeof entry[1][1] === "string" || entry[1][1] === null)))
       : {};
@@ -211,7 +214,7 @@ export class ReaderStore {
       }
       if (found) places[passage.id] = found;
     }
-    if (changed) await this.write(target, { sha256: document.sha256, places: known }).catch(() => undefined);
+    if (changed) await this.write(target, { version: PLACES_VERSION, sha256: document.sha256, places: known }).catch(() => undefined);
     return places;
   }
   async readPdf(bookId: string, sha256: unknown) {
