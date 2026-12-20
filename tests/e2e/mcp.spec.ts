@@ -55,7 +55,11 @@ test(`${packaged ? "packaged" : "source"} MCP returns citations and revokes acce
     }
     catch (error) { throw new Error(`MCP client could not connect. Command: ${JSON.stringify(configuration)}; exit: ${exit}; errors: ${errors.join("; ")}; child stderr: ${stderr}`, { cause: error }); }
     const tools = await client.listTools();
-    expect(tools.tools).toHaveLength(7);
+    expect(tools.tools).toHaveLength(8);
+    // Counting works through the app's own process too, from the read-only library.
+    const counted = await client.callTool({ name: "get_statistics", arguments: { period: "all" } });
+    expect(counted.isError).not.toBe(true);
+    expect(JSON.stringify(counted)).toContain("\\\"quotes\\\":1");
     const answer = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });
     expect(answer.isError).not.toBe(true);
     const text = JSON.stringify(answer);
