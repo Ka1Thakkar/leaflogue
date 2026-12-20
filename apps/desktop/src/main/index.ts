@@ -728,7 +728,14 @@ void app.whenReady().then(async () => {
   /** How to start this Leaflogue as an MCP server: for an outside agent, and for the Assistant's own subscription answers. */
   const mcpCommand = (): McpCommand => ({
     command: app.isPackaged && process.platform === "linux" && process.env.APPIMAGE ? process.env.APPIMAGE : process.execPath,
-    args: [...(app.isPackaged ? [] : [join(applicationDirectory, "index.js")]), "--mcp", `--user-data-dir=${desktopPaths.legacyUserDataDirectory}`],
+    args: [
+      ...(app.isPackaged ? [] : [join(applicationDirectory, "index.js")]), "--mcp",
+      // The server opens no window. Agents such as Claude Code start it without the
+      // reader's DISPLAY or WAYLAND_DISPLAY, and Electron on Linux exits at startup
+      // when it finds no display, so it runs on Chromium's headless platform instead.
+      ...(process.platform === "linux" ? ["--ozone-platform=headless"] : []),
+      `--user-data-dir=${desktopPaths.legacyUserDataDirectory}`,
+    ],
     // Keep the client's stdio pipes instead of attaching to its console.
     ...(process.platform === "win32" ? { env: { ELECTRON_NO_ATTACH_CONSOLE: "1" } } : {}),
     ...(process.platform === "linux" ? { env: {

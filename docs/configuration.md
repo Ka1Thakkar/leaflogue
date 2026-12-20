@@ -356,9 +356,12 @@ unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
 it accepts only `label`, `model` (an offered explicit version or a CLI alias), `claudeCommand` (an executable path accepting `~/`, when Claude Code is not in a
 usual place) and `claudeConfigDirectory` (a folder path accepting `~/`, passed as
 `CLAUDE_CONFIG_DIR`). Leaflogue never handles the Claude sign-in. Each call runs
-with no tools, safe mode (no plugins, hooks, skills or MCP servers), no saved
-session, one turn at low effort, from an empty temporary folder, with a trimmed
-environment that drops API keys, and with the prompt on standard input.
+with no tools, no settings files (so none of the reader's plugins or hooks), no
+skills, CLAUDE.md files or claude.ai connectors, no MCP servers but Leaflogue's
+own when the Assistant may look things up, no saved session, one turn at low
+effort, from an empty temporary folder, with a trimmed environment that drops API
+keys, and with the prompt on standard input. It does not use Claude Code's safe
+mode, which turns off every MCP server, Leaflogue's own included.
 
 `codex-local` (**Codex subscription**, desktop only) uses the installed Codex CLI
 signed in with ChatGPT. It accepts `label`, an offered `model`, `codexCommand` (optional executable path accepting `~/`), and

@@ -35,7 +35,11 @@ test(`${packaged ? "packaged" : "source"} MCP returns citations and revokes acce
     await expect(session.page.getByRole("status").filter({ hasText: "Read-only agent access is enabled." })).toBeVisible();
     const settings = JSON.parse(await session.page.getByRole("textbox", { name: "MCP client configuration" }).inputValue()) as { mcpServers: { leaflogue: { command: string; args: string[]; env?: Record<string, string> } } };
     const configuration = settings.mcpServers.leaflogue;
-    transport = new StdioClientTransport({ ...configuration, args: [...configuration.args, ...(process.env.LEAFLOGUE_E2E_NO_SANDBOX === "1" ? ["--no-sandbox"] : [])], env: { ...isolatedProfileEnvironment(profile), ...configuration.env }, stderr: "pipe" });
+    // Agents such as Claude Code start the server with a reduced environment, without
+    // the reader's display, so the copied command must start without one.
+    const agentEnvironment = isolatedProfileEnvironment(profile);
+    delete agentEnvironment.DISPLAY; delete agentEnvironment.WAYLAND_DISPLAY;
+    transport = new StdioClientTransport({ ...configuration, args: [...configuration.args, ...(process.env.LEAFLOGUE_E2E_NO_SANDBOX === "1" ? ["--no-sandbox"] : [])], env: { ...agentEnvironment, ...configuration.env }, stderr: "pipe" });
     let stderr = "";
     let exit = "not observed";
     const errors: string[] = [];
