@@ -40,7 +40,7 @@ test("keeps a first book and passage in the hosted library", async ({ page }) =>
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Settings/u }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   const sections = page.getByRole("navigation", { name: "Settings sections" });
-  await expect(sections.getByRole("button")).toHaveText(["Appearance", "Library", "Account", "Optional AI"]);
+  await expect(sections.getByRole("button")).toHaveText(["Appearance", "Library", "Automatic import", "Account", "Optional AI"]);
   await sections.getByRole("button", { name: "Account", exact: true }).click();
   await expect(page.getByText("Signed in as reader@localhost.")).toBeVisible();
   for (const hidden of ["Backups and your data", "Themes folder", "Storage locations", "Check for updates"]) {

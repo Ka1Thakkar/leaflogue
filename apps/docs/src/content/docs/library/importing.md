@@ -22,24 +22,132 @@ on your reader, and nothing is uploaded.
 
 | Reader | Where the file is |
 | --- | --- |
-| Kobo | `.kobo/KoboReader.sqlite` on the reader. The folder is hidden; show hidden files (usually <kbd>Ctrl</kbd>+<kbd>H</kbd>). |
+| Kobo | `.kobo/KoboReader.sqlite` on the reader. The folder is hidden; show hidden files (usually <kbd>Ctrl</kbd>+<kbd>H</kbd>). In the web app, if `KoboReader.sqlite-wal` is beside it, choose both: your newest highlights may be in it. |
 | Kindle | `documents/My Clippings.txt` on the reader. |
 | KOReader | **Choose folder** and pick the reader's drive, or your books folder. |
 | PocketBook or Vivlio | `system/config/books.db` (on some readers, `system/profiles/default/config/books.db`). If new highlights are missing, eject the reader properly once and try again. |
 | Tolino | `notes.txt` at the top of the reader. |
-| Boox | In NeoReader, export a book's notes as text. They're saved in the `note` folder: choose one `.txt`, or **Choose folder** for all of them. On a Mac, copy them to your computer first. |
+| Boox | In NeoReader, export a book's notes as text. They're saved in the `note` folder: choose one `.txt`, or **Choose folder** for all of them. On a Mac or Windows PC, copy them to your computer first, or [watch a folder](#boox-exports) they sync to. |
 
-On Linux, Leaflogue also notices a Boox and the newest Kindles, which connect
-like a phone. Unlock the reader if it asks, and open its storage once in your
-file manager.
+Leaflogue notices a reader that shows up as a drive: under `/Volumes` on a
+Mac, as a drive letter such as `E:` on Windows, or wherever Linux mounts it. On
+Linux, it also notices a Boox and the newest Kindles, which connect like a
+phone. Unlock the reader if it asks, and open its storage once in your file
+manager. On a Mac or Windows PC, those readers aren't noticed: choose their
+file, or [watch a folder](#boox-exports) of Boox exports.
+
+### On Linux without a desktop environment
+
+GNOME, KDE, Cinnamon, Xfce and most other desktops mount a reader as soon as
+you plug it in and tap **Connect**. A window manager on its own, such as
+Hyprland, Sway or i3, usually doesn't: the reader shows up in `lsblk` with no
+mount point, and Leaflogue can't see it.
+
+To mount it once, find it with `lsblk` and run `udisksctl mount -b /dev/sdX`
+(with the device `lsblk` shows). Unmount it with `udisksctl unmount -b
+/dev/sdX` before you unplug it. For automatic import, run an automounter such
+as `udiskie`, which mounts readers when they're plugged in. Start it with your
+session, for example with `exec-once = udiskie` in Hyprland or `exec udiskie`
+in Sway and i3.
+
+:::caution[Install it from your distribution]
+Leaflogue doesn't need an automounter or any other extra software, and doesn't
+install one. If you add one, install it from your distribution's official
+repositories: on Arch, `sudo pacman -S udiskie` (it's in the `extra`
+repository). A package from the AUR or another third-party source is a script
+written by someone else that runs on your computer, often with root access, so
+read it before you install it. Leaflogue can't vouch for software it doesn't
+ship.
+:::
 
 Kobo passages keep their chapter and how far through the book they are, such
 as "Part 2 · 41%". Kindle and Tolino files in other languages work too.
 
-In the [web app](/web/overview/), choose the file itself: a browser can't
-open a folder or see a plugged-in reader. For KOReader, choose all the
-`metadata.*.lua` files from your books' `.sdr` folders at once; for Boox,
-choose all the exported `.txt` files.
+In the [web app](/web/overview/), choose the file itself, or, in Chrome or
+Edge, [connect your reader's drive](#in-the-web-app). For KOReader, choose all
+the `metadata.*.lua` files from your books' `.sdr` folders at once; for Boox,
+choose all the exported `.txt` files, or connect the folder they're in.
+
+## Import automatically
+
+Once you've imported from a reader, Leaflogue can do it for you each time you
+plug it in.
+
+1. Import from your reader as above.
+2. On the receipt, choose **Import from KOBOeReader automatically** (with your
+   reader's name).
+3. From then on, plug the reader in while Leaflogue is open. After a few
+   seconds, its new highlights are imported into the same source, and the bell
+   shows what was added. **Import history** marks the import **Imported
+   automatically**.
+
+If nothing changed on the reader, nothing is imported. Leaflogue never decides
+anything for you: if a book might match more than one in your library, the
+source was removed, or the reader now holds a different kind of file, nothing
+is saved. The bell shows **Review import** instead, and Import history says
+**Needs a choice**. Choose **Review import** to finish it yourself.
+
+To stop, open **Settings → Automatic import** and
+choose **Stop** beside the reader. Its highlights stay in your library.
+
+Leaflogue recognises the reader itself, not the computer port or drive letter
+it uses. Two readers of the same kind are kept apart.
+
+### Boox exports
+
+A Boox connects like a phone rather than a drive. Leaflogue can notice a
+plugged-in Boox only on Linux. On a Mac or Windows PC, let the exports come to
+your computer instead and have Leaflogue watch the folder they arrive in:
+
+1. Get NeoReader's exports into a folder on your computer. If your Boox can
+   export to cloud storage that syncs to your computer, such as Dropbox, use
+   the folder it syncs into. Otherwise copy the `.txt` files over now and then.
+2. On the Import page, choose **Watch a Boox folder** and pick that folder. Its
+   import opens straight away.
+3. After importing, choose **Import from … automatically** on the receipt.
+
+From then on, a new or updated export is imported a few seconds after it
+appears, while Leaflogue is open (or [running in the
+background](#with-leaflogue-closed)). Other text files in the folder, and its
+subfolders, are left alone. **Settings → Automatic import** lists the watched
+folders; **Forget** one to stop.
+
+### With Leaflogue closed
+
+Readers import only while Leaflogue is running. In **Settings → Automatic
+import**, two switches keep it running when you're not using it:
+
+- **Keep running in the menu bar** (the tray on Windows and Linux): closing
+  Leaflogue's windows leaves it there, still importing. A notification says
+  what came in, and the bell lists it when you open Leaflogue again. Choose
+  **Quit Leaflogue** from the icon to stop it.
+- **Open in the background when you log in**: Leaflogue starts in the menu bar
+  or tray without a window. This isn't offered in the Flatpak, which can't
+  add itself to your desktop's startup list.
+
+### In the web app
+
+In Chrome or Edge, a browser tab can remember your reader's drive:
+
+1. On the Import page, choose **Connect a reader's drive**, and pick the drive
+   itself, such as KOBOeReader or Kindle. Its import opens straight away.
+2. After importing, choose **Import from … automatically** on the receipt.
+3. Plug the reader in while Leaflogue is open in a tab you can see, and its new
+   highlights are imported as on the desktop.
+
+Sometimes the browser wants your permission again after the reader is
+unplugged. The Import page then says **Your browser needs your OK to read
+Kindle again**, and for a reader that imports automatically, so does the bell.
+Choose **Allow reading Kindle** in either place, and the import runs.
+
+The web app connects Kobo, Kindle, PocketBook and Tolino drives, and KOReader
+on any of them, which shows as a reader of its own. To stop, open **Settings → Automatic import**. It also lists the
+drives this browser remembers; **Forget** one you no longer use.
+Firefox and Safari can't connect a drive; choose the file there instead.
+
+To watch a folder of [Boox exports](#boox-exports) in the browser, choose
+**Connect a reader's drive** and pick the folder. Once you've approved it, a new
+or updated export is imported while Leaflogue is open in a tab you can see.
 
 ## Import again
 

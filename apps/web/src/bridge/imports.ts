@@ -4,7 +4,15 @@ import { IMPORT_ACCEPT, readImportFiles, type ReadImport } from "../import/files
 import { BackendError } from "../transport/transport";
 import { newId, type LibraryClient } from "./client";
 
-type Imports = Pick<LeaflogueBridge["imports"], "chooseFile" | "commit">;
+type Imports = Pick<LeaflogueBridge["imports"], "chooseFile" | "commit"> & {
+  /** Read files the page already has, such as a connected reader's, for the same review. */
+  fromFiles(files: readonly File[]): Promise<PendingImport>;
+  /** Drop a held review that will not be committed. */
+  discard(token: string): void;
+};
+
+/** Reviews held at once: one the reader has open, and any automatic imports alongside it. */
+const MAX_HELD = 4;
 
 /** The server takes at most 100 records a call; Convex also limits a call's size. */
 const BATCH_RECORDS = 100;
@@ -49,30 +57,43 @@ export function batches<T>(records: readonly T[]): T[][] {
  * desktop's single transaction, a batch that fails leaves the earlier ones in
  * place; importing the same file again picks up where it stopped.
  */
-export function createFileImports(client: LibraryClient, choose = pickFiles, read: (files: readonly File[]) => Promise<ReadImport> = readImportFiles): Imports {
+export function createFileImports(
+  client: LibraryClient,
+  choose = pickFiles,
+  read: (files: readonly File[]) => Promise<ReadImport> = readImportFiles,
+  /** Told which source each committed review went into; a new source gets its ID from the server. */
+  onCommitted?: (token: string, sourceId: string) => void,
+): Imports {
   const pending = new Map<string, ReadImport & { readonly newSourceId: string }>();
 
+  async function fromFiles(files: readonly File[]): Promise<PendingImport> {
+    const [imported, sources] = await Promise.all([read(files), client.query<WireSource[]>("importRuntime:listSources")]);
+    const token = newId();
+    const newSourceId = newId();
+    // Keep the newest few, so an automatic import never discards a review the reader has open.
+    while (pending.size >= MAX_HELD) pending.delete(pending.keys().next().value!);
+    pending.set(token, { ...imported, newSourceId });
+    const sourceProfiles: ImportSourceProfile[] = sources
+      .filter((source) => source.provider === imported.provider)
+      .map((source) => ({ id: source.id, provider: source.provider, name: source.name, lastImportedAt: source.updatedAt }));
+    return {
+      token,
+      fileName: imported.fileName,
+      provider: imported.provider,
+      preview: imported.preview,
+      sourceProfiles,
+      newSourceId,
+      suggestedSourceName: suggestedImportSourceName(imported.provider, imported.fileName.replace(/\.[^.]*$/u, "")),
+    };
+  }
+
   return {
+    fromFiles,
+    discard: (token) => { pending.delete(token); },
+
     async chooseFile(): Promise<PendingImport | undefined> {
       const files = await choose();
-      if (!files) return undefined;
-      const [imported, sources] = await Promise.all([read(files), client.query<WireSource[]>("importRuntime:listSources")]);
-      const token = newId();
-      const newSourceId = newId();
-      pending.clear();
-      pending.set(token, { ...imported, newSourceId });
-      const sourceProfiles: ImportSourceProfile[] = sources
-        .filter((source) => source.provider === imported.provider)
-        .map((source) => ({ id: source.id, provider: source.provider, name: source.name, lastImportedAt: source.updatedAt }));
-      return {
-        token,
-        fileName: imported.fileName,
-        provider: imported.provider,
-        preview: imported.preview,
-        sourceProfiles,
-        newSourceId,
-        suggestedSourceName: suggestedImportSourceName(imported.provider, imported.fileName.replace(/\.[^.]*$/u, "")),
-      };
+      return files ? fromFiles(files) : undefined;
     },
 
     async commit({ token, sourceId, newSourceName }): Promise<ImportReceipt> {
@@ -101,6 +122,7 @@ export function createFileImports(client: LibraryClient, choose = pickFiles, rea
         receipt.conflictsCreated += result.conflictsCreated;
       }
       pending.delete(token);
+      onCommitted?.(token, source);
       return receipt;
     },
   };

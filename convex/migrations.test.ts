@@ -92,3 +92,53 @@ describe("Convex projection repair completion", () => {
     await expect(t.mutation(repairHighlights, { libraryId: LIBRARY })).resolves.toMatchObject({ isDone: true });
   });
 });
+
+describe("repairing deleted rows behind their tombstone", () => {
+  const repairDeleted = makeFunctionReference<"mutation", { libraryId: string; cursor?: string }, {
+    repaired: number; isDone: boolean; cursor: string;
+  }>("migrations:repairDeletedRevisions");
+  const DEVICE = "f3d990d8-0000-4000-8000-000000000000";
+  const books = { stuck: BOOK, consistent: "55555555-5555-4555-8555-555555555555", live: "66666666-6666-4666-8666-666666666666" };
+
+  it("puts a deleted row and its claim on the tombstone's revision, so pull serves the deletion again", async () => {
+    const t = convexTest(schema, convexModules);
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      const book = (id: string, revision: number, deletedAt?: number) => ctx.db.insert("books", {
+        libraryId: LIBRARY, id, title: "Book", authors: [], status: "unread", archived: false,
+        highlightCount: 0, noteCount: 0, readingDataBytes: 0, revision, createdAt: now, updatedAt: now, ...(deletedAt ? { deletedAt } : {}),
+      });
+      const claim = (id: string, operation: "upsert" | "tombstone", entityRevision: number) => ctx.db.insert("syncedWriters", {
+        libraryId: LIBRARY, entityType: "book", entityId: id, deviceId: DEVICE, deviceRevision: entityRevision, operation, entityRevision, appliedAt: now,
+      });
+      const tombstone = (id: string, revision: number) => ctx.db.insert("syncTombstones", {
+        libraryId: LIBRARY, entityType: "book", entityId: id, bookId: id, revision, deletedAt: now,
+      });
+      // The deletion arrived again: only the tombstone moved on.
+      await book(books.stuck, 295, now); await claim(books.stuck, "tombstone", 295); await tombstone(books.stuck, 296);
+      // Already in step, and a live row restored after its deletion: both left alone.
+      await book(books.consistent, 4, now); await claim(books.consistent, "tombstone", 4); await tombstone(books.consistent, 4);
+      await book(books.live, 7); await claim(books.live, "upsert", 7); await tombstone(books.live, 6);
+    });
+
+    // As on prod: pull serves nothing for it, and every other device stops there.
+    await t.run(async (ctx) => {
+      const { resolveSyncedState } = await import("./syncRuntime");
+      expect(await resolveSyncedState(ctx, LIBRARY, "book", books.stuck)).toBeNull();
+    });
+    expect(await t.mutation(repairDeleted, { libraryId: LIBRARY })).toMatchObject({ repaired: 1, isDone: true });
+    await t.run(async (ctx) => {
+      const { resolveSyncedState } = await import("./syncRuntime");
+      const revisions = async (id: string) => ({
+        row: (await ctx.db.query("books").withIndex("by_library_and_id", (q) => q.eq("libraryId", LIBRARY).eq("id", id)).unique())?.revision,
+        writer: (await ctx.db.query("syncedWriters").withIndex("by_library_entity", (q) => q.eq("libraryId", LIBRARY).eq("entityType", "book").eq("entityId", id)).unique())?.entityRevision,
+      });
+      expect(await revisions(books.stuck)).toEqual({ row: 296, writer: 296 });
+      expect(await revisions(books.consistent)).toEqual({ row: 4, writer: 4 });
+      expect(await revisions(books.live)).toEqual({ row: 7, writer: 7 });
+      expect(await resolveSyncedState(ctx, LIBRARY, "book", books.stuck)).toMatchObject({ operation: "tombstone", entityId: books.stuck });
+    });
+    // Nothing left to repair.
+    expect(await t.mutation(repairDeleted, { libraryId: LIBRARY })).toMatchObject({ repaired: 0, isDone: true });
+  });
+});

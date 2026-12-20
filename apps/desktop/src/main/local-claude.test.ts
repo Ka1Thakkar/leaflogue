@@ -17,12 +17,12 @@ const fs = require("node:fs");
 let stdin = "";
 process.stdin.on("data", (chunk) => { stdin += chunk; });
 process.stdin.on("end", () => {
-  fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), stdin, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()), configDir: process.env.CLAUDE_CONFIG_DIR ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null, home: process.env.HOME ?? null }));
+  fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({ argv: process.argv.slice(2), stdin, cwd: process.cwd(), cwdEntries: fs.readdirSync(process.cwd()), configDir: process.env.CLAUDE_CONFIG_DIR ?? null, apiKey: process.env.ANTHROPIC_API_KEY ?? null, home: process.env.HOME ?? null, claudeMds: process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS ?? null, connectors: process.env.ENABLE_CLAUDEAI_MCP_SERVERS ?? null }));
   ${script}
 });
 `);
   await chmod(command, 0o755);
-  return { root, command, recorded: async () => JSON.parse(await readFile(record, "utf8")) as { argv: string[]; stdin: string; cwd: string; cwdEntries: string[]; configDir: string | null; apiKey: string | null; home: string | null } };
+  return { root, command, recorded: async () => JSON.parse(await readFile(record, "utf8")) as { argv: string[]; stdin: string; cwd: string; cwdEntries: string[]; configDir: string | null; apiKey: string | null; home: string | null; claudeMds: string | null; connectors: string | null } };
 }
 
 describe.skipIf(process.platform === "win32")("running the reader's own Claude Code", () => {
@@ -50,9 +50,14 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     const text = await runLocalClaude({ command: claude.command, model: "default" }, { system: "Explain passages.", prompt: "I am a sick man." });
 
     expect(text).toBe("A short explanation.");
-    const { argv, stdin } = await claude.recorded();
+    const { argv, stdin, claudeMds, connectors } = await claude.recorded();
     expect(stdin).toBe("I am a sick man.");
-    expect(argv).toEqual(expect.arrayContaining(["--print", "--output-format", "json", "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"]));
+    expect(argv).toEqual(expect.arrayContaining(["--print", "--output-format", "json", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands"]));
+    // No user, project or local settings, so none of the reader's hooks or plugins;
+    // no CLAUDE.md files and no claude.ai connectors either.
+    expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("");
+    expect(claudeMds).toBe("1");
+    expect(connectors).toBe("false");
     expect(argv[argv.indexOf("--tools") + 1]).toBe("");
     expect(argv[argv.indexOf("--max-turns") + 1]).toBe("1");
     expect(argv[argv.indexOf("--effort") + 1]).toBe("low");
@@ -71,6 +76,8 @@ describe.skipIf(process.platform === "win32")("running the reader's own Claude C
     // Still no built-in tools, none of the reader's own MCP servers, and a capped number of turns.
     expect(argv[argv.indexOf("--tools") + 1]).toBe("");
     expect(argv).toContain("--strict-mcp-config");
+    // Safe mode makes Claude Code ignore every MCP server, Leaflogue's own included.
+    expect(argv).not.toContain("--safe-mode");
     expect(Number(argv[argv.indexOf("--max-turns") + 1])).toBeGreaterThan(1);
   });
 

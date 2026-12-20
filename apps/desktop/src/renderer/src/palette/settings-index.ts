@@ -11,6 +11,7 @@ export const SETTINGS_SECTIONS = [
   { id: "settings-appearance", label: "Appearance" },
   { id: "settings-shortcuts", label: "Keyboard shortcuts", host: "desktop" },
   { id: "settings-library", label: "Library" },
+  { id: "settings-imports", label: "Automatic import" },
   { id: "settings-sync", label: "Sync", host: "desktop" },
   { id: "settings-account", label: "Account", host: "web" },
   { id: "settings-mcp", label: "Agent access", host: "desktop" },
@@ -69,6 +70,11 @@ export const SETTINGS = [
   { id: "updates-check", label: "Check for updates", section: "settings-data", keywords: "version upgrade release new", host: "desktop" },
   { id: "updates-automatic", label: "Check for updates automatically", section: "settings-data", keywords: "daily version upgrade", host: "desktop" },
   { id: "updates-channel", label: "Update channel", section: "settings-data", keywords: "beta stable early preview release track", host: "desktop" },
+  { id: "auto-import", label: "Readers that import automatically", section: "settings-imports", keywords: "automatic import kobo kindle e-reader ereader plug usb drive chrome edge approved device" },
+  { id: "remembered-drives", label: "Drives this browser remembers", section: "settings-imports", keywords: "forget drive reader kobo kindle chrome edge remove", conditional: true, host: "web" },
+  { id: "watched-folders", label: "Watched Boox folders", section: "settings-imports", keywords: "boox neoreader exports folder watch sync cloud dropbox forget automatic import", conditional: true, host: "desktop" },
+  { id: "keep-running", label: "Keep running in the menu bar or tray", section: "settings-imports", keywords: "background tray menu bar close window quit automatic import", host: "desktop" },
+  { id: "open-at-login", label: "Open in the background when you log in", section: "settings-imports", keywords: "login startup start launch boot background automatic import", conditional: true, host: "desktop" },
   { id: "storage-locations", label: "Storage locations", section: "settings-data", keywords: "config library cache state paths files folders", host: "desktop" },
 ] as const satisfies readonly SettingDefinition[];
 

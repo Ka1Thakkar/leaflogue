@@ -1,11 +1,11 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type BackgroundSettings, type ConnectedReader, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
-import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound } from "../components/icons";
+import { ArchiveRestore, Check, Download, FolderOpen, LogOut, Network, Palette, RefreshCw, Save, Sparkles, Upload, UserRound, Usb } from "../components/icons";
 import { BUILT_IN_THEMES, themeAccents } from "@leaflogue/appearance";
 import { Icon, type IconName } from "@leaflogue/ui";
 import type {
@@ -28,6 +28,7 @@ import type {
 } from "@leaflogue/contracts";
 import { activateAppearance } from "../appearance";
 import { useDesktop, useHost } from "../host";
+import { isMac } from "../shortcuts/keys";
 import { setNavigationBlocker } from "../router";
 import { focusSetting, SETTINGS, settingAnchor, settingRequests, settingsSections, type SettingRequest, type SettingsSectionId } from "../palette/settings-index";
 import { APPEARANCE_SAVED_EVENT } from "../palette/actions";
@@ -54,6 +55,7 @@ const SECTION_ICONS: Readonly<Record<SettingsSectionId, IconName>> = {
   "settings-appearance": "palette",
   "settings-shortcuts": "keyboard",
   "settings-library": "library",
+  "settings-imports": "import",
   "settings-sync": "cloud",
   "settings-account": "profile",
   "settings-mcp": "threads",
@@ -171,6 +173,7 @@ export function SettingsPage({ capabilities, onLibraryReplaced, onConfigLocation
             <div hidden={hide("settings-appearance")}><AppearancePanel configFile={capabilities?.storagePaths.configFile} /></div>
             {desktop && <div hidden={hide("settings-shortcuts")}><ShortcutSettings /></div>}
             <div hidden={hide("settings-library")}><LibrarySettings desktop={desktop} /></div>
+            <div hidden={hide("settings-imports")}><AutomaticImportPanel /></div>
             {desktop
               ? <div id="settings-sync" hidden={hide("settings-sync")}><RemoteSection onConfigLocationChanged={onConfigLocationChanged} onDirtyChange={setRemoteDirty} /></div>
               : <div hidden={hide("settings-account")}><AccountPanel /></div>}
@@ -493,6 +496,168 @@ function restoredSummary(result: RestoreReceipt): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? countOf(0, "book");
 }
 const BACKUP_LEAVES_OUT = "book files, links to files and Calibre, reading positions, bookmarks, and reader settings";
+
+/**
+ * Readers approved for automatic import, and a way to stop each, in a
+ * section of their own. A browser that can't connect drives is told where
+ * automatic import works instead.
+ */
+function AutomaticImportPanel() {
+  const desktop = useHost().kind === "desktop";
+  const { listApprovals, removeApproval } = window.leaflogue.imports;
+  const [approvals, setApprovals] = useState<readonly ReaderApproval[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!listApprovals) return;
+    let active = true;
+    listApprovals().then((list) => { if (active) setApprovals(list); }, () => { if (active) setError("Leaflogue couldn't list the readers that import automatically."); });
+    return () => { active = false; };
+  }, [listApprovals]);
+  return (
+    <section id="settings-imports" className={`ui-panel ${styles.imports}`} aria-labelledby="settings-imports-title">
+      <div className="ui-panel-head"><h2 id="settings-imports-title" className="ui-label"><Usb size={13} aria-hidden="true" /> Automatic import</h2></div>
+      <div className={styles.readers} {...settingAnchor("auto-import")}>
+        {listApprovals && removeApproval
+          ? <ApprovedReaders approvals={approvals} setApprovals={setApprovals} error={error} setError={setError} />
+          : !desktop && <p className="ui-sub">This browser can't keep an e-reader's drive connected. In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive, or a folder of Boox exports, on the Import page to import from it automatically.</p>}
+        <InlineError>{error}</InlineError>
+      </div>
+      {desktop && <BackgroundSettingsRows />}
+      {/* Forgetting a drive or folder also stops it importing automatically. */}
+      <RememberedDrives desktop={desktop} onForgotten={(id) => setApprovals((current) => current?.filter(({ readerId }) => readerId !== id))} />
+    </section>
+  );
+}
+
+const REMEMBERED_TEXT = {
+  web: {
+    anchor: "remembered-drives", title: "Drives this browser remembers", listError: "Leaflogue couldn't list the drives this browser remembers.",
+    empty: "None yet. Connect a reader's drive or a folder of Boox exports on the Import page.",
+    intro: "Forgetting one stops it importing automatically. Connect it again on the Import page whenever you like.",
+  },
+  desktop: {
+    anchor: "watched-folders", title: "Watched Boox folders", listError: "Leaflogue couldn't list the folders it watches.",
+    empty: "None yet. Choose Watch a Boox folder on the Import page to import new exports from a folder by themselves.",
+    intro: "Forgetting one stops it importing. Its highlights stay in your library.",
+  },
+} as const;
+
+/** The drives this browser remembers (web) or the Boox folders being watched (desktop), and a way to forget each. */
+function RememberedDrives({ desktop, onForgotten }: { readonly desktop: boolean; readonly onForgotten: (id: string) => void }) {
+  const text = REMEMBERED_TEXT[desktop ? "desktop" : "web"];
+  const { listRememberedReaders, forgetReader } = window.leaflogue.imports;
+  const [drives, setDrives] = useState<readonly ConnectedReader[]>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!listRememberedReaders) return;
+    let active = true;
+    listRememberedReaders().then((list) => { if (active) setDrives(list); }, () => { if (active) setError(text.listError); });
+    return () => { active = false; };
+  }, [listRememberedReaders, text]);
+  if (!listRememberedReaders || !forgetReader) return null;
+  const named = (drive: ConnectedReader) => drive.kind === "koreader" ? `KOReader on ${drive.label}` : drive.label;
+  return (
+    <div className={styles.readers} {...settingAnchor(text.anchor)}>
+      <h3>{text.title}</h3>
+      {drives === undefined ? (!error && <Loading>{desktop ? "Loading folders…" : "Loading drives…"}</Loading>) : drives.length === 0 ? (
+        <p className="ui-sub">{text.empty}</p>
+      ) : (<>
+      <p className="ui-sub">{text.intro}</p>
+      <ul className={styles.approvals} aria-label={text.title}>
+        {drives.map((drive) => (
+          <li key={drive.id}>
+            <div><strong>{named(drive)}</strong><span className="ui-sub">{IMPORT_PROVIDER_NAMES[drive.kind]}</span></div>
+            <button type="button" className="ll-button-secondary" aria-label={`Forget ${named(drive)}`} onClick={async () => {
+              setError("");
+              try {
+                await forgetReader(drive.id);
+                setDrives((current) => current?.filter(({ id }) => id !== drive.id));
+                onForgotten(drive.id);
+              } catch { setError(`Leaflogue couldn't forget ${named(drive)}.`); }
+            }}>Forget</button>
+          </li>
+        ))}
+      </ul>
+      </>)}
+      <InlineError>{error}</InlineError>
+    </div>
+  );
+}
+
+/** Desktop: keep importing with no window open, and from when you log in. Both start off. */
+function BackgroundSettingsRows() {
+  const background = window.leaflogue.windows?.background;
+  const [settings, setSettings] = useState<BackgroundSettings>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!background) return;
+    let active = true;
+    background().then((current) => { if (active) setSettings(current); }, () => { if (active) setError("These settings could not be read."); });
+    return () => { active = false; };
+  }, [background]);
+  if (!background) return null;
+  const place = isMac() ? "menu bar" : "tray";
+  // The switch moves at once and moves back if the change can't be saved.
+  const change = (patch: Partial<Record<keyof BackgroundSettings, boolean>>) => {
+    setError("");
+    const before = settings;
+    setSettings((current) => current && { ...current, ...patch });
+    background(patch).then(setSettings, () => { setSettings(before); setError("This setting could not be saved."); });
+  };
+  return (
+    <div className={styles.background}>
+      <div className={styles.row}>
+        <div><label htmlFor="settings-keep-running">Keep running in the {place}</label><small className="ui-sub">When you close Leaflogue's windows, it stays in the {place} and keeps importing from approved readers. Quit it from there.</small></div>
+        <span className={styles.rowSwitch}><input id="settings-keep-running" type="checkbox" role="switch" {...settingAnchor("keep-running")} checked={settings?.keepRunning ?? false} disabled={!settings} onChange={(event) => change({ keepRunning: event.target.checked })} /></span>
+      </div>
+      {settings?.openAtLogin !== undefined && (
+        <div className={styles.row}>
+          <div><label htmlFor="settings-open-at-login">Open in the background when you log in</label><small className="ui-sub">Leaflogue starts in the {place}, without a window, so readers import from the moment you plug them in.</small></div>
+          <span className={styles.rowSwitch}><input id="settings-open-at-login" type="checkbox" role="switch" {...settingAnchor("open-at-login")} checked={settings.openAtLogin} onChange={(event) => change({ openAtLogin: event.target.checked })} /></span>
+        </div>
+      )}
+      <InlineError>{error}</InlineError>
+    </div>
+  );
+}
+
+function ApprovedReaders({ approvals, setApprovals, error, setError }: {
+  readonly approvals: readonly ReaderApproval[] | undefined;
+  readonly setApprovals: (update: (current: readonly ReaderApproval[] | undefined) => readonly ReaderApproval[] | undefined) => void;
+  readonly error: string;
+  readonly setError: (error: string) => void;
+}) {
+  const { removeApproval } = window.leaflogue.imports;
+  return (
+    <>
+      <p className="ui-sub">When an approved reader is connected while Leaflogue is open, its new highlights are imported. Approve a reader on the Import page, after importing from it.</p>
+      {approvals === undefined ? (!error && <Loading>Loading readers…</Loading>) : approvals.length === 0 ? (
+        <p className="ui-sub">No readers import automatically.</p>
+      ) : (
+        <ul className={styles.approvals} aria-label="Readers that import automatically">
+          {approvals.map((approval) => (
+            <li key={approval.readerId}>
+              <div>
+                <strong>{approval.label}</strong>
+                <span className="ui-sub">
+                  {IMPORT_PROVIDER_NAMES[approval.kind]}{approval.sourceName ? ` · into ${approval.sourceName}` : " · its source is no longer in this library"}
+                  {approval.lastImportedAt ? ` · last imported ${new Date(approval.lastImportedAt).toLocaleString()}` : ""}
+                </span>
+              </div>
+              <button type="button" className="ll-button-secondary" aria-label={`Stop importing from ${approval.label} automatically`} onClick={async () => {
+                setError("");
+                try {
+                  await removeApproval?.(approval.readerId);
+                  setApprovals((current) => current?.filter(({ readerId }) => readerId !== approval.readerId));
+                } catch { setError("That reader could not be removed."); }
+              }}>Stop</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
 
 function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => void }) {
   const [confirm, confirmDialog] = useConfirm();

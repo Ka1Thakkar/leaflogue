@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="50 54 156 156">
+  <!-- Vector source for the menu bar and tray icon (tray-icon.ts): icon.svg's leaf without its disc, with a stroke heavy enough for 16 pixels. -->
+  <g fill="none" stroke="#000" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M193 64V92C191 152 158 192 118 191C100 190 88 184 80 176C70 165 65 150 65 134C65 90 110 64 165 64Z"/>
+    <path d="M60 196L152 105"/>
+  </g>
+</svg>

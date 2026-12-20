@@ -367,6 +367,8 @@ beforeEach(() => {
       chooseReader: vi.fn(),
       chooseFolder: vi.fn(),
       onReadersChanged: vi.fn().mockReturnValue(() => undefined),
+      listApprovals: vi.fn().mockResolvedValue([]),
+      removeApproval: vi.fn(),
     },
     sync: {
       listConflicts: vi.fn().mockResolvedValue({ conflicts: [], total: 0 }),
@@ -704,6 +706,66 @@ describe("settings", () => {
     expect(confirmation()?.textContent).toContain("replaces your local library");
     await click(button("Cancel", confirmation()));
     expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("keeps Leaflogue running in the background and opens it at login only when asked", async () => {
+    const background = vi.fn((change?: { keepRunning?: boolean }) => Promise.resolve({ keepRunning: change?.keepRunning ?? false, openAtLogin: false }));
+    override({ windows: { restoration: vi.fn().mockResolvedValue(false), background } as never });
+    await render("#/settings");
+    const keep = document.querySelector<HTMLInputElement>("[data-setting='keep-running']")!;
+    expect(keep.checked).toBe(false);
+    expect(document.querySelector("label[for='settings-keep-running']")?.textContent).toMatch(/^Keep running in the (menu bar|tray)$/u);
+    await click(keep);
+    expect(background).toHaveBeenLastCalledWith({ keepRunning: true });
+    expect(keep.checked).toBe(true);
+    await click(document.querySelector<HTMLInputElement>("[data-setting='open-at-login']")!);
+    expect(background).toHaveBeenLastCalledWith({ openAtLogin: true });
+  });
+
+  it("moves a background switch at once, and back when the change can't be saved", async () => {
+    let finish: (value: { keepRunning: boolean }) => void = () => undefined;
+    const background = vi.fn((change?: { keepRunning?: boolean }) => change
+      ? new Promise<{ keepRunning: boolean }>((resolve) => { finish = resolve; })
+      : Promise.resolve({ keepRunning: false }));
+    override({ windows: { restoration: vi.fn().mockResolvedValue(false), background } as never });
+    await render("#/settings");
+    const keep = document.querySelector<HTMLInputElement>("[data-setting='keep-running']")!;
+    await click(keep);
+    // Still saving: the switch already shows the change.
+    expect(keep.checked).toBe(true);
+    await act(async () => { finish({ keepRunning: true }); await tick(); });
+    expect(keep.checked).toBe(true);
+
+    background.mockImplementationOnce(() => Promise.reject(new Error("disk full")));
+    await click(keep);
+    await act(async () => { await tick(); await tick(); });
+    expect(keep.checked).toBe(true);
+    expect(document.body.textContent).toContain("This setting could not be saved.");
+  });
+
+  it("leaves out opening at login where this copy can't", async () => {
+    override({ windows: { restoration: vi.fn().mockResolvedValue(false), background: vi.fn().mockResolvedValue({ keepRunning: false }) } as never });
+    await render("#/settings");
+    expect(document.querySelector("[data-setting='keep-running']")).not.toBeNull();
+    expect(document.querySelector("[data-setting='open-at-login']")).toBeNull();
+  });
+
+  it("lists readers that import automatically and stops one", async () => {
+    const removeApproval = vi.fn().mockResolvedValue(undefined);
+    override({ imports: {
+      listApprovals: vi.fn().mockResolvedValue([
+        { readerId: "a".repeat(32), kind: "kobo", label: "KOBOeReader", sourceName: "My Kobo", approvedAt: 1, lastImportedAt: 2 },
+        { readerId: "b".repeat(32), kind: "kindle", label: "Kindle", approvedAt: 1 },
+      ]),
+      removeApproval,
+    } });
+    await render("#/settings");
+    const list = document.querySelector("ul[aria-label='Readers that import automatically']")!;
+    expect(list.textContent).toContain("KOBOeReaderKobo · into My Kobo");
+    expect(list.textContent).toContain("its source is no longer in this library");
+    await click(button("Stop importing from KOBOeReader automatically"));
+    expect(removeApproval).toHaveBeenCalledWith("a".repeat(32));
+    expect(document.querySelector("ul[aria-label='Readers that import automatically']")?.textContent).not.toContain("KOBOeReader");
   });
 
   it("says what a backup includes and leaves out, beside the buttons and after saving or restoring", async () => {
@@ -1185,6 +1247,29 @@ describe("in the web app", () => {
     expect(document.body.textContent).toContain("Files are read in this browser");
   });
 
+  it("connects a reader's drive in a browser that can, and opens its import straight away", async () => {
+    const kobo = { id: "a".repeat(32), kind: "kobo", label: "KOBOeReader" } as const;
+    const connectReader = vi.fn().mockResolvedValue(kobo);
+    const chooseReader = vi.fn().mockRejectedValue(new Error("unreadable"));
+    await asWebApp({ imports: { connectReader, chooseReader, listReaders: vi.fn().mockResolvedValue([]) } });
+    await render("#/import");
+    expect(document.body.textContent).toContain("Connect a Kobo, Kindle, PocketBook, Tolino or KOReader drive, or a folder of Boox exports, once");
+    await click(button("Connect a reader's drive"));
+    expect(connectReader).toHaveBeenCalledOnce();
+    expect(chooseReader).toHaveBeenCalledWith(kobo.id);
+  });
+
+  it("says why a drive the browser stopped reading can't import, and asks again on a click", async () => {
+    const waiting = { id: "a".repeat(32), kind: "kindle", label: "Kindle", access: "needs-permission" } as const;
+    const allowReader = vi.fn().mockResolvedValue(undefined);
+    await asWebApp({ imports: { connectReader: vi.fn(), allowReader, listReaders: vi.fn().mockResolvedValue([waiting]) } });
+    await render("#/import");
+    expect(document.body.textContent).toContain("Your browser needs your OK to read Kindle again.");
+    expect(button("Import from Kindle")).toBeUndefined();
+    await click(button("Allow reading Kindle"));
+    expect(allowReader).toHaveBeenCalledWith(waiting.id);
+  });
+
   it("customises the dashboards with Leaflogue's own widgets only", async () => {
     const evaluate = vi.fn();
     await asWebApp({ widgets: { evaluate } });
@@ -1203,7 +1288,7 @@ describe("in the web app", () => {
     expect(document.body.textContent).not.toContain("Themes folder");
     expect(button("Open folder")).toBeUndefined();
     expect(button("Export theme")).toBeUndefined();
-    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Library", "Account", "Optional AI"]);
+    expect(Array.from(document.querySelectorAll("nav[aria-label='Settings sections'] button")).map((section) => section.textContent)).toEqual(["Appearance", "Library", "Automatic import", "Account", "Optional AI"]);
   });
 });
 
@@ -3834,6 +3919,108 @@ describe("connected readers", () => {
     expect(chooseFile).not.toHaveBeenCalled();
     expect(dialog.textContent).toContain("KoboReader.sqlite (Kobo database)");
   });
+
+  const koboImport = () => ({
+    token: crypto.randomUUID(),
+    fileName: "KoboReader.sqlite",
+    provider: "kobo",
+    sourceProfiles: [],
+    newSourceId: "9b3b2cca-0e42-4423-ae4e-c1318247095c",
+    suggestedSourceName: "Kobo — KOBOeReader",
+    preview: { document: { formatVersion: 1, books: [{ providerRecordId: "book", title: "Piranesi", authors: [] }], annotations: [] }, warnings: [] },
+  });
+  const receipt = { booksCreated: 1, booksReused: 0, highlightsCreated: 4, annotationsUpdated: 0, notesCreated: 0, conflictsCreated: 0 };
+  const kobo = { id: "a".repeat(32), kind: "kobo", label: "KOBOeReader" } as const;
+
+  it("offers to import from a reader automatically after importing from it", async () => {
+    const approveReader = vi.fn().mockResolvedValue({ readerId: kobo.id, kind: "kobo", label: "KOBOeReader", approvedAt: 1 });
+    override({ imports: {
+      chooseReader: vi.fn().mockResolvedValue(koboImport()),
+      commit: vi.fn().mockResolvedValue(receipt),
+      listReaders: vi.fn().mockResolvedValue([kobo]),
+      listApprovals: vi.fn().mockResolvedValue([]),
+      approveReader,
+    } });
+    await render("#/import");
+    const page = document.querySelector("main")!;
+    expect(button("Import from KOBOeReader automatically", page)).toBeUndefined();
+    await click(button("Import from Kobo", page));
+    await click(button("Import highlights and reflections", page));
+    expect(page.textContent).toContain("Import complete");
+    await click(button("Import from KOBOeReader automatically", page));
+    expect(approveReader).toHaveBeenCalledWith(kobo.id);
+    expect(page.textContent).toContain("KOBOeReader imports automatically whenever it's connected while Leaflogue is open.");
+  });
+
+  it("does not offer approval for a file chosen by hand", async () => {
+    override({ imports: {
+      chooseFile: vi.fn().mockResolvedValue(koboImport()),
+      commit: vi.fn().mockResolvedValue(receipt),
+      listApprovals: vi.fn().mockResolvedValue([]),
+      approveReader: vi.fn(),
+    } });
+    await render("#/import");
+    const page = document.querySelector("main")!;
+    await click(button("Choose file", page));
+    await click(button("Import highlights and reflections", page));
+    expect(page.textContent).toContain("Import complete");
+    expect(page.textContent).not.toContain("automatically");
+  });
+
+  it("lists automatic imports in the bell and opens a reader that needs a choice", async () => {
+    let announce: ((event: unknown) => void) | undefined;
+    const chooseReader = vi.fn().mockResolvedValue(koboImport());
+    override({ imports: {
+      chooseReader,
+      listReaders: vi.fn().mockResolvedValue([kobo]),
+      onAutomaticImport: vi.fn((listener: (event: unknown) => void) => { announce = listener; return () => undefined; }),
+    } as never });
+    await render();
+    await act(async () => {
+      announce!({ outcome: "imported", reader: kobo, sourceName: "My Kobo", receipt, finishedAt: 1 });
+      announce!({ outcome: "review", reader: kobo, finishedAt: 2 });
+    });
+    const bell = document.querySelector<HTMLElement>("summary[aria-label^='Notifications']")!;
+    expect(bell.getAttribute("aria-label")).toContain("1 reader to review");
+    const popover = document.querySelector("section[aria-label='Import notifications']")!;
+    expect(popover.textContent).toContain("Imported automatically: 4 added, 0 updated");
+    expect(popover.textContent).toContain("Some books need a choice before they're imported.");
+    await click(button("Review import", popover));
+    expect(window.location.hash).toBe("#/import");
+    expect(chooseReader).toHaveBeenCalledWith(kobo.id);
+  });
+
+  it("asks for the browser's OK from the bell when an approved drive can't be read, and clears once allowed", async () => {
+    let announce: ((event: unknown) => void) | undefined;
+    const allowReader = vi.fn().mockResolvedValue(undefined);
+    override({ imports: {
+      allowReader,
+      onAutomaticImport: vi.fn((listener: (event: unknown) => void) => { announce = listener; return () => undefined; }),
+    } as never });
+    await render();
+    const kindle = { id: "b".repeat(32), kind: "kindle", label: "Kindle" };
+    await act(async () => { announce!({ outcome: "needs-permission", reader: kindle, finishedAt: 3 }); });
+    const bell = document.querySelector<HTMLElement>("summary[aria-label^='Notifications']")!;
+    expect(bell.getAttribute("aria-label")).toContain("1 reader waiting for your OK");
+    const popover = document.querySelector("section[aria-label='Import notifications']")!;
+    expect(popover.textContent).toContain("Your browser needs your OK to read Kindle again before it imports.");
+    await click(button("Allow reading Kindle", popover as HTMLElement));
+    expect(allowReader).toHaveBeenCalledWith(kindle.id);
+    expect(button("Allow reading Kindle", popover as HTMLElement)).toBeUndefined();
+  });
+
+  it("lists automatic imports from before the window opened once, even when one is also heard live", async () => {
+    const earlier = { outcome: "imported", reader: kobo, sourceName: "My Kobo", receipt, finishedAt: 1 };
+    let announce: ((event: unknown) => void) | undefined;
+    override({ imports: {
+      recentAutomaticImports: vi.fn().mockResolvedValue([earlier]),
+      onAutomaticImport: vi.fn((listener: (event: unknown) => void) => { announce = listener; return () => undefined; }),
+    } as never });
+    await render();
+    await act(async () => { announce!(earlier); });
+    const popover = document.querySelector("section[aria-label='Import notifications']")!;
+    expect(popover.textContent?.match(/Imported automatically: 4 added/gu)).toHaveLength(1);
+  });
 });
 
 describe("synced change review", () => {
@@ -4218,12 +4405,45 @@ describe("command palette", () => {
     override({
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), saveAssistantAccess: vi.fn().mockResolvedValue(enabledAi) },
       remote: { describe: vi.fn().mockResolvedValue({ configured: true, provider: "convex", host: "example.convex.cloud", deployment: "example", source: "file", transport: "tls", syncKeySaved: true }) },
-      windows: { open: vi.fn().mockResolvedValue(undefined), reopen: vi.fn().mockResolvedValue(undefined), restoration: vi.fn().mockResolvedValue(false) },
+      windows: { open: vi.fn().mockResolvedValue(undefined), reopen: vi.fn().mockResolvedValue(undefined), restoration: vi.fn().mockResolvedValue(false), background: vi.fn().mockResolvedValue({ keepRunning: false, openAtLogin: false }) },
+      imports: { listRememberedReaders: vi.fn().mockResolvedValue([]), forgetReader: vi.fn() },
     });
     await render("#/settings");
     await settle(50);
     const missing = SETTINGS.filter(({ id, host }: { id: string; host?: string }) => host !== "web" && !document.querySelector(`[data-setting='${id}']`)).map(({ id }) => id);
     expect(missing).toEqual([]);
+  });
+
+  it("watches a folder of Boox exports from the Import page, and forgets it in Settings", async () => {
+    const folder = { id: "b".repeat(32), kind: "boox", label: "Boox exports" } as const;
+    const connectReader = vi.fn().mockResolvedValueOnce(folder).mockRejectedValueOnce(new Error("Error invoking remote method: nothing there"));
+    const chooseReader = vi.fn().mockRejectedValue(new Error("unreadable"));
+    override({ imports: { connectReader, chooseReader } });
+    await render("#/import");
+    expect(document.body.textContent).toContain("Watch a folder of Boox exports, such as one your cloud storage syncs");
+    await click(button("Watch a Boox folder"));
+    expect(chooseReader).toHaveBeenCalledWith(folder.id);
+    await click(button("Watch a Boox folder"));
+    expect(document.body.textContent).toContain("Leaflogue found no Boox exports in that folder.");
+  });
+
+  it("lists the Boox folders it watches in Settings, and forgets one", async () => {
+    const folder = { id: "b".repeat(32), kind: "boox", label: "Boox exports" } as const;
+    const forgetReader = vi.fn().mockResolvedValue(undefined);
+    override({ imports: {
+      listRememberedReaders: vi.fn().mockResolvedValue([folder]), forgetReader,
+      listApprovals: vi.fn().mockResolvedValue([{ readerId: folder.id, kind: "boox", label: "Boox exports", approvedAt: 1, sourceName: "My Boox" }]),
+    } });
+    await render("#/settings");
+    await settle(50);
+    const list = document.querySelector("ul[aria-label='Watched Boox folders']")!;
+    expect(list.textContent).toContain("Boox exports");
+    await click(button("Forget Boox exports", list as HTMLElement));
+    expect(forgetReader).toHaveBeenCalledWith(folder.id);
+    expect(document.querySelector("ul[aria-label='Watched Boox folders']")).toBeNull();
+    expect(document.querySelector("#settings-imports")?.textContent).toContain("None yet. Choose Watch a Boox folder on the Import page");
+    // It no longer imports automatically either.
+    expect(document.querySelector("#settings-imports")?.textContent).toContain("No readers import automatically.");
   });
 
   describe("in the web app", () => {
@@ -4242,11 +4462,55 @@ describe("command palette", () => {
       const { settingsFor } = await import("./palette/settings-index");
       installPaletteLibrary();
       await asWebApp();
+      // A browser that can connect drives, as Chrome and Edge can.
+      override({ imports: { listRememberedReaders: vi.fn().mockResolvedValue([]), forgetReader: vi.fn() } });
       const web = settingsFor({ kind: "web", backend: "convex" }).map(({ id }) => id);
       for (const desktopOnly of ["themes-folder", "theme-import", "sync-url", "backup-create", "backup-restore", "export", "updates-check", "storage-locations"]) expect(web).not.toContain(desktopOnly);
       await render("#/settings");
       await settle(50);
       expect(web.filter((id) => !document.querySelector(`[data-setting='${id}']`))).toEqual([]);
+    });
+
+    it("lists drives that import automatically and stops one, where the browser can connect drives", async () => {
+      await asWebApp();
+      const removeApproval = vi.fn().mockResolvedValue(undefined);
+      override({ imports: {
+        listApprovals: vi.fn().mockResolvedValue([{ readerId: "a".repeat(32), kind: "kindle", label: "Kindle", sourceName: "My Kindle", approvedAt: 1 }]),
+        removeApproval,
+      } });
+      await render("#/settings");
+      const section = document.querySelector("#settings-imports")!;
+      expect(section.textContent).toContain("KindleKindle · into My Kindle");
+      expect(document.querySelector("[data-setting='auto-import']")).not.toBeNull();
+      await click(button("Stop importing from Kindle automatically", section as HTMLElement));
+      expect(removeApproval).toHaveBeenCalledWith("a".repeat(32));
+    });
+
+    it("lists the drives this browser remembers and forgets one", async () => {
+      await asWebApp();
+      const forgetReader = vi.fn().mockResolvedValue(undefined);
+      override({ imports: {
+        listApprovals: vi.fn().mockResolvedValue([]),
+        removeApproval: vi.fn(),
+        listRememberedReaders: vi.fn().mockResolvedValue([
+          { id: "a".repeat(32), kind: "kobo", label: "KOBOeReader" },
+          { id: "c".repeat(32), kind: "koreader", label: "KOBOeReader" },
+        ]),
+        forgetReader,
+      } });
+      await render("#/settings");
+      const list = document.querySelector("ul[aria-label='Drives this browser remembers']")!;
+      expect(list.textContent).toContain("KOReader on KOBOeReader");
+      await click(button("Forget KOReader on KOBOeReader", list as HTMLElement));
+      expect(forgetReader).toHaveBeenCalledWith("c".repeat(32));
+      expect(list.textContent).not.toContain("KOReader on KOBOeReader");
+    });
+
+    it("says where automatic import works in a browser that can't connect drives", async () => {
+      await asWebApp();
+      override({ imports: { listApprovals: undefined, removeApproval: undefined } });
+      await render("#/settings");
+      expect(document.querySelector("#settings-imports")?.textContent).toContain("In Chrome or Edge, connect your Kobo, Kindle, PocketBook, Tolino or KOReader drive, or a folder of Boox exports, on the Import page");
     });
 
     it("searches the library and offers only what a browser can do", async () => {

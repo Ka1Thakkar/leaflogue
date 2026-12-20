@@ -211,8 +211,13 @@
 .syncProgress progress { width: 100%; height: 5px; accent-color: var(--ui-accent); }
 
 /* Library: how episodes and songs are listed, and what online lookups keep and use. */
-.library { display: grid; gap: 0.75rem; min-width: 0; padding-bottom: 1.25rem; }
-.library > :not(:global(.ui-panel-head)) { margin-inline: 1.25rem; }
+.library, .imports { display: grid; gap: 0.75rem; min-width: 0; padding-bottom: 1.25rem; }
+.library > :not(:global(.ui-panel-head)), .imports > :not(:global(.ui-panel-head)) { margin-inline: 1.25rem; }
+.imports h2 { display: flex; align-items: center; gap: 6px; }
+.imports .readers { display: grid; gap: 0.5rem; justify-items: start; }
+.imports .approvals { justify-self: stretch; margin-top: 0.25rem; }
+/* Keep running and open at login: rows under the approved readers, as other switches are laid out. */
+.imports > .background { display: block; margin-inline: 0; border-top: 1px solid var(--ui-line); }
 .library :global(.ll-label) { display: grid; gap: 0.35rem; max-width: 24rem; }
 .library h3 { margin-top: 1rem; }
 .subtitleForm { display: grid; gap: 0.75rem; min-width: 0; }
@@ -221,3 +226,7 @@
 .library .buttons { margin-top: 0; }
 .rowSwitch { display: flex; }
 .row > div:first-child small { font-weight: 400; }
+
+.approvals { display: grid; gap: 0.5rem; margin-top: 0.75rem; padding: 0; list-style: none; }
+.approvals li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.approvals li > div { display: grid; gap: 2px; min-width: 0; }

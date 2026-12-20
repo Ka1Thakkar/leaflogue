@@ -24,6 +24,10 @@ your library before trying a beta.
 - **A new Leaflogue theme**, an Artwork setting, frosted bars, gentle motion,
   and keyboard shortcuts you can change.
 - **Multiple windows**, and the reader in a window of its own.
+- **Automatic import** from your e-reader: approve it once, and its new
+  highlights come in whenever you plug it in. In the web app, Chrome and Edge
+  can connect a reader's drive too. See
+  [Import automatically](/library/importing/#import-automatically).
 - **Google Sheets sync** (experimental).
 - **Stable and beta update channels**, which organisations can
   [manage](/help/managed-updates/).
