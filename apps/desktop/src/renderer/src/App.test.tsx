@@ -1,5 +1,6 @@
 /** @vitest-environment happy-dom */
 
+import { clearToasts } from "./components/toasts";
 import { flushDeletes } from "./components/undo";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -453,8 +454,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Undo toasts outlive a test's page; send whatever one left waiting so the next starts clean.
+  // Toasts outlive a test's page; send whatever delete one left waiting and
+  // clear the rest so the next test starts with none.
   flushDeletes();
+  clearToasts();
   if (root) act(() => root?.unmount());
   container?.remove();
   window.history.replaceState(null, "", "#");
