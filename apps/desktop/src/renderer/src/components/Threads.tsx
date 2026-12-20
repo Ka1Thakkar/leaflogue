@@ -14,7 +14,7 @@ import { Icon, StatTile, TitleRow } from "@leaflogue/ui";
 import { href, navigate } from "../router";
 import { MarkdownText, PlainText } from "./MarkdownText";
 import { useConfirm } from "./Confirm";
-import { ArtStage, artStyle, countOf, Cover, Empty, InlineError, useCrumb } from "./shared";
+import { countOf, Cover, Empty, InlineError, useCrumb } from "./shared";
 import styles from "./threads.module.css";
 import { RowsSkeleton, ThreadsSkeleton } from "./skeletons";
 import { useAction } from "./useAction";
@@ -58,9 +58,6 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const [books, setBooks] = useState<ReadonlyMap<BookId, Work>>(new Map());
   const [totalPassages, setTotalPassages] = useState<number>();
   const [creating, setCreating] = useState(false);
-  // The open thread's leading work lends the page its artwork, as a work's page has its own.
-  const [art, setArt] = useState<ResolvedCoverImage>();
-  const showArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
   const { pending, error, setError, run } = useAction();
 
   const load = useCallback(async () => {
@@ -126,8 +123,7 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
   if (threads === undefined && !error) return <ThreadsSkeleton />;
   return (
-    <div className={styles.page} style={artStyle(art)}>
-      <ArtStage art={art} />
+    <div className={styles.page}>
       <TitleRow title="Threads" actions={threads && threads.length > 0 ? newButton : undefined} />
       {creating && <ThreadForm pending={pending} onSubmit={(event) => void create(event)} onCancel={() => setCreating(false)} />}
       <InlineError>{error}</InlineError>
@@ -186,7 +182,6 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
                 key={selected}
                 threadId={selected}
                 books={books}
-                onArt={showArt}
                 onChanged={load}
                 onDeleted={async () => { await load(); navigate(href.threads()); }}
                 confirm={confirm}
@@ -230,19 +225,17 @@ function quoteHref(work: Work | undefined, bookId: BookId, highlightId?: ThreadP
   return work ? href.page(work, highlightId ? { highlightId } : undefined) : href.book(bookId, highlightId);
 }
 
-function Thumb({ book, title, href: link, onArt }: { readonly book?: Work; readonly title: string; readonly href?: string; readonly onArt?: (art: ResolvedCoverImage | undefined) => void }) {
-  const cover = <Cover book={book ?? { title, authors: [] }} {...(onArt ? { onArt } : {})} />;
+function Thumb({ book, title, href: link }: { readonly book?: Work; readonly title: string; readonly href?: string }) {
+  const cover = <Cover book={book ?? { title, authors: [] }} />;
   // On a quote, the cover opens the work at that quote; the label names the quote's work.
   return link
     ? <a href={link} className={styles.thumb} data-thumb="" aria-label={`Open in ${title}`} title={`Open in ${title}`}>{cover}</a>
     : <span className={styles.thumb} data-thumb="">{cover}</span>;
 }
 
-function ThreadPanel({ threadId, books, onArt, onChanged, onDeleted, confirm }: {
+function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   readonly threadId: ThreadId;
   readonly books: ReadonlyMap<BookId, Work>;
-  /** The art of the work with the most quotes here; cleared when the thread closes or has none. */
-  readonly onArt: (art: ResolvedCoverImage | undefined) => void;
   readonly onChanged: () => Promise<void>;
   readonly onDeleted: () => Promise<void>;
   readonly confirm: ReturnType<typeof useConfirm>[0];
@@ -265,9 +258,6 @@ function ThreadPanel({ threadId, books, onArt, onChanged, onDeleted, confirm }: 
   // A quote joining a thread elsewhere (such as a confirmed Assistant suggestion) shows here too.
   useEffect(() => onAnnotationsChanged(() => { void load(); }), [load]);
   useCrumb(thread?.thread.name);
-  // The page's artwork leaves with the thread, or when its last quote does.
-  useEffect(() => () => onArt(undefined), [onArt]);
-  useEffect(() => { if (thread?.passages.length === 0) onArt(undefined); }, [thread, onArt]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -342,8 +332,6 @@ function ThreadPanel({ threadId, books, onArt, onChanged, onDeleted, confirm }: 
   // A work whose last quote left the thread no longer narrows anything.
   const shown = only && perBook.has(only) ? passages.filter((passage) => passage.bookId === only) : passages;
   const filtering = perBook.size > 1;
-  // The work with the most quotes here, whose art the page wears.
-  const lead = [...perBook].reduce<[BookId, { count: number }] | undefined>((best, entry) => !best || entry[1].count > best[1].count ? entry : best, undefined)?.[0];
   return (
     <section className={styles.detail} aria-labelledby="thread-title">
       <header className={`ui-panel ${styles.head}`}>
@@ -368,7 +356,7 @@ function ThreadPanel({ threadId, books, onArt, onChanged, onDeleted, confirm }: 
             {[...perBook].map(([bookId, { title, count }]) => {
               // Covers alone, so a thread across many works stays one row; the title is the name and the hover text.
               const name = `${title}, ${countOf(count, "quote")}`;
-              const label = <><Thumb book={books.get(bookId)} title={title} {...(bookId === lead ? { onArt } : {})} /><span className={styles.count} aria-hidden="true">{count}</span></>;
+              const label = <><Thumb book={books.get(bookId)} title={title} /><span className={styles.count} aria-hidden="true">{count}</span></>;
               return <li key={bookId}>
                 {filtering
                   ? <button type="button" aria-label={name} title={name} aria-pressed={only === bookId} onClick={() => setOnly(only === bookId ? undefined : bookId)}>{label}</button>

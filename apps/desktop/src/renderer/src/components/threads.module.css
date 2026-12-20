@@ -1,5 +1,4 @@
-/* Relative and isolated so the open thread's artwork can sit behind the top of the page. */
-.page { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 12px; }
+.page { display: flex; flex-direction: column; gap: 12px; }
 
 /* Four figures across the top, as on the other stat sheets. */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
