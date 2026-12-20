@@ -110,6 +110,33 @@ async function askAt(page: Page, url: string, question: string) {
   return panel;
 }
 
+test("washes every card an answer shows with its works' covers, all but statistics", async ({ page }, testInfo) => {
+  const panel = await askAt(page, "/?ai-cards=1&thread-works=1&covers#/highlights", "Show me Piranesi");
+  const reply = panel.locator(".ui-companion-markdown").last();
+  const washed = {
+    "one work": reply.getByRole("article", { name: "Piranesi", exact: true }),
+    "quote strip": reply.locator("blockquote [data-quote-wash]"),
+    "list of one medium": reply.locator(".ll-art-wash").filter({ has: page.getByText("Jonathan Strange & Mr Norrell", { exact: true }) }).first(),
+    "shelf of mixed media": reply.locator(".ll-art-wash").filter({ has: page.getByRole("link", { name: "Mushishi Watching", exact: true }) }),
+    "thread": reply.getByRole("article", { name: "Thread: Impossible architecture" }),
+    "picks": reply.locator(".ll-art-wash").filter({ has: page.getByRole("list", { name: "Picks from your library" }) }),
+  };
+  for (const [name, card] of Object.entries(washed)) {
+    // Covers load once near the screen, so each card is brought into view before its wash is checked.
+    await card.scrollIntoViewIfNeeded();
+    await expect(card, name).toHaveClass(/ll-art-wash/u);
+    await expect(card, name).toHaveAttribute("data-art", "");
+    await expect(card, name).toHaveAttribute("style", /--art: url\("data:image\/svg/u);
+  }
+  // No card washes without being listed above, and statistics stay plain.
+  await expect(reply.locator(".ll-art-wash")).toHaveCount(Object.keys(washed).length);
+  await expect(reply.getByRole("article", { name: "Statistics, all time", exact: true })).not.toHaveClass(/ll-art-wash/u);
+  await reply.getByRole("article", { name: "Piranesi", exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("assistant-cards-washed-top.png") });
+  await washed.picks.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("assistant-cards-washed-bottom.png") });
+});
+
 test("shows the works and thread an answer names as cards, and suggestions with a tick and a cross", async ({ page }, testInfo) => {
   let panel = await askAt(page, "/?ai-cards=1&thread-works=1#/highlights", "Show me Piranesi");
   // One work as its card, three media as a shelf, and the thread with its works as filters.

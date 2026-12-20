@@ -20,7 +20,12 @@ export function installPreviewBridge(): void {
   // `?edge=quote` makes only the pinned quote long, to test it on its own.
   const edgeQuote = new URLSearchParams(window.location.search).has("edge");
   const edge = edgeQuote && new URLSearchParams(window.location.search).get("edge") !== "quote";
-  const LONG_QUOTE = "You don't let go once. That's your first mistake. You say goodbye over a lifetime. You might not have thought about her for ten years, then you'll hear a song or you'll walk past somewhere you once went together, something will come to the surface that you'd totally forgotten about. And you say another goodbye. You have to be prepared to let go and let go and let go a thousand times.";
+  // `?covers`: every sample work wears a cover of its own colours, drawn here so nothing is fetched.
+  const sampleCovers = new URLSearchParams(window.location.search).has("covers");
+  const sampleCover = (from: string, to: string) => sampleCovers
+    ? { coverUrl: `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="400" height="600" fill="url(#g)"/></svg>`)}` }
+    : {};
+  const LONG_QUOTE ="You don't let go once. That's your first mistake. You say goodbye over a lifetime. You might not have thought about her for ten years, then you'll hear a song or you'll walk past somewhere you once went together, something will come to the surface that you'd totally forgotten about. And you say another goodbye. You have to be prepared to let go and let go and let go a thousand times.";
   let previewBook: Book = {
     id: "bd809783-25e1-4d95-80a0-d03442a57d5c" as never,
     title: edge ? "Piranesi, or The House of Infinite Halls and Uncountable Statues, Its Tides and Its Clouds" : "Piranesi",
@@ -37,7 +42,7 @@ export function installPreviewBridge(): void {
       ? { coverUrl: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe14d"/><stop offset="0.5" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff4f9a"/></linearGradient></defs><rect width="400" height="600" fill="url(#g)"/></svg>')}` }
       : new URLSearchParams(window.location.search).has("cover")
         ? { coverUrl: "https://covers.openlibrary.org/b/isbn/9781635575637-L.jpg" }
-        : {}),
+        : sampleCover("#2f6f8f", "#c9b27c")),
   };
   // One work of each other medium, so the shelf shows its tabs, statuses and frames.
   const previewWorks: readonly Work[] = Object.freeze([
@@ -53,7 +58,10 @@ export function installPreviewBridge(): void {
     { id: "0b8f5c3e-2d1a-4f6b-9c7e-5a3d2e1f0c9b", medium: "show", title: "Mushishi", authors: ["Artland"], releaseYear: 2005, status: "reading", details: {} },
     { id: "7e6d5c4b-3a29-4180-8f7e-6d5c4b3a2918", medium: "album", title: "In a Silent Way", authors: ["Miles Davis"], releaseYear: 1969, status: "finished", details: {} },
     { id: "3c2b1a09-8f7e-4d6c-a5b4-c3d2e1f0a9b8", medium: "game", title: "Outer Wilds", authors: ["Mobius Digital"], releaseYear: 2019, status: "reading", details: {} },
-  ].map((work) => ({ archived: false, createdAt: now, updatedAt: now, revision: 1, highlightCount: 0, ...work }) as unknown as Work));
+  ].map((work, index) => {
+    const [from, to] = [["#d9a441", "#5b3a29"], ["#4f8a4b", "#1d3b2f"], ["#3b4fa8", "#b04a7a"], ["#e0703a", "#2a2f5f"]][index] ?? ["#888888", "#333333"];
+    return { archived: false, createdAt: now, updatedAt: now, revision: 1, highlightCount: 0, ...sampleCover(from!, to!), ...work } as unknown as Work;
+  }));
   // One quote marked at the moment it is said, so the film's page shows a mark.
   const previewWorkQuotes: readonly Highlight[] = Object.freeze([{
     id: "1e2d3c4b-5a69-4788-9a6b-5c4d3e2f1a0b" as Highlight["id"], bookId: previewWorks[0]!.id, text: "Next time is next time. Now is now.",
@@ -72,6 +80,7 @@ export function installPreviewBridge(): void {
     updatedAt: now,
     revision: 1,
     highlightCount: 0,
+    ...sampleCover("#7a2e3a", "#e8d9b0"),
   };
   let previewSyncConflicts: SyncConflict[] = new URLSearchParams(window.location.search).has("sync-conflicts") ? [{
     id: "5d1f2c7e-8a44-4c1b-9e0f-3b6a2d9c7e10" as never,
@@ -647,7 +656,8 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
           hasMore: false,
         }),
         // `?edge` pins the book's quote too, so its page lays out a pinned quote beside the split reader.
-        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {}, ...(edgeQuote && previewContents.highlights[0] ? { pinnedHighlightId: previewContents.highlights[0].id } : {}) } : previewWorks.find((work) => work.id === id),
+        get: async (id: string) => id === previewBook.id ? { ...previewBook, medium: "book", details: {}, ...(edgeQuote && previewContents.highlights[0] ? { pinnedHighlightId: previewContents.highlights[0].id } : {}) } : previewWorks.find((work) => work.id === id)
+          ?? (id === targetBook.id && !deletedBooks.has(targetBook.id) ? { ...targetBook, medium: "book", details: {} } : undefined),
         getContents: async (id: string) => {
           if (id === previewBook.id) return { ...previewContents, work: { ...previewBook, medium: "book", details: {} } };
           const work = previewWorks.find((candidate) => candidate.id === id);
@@ -729,7 +739,7 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
             const [, show, , wilds] = previewWorks;
             // Statistics are drawn from the preview's own figures; picks are works it holds, each with a reason.
             return { providerId: "anthropic", model: "preview", saveable: false,
-              explanation: `This is the one you asked about:\n\n${card("work", previewBook.id, previewBook.title)}\n\nAnd what you finished lately, across media:\n\n${[film, album, game].map((work) => card("work", work!.id, work!.title)).join("\n")}\n\nIts quotes sit in a thread:\n\n${card("thread", previewThreads[0]!.id, previewThreads[0]!.name)}\n\nEverything you've kept so far:\n\n[Statistics](leaflogue://stats/all)\n\nTwo you haven't finished that fit the same mood:\n\n${card("work", show!.id, show!.title)} — Quiet episodes about small living things, one a night.\n${card("work", wilds!.id, wilds!.title)} — A solar system that rewards *noticing* more than winning.` };
+              explanation: `This is the one you asked about:\n\n${card("work", previewBook.id, previewBook.title)}\n\nA line you kept from it:\n\n> ${previewContents.highlights[0]!.text}\n>\n> — [${previewBook.title} · ${previewBook.authors.join(", ")}](leaflogue://quote/${previewBook.id}/${previewContents.highlights[0]!.id})\n\nBoth of its author's books:\n\n${card("work", previewBook.id, previewBook.title)}\n${card("work", targetBook.id, targetBook.title)}\n\nAnd what you finished lately, across media:\n\n${[film, album, game].map((work) => card("work", work!.id, work!.title)).join("\n")}\n\nIts quotes sit in a thread:\n\n${card("thread", previewThreads[0]!.id, previewThreads[0]!.name)}\n\nEverything you've kept so far:\n\n[Statistics](leaflogue://stats/all)\n\nTwo you haven't finished that fit the same mood:\n\n${card("work", show!.id, show!.title)} — Quiet episodes about small living things, one a night.\n${card("work", wilds!.id, wilds!.title)} — A solar system that rewards *noticing* more than winning.` };
           }
           // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
           const proposals = previewQuery.get("ai-proposals") === "1" ? [
