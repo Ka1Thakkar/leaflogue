@@ -2585,6 +2585,9 @@ export const IMPORT_READER_APPROVE_CHANNEL = "import:approve-reader";
 export const IMPORT_APPROVAL_REMOVE_CHANNEL = "import:remove-approval";
 export const IMPORT_AUTOMATIC_CHANNEL = "import:automatic";
 export const IMPORT_AUTOMATIC_RECENT_CHANNEL = "import:recent-automatic";
+export const IMPORT_FOLDER_WATCH_CHANNEL = "import:watch-folder";
+export const IMPORT_FOLDERS_LIST_CHANNEL = "import:list-watched-folders";
+export const IMPORT_FOLDER_FORGET_CHANNEL = "import:forget-watched-folder";
 export const IMPORT_CONFLICTS_LIST_CHANNEL = "import:list-conflicts";
 export const IMPORT_CONFLICT_RESOLVE_CHANNEL = "import:resolve-conflict";
 export const SYNC_CONFLICTS_LIST_CHANNEL = "sync:list-conflicts";
@@ -2963,13 +2966,18 @@ export interface LeaflogueBridge {
      */
     approveReader?(this: void, readerId: string): Promise<ReaderApproval>;
     removeApproval?(this: void, readerId: string): Promise<void>;
-    /** Web only: choose a reader's drive with the browser's folder picker and remember it. */
+    /**
+     * Choose a folder to remember and import from. Web: a reader's drive, or
+     * a folder of Boox exports, through the browser's folder picker. Desktop:
+     * a folder of Boox exports to watch (plugged-in drives are found by
+     * themselves).
+     */
     connectReader?(this: void): Promise<ConnectedReader | undefined>;
     /** Web only: let Leaflogue read a remembered drive again. Call from a click. */
     allowReader?(this: void, readerId: string): Promise<void>;
-    /** Web only: every drive this browser remembers, plugged in or not. */
+    /** Every remembered drive or watched folder, connected or not. */
     listRememberedReaders?(this: void): Promise<readonly ConnectedReader[]>;
-    /** Web only: forget a drive, and stop importing from it automatically. */
+    /** Forget a remembered drive or watched folder, and stop importing from it automatically. */
     forgetReader?(this: void, readerId: string): Promise<void>;
     onAutomaticImport?(this: void, listener: (event: AutomaticImport) => void): () => void;
     /** Desktop: this session's automatic imports, oldest first, including any from while no window was open. */
@@ -3188,6 +3196,8 @@ export const BRIDGE_CHANNELS = {
     resolveConflict: IMPORT_CONFLICT_RESOLVE_CHANNEL, listApprovals: IMPORT_APPROVALS_LIST_CHANNEL,
     approveReader: IMPORT_READER_APPROVE_CHANNEL, removeApproval: IMPORT_APPROVAL_REMOVE_CHANNEL,
     recentAutomaticImports: IMPORT_AUTOMATIC_RECENT_CHANNEL,
+    connectReader: IMPORT_FOLDER_WATCH_CHANNEL, listRememberedReaders: IMPORT_FOLDERS_LIST_CHANNEL,
+    forgetReader: IMPORT_FOLDER_FORGET_CHANNEL,
   },
   sync: { listConflicts: SYNC_CONFLICTS_LIST_CHANNEL, resolveConflict: SYNC_CONFLICT_RESOLVE_CHANNEL, run: SYNC_RUN_CHANNEL, status: SYNC_STATUS_CHANNEL },
   backups: { create: BACKUP_CREATE_CHANNEL, restore: BACKUP_RESTORE_CHANNEL },

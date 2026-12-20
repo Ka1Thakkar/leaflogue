@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, renameSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
@@ -59,6 +59,54 @@ test("imports from an approved reader by itself each time it is connected", asyn
     await expect(approved).toContainText("Kindle");
     await expect(approved).toContainText("into My Kindle");
     await approved.getByRole("button", { name: "Stop importing from Kindle automatically" }).click();
+    await expect(page.getByText("No readers import automatically.")).toBeVisible();
+    await session.close();
+  } finally {
+    await removeProfile(profile);
+  }
+});
+
+/** One book's highlights as NeoReader on a Boox exports them. */
+function booxExport(title: string, passage: string): string {
+  return `Reading Notes | <<${title}>>Imogen Vale\n\nThe Orchard\n\n2024-10-27 07:56  |  Page No.: 14\n\n"${passage}"\n\n-------------------\n`;
+}
+
+test("watches a folder of Boox exports and imports a new export by itself", async () => {
+  test.setTimeout(120_000);
+  const profile = createProfile();
+  // No drives are plugged in; the exports arrive in a folder, as a synced cloud folder would fill.
+  const mounts = join(profile.root, "mounts");
+  const exports = join(profile.root, "Boox exports");
+  mkdirSync(mounts, { recursive: true });
+  mkdirSync(exports, { recursive: true });
+  writeFileSync(join(exports, "The Glass Orchard.txt"), booxExport("The Glass Orchard", "Every pane held a season."));
+  try {
+    const session = await launch(profile, { env: { LEAFLOGUE_E2E_READER_MOUNTS: mounts } });
+    const { page } = session;
+    await page.getByRole("button", { name: "Set up later" }).click();
+
+    const review = await openImport(page);
+    await session.chooseFile(exports);
+    await review.getByRole("button", { name: "Watch a Boox folder", exact: true }).click();
+    await review.getByLabel("Name this source").fill("My Boox");
+    await review.getByRole("button", { name: "Import highlights and reflections", exact: true }).click();
+    await expect(review.getByRole("status").first()).toContainText("Import complete");
+    await review.getByRole("button", { name: "Import from Boox exports automatically", exact: true }).click();
+
+    // A new export lands in the folder: it's imported without a click.
+    writeFileSync(join(exports, "Harbour.txt"), booxExport("Harbour", NEW_PASSAGE));
+    await expect.poll(async () => page.evaluate(async (text) => {
+      const highlights = await window.leaflogue.library.listHighlights({ limit: 50 });
+      return highlights.entries.some((highlight) => highlight.text === text);
+    }, NEW_PASSAGE), { timeout: 45_000 }).toBe(true);
+
+    // Settings lists the folder; forgetting it stops it importing.
+    await page.keyboard.press("Escape");
+    await openSettings(page, "Automatic import");
+    const watched = page.getByRole("list", { name: "Watched Boox folders" });
+    await expect(watched).toContainText("Boox exports");
+    await watched.getByRole("button", { name: "Forget Boox exports", exact: true }).click();
+    await expect(page.getByText("None yet. Choose Watch a Boox folder on the Import page")).toBeVisible();
     await expect(page.getByText("No readers import automatically.")).toBeVisible();
     await session.close();
   } finally {

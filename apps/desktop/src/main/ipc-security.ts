@@ -42,7 +42,7 @@ export const NOT_LIBRARY_WRITES: ChannelGroups = {
   organization: ["listCollections", "listTags", "getBook", "listBooks"],
   threads: ["list", "get", "overview", "getHighlightMembership"],
   daily: ["get", "ensure"],
-  imports: ["chooseFile", "chooseFolder", "listReaders", "chooseReader", "listConflicts", "listApprovals", "approveReader", "removeApproval", "recentAutomaticImports"],
+  imports: ["chooseFile", "chooseFolder", "listReaders", "chooseReader", "listConflicts", "listApprovals", "approveReader", "removeApproval", "recentAutomaticImports", "connectReader", "listRememberedReaders", "forgetReader"],
   sync: ["listConflicts", "status"],
   backups: ["create"],
   exports: ["create", "createMarkdown"],
