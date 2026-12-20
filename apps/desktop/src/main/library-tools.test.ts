@@ -5,7 +5,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { LocalLibrary } from "@leaflogue/storage";
-import { allowedTools, describeToolCall, LIBRARY_TOOLS, proposalCollector, readableSourceLocation } from "./library-tools";
+import { mediaStatistics } from "@leaflogue/domain";
+import { allowedTools, describeToolCall, LIBRARY_TOOLS, proposalCollector, readableSourceLocation, withStatistics } from "./library-tools";
+import { createLibraryExport } from "./library-export";
 import { createLocalMcpServer } from "./mcp-server";
 import { createAssistantSession, readAssistantSession } from "./assistant-session";
 
@@ -194,7 +196,59 @@ describe("cards the Assistant can show", () => {
     using library = new LocalLibrary(":memory:");
     const book = library.createBook({ title: "Good Material" });
     library.createThread({ name: "Breakup" });
-    const outside = JSON.stringify([run(library, "list_works", {}, false), run(library, "get_work", { workId: book.id }, false), run(library, "list_threads", {}, false)]);
+    const outside = JSON.stringify([run(library, "list_works", {}, false), run(library, "get_work", { workId: book.id }, false), run(library, "list_threads", {}, false), run(library, "get_statistics", {}, false)]);
     expect(outside).not.toContain("leaflogue://");
+  });
+
+  it("lists works by status, so a suggestion can come from what the reader hasn't finished", () => {
+    using library = new LocalLibrary(":memory:");
+    const read = library.createBook({ title: "Piranesi" });
+    library.setBookReadingStatus({ id: read.id, status: "finished", expectedRevision: read.revision });
+    const paused = library.createBook({ title: "Jonathan Strange & Mr Norrell" });
+    library.setBookReadingStatus({ id: paused.id, status: "paused", expectedRevision: paused.revision });
+    library.createWork({ medium: "film", title: "Arrival" });
+    const titles = (status: string) => (run(library, "list_works", { status }, true).works as { title: string }[]).map(({ title }) => title);
+    expect(titles("paused")).toEqual(["Jonathan Strange & Mr Norrell"]);
+    expect(titles("unread")).toEqual(["Arrival"]);
+  });
+});
+
+describe("statistics the Assistant can count", () => {
+  /** Finishes a book: this year when no date is given, as the reader marking it does. */
+  const finished = (library: LocalLibrary, title: string, completedOn?: string) => {
+    const book = library.createBook({ title });
+    const marked = library.setBookReadingStatus({ id: book.id, status: "finished", expectedRevision: book.revision }).book;
+    if (completedOn) library.setBookCompletionDate({ id: book.id, completedOn, expectedRevision: marked.revision });
+    return book;
+  };
+  const stats = (library: LocalLibrary, args: Record<string, unknown>, inApp = true) =>
+    LIBRARY_TOOLS.find((tool) => tool.name === "get_statistics")!.run(withStatistics(library, () => mediaStatistics(createLibraryExport(library))), args, inApp ? { propose: () => "" } : undefined) as Record<string, unknown>;
+
+  it("counts only works finished in the period, by their known finish date, from the Statistics page's own figures", () => {
+    using library = new LocalLibrary(":memory:");
+    const piranesi = finished(library, "Piranesi");
+    finished(library, "The Idiot", "2019-05-01");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    library.setWorkReadingStatus({ id: film.id, status: "finished", expectedRevision: film.revision });
+    library.createHighlight({ bookId: piranesi.id, text: "The Beauty of the House is immeasurable." });
+
+    const year = stats(library, { period: "year" });
+    expect(year).toMatchObject({ period: "year", quotes: 1, finished: { total: 2 } });
+    expect((year.finished as { byMedium: unknown[] }).byMedium).toEqual([
+      { medium: "book", count: 1, unit: "books finished" },
+      { medium: "film", count: 1, unit: "films watched" },
+    ]);
+    expect(year.card).toBe("leaflogue://stats/year");
+
+    const all = stats(library, { period: "all", medium: "book" });
+    expect(all).toMatchObject({ period: "all", medium: "book", finished: { total: 2 }, card: "leaflogue://stats/all/book" });
+  });
+
+  it("says when the host can't count, rather than guessing", () => {
+    using library = new LocalLibrary(":memory:");
+    const bare = LIBRARY_TOOLS.find((tool) => tool.name === "get_statistics")!.run(library, {}, undefined) as Record<string, unknown>;
+    expect(bare).toEqual({ unavailable: expect.any(String) });
+    expect(describeToolCall(library, "get_statistics", { period: "all", medium: "film" })).toBe("Counted your films, all time");
+    expect(describeToolCall(library, "get_statistics", {})).toBe("Counted your library this year");
   });
 });

@@ -9,7 +9,9 @@ import { mcpAccessEnabled, readMcpAccess } from "./mcp-access";
 import { outsideSuggestionSession, outsideSuggestionsFolder } from "./outside-suggestions";
 import { assistantSessionsRoot, readAssistantSession } from "./assistant-session";
 import { readerFileAttached } from "./reader-store";
-import { allowedTools, describeToolCall, type ToolPermissions, type ToolReader, type ToolSession } from "./library-tools";
+import { mediaStatistics } from "@leaflogue/domain";
+import { allowedTools, describeToolCall, withStatistics, type ToolPermissions, type ToolReader, type ToolSession } from "./library-tools";
+import { createLibraryExport } from "./library-export";
 
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 /** An outside agent reads, when the reader has switched MCP on, and nothing more. */
@@ -64,7 +66,8 @@ export function createLocalMcpServer(libraryFile: string, accessFile: string, ve
     // A session answers only while it lasts; ended or disposed, it reads nothing more.
     if (assistant ? !assistant.alive() : !mcpAccessEnabled(accessFile)) throw new Error("MCP is disabled");
     const library = new LocalLibrary(libraryFile, { readOnly: true });
-    try { return fn(library); } finally { library.close(); }
+    // Statistics are worked out from the same snapshot the Statistics page reads, only when asked for.
+    try { return fn(withStatistics(library, () => mediaStatistics(createLibraryExport(library)))); } finally { library.close(); }
   };
   // The app's own Assistant links a quote to its place in the reader when the book's file is attached.
   if (assistant) return createMcpServer(read, version, { ...assistant.session, hasReaderFile: (bookId) => readerFileAttached(libraryFile, bookId) }, assistant.permissions);
