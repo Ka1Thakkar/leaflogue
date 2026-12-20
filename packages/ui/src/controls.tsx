@@ -121,8 +121,11 @@ export function ContextMenu({ children, content, label }: { readonly children: R
       {children}
     </div>
     <MenuPrimitive.Root modal={false} open={at !== undefined} onOpenChange={next => { if (!next) setAt(undefined); }}>
-      {/* A point-sized anchor where the menu was asked for. */}
-      <MenuPrimitive.Trigger asChild><span aria-hidden="true" tabIndex={-1} style={{ position: "fixed", left: at?.x ?? 0, top: at?.y ?? 0, width: 0, height: 0, pointerEvents: "none" }} /></MenuPrimitive.Trigger>
+      {/* A point-sized anchor where the menu was asked for, kept in the body: inside a
+          container query or a transformed ancestor, "fixed" would be measured from that box instead of the window. */}
+      <MenuPrimitive.Portal forceMount>
+        <MenuPrimitive.Trigger asChild><span aria-hidden="true" tabIndex={-1} style={{ position: "fixed", left: at?.x ?? 0, top: at?.y ?? 0, width: 0, height: 0, pointerEvents: "none" }} /></MenuPrimitive.Trigger>
+      </MenuPrimitive.Portal>
       <MenuPrimitive.Portal>
         <MenuPrimitive.Content className="ui-popup ui-menu-popup" aria-label={label} align="start" sideOffset={2} collisionPadding={12}
           onCloseAutoFocus={event => { event.preventDefault(); from.current?.focus(); }}>{content}</MenuPrimitive.Content>
