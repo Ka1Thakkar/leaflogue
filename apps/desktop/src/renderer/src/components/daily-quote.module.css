@@ -44,8 +44,6 @@
 .quote {
   margin: 0;
   max-width: 46ch;
-  padding-left: 18px;
-  border-left: 3px solid var(--spot-tint);
   font-size: var(--quote-size);
   line-height: 1.35;
   text-wrap: balance;
@@ -87,7 +85,7 @@
   .body { justify-items: center; gap: 10px; }
   .eyebrow, .actions { justify-content: center; }
   .figure { min-height: 0; gap: 8px; }
-  .quote { max-width: none; padding-left: 0; border-left: 0; }
+  .quote { max-width: none; }
   .cite, .actions { padding-left: 0; }
   .actions { width: 100%; margin-top: 4px; }
   .actions > :global(.ll-button):first-child { flex: 1 0 100%; justify-content: center; }

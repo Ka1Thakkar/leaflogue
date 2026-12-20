@@ -1,47 +1,22 @@
 .page { display: flex; flex-direction: column; gap: 12px; }
 
-/* Writing: every quote a card of its own, in as many columns as fit. */
+/* Writing: the shared source-strip cards, in as many columns as fit. */
 .writing { display: grid; gap: 12px; min-width: 0; }
-.writing [data-passages] {
-  columns: 19rem;
-  column-gap: 12px;
-  overflow: visible;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-/* A source-strip card: the words first, then a strip that cites where they came from. */
-.writing [data-passages] > article {
-  display: flex;
-  flex-direction: column;
-  margin: 0 0 12px;
-  padding-bottom: 0;
-  overflow: hidden;
-  break-inside: avoid;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius);
-  background: var(--ui-panel);
-}
-.writing [data-passages] > article:last-child { border-bottom: 1px solid var(--ui-line); }
-/* A faint glow of the work's artwork along the top edge only, gone well before the strip. */
+.writing [data-passages] { display: block; columns: 19rem; column-gap: 12px; }
+.writing [data-passages] > article { margin: 0 0 12px; break-inside: avoid; }
+/* Where works are mixed, a faint glow of each work's artwork along the top edge only, gone well before the strip. */
 .writing [data-passages] > article[data-tinted] {
   background:
     linear-gradient(180deg, color-mix(in oklab, var(--tint) 16%, transparent), transparent 70px),
     var(--ui-panel);
 }
-.writing [data-passages] > article:hover { box-shadow: none; background-color: color-mix(in srgb, var(--muted) 25%, var(--ui-panel)); }
+.writing [data-passages] > article[data-tinted]:hover {
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--tint) 16%, transparent), transparent 70px),
+    color-mix(in srgb, var(--muted) 25%, var(--ui-panel));
+}
 .writing [data-passages] blockquote { font-size: 1.15rem; line-height: 1.45; }
 /* A card reads as a quote, not a record: no character count. */
 .writing [data-passages] [data-length] { display: none; }
-/* The strip runs the card's full width as its last band, like a citation under the words. */
-.writing [data-passages] > article > [data-meta] {
-  order: 2;
-  align-items: center;
-  margin: 10px -14px 0;
-  padding: 7px 14px;
-  border-top: 1px solid var(--ui-line);
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
-}
 .writing [data-passages] > article > [data-meta] > [data-thumb] { flex-basis: 16px; width: 16px; }
 .writing [data-passages] > article > [data-meta] > a:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,7 +1,8 @@
 /* A work's page: the cover leads, its art washes the top of the page. */
 .page { --work-tint: var(--tint, var(--ui-mark)); position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 16px; }
 
-.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: end; padding: 16px 0 8px; }
+/* The title starts level with the top of the cover, however long it runs. */
+.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: start; padding: 16px 0 8px; }
 .heroCover { filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.45)); }
 .heroCover > * { max-width: none; }
 /* A shelf keeps every medium in the same 2:3 box so a row lines up; a page's
@@ -20,7 +21,9 @@
   font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
   letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
 }
-.title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+.title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere;
+  /* A soft halo in the page's own colour keeps the title clear of a bright or busy cover. */
+  text-shadow: 0 1px 22px color-mix(in srgb, var(--ui-bg) 70%, transparent); }
 .byline { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
 .panelHead > :global(.ui-tabs) { border: 0; }
 .byline b { color: var(--ui-text); font-weight: 500; }
@@ -76,7 +79,12 @@
 .details dt:first-child { margin-top: 0; }
 .details dd { margin: 0; }
 .disclosure { margin-top: 12px; }
-.description { margin: 8px 0 0; white-space: pre-line; font-size: var(--ui-text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+/* A description reads as Markdown; a single line break inside a paragraph still shows. */
+.description { margin: 8px 0 0; font-size: var(--ui-text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+.description p, .description li { white-space: pre-line; }
+.description :is(p, ul, ol) { margin: 0 0 0.7em; }
+.description > :last-child { margin-bottom: 0; }
+.description a { color: var(--pen); }
 
 .credits { display: grid; gap: 14px; margin: 0; }
 .credits > div { display: grid; gap: 6px; }

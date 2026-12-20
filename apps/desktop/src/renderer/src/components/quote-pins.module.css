@@ -6,8 +6,7 @@
   backdrop-filter: blur(16px);
 }
 .pull blockquote {
-  margin: 0; padding-left: 14px;
-  border-left: 3px solid var(--tint, var(--book-accent, var(--ui-mark)));
+  margin: 0;
   font-size: 18px; font-style: italic; line-height: 1.45; text-wrap: pretty;
   /* Five lines at most, so the card stays no taller than the cover it sits beside; the rest scrolls. */
   max-height: calc(5 * 1.45em); overflow-y: auto; overscroll-behavior: contain;

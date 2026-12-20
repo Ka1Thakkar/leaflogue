@@ -41,16 +41,16 @@ function ToolbarSkeleton() {
 }
 
 /**
- * Passages as the list they arrive in: rows in a work's panel, cards in
- * Writing's columns (its stylesheet turns the same list into cards). With
- * `showWork` each carries its work's cover and title, as mixed lists do.
+ * Passages as the cards they arrive as: a column on a work's page, columns on
+ * Writing, each with its strip under the words. With `showWork` each strip
+ * carries its work's cover and title, as mixed lists do.
  */
 function PassagesSkeleton({ count, showWork }: { readonly count: number; readonly showWork: boolean }) {
   const lines = [[96, 70], [92, 88, 40], [80], [94, 60], [90, 84, 52], [72]];
-  return <div className={`ui-panel ${knowledge.passageList}`} data-passages="">
+  return <div className={knowledge.passageList} data-passages="">
     {Array.from({ length: count }, (_, index) => <article key={index} className={knowledge.annotation}>
       <p className={`${knowledge.passageMeta} ${s.meta}`} data-meta="">
-        {showWork && <><Bone w="22px" h="33px" /><Bone w="88px" h="11px" /></>}
+        {showWork && <><Bone w="16px" h="24px" /><Bone w="88px" h="11px" /></>}
         <Bone w="64px" h="11px" />
       </p>
       <blockquote className={`${knowledge.quote} ${s.lines}`}>

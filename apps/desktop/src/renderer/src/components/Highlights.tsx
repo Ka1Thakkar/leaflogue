@@ -531,7 +531,7 @@ export function HighlightList({
               </Empty>
             )}
             {items.length > 0 && (
-              <div className={`ui-panel ${styles.passageList}`} data-passages="">
+              <div className={styles.passageList} data-passages="">
                 {items.map((item) => item.kind === "quote"
                   ? <Annotation key={item.quote.id} highlight={item.quote} showBook={!bookId}
                     {...(bookId && item.quote.bookId !== bookId ? { place: contained?.get(item.quote.bookId) ?? item.quote.bookTitle } : {})} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} active={item.quote.id === activeId} refreshList={refreshList} />

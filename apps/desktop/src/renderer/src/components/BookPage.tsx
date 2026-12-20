@@ -8,6 +8,7 @@ import { GitMerge, Pencil, RotateCcw, Shapes, StickyNote } from "../components/i
 import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, Work } from "@leaflogue/contracts";
 import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
+import { MarkdownText } from "./MarkdownText";
 import { useEditsEveryMedium } from "../host";
 import { href, navigate } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -468,7 +469,8 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           {book.description && (
             <details className={`ll-disclosure ${styles.descriptionDetails}`}>
               <summary>Book description</summary>
-              <p className={styles.description}>{bookDescriptionText(book.description)}</p>
+              {/* Any HTML from a catalogue becomes text first; the rest reads as Markdown, raw HTML dropped. */}
+              <MarkdownText className={styles.description} text={bookDescriptionText(book.description)} />
             </details>
           )}
           <InlineError>{error}</InlineError>

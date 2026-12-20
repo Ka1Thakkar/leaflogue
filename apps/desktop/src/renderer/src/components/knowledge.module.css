@@ -318,7 +318,7 @@
   margin-top: 0.15rem;
 }
 /* Suggestions about likely duplicates: a quiet ruled note, never an alarm. */
-.repeats, .duplicates { padding: 10px 14px; border: 1px solid var(--ui-line); border-left: 3px solid var(--accent); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
+.repeats, .duplicates { padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--ui-line)); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
 .repeats p, .duplicates p { margin: 0 0 0.5rem; }
 .repeats ul, .duplicates ul { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 .repeats li, .duplicates li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.85rem; }
@@ -358,8 +358,13 @@
 .tagChips { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin: 0.8rem 0 0; }
 .tagChips li::before { content: ""; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--ui-chart); }
 .tagChips li { padding: 0 7px; height: 20px; display: inline-flex; align-items: center; border-radius: 4px; background: var(--muted); color: var(--foreground); font: 600 var(--text-xs) var(--font-condensed); letter-spacing: 0.06em; text-transform: uppercase; }
+/* A description reads as Markdown; a single line break inside a paragraph still shows. */
+.description p, .description li { white-space: pre-line; }
+.description > :first-child { margin-top: 0; }
+.description > :last-child { margin-bottom: 0; }
+.description :is(p, ul, ol) { margin: 0 0 0.7em; }
+.description a { color: var(--pen); }
 .description {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.7;
   font-size: var(--text-sm);
@@ -399,7 +404,31 @@
 @media (prefers-reduced-motion: reduce) {
   .annotation[data-focused], .localNoteRecord[data-focused] { animation: none; box-shadow: inset 0 0 0 1.5px var(--ui-tone-mark); }
 }
-.passageList { overflow: hidden; }
+/* Every quote is a source-strip card: the words first, then a strip that cites
+   where they came from, the way a footnote sits under a passage. */
+.passageList { display: grid; gap: 10px; min-width: 0; }
+.passageList > .annotation {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 0;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-panel);
+}
+.compactHighlights .passageList > .annotation { padding: 10px 14px 0; }
+.passageList > .annotation:hover { background: color-mix(in srgb, var(--muted) 25%, var(--ui-panel)); }
+.passageList > .annotation > [data-meta] {
+  order: 2;
+  align-items: center;
+  min-height: 40px;
+  margin: 10px -14px 0;
+  padding: 7px 14px;
+  border-top: 1px solid var(--ui-line);
+  border-radius: 0 0 calc(var(--ui-radius) - 1px) calc(var(--ui-radius) - 1px);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+/* A work's own quotes keep their actions at the strip's far end, shown on hover or focus. */
+.passageList > .annotation .record > .actions { top: auto; bottom: 6px; right: 8px; }
 .passageMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .passageMeta a { color: var(--foreground); font-weight: 600; text-decoration: none; }
 .passageMeta a:hover { text-decoration: underline; }
@@ -411,7 +440,6 @@
 .passageMeta a.stripOpen:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
 /* A small cover beside the title, where quotes from many works are mixed. */
 .metaCover { flex: 0 0 22px; width: 22px; align-self: center; }
-.passageList > .annotation:last-child { border-bottom: 0; }
 .record {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -673,11 +701,11 @@
 
 /* Desktop additions: shapes the hosted app does not need, drawn from the
    same materials. */
-.archivedNotice { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--ui-line); border-left: 3px solid var(--stamp); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
+.archivedNotice { margin: 0 0 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--stamp) 45%, var(--ui-line)); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
 .standaloneNotes { display: grid; gap: 0.75rem; margin-bottom: 0.75rem; }
 .standaloneNotes > h2 { font-size: var(--text-lg); }
 .importedOriginal { display: grid; gap: 1rem; max-width: 42rem; }
-.importedOriginal blockquote { padding-left: 1rem; border-left: 3px solid var(--accent); font-family: var(--font-reader); }
+.importedOriginal blockquote { padding: 0.75rem 1rem; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm); background: color-mix(in srgb, var(--muted) 60%, transparent); font-family: var(--font-reader); }
 .importedOriginal aside { display: grid; gap: 0.4rem; padding: 0.85rem 1rem; background: var(--surface); }
 .importedOriginal aside strong { font-size: var(--text-xs); }
 .exportStatus { display: block; font-size: var(--text-sm); }
@@ -757,7 +785,7 @@
 @keyframes chat-step-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .chatSteps li[data-latest] > span { animation: none; color: var(--ink); background: none; } }
 /* A thought: the model's own summary of its reasoning, quieter than the reply and set off by a rule. */
-.chatSteps li.chatThought { display: block; margin-left: 6px; padding: 0 0 0 12px; border-left: 2px solid var(--ui-line-strong); line-height: 1.5; }
+.chatSteps li.chatThought { display: block; margin-left: 6px; padding: 0; color: var(--muted-foreground); font-style: italic; line-height: 1.5; }
 .chatThought :global(.ui-companion-markdown) { color: inherit; font-size: var(--text-sm); }
 .chatThought :global(.ui-companion-markdown) > * { margin: 0; }
 .chatThought :global(.ui-companion-markdown) > * + * { margin-top: 6px; }

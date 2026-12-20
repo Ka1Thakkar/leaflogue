@@ -101,8 +101,6 @@
 .passages li, .progress li { display: grid; gap: 4px; min-width: 0; }
 .passages blockquote, .progress blockquote {
   margin: 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--ui-tone-mark);
   font: 400 var(--ui-text-md)/1.5 var(--ui-font-reading);
   color: var(--ui-text);
   display: -webkit-box;

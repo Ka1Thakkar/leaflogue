@@ -1,4 +1,6 @@
 import { LIBRARY_EVENT, useLibraryVersion } from "../library-changes";
+import { bookDescriptionText } from "../book-description";
+import { MarkdownText } from "./MarkdownText";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
@@ -576,7 +578,7 @@ function WorkDetails({ work, editable, onWorkChanged }: { readonly work: Work; r
       {work.description && (
         <details className={`ll-disclosure ${sheet.disclosure}`}>
           <summary>Description</summary>
-          <p className={sheet.description}>{work.description}</p>
+          <MarkdownText className={sheet.description} text={bookDescriptionText(work.description)} />
         </details>
       )}
       <InlineError>{error}</InlineError>
