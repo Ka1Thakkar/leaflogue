@@ -345,7 +345,7 @@ export function StatsCard({ spec }: { readonly spec: string }) {
           name: <><Icon name={STATS_ICON[tab]} size={13} aria-hidden="true" />{tabLabel(tab)}</>,
         }))} />
       )}
-      {voices.length > 0 && <Bars label="Who you quoted most" rows={voices.map((voice) => ({ key: voice.name, name: voice.name, count: voice.quotes }))} />}
+      {voices.length > 0 && <Bars label="Who you quoted most" rows={voices.map((voice, index) => ({ key: `${index}:${voice.name}`, name: voice.name, count: voice.quotes }))} />}
       <Strip icon="statistics" open={open}>{foot}</Strip>
     </article>
   );
