@@ -168,3 +168,33 @@ describe("where a quote is, as the Assistant cites it", () => {
     expect(cite(false).find(({ bookId }) => bookId === film.id)!.citation.location).toEqual(expect.any(String));
   });
 });
+
+describe("cards the Assistant can show", () => {
+  const run = (library: LocalLibrary, name: string, args: Record<string, unknown>, inApp: boolean) =>
+    LIBRARY_TOOLS.find((tool) => tool.name === name)!.run(library, { limit: 20, offset: 0, ...args }, inApp ? { propose: () => "" } : undefined) as Record<string, unknown>;
+
+  it("gives works and threads a card link inside the app", () => {
+    using library = new LocalLibrary(":memory:");
+    const book = library.createBook({ title: "Good Material" });
+    const album = library.createWork({ medium: "album", title: "My Beautiful Dark Twisted Fantasy" });
+    const quote = library.createHighlight({ bookId: book.id, text: "You say goodbye over a lifetime." });
+    const thread = library.createThread({ name: "Breakup" });
+    library.setHighlightThreadMembership({ bookId: book.id, highlightId: quote.id, threadIds: [thread.id], expectedHighlightRevision: quote.revision });
+
+    const works = (run(library, "list_works", {}, true).works as { id: string; card: string }[]);
+    expect(works.find(({ id }) => id === album.id)!.card).toBe(`leaflogue://work/${album.id}`);
+    expect((run(library, "get_work", { workId: book.id }, true).work as { card: string }).card).toBe(`leaflogue://work/${book.id}`);
+    expect((run(library, "list_books", {}, true).books as { card: string }[])[0]!.card).toBe(`leaflogue://work/${book.id}`);
+    expect((run(library, "get_book", { bookId: book.id }, true).book as { card: string }).card).toBe(`leaflogue://work/${book.id}`);
+    expect((run(library, "list_threads", {}, true).threads as { card: string }[])[0]!.card).toBe(`leaflogue://thread/${thread.id}`);
+    expect((run(library, "get_thread", { threadId: thread.id }, true).thread as { card: string }).card).toBe(`leaflogue://thread/${thread.id}`);
+  });
+
+  it("gives an outside agent no links it cannot open", () => {
+    using library = new LocalLibrary(":memory:");
+    const book = library.createBook({ title: "Good Material" });
+    library.createThread({ name: "Breakup" });
+    const outside = JSON.stringify([run(library, "list_works", {}, false), run(library, "get_work", { workId: book.id }, false), run(library, "list_threads", {}, false)]);
+    expect(outside).not.toContain("leaflogue://");
+  });
+});

@@ -30,6 +30,11 @@ export interface ToolSession {
 
 /** The link that opens a quote in the side reader, which the Assistant cites in its reply. */
 export const readerLink = (bookId: string, highlightId: string) => `leaflogue://read/${bookId}?highlight=${highlightId}`;
+/** The links the Assistant writes on a line of their own to show a work or a thread as a card. */
+export const workCardLink = (workId: string) => `leaflogue://work/${workId}`;
+export const threadCardLink = (threadId: string) => `leaflogue://thread/${threadId}`;
+/** Only the app draws cards; an outside agent gets no link it cannot open. */
+const withCard = <T extends object>(item: T, session: ToolSession | undefined, link: string) => session ? { ...item, card: link } : item;
 
 /** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
 export type ToolKind = "read" | "state" | "suggest";
@@ -119,23 +124,23 @@ function suggest(session: ToolSession | undefined, proposal: AssistantProposal) 
 const requireWork = (library: ToolReader, id: string): Work | undefined => library.getWork(id as WorkId) ?? undefined;
 
 export const LIBRARY_TOOLS: readonly LibraryTool[] = [
-  tool({ name: "list_books", description: "List books in the local library; optionally filter title or author.", input: { ...pagination, query: search }, run: (library, { limit, offset, query }) => {
+  tool({ name: "list_books", description: "List books in the local library; optionally filter title or author.", input: { ...pagination, query: search }, run: (library, { limit, offset, query }, session) => {
     const matching = library.listBooks().filter(item => !query || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-    return { books: matching.slice(offset, offset + limit).map(book), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
+    return { books: matching.slice(offset, offset + limit).map(item => withCard(book(item), session, workCardLink(item.id))), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
   } }),
-  tool({ name: "get_book", description: "Read a book's metadata and a bounded page of its standalone notes.", input: { bookId: uuid, ...pagination }, run: (library, { bookId, offset, limit }) => {
+  tool({ name: "get_book", description: "Read a book's metadata and a bounded page of its standalone notes.", input: { bookId: uuid, ...pagination }, run: (library, { bookId, offset, limit }, session) => {
     const item = library.getBook(bookId as BookId);
     if (!item) return { notFound: true };
     const size = Math.min(limit, 20);
     const page = library.listStandaloneNotes(bookId as BookId, { limit: size + 1, offset });
-    return { book: book(item), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size };
+    return { book: withCard(book(item), session, workCardLink(item.id)), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size };
   } }),
-  tool({ name: "list_works", description: "List everything in the local library: books, films, shows, episodes, albums, songs and games. Optionally filter by medium or by title and makers.", input: { ...pagination, query: search, medium: medium.optional() }, run: (library, { limit, offset, query, medium: only }) => {
+  tool({ name: "list_works", description: "List everything in the local library: books, films, shows, episodes, albums, songs and games. Optionally filter by medium or by title and makers.", input: { ...pagination, query: search, medium: medium.optional() }, run: (library, { limit, offset, query, medium: only }, session) => {
     const needle = query?.toLocaleLowerCase();
     const matching = library.listAllWorks(only ? { medium: only } : {}).filter(item => (!needle || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(needle)));
-    return { works: matching.slice(offset, offset + limit).map(work), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
+    return { works: matching.slice(offset, offset + limit).map(item => withCard(work(item), session, workCardLink(item.id))), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
   } }),
-  tool({ name: "get_work", description: "Read any work's details and credits, a bounded page of its standalone notes, and what it contains (a show's episodes, an album's songs) or is part of.", input: { workId: uuid, ...pagination }, run: (library, { workId, offset, limit }) => {
+  tool({ name: "get_work", description: "Read any work's details and credits, a bounded page of its standalone notes, and what it contains (a show's episodes, an album's songs) or is part of.", input: { workId: uuid, ...pagination }, run: (library, { workId, offset, limit }, session) => {
     const item = library.getWork(workId as WorkId);
     if (!item) return { notFound: true };
     const size = Math.min(limit, 20);
@@ -143,7 +148,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
     const links = library.listWorkLinks(workId as WorkId, { limit: 50, offset: 0 }).items.filter(link => link.kind === "contains");
     const named = (id: WorkId) => library.getWork(id)?.title;
     return {
-      work: work(item), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size,
+      work: withCard(work(item), session, workCardLink(item.id)), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size,
       contains: links.filter(link => link.fromWorkId === item.id).map(link => ({ workId: link.toWorkId, title: clip(named(link.toWorkId), 1000), season: link.season, number: link.number, disc: link.disc, position: link.position })),
       partOf: links.filter(link => link.toWorkId === item.id).map(link => ({ workId: link.fromWorkId, title: clip(named(link.fromWorkId), 1000) })),
     };
@@ -152,13 +157,13 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
     const page = library.listHighlights({ ...(query ? { search: query, sort: "relevance" as const } : {}), ...(bookId ? { bookId: bookId as BookId } : { medium: only ?? "any" }), offset, limit });
     return { passages: page.entries.map((entry) => passage(entry, session)), hasMore: page.hasMore, nextOffset: offset + limit };
   } }),
-  tool({ name: "list_threads", description: "List thematic threads connecting saved passages.", input: pagination, run: (library, { offset, limit }) => {
+  tool({ name: "list_threads", description: "List thematic threads connecting saved passages.", input: pagination, run: (library, { offset, limit }, session) => {
     const threads = library.listThreads();
-    return { threads: threads.slice(offset, offset + limit).map(item => ({ id: item.id, name: clip(item.name, 1000), description: clip(item.description), passageCount: item.passageCount })), hasMore: threads.length > offset + limit, nextOffset: offset + limit };
+    return { threads: threads.slice(offset, offset + limit).map(item => withCard({ id: item.id, name: clip(item.name, 1000), description: clip(item.description), passageCount: item.passageCount }, session, threadCardLink(item.id))), hasMore: threads.length > offset + limit, nextOffset: offset + limit };
   } }),
   tool({ name: "get_thread", description: "Read a bounded page of passages in a thematic thread with source citations and separate notes.", input: { threadId: uuid, ...pagination }, run: (library, { threadId, offset, limit }, session) => {
     const detail = library.getThread(threadId as ThreadId);
-    return detail ? { thread: { id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), ...citedPlace({ bookId: item.bookId, id: item.highlightId, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
+    return detail ? { thread: withCard({ id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, session, threadCardLink(detail.thread.id)), passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), ...citedPlace({ bookId: item.bookId, id: item.highlightId, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
   } }),
 
   // The app's own Assistant only.
