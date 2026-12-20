@@ -1,0 +1,54 @@
+/* Toasts float above the page, bottom centre, clear of the phone tab bar. */
+.stack {
+  position: fixed; z-index: 90; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  translate: -50% 0; display: grid; gap: 8px; justify-items: center; pointer-events: none;
+  width: min(420px, calc(100vw - 24px));
+}
+@media (max-width: 640px) { .stack { bottom: calc(var(--ui-tabbar-height) + 8px); } }
+
+/* A card like the rest of the app's: raised, one radius, no edge line. */
+.toast {
+  position: relative; isolation: isolate; overflow: hidden;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 6px 6px 12px;
+  border-radius: var(--ui-radius); background: var(--ui-raised); color: var(--ui-text);
+  font-size: var(--ui-text-sm);
+  box-shadow: 0 12px 32px -12px var(--drop), 0 0 0 1px color-mix(in srgb, var(--ui-text) 9%, transparent);
+  pointer-events: auto; animation: toast-in 180ms ease-out;
+}
+/* A work's art, faintly, behind its toast, as on the Assistant's cards. */
+.toast[data-art]::before {
+  content: ""; position: absolute; inset: -20px auto -20px -20px; width: 60%; z-index: -1;
+  background: var(--art) center / cover; filter: blur(22px) saturate(1.3); opacity: calc(var(--art-strength, 0.3) + 0.02);
+  mask: linear-gradient(90deg, #000, transparent);
+}
+:root[data-artwork="off"] .toast[data-art]::before { display: none; }
+.toast[data-tone="error"] { background: color-mix(in srgb, var(--ui-danger) 12%, var(--ui-raised)); }
+
+.lead { flex: none; color: var(--ui-dim); }
+.toast[data-tone="done"] .lead { color: var(--ui-medium-music, var(--ui-accent)); }
+.toast[data-tone="error"] .lead { color: var(--ui-danger); }
+.toast[data-tone="attention"] .lead { color: var(--ui-accent); }
+.thumb { flex: none; width: 22px; }
+
+.message { flex: 1; min-width: 0; line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
+.message small { display: block; color: var(--ui-dim); font-size: var(--ui-text-xs); font-weight: 400; }
+.toast[data-tone="error"] .message { color: var(--ui-text); }
+
+.action, .dismiss {
+  flex: none; border: 0; border-radius: var(--ui-radius-sm); background: transparent; font: inherit; cursor: pointer;
+}
+.action { padding: 5px 10px; color: var(--ui-accent); font-weight: 600; white-space: nowrap; }
+.action:hover { background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
+.dismiss { display: grid; place-items: center; width: 28px; height: 28px; color: var(--ui-dim); }
+.dismiss:hover { background: var(--ui-hover); color: var(--ui-text); }
+.action:focus-visible, .dismiss:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
+
+/* Along the foot: the time an Undo has left, or how far work has got. */
+.time, .progress { position: absolute; left: 0; bottom: 0; height: 2px; }
+.time { width: 100%; background: color-mix(in srgb, var(--ui-text) 30%, transparent); transform-origin: left; animation: toast-time linear forwards; }
+.progress { right: 0; background: color-mix(in srgb, var(--ui-text) 8%, transparent); }
+.progress i { display: block; height: 100%; background: var(--ui-accent); transition: width 0.3s; }
+
+@keyframes toast-in { from { opacity: 0; translate: 0 8px; } }
+@keyframes toast-time { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } .time { animation: none; opacity: 0.6; } .progress i { transition: none; } }

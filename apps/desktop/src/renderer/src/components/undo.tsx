@@ -1,5 +1,4 @@
-import { useSyncExternalStore } from "react";
-import styles from "./undo.module.css";
+import { showToast, Toasts, type ToastHandle, type ToastWork } from "./toasts";
 
 /**
  * Deleting without a "Are you sure?": the item disappears at once and an Undo
@@ -8,34 +7,21 @@ import styles from "./undo.module.css";
  * Closing the window sends every waiting delete straight away.
  */
 interface PendingDelete {
-  readonly id: number;
-  readonly message: string;
-  readonly restore: () => void;
+  readonly toast: ToastHandle;
   readonly commit: () => Promise<void>;
+  readonly restore: () => void;
   readonly failed: string;
-  timer: ReturnType<typeof setTimeout>;
 }
 
-const UNDO_MS = 6_000;
-let nextId = 0;
 let pending: readonly PendingDelete[] = [];
-/** A delete that failed after its Undo had gone: shown until dismissed. */
-let failures: readonly { readonly id: number; readonly message: string }[] = [];
-const listeners = new Set<() => void>();
-let snapshot = { pending, failures };
-function changed() {
-  snapshot = { pending, failures };
-  for (const listener of listeners) listener();
-}
 
 async function send(item: PendingDelete) {
-  pending = pending.filter(({ id }) => id !== item.id);
-  changed();
+  if (!pending.includes(item)) return;
+  pending = pending.filter((entry) => entry !== item);
   try { await item.commit(); }
   catch {
     item.restore();
-    failures = [...failures, { id: item.id, message: item.failed }];
-    changed();
+    showToast({ message: item.failed, tone: "error" });
   }
 }
 
@@ -52,26 +38,26 @@ export function scheduleDelete({ message, hide, restore, commit, failed }: {
   readonly failed: string;
 }): void {
   hide();
-  const item: PendingDelete = { id: ++nextId, message, restore, commit, failed, timer: undefined as never };
-  item.timer = setTimeout(() => void send(item), UNDO_MS);
+  // The toast is made first so the Undo and the timeout can find this entry.
+  const item: { -readonly [K in keyof PendingDelete]: PendingDelete[K] } = { commit, restore, failed, toast: undefined as never };
+  item.toast = showToast({
+    message, icon: "trash", showsTime: true,
+    action: { label: "Undo", run: () => { pending = pending.filter((entry) => entry !== item); restore(); } },
+    onExpire: () => void send(item),
+  });
   pending = [...pending, item];
-  changed();
 }
 
 /**
  * Something already done on the reader's behalf (a status moved, say), with an
- * Undo for a few seconds that runs `undo` to put it back.
+ * Undo for a few seconds that runs `undo` to put it back. With the work it was
+ * about, the toast wears its cover.
  */
-export function offerUndo({ message, undo: revert, failed }: { readonly message: string; readonly undo: () => Promise<void>; readonly failed: string }): void {
-  const item: PendingDelete = {
-    id: ++nextId, message, failed,
-    restore: () => { void revert().catch(() => { failures = [...failures, { id: item.id, message: failed }]; changed(); }); },
-    commit: async () => undefined,
-    timer: undefined as never,
-  };
-  item.timer = setTimeout(() => { pending = pending.filter((entry) => entry !== item); changed(); }, UNDO_MS);
-  pending = [...pending, item];
-  changed();
+export function offerUndo({ message, undo: revert, failed, work }: { readonly message: string; readonly undo: () => Promise<void>; readonly failed: string; readonly work?: ToastWork }): void {
+  showToast({
+    message, tone: "done", showsTime: true, ...(work ? { work } : {}),
+    action: { label: "Undo", run: () => revert().catch(() => { showToast({ message: failed, tone: "error" }); }) },
+  });
 }
 
 const NOTICE_MS = 8_000;
@@ -81,45 +67,14 @@ const NOTICE_MS = 8_000;
  * and the same message twice shows once.
  */
 export function showProblem(message: string): void {
-  if (!message || failures.some((item) => item.message === message)) return;
-  const id = ++nextId;
-  failures = [...failures, { id, message }];
-  changed();
-  setTimeout(() => { failures = failures.filter((item) => item.id !== id); changed(); }, NOTICE_MS);
-}
-
-function undo(id: number) {
-  const item = pending.find((entry) => entry.id === id);
-  if (!item) return;
-  clearTimeout(item.timer);
-  pending = pending.filter((entry) => entry !== item);
-  item.restore();
-  changed();
+  if (message) showToast({ message, tone: "error", duration: NOTICE_MS });
 }
 
 /** Send every waiting delete now: the window is closing or reloading. */
 export function flushDeletes(): void {
-  for (const item of pending) { clearTimeout(item.timer); void send(item); }
+  for (const item of pending) { item.toast.dismiss(); void send(item); }
 }
 if (typeof window !== "undefined") window.addEventListener("pagehide", flushDeletes);
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
-/** The Undo messages, bottom centre, newest last. */
-export function UndoToasts() {
-  const { pending: waiting, failures: failed } = useSyncExternalStore(subscribe, () => snapshot);
-  if (!waiting.length && !failed.length) return <div role="status" aria-live="polite" className={styles.stack} />;
-  return <div role="status" aria-live="polite" className={styles.stack}>
-    {failed.map((item) => <div key={`f${item.id}`} className={styles.toast} data-kind="error">
-      <span>{item.message}</span>
-      <button type="button" className={styles.action} onClick={() => { failures = failures.filter(({ id }) => id !== item.id); changed(); }}>Dismiss</button>
-    </div>)}
-    {waiting.map((item) => <div key={item.id} className={styles.toast}>
-      <span>{item.message}</span>
-      <button type="button" className={styles.action} onClick={() => undo(item.id)}>Undo</button>
-    </div>)}
-  </div>;
-}
+/** The app's toasts; kept under its old name for the places that mount it. */
+export const UndoToasts = Toasts;

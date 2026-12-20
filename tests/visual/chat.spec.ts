@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 test("empty chat keeps model controls and its composer visible through a conversation", async ({ page }) => {
   await page.goto("/#/highlights");
@@ -90,4 +90,42 @@ test("sidebar keeps its tools as tabs and preserves dictionary results across th
   await expect(field).toHaveValue("haven");
   await expect(panel.locator("#context-reader")).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath("dictionary-sidebar.png") });
+});
+
+/** Opens the Assistant at `url` with AI on, as saving it in Settings does, and asks `question`. */
+async function askAt(page: Page, url: string, question: string) {
+  await page.goto(url);
+  await page.getByRole("button", { name: "Open context panel", exact: true }).click();
+  await page.getByRole("tab", { name: "Assistant", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Reading context" });
+  await page.evaluate(async () => {
+    const ai = (window as unknown as { leaflogue: { ai: { describe(): Promise<{ selectedConnection?: string; connections: { id: string }[] }>; save(input: { enabled: boolean; selectedConnection: string }): Promise<unknown> } } }).leaflogue.ai;
+    const summary = await ai.describe();
+    await ai.save({ enabled: true, selectedConnection: summary.selectedConnection ?? summary.connections[0]!.id });
+    window.dispatchEvent(new Event("leaflogue:ai-saved"));
+  });
+  const consent = panel.getByRole("button", { name: /^Use / });
+  if (await consent.isVisible()) await consent.click();
+  await panel.getByRole("textbox", { name: "Message Assistant", exact: true }).fill(question);
+  await panel.getByRole("button", { name: "Send question", exact: true }).click();
+  return panel;
+}
+
+test("shows the works and thread an answer names as cards, and suggestions with a tick and a cross", async ({ page }, testInfo) => {
+  let panel = await askAt(page, "/?ai-cards=1&thread-works=1#/highlights", "Show me Piranesi");
+  // One work as its card, three media as a shelf, and the thread with its works as filters.
+  await expect(panel.getByRole("article", { name: "Piranesi", exact: true })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Mushishi Watching", exact: true })).toBeVisible();
+  const thread = panel.getByRole("article", { name: "Thread: Impossible architecture" });
+  await expect(thread.getByRole("button", { name: /^Only quotes from / })).toHaveCount(2);
+  await thread.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("assistant-cards.png") });
+  await panel.locator("[data-chat-scroll]").evaluate((element) => { element.scrollTop = 0; });
+  await page.screenshot({ path: testInfo.outputPath("assistant-cards-top.png") });
+
+  panel = await askAt(page, "/?ai-proposals=1#/highlights", "What should I do with Piranesi?");
+  const suggestions = panel.getByRole("list", { name: "Suggested changes" });
+  await expect(suggestions.getByRole("button", { name: "Confirm", exact: true })).toHaveCount(2);
+  await expect(suggestions.getByRole("button", { name: "Dismiss", exact: true })).toHaveCount(2);
+  await page.screenshot({ path: testInfo.outputPath("assistant-suggestions.png") });
 });

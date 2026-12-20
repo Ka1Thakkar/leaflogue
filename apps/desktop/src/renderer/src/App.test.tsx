@@ -1,5 +1,6 @@
 /** @vitest-environment happy-dom */
 
+import { clearToasts } from "./components/toasts";
 import { flushDeletes } from "./components/undo";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -453,8 +454,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Undo toasts outlive a test's page; send whatever one left waiting so the next starts clean.
+  // Toasts outlive a test's page; send whatever delete one left waiting and
+  // clear the rest so the next test starts with none.
   flushDeletes();
+  clearToasts();
   if (root) act(() => root?.unmount());
   container?.remove();
   window.history.replaceState(null, "", "#");
@@ -3130,11 +3133,16 @@ describe("explaining a passage with AI", () => {
     expect(chat).toHaveBeenCalledWith(expect.objectContaining({ appState: expect.objectContaining({ page: "work", work: { id: filmId, title: "Perfect Days", medium: "film" } }) }));
     const cards = () => document.querySelector<HTMLElement>("[aria-label='Suggested changes']")!;
     expect(cards().textContent).toContain("Mark Perfect Days as watched");
+    // The card shows the status the film has now, and the one it would get.
+    expect(cards().querySelector("li")?.textContent).toMatch(/to Watched/u);
     // Nothing changes until the reader confirms.
     expect(setStatus).not.toHaveBeenCalled();
     await click(button("Confirm", cards()));
     expect(setStatus).toHaveBeenCalledWith({ id: filmId, status: "finished", expectedRevision: 1 });
     expect(cards().textContent).toContain("Marked Perfect Days as watched");
+    // The toast's Undo puts the status it had back.
+    await click(button("Undo"));
+    expect(setStatus).toHaveBeenLastCalledWith({ id: filmId, status: "unread", expectedRevision: 1 });
     await click(button("Dismiss", cards()));
     expect(cards().textContent).toContain("Dismissed.");
   });
@@ -3180,6 +3188,16 @@ describe("explaining a passage with AI", () => {
     expect(suggest?.checked).toBe(true);
     await click(suggest);
     expect(saveAssistantAccess).toHaveBeenCalledWith({ library: true, appState: false, suggestions: false });
+  });
+
+  it("says, before the first message, when the Assistant can't look in the library", async () => {
+    const connection = { ...enabledAi.connections[0]!, consented: true };
+    const notice = () => [...document.querySelectorAll("p")].find((line) => line.textContent?.includes("can't look in your library"));
+    override({ ai: statefulAi({ ...enabledAi, connections: [connection], assistant: { library: false, appState: false, suggestions: false } } as AiConfigurationSummary) });
+    await render("#/highlights");
+    await click(button("Open context panel"));
+    await selectSidebar("assistant");
+    expect(notice()?.querySelector("a")?.getAttribute("href")).toBe("#/settings");
   });
 
   it("requires consent separately when switching between named instances of a provider", async () => {
