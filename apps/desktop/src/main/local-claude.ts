@@ -34,6 +34,9 @@ function claudeEnvironment(claude: LocalClaude): NodeJS.ProcessEnv {
   environment.LOGNAME = user.username;
   delete environment.CLAUDE_CONFIG_DIR;
   if (claude.configDirectory) environment.CLAUDE_CONFIG_DIR = claude.configDirectory;
+  // None of the reader's CLAUDE.md files, and none of their claude.ai connectors.
+  environment.CLAUDE_CODE_DISABLE_CLAUDE_MDS = "1";
+  environment.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
   return environment;
 }
 
@@ -44,6 +47,8 @@ const DEFAULT_TIMEOUT_MS = 120_000;
  * Print mode with nothing but text in and text out: no tools, no plugins,
  * hooks, skills or MCP servers from the reader's setup, and no saved session.
  * A passage can contain instructions, so Claude must have nothing to act with.
+ * No --safe-mode: it makes Claude Code ignore every MCP server, Leaflogue's own
+ * included. Reading no settings files keeps the reader's hooks and plugins out instead.
  */
 function sandboxArguments(claude: LocalClaude, request: LocalCliRequest, thoughts: boolean): string[] {
   const { mcp } = request;
@@ -52,7 +57,7 @@ function sandboxArguments(claude: LocalClaude, request: LocalCliRequest, thought
     // with readable thinking summaries rather than the empty blocks it sends by default.
     "--print", ...(request.onThought ? ["--output-format", "stream-json", "--verbose"] : ["--output-format", "json"]),
     ...(thoughts ? ["--thinking-display", "summarized"] : []),
-    "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
+    "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
     "--tools", "",
     // With the library: only Leaflogue's own server, and only its tools by name.
     ...(mcp ? [
