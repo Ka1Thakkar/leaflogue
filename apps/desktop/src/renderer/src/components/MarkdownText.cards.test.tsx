@@ -85,8 +85,8 @@ describe("works and threads in the Assistant's replies", () => {
     const card = container.querySelector("article")!;
     expect(card.getAttribute("aria-label")).toBe("Piranesi");
     expect(card.querySelector("h4")?.textContent).toBe("Piranesi");
-    // In the medium's own words: a finished book is "Read".
-    expect(card.querySelector("h4")?.previousElementSibling?.textContent).toBe("Read");
+    // In the medium's own words, as a fact under the title, not a pill: a finished book is "Read".
+    expect([...card.querySelectorAll("p > span")].map((fact) => fact.textContent)).toEqual(["Read", "12 quotes"]);
     expect(card.textContent).toContain("12 quotes");
     expect(card.querySelector("a[aria-label='Open Piranesi']")?.getAttribute("href")).toBe(`#/works/${ids.piranesi}`);
     expect([...container.querySelectorAll(":scope > div > p")].map((line) => line.textContent)).toEqual(["Here it is:", "You kept twelve quotes."]);

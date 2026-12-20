@@ -32,22 +32,19 @@
 }
 .go:hover { background: color-mix(in srgb, var(--ui-accent) 14%, transparent); }
 
-.chip {
-  display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
-  background: color-mix(in srgb, var(--ui-accent) 16%, var(--ui-panel)); color: var(--ui-accent);
-  font-size: 12px; font-weight: 500; white-space: nowrap;
-}
-
 /* One work. */
-.work { display: flex; align-items: flex-end; gap: 14px; padding: 14px 14px 12px; }
-.workCover { flex: none; width: 64px; }
+.work { display: flex; align-items: stretch; gap: 14px; padding: 14px 14px 12px; }
+.workCover { flex: none; align-self: flex-start; width: 64px; }
+.workText { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }
 .work h4 {
-  margin: 6px 0 0; font: 500 21px/1.15 var(--ui-font-reading);
+  margin: 0; font: 500 21px/1.15 var(--ui-font-reading);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
 }
 .work h4 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .work small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta { display: flex; align-items: center; gap: 4px; margin: 8px 0 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+/* Facts as small marks in a row, as under a library tile. */
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.meta > span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* Works of one medium: rows. */
 .rows { margin: 0; padding: 0; list-style: none; }

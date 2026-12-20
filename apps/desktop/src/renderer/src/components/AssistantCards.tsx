@@ -3,7 +3,7 @@ import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, Sta
 import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { href } from "../router";
-import { artStyle, countOf, Cover, creatorsLabel, MEDIUM_ICON } from "./shared";
+import { artStyle, countOf, Cover, creatorsLabel, MEDIUM_ICON, STATUS_ICON } from "./shared";
 import { useQuotePlace } from "./quote-place";
 import { finishedIn, mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./assistant-cards.module.css";
@@ -73,17 +73,27 @@ function useArt() {
 function WorkCard({ work }: { readonly work: Work }) {
   const { style, onArt, art } = useArt();
   const status = statusLabelFor(work.medium, work.status);
+  const statusIcon = work.status ? STATUS_ICON[work.status] : undefined;
   const maker = creatorsLabel(work);
   const page = href.work(work.id);
   return (
     <article className={styles.card} data-art={art} style={style} aria-label={work.title}>
       <div className={styles.work}>
         <a className={styles.workCover} href={page} tabIndex={-1} aria-hidden="true"><Cover book={work} onArt={onArt} /></a>
-        <div className={styles.grow}>
-          {(work.archived || status) && <span className={styles.chip}>{work.archived ? "Archived" : status}</span>}
-          <h4 className="font-reader"><a href={page}>{work.title}</a></h4>
-          {maker && <small className={styles.dim}>{maker}</small>}
-          {work.highlightCount > 0 && <p className={styles.meta}><Icon name="passages" size={13} aria-hidden="true" />{countOf(work.highlightCount, "quote")}</p>}
+        {/* The title starts level with the cover's top; its facts sit level with its foot. */}
+        <div className={`${styles.grow} ${styles.workText}`}>
+          <div>
+            <h4 className="font-reader"><a href={page}>{work.title}</a></h4>
+            {maker && <small className={styles.dim}>{maker}</small>}
+          </div>
+          {(work.archived || statusIcon || work.highlightCount > 0) && (
+            <p className={styles.meta}>
+              {work.archived
+                ? <span><Icon name="archive" size={13} aria-hidden="true" />Archived</span>
+                : statusIcon && status && <span><Icon name={statusIcon} size={13} aria-hidden="true" />{status}</span>}
+              {work.highlightCount > 0 && <span><Icon name="passages" size={13} aria-hidden="true" />{countOf(work.highlightCount, "quote")}</span>}
+            </p>
+          )}
         </div>
       </div>
       <Strip icon={MEDIUM_ICON[work.medium]} open={{ href: page, label: `Open ${work.title}` }}>

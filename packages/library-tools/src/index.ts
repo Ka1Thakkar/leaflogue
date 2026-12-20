@@ -58,8 +58,11 @@ export interface ToolSession {
   hasReaderFile?(bookId: string): boolean;
 }
 
-/** The link that opens a quote in the side reader, which the Assistant cites in its reply. */
-export const readerLink = (bookId: string, highlightId: string) => `leaflogue://read/${bookId}?highlight=${highlightId}`;
+/**
+ * The link the Assistant cites a quote with. The app draws the quote's source from
+ * it, and opens the quote in the side reader when its book's file is attached.
+ */
+export const quoteLink = (bookId: string, highlightId: string, inReader: boolean) => `leaflogue://quote/${bookId}/${highlightId}${inReader ? "?reader" : ""}`;
 /** The links the Assistant writes on a line of their own to show a work or a thread as a card. */
 export const workCardLink = (workId: string) => `leaflogue://work/${workId}`;
 export const threadCardLink = (threadId: string) => `leaflogue://thread/${threadId}`;
@@ -124,14 +127,13 @@ export function readableSourceLocation(value: string | undefined): string | unde
 }
 /**
  * Where a quote is, as the reader can use it. A film's, song's or game's
- * moment reads as it is. A book's imported position never travels: with a
- * file attached the quote links to its place in the reader instead, and
- * without one there is nothing to cite.
+ * moment reads as it is. A book's imported position never travels; the app
+ * finds a readable place from the quote's link instead.
  */
 function citedPlace(item: { readonly bookId: string; readonly id: string; readonly medium?: WorkMedium; readonly location?: QuoteLocation; readonly sourceLocation?: string }, session: ToolSession | undefined) {
   const location = item.location ? describeQuoteLocation(item.location) : item.medium ? readableSourceLocation(item.sourceLocation) : undefined;
-  const linked = !item.medium && session?.hasReaderFile?.(item.bookId);
-  return { ...(location ? { location: clip(location, 1000) } : {}), ...(linked ? { openInReader: readerLink(item.bookId, item.id) } : {}) };
+  const linked = !item.medium && Boolean(session?.hasReaderFile?.(item.bookId));
+  return { ...(location ? { location: clip(location, 1000) } : {}), link: quoteLink(item.bookId, item.id, linked) };
 }
 const passage = (item: HighlightListEntry, session?: ToolSession) => ({ id: item.id, bookId: item.bookId, medium: item.medium ?? "book", text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: {
   title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)),

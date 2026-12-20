@@ -49,6 +49,7 @@ import {
   IconLayoutSidebar,
   IconLayoutSidebarRight,
   IconLeaf,
+  IconMessageQuestion,
   IconLibrary,
   IconList,
   IconLogout,
@@ -104,6 +105,8 @@ const ICONS = {
   filter: IconFilter,
   plus: IconPlus,
   explain: IconSparkles,
+  // A question put to one passage, and the explanation kept from it: no sparkle on a quote card.
+  ask: IconMessageQuestion,
   profile: IconUserCircle,
   "sign-out": IconLogout,
   stop: IconPlayerStopFilled,

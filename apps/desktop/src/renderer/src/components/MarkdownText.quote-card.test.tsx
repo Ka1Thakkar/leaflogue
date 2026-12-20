@@ -32,6 +32,25 @@ describe("quotes in the Assistant's replies", () => {
     expect(citation.textContent).not.toContain("Open");
   });
 
+  it("draws a cited quote's source from the library: cover, title, maker, readable place and a way to it", async () => {
+    const work = { id: "11111111-1111-4111-8111-111111111111", medium: "book", title: "Red Rising", authors: ["Pierce Brown"] };
+    const quote = { id: "22222222-2222-4222-8222-222222222222", bookId: work.id, text: "But I am no Gold.", sourceLocation: "Chapter 4" };
+    const was = window.leaflogue;
+    Object.assign(window, { leaflogue: {
+      works: { get: () => Promise.resolve(work), getMany: () => Promise.resolve([work]) },
+      library: { getBookContents: () => Promise.resolve({ book: work, highlights: [quote], standaloneNotes: [] }) },
+    } });
+    try {
+      const container = await render(`> "But I am no Gold."\n>\n> — [Red Rising · Pierce B.](leaflogue://quote/${work.id}/${quote.id})`);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      const citation = citationOf(container)!;
+      expect(citation.querySelector(".ui-quote-source")?.textContent).toBe("Red Rising · Pierce Brown · Chapter 4");
+      expect(citation.querySelector("[data-thumb]")).not.toBeNull();
+      // No reader here, so the way to it is the work's page at the quote.
+      expect(citation.querySelector("a")?.getAttribute("href")).toContain(`highlight=${quote.id}`);
+    } finally { Object.assign(window, { leaflogue: was }); }
+  });
+
   it("finds the attribution on the line right after the words", async () => {
     const container = await render("> \"I would have lived in peace.\"\n> — Red Rising · Pierce Brown");
     const paragraphs = [...container.querySelectorAll("blockquote p")];

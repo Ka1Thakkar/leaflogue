@@ -198,7 +198,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
                 <Icon name="open" size={16} />
               </button>
             )}
-            {aiEnabled && <button type="button" className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" onClick={explain}><Icon name="explain" size={16} /></button>}
+            {aiEnabled && <button type="button" className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" onClick={explain}><Icon name="ask" size={16} /></button>}
             {editable && <>
               <Dialog label="Add to thematic thread" title="Thematic threads" icon={AddToThread} iconOnly>
                 {() => <HighlightThreads highlight={highlight} />}

@@ -158,7 +158,7 @@ describe("locations the agent may quote", () => {
 });
 
 describe("where a quote is, as the Assistant cites it", () => {
-  it("links a book's quote to the reader when its file is attached, and gives no position otherwise", async () => {
+  it("links every quote, to the reader when its book's file is attached, and never gives a raw position", async () => {
     using library = new LocalLibrary(":memory:");
     const book = library.createBook({ title: "Good Material" });
     const film = library.createWork({ medium: "film", title: "Arrival" });
@@ -166,11 +166,11 @@ describe("where a quote is, as the Assistant cites it", () => {
     library.createHighlight({ bookId: film.id, text: "Language is the foundation", location: { version: 1, kind: "time", at: 6730 } });
     const cite = async (attached: boolean) => (await run(library, "search_passages", { limit: 20, offset: 0 }, { propose: () => "", hasReaderFile: () => attached }) as { passages: { bookId: string; citation: Record<string, unknown> }[] }).passages;
     const linked = (await cite(true)).find(({ bookId }) => bookId === book.id)!.citation;
-    expect(linked.openInReader).toBe(`leaflogue://read/${book.id}?highlight=${kept.id}`);
+    expect(linked.link).toBe(`leaflogue://quote/${book.id}/${kept.id}?reader`);
     expect(linked.location).toBeUndefined();
     const plain = await cite(false);
     const unlinked = plain.find(({ bookId }) => bookId === book.id)!.citation;
-    expect(unlinked).not.toHaveProperty("openInReader");
+    expect(unlinked.link).toBe(`leaflogue://quote/${book.id}/${kept.id}`);
     expect(unlinked).not.toHaveProperty("location");
     expect(JSON.stringify(plain)).not.toContain("kobo");
     expect(plain.find(({ bookId }) => bookId === film.id)!.citation.location).toEqual(expect.any(String));

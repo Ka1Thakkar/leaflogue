@@ -63,7 +63,7 @@ function workCaption(work: Work): string {
 function TileFacts({ work }: { readonly work: Work }) {
   const statusIcon = work.status ? STATUS_ICON[work.status] : undefined;
   const fact = (label: string, icon: IconName, text?: string) => (
-    <span title={label}><Icon name={icon} size={13} /><span className="ui-visually-hidden">{label}</span>{text}</span>
+    <span title={label}><Icon name={icon} size={13} /><span className="ui-visually-hidden">{label}</span>{text && <span aria-hidden="true">{text}</span>}</span>
   );
   return (
     <p className={sheet.facts}>

@@ -660,6 +660,10 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-markdown blockquote > :last-child { margin-bottom: 0; }
 .ui-companion-markdown blockquote .ui-quote-citation { display: flex; align-items: center; gap: 8px; margin: 12px -16px -14px; padding: 8px 16px; background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-raised)); color: var(--ui-dim); font: var(--ui-text-sm)/1.35 var(--ui-font); }
 .ui-companion-markdown blockquote .ui-quote-citation::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; opacity: 0.8; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* A quote the library knows shows its work's cover in place of the book mark, as a Writing card's strip does. */
+.ui-companion-markdown blockquote .ui-quote-citation:has(> svg, > [data-thumb])::before { content: none; }
+.ui-companion-markdown blockquote .ui-quote-citation > svg { flex: none; opacity: 0.8; }
+.ui-companion-markdown blockquote .ui-quote-citation > [data-thumb] { flex: none; width: 22px; }
 .ui-companion-markdown blockquote .ui-quote-source { flex: 1; min-width: 0; }
 .ui-companion-markdown blockquote .ui-quote-source strong { color: var(--ui-text); font-weight: 500; }
 .ui-companion-markdown blockquote .ui-quote-citation a { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0; border-radius: var(--ui-radius-sm); color: var(--ui-accent); }
