@@ -33,7 +33,7 @@ import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggesti
 import { serveLocalMcp } from "./mcp-server";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
-import { withStatistics } from "./library-tools";
+import { localToolReader } from "./local-tool-reader";
 import { assistantSessionsRoot } from "./assistant-session";
 import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
@@ -1593,7 +1593,7 @@ void app.whenReady().then(async () => {
     const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, request.choice);
     if (!library) throw new Error("Local library unavailable");
     // The Assistant counts from the same figures the Statistics page shows.
-    const reader = withStatistics(library, () => statistics().media);
+    const reader = localToolReader(library, () => statistics().media);
     // What the Assistant may do is the reader's call, from their settings, read fresh for every answer.
     return withAiRequest(request.requestId, async signal => answerWithAssistant({
       runtime: provider, access: describeAi().assistant, request, signal, library: reader,
