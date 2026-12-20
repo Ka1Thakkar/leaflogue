@@ -6,6 +6,8 @@ import {
   type ThreadId, type Work, type WorkId, type WorkMedium, type WorkRepository,
 } from "@leaflogue/contracts";
 import { describeQuoteLocation, getWorkAdapter, statisticsPolicy, statusLabelFor, workLabel } from "@leaflogue/domain";
+import type { CitedQuote } from "./cite-quotes";
+export { citeQuotes, type CitedQuote } from "./cite-quotes";
 
 /**
  * Every tool an agent can use on the library, defined once. The desktop's
@@ -56,6 +58,8 @@ export interface ToolSession {
   step?(tool: string, title: string): void;
   /** Whether a book has a file to open in the reader, so its quotes can link there. */
   hasReaderFile?(bookId: string): boolean;
+  /** Notes a quote a tool returned, so a reply that quotes it without its link can still cite it (citeQuotes). */
+  cite?(quote: CitedQuote): void;
 }
 
 /**
@@ -135,9 +139,16 @@ function citedPlace(item: { readonly bookId: string; readonly id: string; readon
   const linked = !item.medium && Boolean(session?.hasReaderFile?.(item.bookId));
   return { ...(location ? { location: clip(location, 1000) } : {}), link: quoteLink(item.bookId, item.id, linked) };
 }
+/** A returned quote's citation, noted in the session for citeQuotes. */
+function citationOf(item: { readonly bookId: string; readonly id: string; readonly text: string; readonly bookTitle: string; readonly authors: readonly string[]; readonly medium?: WorkMedium; readonly location?: QuoteLocation; readonly sourceLocation?: string }, session: ToolSession | undefined) {
+  const title = clip(item.bookTitle, 1000);
+  const authors = item.authors.slice(0, 20).map(author => clip(author, 500));
+  const place = citedPlace(item, session);
+  session?.cite?.({ text: item.text, title: title ?? "", authors: authors.filter((author): author is string => Boolean(author)), ...place });
+  return { title, authors, ...place };
+}
 const passage = (item: HighlightListEntry, session?: ToolSession) => ({ id: item.id, bookId: item.bookId, medium: item.medium ?? "book", text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: {
-  title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)),
-  ...citedPlace(item, session),
+  ...citationOf(item, session),
   bookId: item.bookId, passageId: item.id,
   libraryRoute: `${item.medium ? "#/works" : "#/library"}/${item.bookId}?highlight=${item.id}`,
 } });
@@ -198,7 +209,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   } }),
   tool({ name: "get_thread", description: "Read a bounded page of passages in a thematic thread with source citations and separate notes.", input: { threadId: uuid, ...pagination }, run: async (library, { threadId, offset, limit }, session) => {
     const detail = await library.getThread(threadId as ThreadId);
-    return detail ? { thread: withCard({ id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, session, threadCardLink(detail.thread.id)), passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), ...citedPlace({ bookId: item.bookId, id: item.highlightId, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
+    return detail ? { thread: withCard({ id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, session, threadCardLink(detail.thread.id)), passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { ...citationOf({ bookId: item.bookId, id: item.highlightId, text: item.text, bookTitle: item.bookTitle, authors: item.authors, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
   } }),
   tool({ name: "get_statistics", description: "Count the reader's library this year or all time, across every medium or for one: quotes and reflections kept, works finished by medium in each medium's unit, and the most quoted works and creators. These are the Statistics page's own figures. This year counts only works with a known finish date in this year; all time counts every finished work.", input: { period: z.enum(["year", "all"]).default("year"), medium: z.enum(STATISTICS_MEDIA).optional() }, run: async (library, { period, medium: only }, session) => {
     const statistics = await library.mediaStatistics?.();
@@ -257,9 +268,16 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   } }),
 ];
 
-/** Collects one turn's suggestions, at most a handful. */
-export function proposalCollector(appState?: AppStateSnapshot): ToolSession & { readonly cards: () => readonly { readonly id: string; readonly proposal: AssistantProposal }[] } {
+/** The most quotes one answer remembers for citing; a turn's look-ups return far fewer. */
+export const MAX_CITED_QUOTES = 500;
+
+/** Collects one turn's suggestions, at most a handful, and the quotes its tools returned. */
+export function proposalCollector(appState?: AppStateSnapshot): ToolSession & {
+  readonly cards: () => readonly { readonly id: string; readonly proposal: AssistantProposal }[];
+  readonly quotes: () => readonly CitedQuote[];
+} {
   const cards: { id: string; proposal: AssistantProposal }[] = [];
+  const quotes = new Map<string, CitedQuote>();
   return {
     ...(appState ? { appState } : {}),
     propose(proposal) {
@@ -268,7 +286,9 @@ export function proposalCollector(appState?: AppStateSnapshot): ToolSession & { 
       cards.push({ id, proposal });
       return id;
     },
+    cite(quote) { if (quotes.size < MAX_CITED_QUOTES) quotes.set(quote.link, quote); },
     cards: () => cards,
+    quotes: () => [...quotes.values()],
   };
 }
 

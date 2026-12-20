@@ -1,7 +1,7 @@
 import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { MAX_ASSISTANT_PROPOSALS, MAX_ASSISTANT_STEPS, type AppStateSnapshot, type AssistantProposal, type AssistantToolStep } from "@leaflogue/contracts";
-import { allowedTools, type ToolPermissions, type ToolSession } from "@leaflogue/library-tools";
+import { allowedTools, MAX_CITED_QUOTES, type CitedQuote, type ToolPermissions, type ToolSession } from "@leaflogue/library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { readProposalCards } from "./proposal-cards";
 
@@ -34,6 +34,8 @@ export function createAssistantSession(input: {
   readonly proposals: ReturnType<typeof readProposalCards>;
   /** What the agent has looked up so far, read from the session as it works. */
   readonly steps: () => AssistantToolStep[];
+  /** The quotes its look-ups returned, for citing the reply's quotes (citeQuotes). */
+  readonly quotes: () => CitedQuote[];
   readonly dispose: () => void;
 } {
   const now = input.now ?? Date.now();
@@ -54,6 +56,7 @@ export function createAssistantSession(input: {
     },
     proposals: readProposalCards(join(directory, "proposals.jsonl")),
     steps: () => readSteps(join(directory, "steps.jsonl")),
+    quotes: () => readCitedQuotes(join(directory, "quotes.jsonl")),
     dispose: () => rmSync(directory, { recursive: true, force: true }),
   };
 }
@@ -73,6 +76,33 @@ export function readSteps(file: string): AssistantToolStep[] {
     } catch { /* a line cut short while being written */ }
   }
   return steps;
+}
+
+const QUOTE_LINK = /^leaflogue:\/\/quote\/[\da-f-]{36}\/[\da-f-]{36}(\?reader)?$/iu;
+const words = (value: unknown, max: number) => typeof value === "string" ? value.slice(0, max) : undefined;
+
+/**
+ * The quotes a session's server noted, each checked: only the app's own quote
+ * links, bounded text, and a damaged line skipped.
+ */
+export function readCitedQuotes(file: string): CitedQuote[] {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  const quotes: CitedQuote[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim() || quotes.length >= MAX_CITED_QUOTES) continue;
+    try {
+      const value = JSON.parse(line) as Record<string, unknown>;
+      const quote = words(value.text, 20_000);
+      const title = words(value.title, 1000);
+      const link = typeof value.link === "string" && QUOTE_LINK.test(value.link) ? value.link : undefined;
+      if (!quote || title === undefined || !link) continue;
+      const authors = Array.isArray(value.authors) ? value.authors.filter((author): author is string => typeof author === "string").slice(0, 20).map((author) => author.slice(0, 500)) : [];
+      const location = words(value.location, 1000);
+      quotes.push({ text: quote, title, authors, link, ...(location ? { location } : {}) });
+    } catch { /* a line cut short while being written */ }
+  }
+  return quotes;
 }
 
 /** Sessions left by an answer that never finished, such as when the app quit mid-answer. */
@@ -122,7 +152,9 @@ export function readAssistantSession(root: string, id: string, clock: () => numb
   const alive = () => readRecord(directory, clock()) !== undefined;
   const proposals = join(directory, "proposals.jsonl");
   const steps = join(directory, "steps.jsonl");
+  const quotes = join(directory, "quotes.jsonl");
   let stepCount = 0;
+  const cited = new Set<string>();
   return {
     permissions,
     alive,
@@ -141,6 +173,11 @@ export function readAssistantSession(root: string, id: string, clock: () => numb
         if (stepCount >= MAX_ASSISTANT_STEPS || !alive()) return;
         stepCount += 1;
         appendFileSync(steps, `${JSON.stringify({ tool, title, at: clock() })}\n`, { mode: 0o600 });
+      },
+      cite(quote: CitedQuote) {
+        if (cited.has(quote.link) || cited.size >= MAX_CITED_QUOTES || !alive()) return;
+        cited.add(quote.link);
+        appendFileSync(quotes, `${JSON.stringify(quote)}\n`, { mode: 0o600 });
       },
     },
   };

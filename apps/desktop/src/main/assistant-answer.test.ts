@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { LocalLibrary } from "@leaflogue/storage";
 import { isThoughtStep, type AiChatRequest, type AssistantStep } from "@leaflogue/contracts";
 import { answerWithAssistant } from "./assistant-answer";
+import { readAssistantSession } from "./assistant-session";
 
 const label = (step: AssistantStep) => isThoughtStep(step) ? `thought: ${step.text}` : step.title;
 
@@ -47,6 +48,20 @@ describe("an Assistant answer", () => {
     expect(JSON.parse(first.messages[0]!.content)).toMatchObject({ viewing: { work: { title: "Arrival" } } });
     expect(sent[1]).toContain("Arrival");
     expect(library.getWork(film.id)?.status).toBe("unread");
+  });
+
+  it("cites a quote the reply wrote without its link from what its look-ups returned", async () => {
+    using library = new LocalLibrary(":memory:");
+    const book = library.createBook({ title: "Piranesi", authors: ["Susanna Clarke"] });
+    const kept = library.createHighlight({ bookId: book.id, text: "The Beauty of the House is immeasurable; its Kindness infinite." });
+    const request: AiChatRequest = { requestId: "1", choice: { connectionId: "anthropic", model: "m" }, question: "A line about the House", history: [] };
+    const replies = [
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "a", name: "search_passages", input: { query: "House" } }] },
+      { stop_reason: "end_turn", content: [{ type: "text", text: "This one:\n\n> “The Beauty of the House is immeasurable; its Kindness infinite.”" }] },
+    ];
+    const fetch = vi.fn(async () => json(replies.shift()));
+    const answer = await answerWithAssistant({ runtime: { id: "anthropic", model: "m", apiKey: "k" }, access: allowed, request, signal: new AbortController().signal, library, generate: inScope, mcp, sessions, fetch });
+    expect(answer.explanation).toBe(`This one:\n\n> “The Beauty of the House is immeasurable; its Kindness infinite.”\n> — [Piranesi · Susanna Clarke](leaflogue://quote/${book.id}/${kept.id})`);
   });
 
   it("offers only what the reader allowed, and nothing at all when every switch is off", async () => {
@@ -93,6 +108,23 @@ describe("an Assistant answer", () => {
     expect(session?.args).toEqual(["--mcp", expect.stringMatching(/^--assistant-session=session-[A-Za-z0-9]{6}$/u)]);
     expect(session?.tools).toEqual(expect.arrayContaining(["get_app_state", "search_passages", "propose_open"]));
     expect(answer.proposals).toEqual([{ id: "proposal-1", proposal: { kind: "open", workId: "w", workTitle: "Arrival", medium: "film" } }]);
+  });
+
+  it("cites a subscription CLI's quotes from what its server's look-ups returned", async () => {
+    using library = new LocalLibrary(":memory:");
+    const request: AiChatRequest = { requestId: "1", choice: { connectionId: "claude-local", model: "default" }, question: "A line about chaos", history: [] };
+    const link = "leaflogue://quote/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222";
+    const generate = vi.fn(async (_runtime: unknown, call: { mcp?: { args: readonly string[] } }) => {
+      if (!call.mcp) return { provider: "claude-local", model: "default", text: "IN_SCOPE" };
+      // The server, in its own process, notes each quote it returns in the session.
+      const id = call.mcp.args.find((arg) => arg.startsWith("--assistant-session="))!.split("=")[1]!;
+      const server = readAssistantSession(sessions, id)!;
+      server.session.cite?.({ text: "Violence breeds chaos. From chaos we were born.", title: "The Gate of the Feral Gods", authors: ["Matt Dinniman"], link });
+      server.session.cite?.({ text: "A quote with a link that is not the app's own.", title: "X", authors: [], link: "https://example.com" });
+      return { provider: "claude-local", model: "default", text: "> Violence breeds chaos.\n> — The Gate of the Feral Gods" };
+    });
+    const answer = await answerWithAssistant({ runtime: { id: "claude-local", model: "default" } as never, access: allowed, request, signal: new AbortController().signal, library, generate: generate as never, mcp, sessions });
+    expect(answer.explanation).toBe(`> Violence breeds chaos.\n> — [The Gate of the Feral Gods · Matt Dinniman](${link})`);
   });
 
   it("gives a custom agent no tools, only the reader's view if allowed", async () => {
