@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { LocalLibrary } from "@leaflogue/storage";
 import { mediaStatistics } from "@leaflogue/domain";
-import { allowedTools, describeToolCall, LIBRARY_TOOLS, proposalCollector, readableSourceLocation, type ToolSession } from "@leaflogue/library-tools";
+import { allowedTools, describeToolCall, LIBRARY_TOOLS, proposalCollector, readableSourceLocation, type NamedCard, type ToolSession } from "@leaflogue/library-tools";
 import { createLibraryExport } from "./library-export";
 import { localToolReader } from "./local-tool-reader";
 import { createLocalMcpServer } from "./mcp-server";
@@ -158,7 +158,7 @@ describe("locations the agent may quote", () => {
 });
 
 describe("where a quote is, as the Assistant cites it", () => {
-  it("links a book's quote to the reader when its file is attached, and gives no position otherwise", async () => {
+  it("links every quote, to the reader when its book's file is attached, and never gives a raw position", async () => {
     using library = new LocalLibrary(":memory:");
     const book = library.createBook({ title: "Good Material" });
     const film = library.createWork({ medium: "film", title: "Arrival" });
@@ -166,11 +166,11 @@ describe("where a quote is, as the Assistant cites it", () => {
     library.createHighlight({ bookId: film.id, text: "Language is the foundation", location: { version: 1, kind: "time", at: 6730 } });
     const cite = async (attached: boolean) => (await run(library, "search_passages", { limit: 20, offset: 0 }, { propose: () => "", hasReaderFile: () => attached }) as { passages: { bookId: string; citation: Record<string, unknown> }[] }).passages;
     const linked = (await cite(true)).find(({ bookId }) => bookId === book.id)!.citation;
-    expect(linked.openInReader).toBe(`leaflogue://read/${book.id}?highlight=${kept.id}`);
+    expect(linked.link).toBe(`leaflogue://quote/${book.id}/${kept.id}?reader`);
     expect(linked.location).toBeUndefined();
     const plain = await cite(false);
     const unlinked = plain.find(({ bookId }) => bookId === book.id)!.citation;
-    expect(unlinked).not.toHaveProperty("openInReader");
+    expect(unlinked.link).toBe(`leaflogue://quote/${book.id}/${kept.id}`);
     expect(unlinked).not.toHaveProperty("location");
     expect(JSON.stringify(plain)).not.toContain("kobo");
     expect(plain.find(({ bookId }) => bookId === film.id)!.citation.location).toEqual(expect.any(String));
@@ -181,7 +181,7 @@ describe("cards the Assistant can show", () => {
   const run = async (library: LocalLibrary, name: string, args: Record<string, unknown>, inApp: boolean) =>
     await LIBRARY_TOOLS.find((tool) => tool.name === name)!.run(library, { limit: 20, offset: 0, ...args }, inApp ? { propose: () => "" } : undefined) as Record<string, unknown>;
 
-  it("gives works and threads a card link inside the app", async () => {
+  it("notes the works and threads it returns as cards inside the app, without handing over their links", async () => {
     using library = new LocalLibrary(":memory:");
     const book = library.createBook({ title: "Good Material" });
     const album = library.createWork({ medium: "album", title: "My Beautiful Dark Twisted Fantasy" });
@@ -189,13 +189,21 @@ describe("cards the Assistant can show", () => {
     const thread = library.createThread({ name: "Breakup" });
     library.setHighlightThreadMembership({ bookId: book.id, highlightId: quote.id, threadIds: [thread.id], expectedHighlightRevision: quote.revision });
 
-    const works = ((await run(library, "list_works", {}, true)).works as { id: string; card: string }[]);
-    expect(works.find(({ id }) => id === album.id)!.card).toBe(`leaflogue://work/${album.id}`);
-    expect(((await run(library, "get_work", { workId: book.id }, true)).work as { card: string }).card).toBe(`leaflogue://work/${book.id}`);
-    expect(((await run(library, "list_books", {}, true)).books as { card: string }[])[0]!.card).toBe(`leaflogue://work/${book.id}`);
-    expect(((await run(library, "get_book", { bookId: book.id }, true)).book as { card: string }).card).toBe(`leaflogue://work/${book.id}`);
-    expect(((await run(library, "list_threads", {}, true)).threads as { card: string }[])[0]!.card).toBe(`leaflogue://thread/${thread.id}`);
-    expect(((await run(library, "get_thread", { threadId: thread.id }, true)).thread as { card: string }).card).toBe(`leaflogue://thread/${thread.id}`);
+    const notedCards = async (name: string, args: Record<string, unknown>) => {
+      const noted: NamedCard[] = [];
+      const output = await LIBRARY_TOOLS.find((tool) => tool.name === name)!.run(library, { limit: 20, offset: 0, ...args }, { propose: () => "", card: (card) => noted.push(card) });
+      expect(JSON.stringify(output)).not.toContain("leaflogue://work/");
+      expect(JSON.stringify(output)).not.toContain("leaflogue://thread/");
+      return noted;
+    };
+    const goodMaterial = { title: "Good Material", link: `leaflogue://work/${book.id}`, medium: "book", kind: "Book" };
+    const breakup = { title: "Breakup", link: `leaflogue://thread/${thread.id}`, kind: "thread" };
+    expect(await notedCards("list_works", {})).toContainEqual({ title: album.title, link: `leaflogue://work/${album.id}`, medium: "album", kind: "Album" });
+    expect(await notedCards("get_work", { workId: book.id })).toEqual([goodMaterial]);
+    expect(await notedCards("list_books", {})).toEqual([goodMaterial]);
+    expect(await notedCards("get_book", { bookId: book.id })).toEqual([goodMaterial]);
+    expect(await notedCards("list_threads", {})).toEqual([breakup]);
+    expect(await notedCards("get_thread", { threadId: thread.id })).toEqual([breakup]);
   });
 
   it("gives an outside agent no links it cannot open", async () => {
@@ -244,10 +252,19 @@ describe("statistics the Assistant can count", () => {
       { medium: "book", count: 1, unit: "books finished" },
       { medium: "film", count: 1, unit: "films watched" },
     ]);
-    expect(year.card).toBe("leaflogue://stats/year");
+
+    // The reply shows the figures as [[Statistics]]: the latest period asked for.
+    const session = proposalCollector();
+    const statsCard = async (args: Record<string, unknown>) => {
+      await LIBRARY_TOOLS.find((tool) => tool.name === "get_statistics")!.run(localToolReader(library, () => mediaStatistics(createLibraryExport(library))), args, session);
+      return session.named().at(-1);
+    };
+    expect(await statsCard({ period: "year" })).toEqual({ title: "Statistics", link: "leaflogue://stats/year" });
+    expect(await statsCard({ period: "all", medium: "book" })).toEqual({ title: "Statistics", link: "leaflogue://stats/all/book" });
+    expect(await statsCard({ period: "year" })).toEqual({ title: "Statistics", link: "leaflogue://stats/year" });
 
     const all = await stats(library, { period: "all", medium: "book" });
-    expect(all).toMatchObject({ period: "all", medium: "book", finished: { total: 2 }, card: "leaflogue://stats/all/book" });
+    expect(all).toMatchObject({ period: "all", medium: "book", finished: { total: 2 } });
   });
 
   it("says when the host can't count, rather than guessing", async () => {

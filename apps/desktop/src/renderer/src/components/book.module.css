@@ -29,8 +29,7 @@
   gap: 2px 12px;
   margin: 0;
   padding: 6px 12px;
-  border: 1px solid var(--ui-line);
-  border-left: 3px solid var(--stamp);
+  border: 1px solid color-mix(in srgb, var(--stamp) 45%, var(--ui-line));
   border-radius: var(--ui-radius);
   background: var(--ruled);
   font-size: var(--text-sm);

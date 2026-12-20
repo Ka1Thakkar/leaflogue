@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { STATISTICS_MEDIA, type MediaStatistics, type ScopeStatistics, type StatisticsCoverage, type StatisticsMedium, type StatisticsPeriod, type StatisticsProgress, type StatisticsScope } from "@leaflogue/contracts";
+import { STATISTICS_MEDIA, type DashboardChart, type MediaStatistics, type ScopeStatistics, type StatisticsCoverage, type StatisticsMedium, type StatisticsPeriod, type StatisticsProgress, type StatisticsScope } from "@leaflogue/contracts";
 import { getWorkAdapter, scopeMedia, statisticsMediumOf, statisticsPolicy } from "@leaflogue/domain";
-import { Bars, Dot, Legend, Meter, Ranked, type Bar } from "@leaflogue/ui";
+import { AreaChart, Bars, Dot, Legend, Meter, Ranked, type Bar } from "@leaflogue/ui";
 import { href } from "../../router";
 import { countOf } from "../shared";
 import { finishedIn, legendFor, mediumChart, mediumColor, MediumMark, tabLabel, WorkThumb } from "./media";
@@ -61,7 +61,7 @@ function mediaWithWriting(rows: readonly { readonly counts: readonly { medium: S
  * All media and in the tab's colour otherwise, with the busiest named for the
  * panel's header.
  */
-export function whereItCameFrom(context: ScopeContext): { readonly busiest?: string; readonly body: ReactNode } {
+export function whereItCameFrom(context: ScopeContext, chart: DashboardChart = "columns"): { readonly busiest?: string; readonly body: ReactNode } {
   const stack = context.scope === "all";
   const bars: Bar[] = context.slice.buckets.map(({ key, counts }) => ({ ...bucketLabel(key), ...stacked(counts, stack) }));
   const max = Math.max(0, ...bars.map(({ value }) => value));
@@ -73,27 +73,37 @@ export function whereItCameFrom(context: ScopeContext): { readonly busiest?: str
     ...(busiest ? { busiest } : {}),
     body: (
       <>
-        <Bars title={`Quotes and reflections by ${context.period === "year" ? "month" : "year"}`} bars={shown} height={130} share />
+        {chart === "area"
+          ? <AreaChart title={`Quotes and reflections by ${context.period === "year" ? "month" : "year"}`} bars={bars} height={170} average />
+          : <Bars title={`Quotes and reflections by ${context.period === "year" ? "month" : "year"}`} bars={shown} height={170} share average />}
         {stack && <Legend items={legendFor(mediaWithWriting(context.slice.buckets))} />}
       </>
     ),
   };
 }
 
-/** The works with the most writing, each with its cover, maker and a meter in its medium's colour. */
+/** A work's reflections: a light tint of its quotes' colour, so they never pass for another medium. */
+export function reflectionColor(color: string): string {
+  return `color-mix(in srgb, ${color} 40%, transparent)`;
+}
+
+/** The works with the most writing, each with its cover, maker, and a meter of quotes in its medium's colour then reflections. */
 export function TopWorks({ context, tall }: { readonly context: ScopeContext; readonly tall: boolean }) {
   const all = context.scope === "all";
   return (
-    <Ranked entries={context.slice.topWorks.slice(0, tall ? 10 : 5).map((work) => ({
-      key: work.workId,
-      label: work.title,
-      href: href.page({ id: work.workId, medium: work.medium }),
-      lead: <WorkThumb work={work} />,
-      sub: [work.creators.join(", "), all ? getWorkAdapter(work.medium).label.toLowerCase() : ""].filter(Boolean).join(" · ") || undefined,
-      value: work.quotes + work.reflections,
-      shown: `${work.quotes.toLocaleString()} · ${work.reflections.toLocaleString()}`,
-      color: mediumColor(statisticsMediumOf(work.medium)),
-    }))} />
+    <Ranked entries={context.slice.topWorks.slice(0, tall ? 10 : 5).map((work) => {
+      const color = mediumColor(statisticsMediumOf(work.medium));
+      return {
+        key: work.workId,
+        label: work.title,
+        href: href.page({ id: work.workId, medium: work.medium }),
+        lead: <WorkThumb work={work} />,
+        sub: [work.creators.join(", "), all ? getWorkAdapter(work.medium).label.toLowerCase() : ""].filter(Boolean).join(" · ") || undefined,
+        value: work.quotes + work.reflections,
+        shown: `${work.quotes.toLocaleString()} · ${work.reflections.toLocaleString()}`,
+        parts: [{ value: work.quotes, color }, { value: work.reflections, color: reflectionColor(color) }],
+      };
+    })} />
   );
 }
 

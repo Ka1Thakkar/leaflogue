@@ -25,7 +25,10 @@ test("keeps a first book and passage in the hosted library", async ({ page }) =>
   await expect(passage).toContainText("Rooms as promises.");
 
   // Pins, medium changes and links between works wait for the hosted backend, so a book page leaves them out.
-  await expect(passage.getByRole("button", { name: "Pin to the top of this page" })).toHaveCount(0);
+  await passage.getByRole("button", { name: "More passage actions" }).click();
+  await expect(page.getByRole("menuitem", { name: "Edit quote" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Pin to the top of this page" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Change medium" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Related works" })).toHaveCount(0);
 

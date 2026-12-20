@@ -128,6 +128,7 @@ function assertUnique(values: readonly string[], label: string): void {
 
 export { BOOK_METADATA_LIMITS, normalizeBookMetadata, normalizeIsbn13, type NormalizedBookMetadata } from "./book-metadata";
 export * from "./publications";
+export * from "./book-places";
 
 const POSITION_SUFFIX = /(?:^|\s·\s)(\d{1,3})%$/u;
 

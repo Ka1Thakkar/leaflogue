@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useChartTip } from "./tip";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import type { AnchorHTMLAttributes, ComponentPropsWithoutRef, ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 /**
@@ -291,7 +291,9 @@ export function Panel({ title, actions, children, className, bodyClassName, padd
 
 export type Tone = "chart" | "mark" | "good" | "danger";
 
-export function StatTile({ label, value, sub, size, tone, badge, badgeTone }: {
+export function StatTile({ label, value, sub, size, tone, badge, badgeTone, icon }: {
+  /** A small accent icon before the label. */
+  readonly icon?: IconName;
   /** Colours the figure with a theme accent, where the theme makes it readable. */
   readonly tone?: Tone;
   /** A short note beside the label, such as a rank: "#3 of 15". */
@@ -304,11 +306,12 @@ export function StatTile({ label, value, sub, size, tone, badge, badgeTone }: {
   /** Figure size in pixels; tiles in a dense row may want it smaller. */
   readonly size?: number;
 }) {
+  const labelled = <span className="ui-label">{icon && <Icon name={icon} size={14} aria-hidden="true" />}{label}</span>;
   return (
     <div className="ui-panel ui-tile">
-      {badge === undefined ? <span className="ui-label">{label}</span> : (
+      {badge === undefined ? labelled : (
         <span className="ui-tile-head">
-          <span className="ui-label">{label}</span>
+          {labelled}
           <span className="ui-tile-badge" data-tone={badgeTone ?? "mark"}>{badge}</span>
         </span>
       )}
@@ -382,8 +385,10 @@ function counted(value: number, unit: string | undefined, format: (value: number
  * A column chart with its numbers in the markup: each bar is labelled, and a
  * hidden table carries the same figures for screen readers.
  */
-export function Bars({ bars, title, height = 120, gap = 4, showValues = true, format = (value) => value.toLocaleString(), unit, share = false }: {
+export function Bars({ bars, title, height = 120, gap = 4, showValues = true, format = (value) => value.toLocaleString(), unit, share = false, average = false }: {
   readonly bars: readonly Bar[];
+  /** Draws the average of the bars as a dashed line, named at its left end. */
+  readonly average?: boolean;
   /** What each value counts, singular, for the hover card: "passage". */
   readonly unit?: string;
   /** Adds each bar's share of the total to the hover card. */
@@ -400,9 +405,11 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
   const series = seriesOf(bars);
   const { handlers, tip } = useChartTip();
   const parts = (bar: Bar) => bar.segments?.filter(({ value }) => value > 0).map(({ label, value }) => `${label} ${format(value)}`).join(", ");
+  const mean = bars.length > 0 ? total / bars.length : 0;
   return (
     <figure className="ui-bars" style={{ "--ui-bars-height": `${height}px`, "--ui-bars-gap": `${gap}px` } as CSSProperties}>
       <div className="ui-bars-plot" aria-hidden="true" {...handlers}>
+        {average && mean > 0 && <span className="ui-bars-average" style={{ bottom: `${(mean / max) * 100}%` }}><span>average {format(Math.round(mean))}</span></span>}
         {bars.map((bar, index) => (
           <div
             key={`${index}:${bar.label}`}
@@ -424,37 +431,138 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
         {bars.map((bar, index) => <span key={`${index}:${bar.label}`}>{bar.label}</span>)}
       </div>
       {tip}
-      <table className="ui-visually-hidden">
-        <caption>{title}</caption>
-        {series.length > 0 && (
-          <thead><tr><td />{series.map((name) => <th key={name} scope="col">{name}</th>)}<th scope="col">Total</th></tr></thead>
-        )}
-        <tbody>
-          {bars.map((bar, index) => (
-            <tr key={`${index}:${bar.label}`}>
-              <th scope="row">{bar.detail ?? bar.label}</th>
-              {series.map((name) => <td key={name}>{format(bar.segments?.find(({ label }) => label === name)?.value ?? 0)}</td>)}
-              <td>{format(bar.value)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <BarsTable title={title} bars={bars} series={series} format={format} />
     </figure>
   );
 }
 
-export function Meter({ value, max, label, tone, color }: {
+/** The figures of a bar or area chart as a table, for screen readers. */
+function BarsTable({ title, bars, series, format }: { readonly title: string; readonly bars: readonly Bar[]; readonly series: readonly string[]; readonly format: (value: number) => string }) {
+  return (
+    <table className="ui-visually-hidden">
+      <caption>{title}</caption>
+      {series.length > 0 && (
+        <thead><tr><td />{series.map((name) => <th key={name} scope="col">{name}</th>)}<th scope="col">Total</th></tr></thead>
+      )}
+      <tbody>
+        {bars.map((bar, index) => (
+          <tr key={`${index}:${bar.label}`}>
+            <th scope="row">{bar.detail ?? bar.label}</th>
+            {series.map((name) => <td key={name}>{format(bar.segments?.find(({ label }) => label === name)?.value ?? 0)}</td>)}
+            <td>{format(bar.value)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** A smooth line through points, curving only between them so it never overshoots. */
+function smoothPath(points: readonly (readonly [number, number])[]): string {
+  return points.reduce((path, [x, y], index) => {
+    if (index === 0) return `M${x},${y}`;
+    const [px, py] = points[index - 1]!;
+    const mid = (px + x) / 2;
+    return `${path} C${mid},${py} ${mid},${y} ${x},${y}`;
+  }, "");
+}
+
+/**
+ * The same figures as `Bars`, drawn as an area over the period: one filled
+ * line, or one band per series stacked bottom first. The peak is named; every
+ * point shows its figures on hover, and a hidden table carries them all.
+ */
+export function AreaChart({ bars, title, height = 130, format = (value) => value.toLocaleString(), unit, average = false }: {
+  readonly bars: readonly Bar[];
+  /** Draws the average of the points as a dashed line, named at its left end. */
+  readonly average?: boolean;
+  readonly title: string;
+  readonly height?: number;
+  readonly format?: (value: number) => string;
+  /** What each value counts, singular, for the hover card. */
+  readonly unit?: string;
+}) {
+  // React's IDs carry colons, which a url() reference would have to escape.
+  const gradient = `ui-area-${useId().replace(/[^\w-]/gu, "")}`;
+  const { handlers, tip } = useChartTip();
+  const series = seriesOf(bars);
+  const max = Math.max(1, ...bars.map(({ value }) => value));
+  const peak = bars.findIndex(({ value }) => value === max);
+  // A 1000-wide drawing stretched to the plot; each point sits over its label's middle.
+  const x = (index: number) => ((index + 0.5) / Math.max(1, bars.length)) * 1000;
+  const y = (value: number) => height - (value / max) * height;
+  const line = (values: readonly number[]) => smoothPath(values.map((value, index) => [x(index), y(value)] as const));
+  const area = (top: readonly number[], bottom: readonly number[]) =>
+    `${line(top)} L${x(bottom.length - 1)},${y(bottom.at(-1) ?? 0)} ${smoothPath(bottom.map((value, index) => [x(index), y(value)] as const).reverse()).replace(/^M/u, "L")} Z`;
+  // Running totals per series, bottom first, so each band sits on the one below.
+  const colours = new Map(bars.flatMap(({ segments }) => segments?.map(({ label, color }) => [label, color] as const) ?? []));
+  const layers = series.map((_, layer) => bars.map((bar) => series.slice(0, layer + 1).reduce((sum, name) => sum + (bar.segments?.find(({ label }) => label === name)?.value ?? 0), 0)));
+  const zero = bars.map(() => 0);
+  const parts = (bar: Bar) => bar.segments?.filter(({ value }) => value > 0).map(({ label, value }) => `${label} ${format(value)}`).join(", ");
+  const mean = bars.length > 0 ? bars.reduce((sum, { value }) => sum + value, 0) / bars.length : 0;
+  return (
+    <figure className="ui-area" data-stacked={series.length > 0 ? "" : undefined} style={{ "--ui-bars-height": `${height}px` } as CSSProperties}>
+      <div className="ui-area-plot" aria-hidden="true" {...handlers}>
+        <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none">
+          {series.length === 0 ? (
+            <>
+              <defs>
+                <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0" style={{ stopColor: "var(--ui-chart)", stopOpacity: 0.4 }} />
+                  <stop offset="1" style={{ stopColor: "var(--ui-chart)", stopOpacity: 0 }} />
+                </linearGradient>
+              </defs>
+              <path d={area(bars.map(({ value }) => value), zero)} fill={`url(#${gradient})`} />
+              <path d={line(bars.map(({ value }) => value))} className="ui-area-line" style={{ stroke: "var(--ui-chart)" }} />
+            </>
+          ) : (
+            <>
+              {layers.map((top, layer) => <path key={series[layer]} d={area(top, layers[layer - 1] ?? zero)} style={{ fill: colours.get(series[layer]!) }} fillOpacity={0.3} />)}
+              {/* Lines top band first, so where a thin band lies on another, the larger one's edge shows. */}
+              {layers.map((top, layer) => ({ top, layer })).reverse().map(({ top, layer }) => <path key={series[layer]} d={line(top)} className="ui-area-line" style={{ stroke: colours.get(series[layer]!) }} />)}
+            </>
+          )}
+        </svg>
+        {average && mean > 0 && <span className="ui-bars-average" style={{ bottom: `${(mean / max) * 100}%` }}><span>average {format(Math.round(mean))}</span></span>}
+        <div className="ui-area-points">
+          {bars.map((bar, index) => (
+            <span
+              key={`${index}:${bar.label}`}
+              data-peak={index === peak && bar.value > 0 ? "" : undefined}
+              data-tip-title={bar.detail ?? bar.label}
+              data-tip-value={`${counted(bar.value, unit, format)}${parts(bar) ? ` · ${parts(bar)}` : ""}`}
+            >
+              {index === peak && bar.value > 0 && <b style={{ bottom: `${(bar.value / max) * 100}%` }}>{format(bar.value)}</b>}
+              <i style={{ bottom: `${(bar.value / max) * 100}%` }} />
+            </span>
+          ))}
+        </div>
+      </div>
+      <div className="ui-bars-axis" aria-hidden="true">
+        {bars.map((bar, index) => <span key={`${index}:${bar.label}`}>{bar.label}</span>)}
+      </div>
+      {tip}
+      <BarsTable title={title} bars={bars} series={series} format={format} />
+    </figure>
+  );
+}
+
+export function Meter({ value, max, label, tone, color, parts }: {
   readonly value: number;
   readonly max: number;
   readonly label?: string;
   readonly tone?: "mark" | "good";
   /** A mark colour of its own, such as a medium's. */
   readonly color?: string;
+  /** Splits the fill into parts, in order, that add up to `value`: quotes, then reflections. */
+  readonly parts?: readonly { readonly value: number; readonly color: string }[];
 }) {
-  const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  const share = (part: number) => max > 0 ? Math.min(1, Math.max(0, part / max)) : 0;
   return (
-    <div className="ui-meter" data-tone={tone} role={label ? "meter" : undefined} aria-label={label} aria-valuenow={label ? value : undefined} aria-valuemin={label ? 0 : undefined} aria-valuemax={label ? max : undefined} aria-hidden={label ? undefined : true}>
-      <span style={{ width: `${share * 100}%`, ...(color ? { background: color } : {}) }} />
+    <div className="ui-meter" data-tone={tone} data-parts={parts ? "" : undefined} role={label ? "meter" : undefined} aria-label={label} aria-valuenow={label ? value : undefined} aria-valuemin={label ? 0 : undefined} aria-valuemax={label ? max : undefined} aria-hidden={label ? undefined : true}>
+      {parts
+        ? parts.filter((part) => part.value > 0).map((part, index) => <span key={index} style={{ width: `${share(part.value) * 100}%`, background: part.color }} />)
+        : <span style={{ width: `${share(value) * 100}%`, ...(color ? { background: color } : {}) }} />}
     </div>
   );
 }
@@ -472,6 +580,8 @@ export interface RankedEntry {
   readonly shown?: ReactNode;
   /** The meter's colour, such as the entry's medium. */
   readonly color?: string;
+  /** Splits the meter, such as quotes then reflections; they add up to `value`. */
+  readonly parts?: readonly { readonly value: number; readonly color: string }[];
 }
 
 /** A short leaderboard: name, figure, and a meter scaled to the leader. */
@@ -493,7 +603,7 @@ export function Ranked({ entries, format = (value) => value.toLocaleString(), nu
             {entry.sub !== undefined && <small className="ui-sub">{entry.sub}</small>}
           </span>
           <span className="ui-number">{entry.shown ?? format(entry.value)}</span>
-          <Meter value={entry.value} max={max} {...(entry.color ? { color: entry.color } : {})} />
+          <Meter value={entry.value} max={max} {...(entry.color ? { color: entry.color } : {})} {...(entry.parts ? { parts: entry.parts } : {})} />
         </li>
       ))}
     </ol>
@@ -700,11 +810,11 @@ function HeatmapBody({ weeks, title, cell, days, plural, describe, level }: {
   );
 }
 
-export { colourDistance, contrastRatio, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTones, toneProperties, type MediumTone, type ToneInputs } from "./tones";
+export { colourBlindDistance, colourDistance, contrastRatio, MEDIUM_COLOUR_BLIND_DISTANCE, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTones, toneProperties, type MediumTone, type ToneInputs } from "./tones";
 export { Icon, type IconName } from "./icons";
 export { onScrollbarLane, revealScrollbarsOnHover, SCROLLBAR_HOVER_ATTRIBUTE } from "./scrollbars";
 
-export { Select, SelectItem, Menu, MenuItem, MenuSeparator } from "./controls";
+export { Select, SelectItem, Menu, MenuItem, MenuSeparator, MenuSub, ContextMenu } from "./controls";
 export type { SelectProps } from "./controls";
 export { ComboBox, DatePicker } from "./pickers";
 export { PickerPopover, MultiSelect } from "./pickers";

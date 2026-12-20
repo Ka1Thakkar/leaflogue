@@ -1,9 +1,11 @@
 import { LIBRARY_EVENT, useLibraryVersion } from "../library-changes";
+import { bookDescriptionText } from "../book-description";
+import { MarkdownText } from "./MarkdownText";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
 import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
-import { Select, SelectItem } from "@leaflogue/ui";
+import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -17,7 +19,7 @@ import { useContainedWorks, type ContainedEntry } from "./contained-works";
 import { formatDuration, WorkForm } from "./WorkForm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions, useWorkOrganization } from "./work-shelf";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, STATUS_ICON, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
 import { WorkSkeleton } from "./skeletons";
@@ -119,6 +121,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
 }) {
   const adapter = getWorkAdapter(work.medium);
   const statusWord = statusLabelFor(work.medium, work.status);
+  const statusIcon = work.status ? STATUS_ICON[work.status] : undefined;
   const [quotesVersion, setQuotesVersion] = useState(0);
   // A quote kept anywhere (this page's form, or a line chosen in the side panel) refreshes the list once.
   useEffect(() => {
@@ -148,10 +151,15 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
         <section className={sheet.hero}>
           <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
           <div className={sheet.heroText}>
-            <p className={sheet.eyebrow}>
-              {(work.archived || statusWord) && <span className={sheet.chip}>{work.archived ? "Archived" : statusWord}</span>}
-              <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
-            </p>
+            {/* The status alone above the title, in plain words: a chip is only for something to click. */}
+            {(work.archived || statusWord) && (
+              <p className={sheet.eyebrow}>
+                <b className={sheet.status}>
+                  {!work.archived && statusIcon && <Icon name={statusIcon} size={14} />}
+                  {work.archived ? "Archived" : statusWord}
+                </b>
+              </p>
+            )}
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
             <Byline work={work} />
             <div className={sheet.actions}>
@@ -166,11 +174,10 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <InlineError>{shelfError}</InlineError>
             {shelf.confirmDialog}
           </div>
-          {pins && <PinnedQuote className={sheet.pull} pins={pins} />}
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
-            <section className={`ui-panel ${sheet.panel}`} aria-label="Quotes and reflections">
+            <section className={sheet.writing} aria-label="Quotes and reflections">
               <WritingPanel
                 quoteCount={highlights.length + contained.quoteCount}
                 noteCount={standaloneNotes.length + contained.reflections.length}
@@ -184,8 +191,10 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
                     </div>
                   ))}
                 </>}
-                quotes={(
+                quotes={({ head, before }) => (
                   <HighlightBrowser
+                    head={head}
+                    before={before}
                     bookId={work.id}
                     {...(contained.enabled ? { contained: contained.places } : {})}
                     version={quotesVersion}
@@ -205,6 +214,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             {work.medium === "album" && <AlbumTracks album={work} readOnly={!editable} />}
           </div>
           <aside className={sheet.side}>
+            {pins && <PinnedQuote className={sheet.pull} pins={pins} />}
             <WorkDetails work={work} editable={editable} onWorkChanged={onWorkChanged} />
             <WorkCredits work={work} />
             <RelatedWorks work={work} readOnly={!editable} />
@@ -279,7 +289,11 @@ type WritingTab = "all" | "quotes" | "notes";
 export function WritingPanel({ quoteCount, noteCount, quotes, notes, empty }: {
   readonly quoteCount: number;
   readonly noteCount: number;
-  readonly quotes: ReactNode;
+  /**
+   * The quotes' browser, given the tabs to set beside its toolbar in one card
+   * and the reflections to show between that card and the quotes.
+   */
+  readonly quotes: (slots: { readonly head: ReactNode; readonly before: ReactNode }) => ReactNode;
   /** The reflections, shown only while there are some. */
   readonly notes: ReactNode;
   /** What a work with no quotes and no reflections shows instead of the tabs. */
@@ -288,18 +302,23 @@ export function WritingPanel({ quoteCount, noteCount, quotes, notes, empty }: {
   const [tab, setTab] = useState<WritingTab>("all");
   if (quoteCount + noteCount === 0) return <>{empty}</>;
   const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Reflections", noteCount]];
-  const hint = "No reflections yet.";
+  const head = (
+    <div className={sheet.panelHead}>
+      <div className="ui-tabs" role="tablist" aria-label="Show">
+        {tabs.map(([value, name, count]) => (
+          <button key={value} type="button" role="tab" className="ui-tab" aria-selected={tab === value} onClick={() => setTab(value)}>{name} {count}</button>
+        ))}
+      </div>
+    </div>
+  );
+  const reflections = tab !== "quotes" && (noteCount > 0 ? notes : tab === "notes" && <p className={sheet.emptyPart}>No reflections yet.</p>);
+  // With quotes on show, the tabs join their toolbar; otherwise the tabs make the card alone.
+  if (tab !== "notes" && quoteCount > 0) return <>{quotes({ head, before: reflections })}</>;
   return (
     <>
-      <div className={sheet.panelHead}>
-        <div className="ui-tabs" role="tablist" aria-label="Show">
-          {tabs.map(([value, name, count]) => (
-            <button key={value} type="button" role="tab" className="ui-tab" aria-selected={tab === value} onClick={() => setTab(value)}>{name} {count}</button>
-          ))}
-        </div>
-      </div>
-      {tab !== "quotes" && (noteCount > 0 ? notes : tab === "notes" && <p className={sheet.emptyPart}>{hint}</p>)}
-      {tab !== "notes" && (quoteCount > 0 ? quotes : <p className={sheet.emptyPart} data-compact={tab === "all" ? "" : undefined}>No quotes yet.</p>)}
+      <div className={`ui-panel ${sheet.writingHead}`}>{head}</div>
+      {reflections}
+      {tab !== "notes" && <p className={sheet.emptyPart}>No quotes yet.</p>}
     </>
   );
 }
@@ -313,10 +332,11 @@ function Byline({ work }: { readonly work: Work }) {
     ...rows.map(({ label, roles, limit = 3 }) => [label, credits.filter((credit) => roles.includes(credit.role)).slice(0, limit).map((credit) => credit.name)] as const),
   ];
   const shown = parts.filter(([, names]) => names.length > 0);
-  if (shown.length === 0) return null;
+  // One citation line: who made it, then what it is and when.
   return (
     <p className={sheet.byline} data-byline>
       {shown.map(([label, names]) => <span key={label}>{label} <b>{authorsLabel(names)}</b></span>)}
+      <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
     </p>
   );
 }
@@ -520,6 +540,7 @@ function LinkWorkForm({ work, onClose, onLinked }: { readonly work: Work; readon
   );
 }
 
+/** How much the reader kept from this work, as the mock's side card shows it: icons and counts, no more. */
 function WorkDetails({ work, editable, onWorkChanged }: { readonly work: Work; readonly editable: boolean; readonly onWorkChanged: (work: Work) => void }) {
   const adapter = getWorkAdapter(work.medium);
   const organization = useWorkOrganization(work.id);
@@ -576,7 +597,7 @@ function WorkDetails({ work, editable, onWorkChanged }: { readonly work: Work; r
       {work.description && (
         <details className={`ll-disclosure ${sheet.disclosure}`}>
           <summary>Description</summary>
-          <p className={sheet.description}>{work.description}</p>
+          <MarkdownText className={sheet.description} text={bookDescriptionText(work.description)} />
         </details>
       )}
       <InlineError>{error}</InlineError>

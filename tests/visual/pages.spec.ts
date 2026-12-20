@@ -51,6 +51,20 @@ test.describe("appearance regression", () => {
     await expect(page).toHaveScreenshot("library-navigation.png");
   });
 
+  test("opens a work's menu where its tile is right-clicked", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "wide", "A pointer's right-click is a wide-window thing");
+    await open(page, "#/library", "Today's quote");
+    await page.getByRole("link", { name: "Open Piranesi" }).click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "Piranesi actions" });
+    await expect(menu.getByRole("menuitem", { name: "Reading" })).toBeVisible();
+    await expect(menu.getByLabel("Current status")).toBeVisible();
+    await expect(page).toHaveScreenshot("library-menu.png");
+    // Escape closes it and gives focus back to the tile it was opened on.
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(page.getByRole("link", { name: "Open Piranesi" })).toBeFocused();
+  });
+
   test("shows no horizontal overflow at any destination", async ({ page }) => {
     for (const { hash, settled } of DESTINATIONS) {
       await open(page, hash, settled);
@@ -113,8 +127,7 @@ test.describe("appearance regression", () => {
     page.on("dialog", (dialog) => dialog.accept());
     await page.evaluate(() => { window.location.hash = "#/library/bd809783-25e1-4d95-80a0-d03442a57d5c"; });
     await page.getByRole("heading", { name: "Piranesi", exact: true }).waitFor();
-    await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
-    await page.getByRole("button", { name: "Explain this passage" }).first().click();
+    await page.getByRole("article", { name: "Highlight from Piranesi" }).first().getByRole("button", { name: "Explain this passage" }).click();
     const companion = page.getByRole("complementary", { name: "Reading context" });
     await expect(page.locator("#context-reader")).toBeHidden();
     const consent = companion.getByRole("button", { name: /Send to / });

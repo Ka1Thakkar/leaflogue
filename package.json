@@ -32,6 +32,7 @@
     "test:convex:packaged:live": "node --env-file=.env --env-file-if-exists=.env.local ./node_modules/playwright/cli.js test --config tests/live/playwright.config.ts",
     "test:docs": "npm run build --workspace @leaflogue/docs && playwright test --config tests/docs/playwright.config.ts",
     "capture:marketing": "node scripts/capture-marketing.mjs",
+    "capture:salon": "npm run build --workspace @leaflogue/desktop && playwright test --config tests/marketing/playwright.config.ts",
     "test:article-worker": "npm run build --workspace @leaflogue/desktop && node scripts/article-worker-smoke.mjs"
   },
   "devDependencies": {

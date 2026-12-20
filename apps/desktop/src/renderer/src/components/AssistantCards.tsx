@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId, WorkMedium } from "@leaflogue/contracts";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId } from "@leaflogue/contracts";
 import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { href } from "../router";
-import { artStyle, countOf, Cover, creatorsLabel } from "./shared";
+import { countOf, Cover, creatorsLabel, MEDIUM_ICON, STATUS_ICON, useArtBlend, useArtWash } from "./shared";
+import { useQuotePlace } from "./quote-place";
 import { finishedIn, mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./assistant-cards.module.css";
 
@@ -20,7 +21,6 @@ export interface CardItem {
 }
 
 /** The icon a medium's works share: an episode is a show's, a song an album's. */
-export const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
 
 /** Live works by id, in one call where the host has it; missing ids are left out. */
 async function loadWorks(ids: readonly string[]): Promise<ReadonlyMap<string, Work>> {
@@ -63,27 +63,30 @@ export function Strip({ icon, children, open, actions, wrap }: {
   );
 }
 
-/** Cover art, faintly, behind the top of the card; a stable callback, as Cover asks. */
-function useArt() {
-  const [art, setArt] = useState<ResolvedCoverImage>();
-  const onArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
-  return { style: artStyle(art), onArt, art: art ? "" : undefined };
-}
-
 function WorkCard({ work }: { readonly work: Work }) {
-  const { style, onArt, art } = useArt();
+  const { props: wash, onArt } = useArtWash();
   const status = statusLabelFor(work.medium, work.status);
+  const statusIcon = work.status ? STATUS_ICON[work.status] : undefined;
   const maker = creatorsLabel(work);
   const page = href.work(work.id);
   return (
-    <article className={styles.card} data-art={art} style={style} aria-label={work.title}>
+    <article className={`${styles.card} ll-art-wash`} {...wash} aria-label={work.title}>
       <div className={styles.work}>
         <a className={styles.workCover} href={page} tabIndex={-1} aria-hidden="true"><Cover book={work} onArt={onArt} /></a>
-        <div className={styles.grow}>
-          {(work.archived || status) && <span className={styles.chip}>{work.archived ? "Archived" : status}</span>}
-          <h4 className="font-reader"><a href={page}>{work.title}</a></h4>
-          {maker && <small className={styles.dim}>{maker}</small>}
-          {work.highlightCount > 0 && <p className={styles.meta}><Icon name="passages" size={13} aria-hidden="true" />{countOf(work.highlightCount, "quote")}</p>}
+        {/* The title starts level with the cover's top; its facts sit level with its foot. */}
+        <div className={`${styles.grow} ${styles.workText}`}>
+          <div>
+            <h4 className="font-reader"><a href={page}>{work.title}</a></h4>
+            {maker && <small className={styles.dim}>{maker}</small>}
+          </div>
+          {(work.archived || statusIcon || work.highlightCount > 0) && (
+            <p className={styles.meta}>
+              {work.archived
+                ? <span><Icon name="archive" size={13} aria-hidden="true" />Archived</span>
+                : statusIcon && status && <span><Icon name={statusIcon} size={13} aria-hidden="true" />{status}</span>}
+              {work.highlightCount > 0 && <span><Icon name="passages" size={13} aria-hidden="true" />{countOf(work.highlightCount, "quote")}</span>}
+            </p>
+          )}
         </div>
       </div>
       <Strip icon={MEDIUM_ICON[work.medium]} open={{ href: page, label: `Open ${work.title}` }}>
@@ -93,9 +96,30 @@ function WorkCard({ work }: { readonly work: Work }) {
   );
 }
 
-export function Thumb({ work }: { readonly work: Work }) {
+export function Thumb({ work, onArt }: { readonly work: Work; readonly onArt?: (art: ResolvedCoverImage | undefined) => void }) {
   // Beside the title, the cover is decoration: hidden, so a link's name is the title alone.
-  return <span className={styles.thumb} data-thumb="" aria-hidden="true"><Cover book={work} /></span>;
+  return <span className={styles.thumb} data-thumb="" aria-hidden="true"><Cover book={work} onArt={onArt} /></span>;
+}
+
+/** Works of one medium, one per row, the first few covers blended across the top. */
+function WorkRows({ works, foot, icon }: { readonly works: readonly Work[]; readonly foot: ReactNode; readonly icon: IconName }) {
+  const { props: wash, onArtFor } = useArtBlend(works.map((work) => work.id));
+  return (
+    <div className={`${styles.card} ll-art-wash`} {...wash}>
+      <ul className={styles.rows}>
+        {works.map((work) => (
+          <li key={work.id}>
+            <a href={href.work(work.id)} className={styles.row}>
+              <Thumb work={work} onArt={onArtFor(work.id)} />
+              <span className={styles.grow}><b>{work.title}</b>{creatorsLabel(work) && <small>{creatorsLabel(work)}</small>}</span>
+              {work.highlightCount > 0 && <span className={styles.count} aria-label={countOf(work.highlightCount, "quote")}><Icon name="passages" size={13} aria-hidden="true" />{work.highlightCount.toLocaleString()}</span>}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <Strip icon={icon}>{foot}</Strip>
+    </div>
+  );
 }
 
 /** One medium reads best as a list; mixed media as a shelf of their covers. */
@@ -105,38 +129,27 @@ function WorkGroup({ items, works }: { readonly items: readonly CardItem[]; read
   const missing = items.length - found.length;
   const oneMedium = new Set(found.map((work) => workLabel(work))).size === 1;
   const foot = <>{countOf(found.length, oneMedium ? workLabel(found[0]!).toLocaleLowerCase() : "work")}{missing > 0 && ` · ${missing} no longer in your library`}</>;
-  if (kinds.size > 1) {
-    return (
-      <div className={styles.card}>
-        <ul className={styles.shelf}>
-          {found.map((work) => (
-            <li key={work.id}>
-              <a href={href.work(work.id)} className={styles.tile}>
-                <span className={styles.tileCover} aria-hidden="true"><Cover book={work} /></span>
-                <b>{work.title}</b>
-                <small><Icon name={MEDIUM_ICON[work.medium]} size={12} aria-hidden="true" />{statusLabelFor(work.medium, work.status) ?? workLabel(work)}</small>
-              </a>
-            </li>
-          ))}
-        </ul>
-        <Strip icon="library">{foot}</Strip>
-      </div>
-    );
-  }
+  if (kinds.size > 1) return <WorkShelf works={found} foot={foot} />;
+  return <WorkRows works={found} foot={foot} icon={[...kinds][0] ?? "library"} />;
+}
+
+/** Works of several media as a shelf of their covers, the first few blended across the top. */
+function WorkShelf({ works, foot }: { readonly works: readonly Work[]; readonly foot: ReactNode }) {
+  const { props: wash, onArtFor } = useArtBlend(works.map((work) => work.id));
   return (
-    <div className={styles.card}>
-      <ul className={styles.rows}>
-        {found.map((work) => (
+    <div className={`${styles.card} ll-art-wash`} {...wash}>
+      <ul className={styles.shelf}>
+        {works.map((work) => (
           <li key={work.id}>
-            <a href={href.work(work.id)} className={styles.row}>
-              <Thumb work={work} />
-              <span className={styles.grow}><b>{work.title}</b>{creatorsLabel(work) && <small>{creatorsLabel(work)}</small>}</span>
-              {work.highlightCount > 0 && <span className={styles.count} aria-label={countOf(work.highlightCount, "quote")}><Icon name="passages" size={13} aria-hidden="true" />{work.highlightCount.toLocaleString()}</span>}
+            <a href={href.work(work.id)} className={styles.tile}>
+              <span className={styles.tileCover} aria-hidden="true"><Cover book={work} onArt={onArtFor(work.id)} /></span>
+              <b>{work.title}</b>
+              <small><Icon name={MEDIUM_ICON[work.medium]} size={12} aria-hidden="true" />{statusLabelFor(work.medium, work.status) ?? workLabel(work)}</small>
             </a>
           </li>
         ))}
       </ul>
-      <Strip icon={[...kinds][0] ?? "library"}>{foot}</Strip>
+      <Strip icon="library">{foot}</Strip>
     </div>
   );
 }
@@ -176,12 +189,13 @@ export function Clipped({ text, className }: { readonly text: string; readonly c
 /** A quote of the thread, its source under it, as the Assistant's quote cards are. */
 function ThreadQuote({ passage, work }: { readonly passage: ThreadPassage; readonly work?: Work }) {
   const note = passage.notes.find((candidate) => candidate.markdown?.trim());
-  const source = [passage.authors.slice(0, 2).join(", "), passage.sourceLocation].filter(Boolean).join(" · ");
+  const place = useQuotePlace({ id: passage.highlightId, bookId: passage.bookId, ...(passage.sourceLocation ? { sourceLocation: passage.sourceLocation } : {}), ...(work && work.medium !== "book" ? { medium: work.medium } : {}) });
+  const source = [passage.authors.slice(0, 2).join(", "), place].filter(Boolean).join(" · ");
   const page = work ? href.page(work, { highlightId: passage.highlightId }) : href.book(passage.bookId, passage.highlightId);
   return (
     <li className={styles.quote}>
       <Clipped className={`font-reader ${styles.words}`} text={passage.text} />
-      {note?.markdown && <div className={styles.reflection}><Icon name="feather" size={13} aria-hidden="true" /><Clipped className={styles.reflectionText} text={note.markdown} /></div>}
+      {note?.markdown && <div className={styles.reflection}><Icon name="note" size={13} aria-hidden="true" /><Clipped className={styles.reflectionText} text={note.markdown} /></div>}
       <div className={styles.source}>
         <span className={styles.grow}><strong>{passage.bookTitle}</strong>{source && ` · ${source}`}</span>
         <a className={styles.go} href={page} aria-label={`Open this quote in ${passage.bookTitle}`} title="Open the quote"><Icon name="open" size={15} aria-hidden="true" /></a>
@@ -205,6 +219,7 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
   }, [item.id]);
   const bookIds = [...new Set(details?.passages.map((passage) => passage.bookId) ?? [])];
   const works = useWorks(bookIds);
+  const { props: wash, onArtFor } = useArtBlend(bookIds);
   if (details === undefined) return <Placeholder items={[item]} busy />;
   if (details === null) return <Placeholder items={[item]} busy={false} />;
   const { thread, passages } = details;
@@ -212,10 +227,14 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
   const shown = filtered.slice(0, expanded ? MOST : FIRST);
   const left = filtered.length - shown.length;
   const page = href.thread(thread.id);
+  // A thread from one work wears that work's cover in place of the thread mark, so its wash has a cover to come from.
+  const onlyWork = bookIds.length === 1 ? works?.get(bookIds[0]!) : undefined;
   return (
-    <article className={styles.card} aria-label={`Thread: ${thread.name}`}>
+    <article className={`${styles.card} ll-art-wash`} {...wash} aria-label={`Thread: ${thread.name}`}>
       <header className={styles.threadHead}>
-        <span className={styles.badge}><Icon name="threads" size={15} aria-hidden="true" /></span>
+        {onlyWork
+          ? <Thumb work={onlyWork} onArt={onArtFor(onlyWork.id)} />
+          : <span className={styles.badge}><Icon name="threads" size={15} aria-hidden="true" /></span>}
         <span className={styles.grow}>
           <b><a href={page}>{thread.name}</a></b>
           <small>{countOf(passages.length, "quote")} · {bookIds.length === 1 ? `all from ${passages[0]!.bookTitle}` : `from ${countOf(bookIds.length, "work")}`}</small>
@@ -229,7 +248,7 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
             return (
               <li key={bookId}>
                 <button type="button" aria-pressed={only === bookId} aria-label={`Only quotes from ${title}`} title={title} onClick={() => setOnly(only === bookId ? undefined : bookId)}>
-                  {work ? <Thumb work={work} /> : <span className={styles.thumb} data-thumb="" />}
+                  {work ? <Thumb work={work} onArt={onArtFor(bookId)} /> : <span className={styles.thumb} data-thumb="" />}
                 </button>
               </li>
             );
@@ -249,16 +268,30 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
 export function PickCards({ items }: { readonly items: readonly CardItem[] }) {
   const works = useWorks(items.map((item) => item.id));
   if (!works) return <Placeholder items={items} busy />;
-  const picks = items.flatMap((item) => { const work = works.get(item.id); return work ? [{ work, why: item.why }] : []; });
+  // A "reason" that only names the work's maker says nothing the card doesn't already show.
+  const picks = items.flatMap((item) => { const work = works.get(item.id); return work ? [{ work, why: sameWords(item.why, creatorsLabel(work)) ? undefined : item.why }] : []; });
   if (picks.length === 0) return <Placeholder items={items} busy={false} />;
+  // With no reason left, they are a list of works, not picks.
+  if (!picks.some(({ why }) => why)) return <WorkGroup items={items} works={works} />;
+  return <PickRows picks={picks} />;
+}
+
+/** Whether a reason is only the maker's name, "by" or a full stop aside. */
+const sameWords = (why: string | undefined, maker: string | undefined) => {
+  const plain = (text: string) => text.trim().replace(/^by\s+/iu, "").replace(/\.$/u, "").toLocaleLowerCase();
+  return Boolean(why && maker) && plain(why!) === plain(maker!);
+};
+
+function PickRows({ picks }: { readonly picks: readonly { readonly work: Work; readonly why: string | undefined }[] }) {
+  const { props: wash, onArtFor } = useArtBlend(picks.map(({ work }) => work.id));
   return (
-    <div className={styles.card}>
+    <div className={`${styles.card} ll-art-wash`} {...wash}>
       <ul className={styles.rows} aria-label="Picks from your library">
         {picks.map(({ work, why }) => {
           const maker = creatorsLabel(work);
           return (
             <li key={work.id} className={styles.pick}>
-              <span className={styles.pickCover} data-thumb="" aria-hidden="true"><Cover book={work} /></span>
+              <span className={styles.pickCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={onArtFor(work.id)} /></span>
               <span className={styles.grow}>
                 <b>{work.title}</b>
                 {maker && <small>{maker}</small>}
@@ -269,7 +302,7 @@ export function PickCards({ items }: { readonly items: readonly CardItem[] }) {
           );
         })}
       </ul>
-      <Strip icon="explain">{countOf(picks.length, "pick")} from your library</Strip>
+      <Strip icon="passages">{countOf(picks.length, "pick")} from your library</Strip>
     </div>
   );
 }
@@ -336,7 +369,7 @@ export function StatsCard({ spec }: { readonly spec: string }) {
     <article className={styles.card} aria-label={label}>
       <dl className={styles.tiles}>
         <div><dt><Icon name="passages" size={13} aria-hidden="true" />Quotes</dt><dd>{slice.quotes.toLocaleString()}</dd></div>
-        <div><dt><Icon name="feather" size={13} aria-hidden="true" />Reflections</dt><dd>{slice.reflections.toLocaleString()}</dd></div>
+        <div><dt><Icon name="note" size={13} aria-hidden="true" />Reflections</dt><dd>{slice.reflections.toLocaleString()}</dd></div>
         {slice.finished.length > 0 && <div><dt><Icon name="check" size={13} aria-hidden="true" />Finished</dt><dd>{finished.toLocaleString()}</dd></div>}
       </dl>
       {byMedium.length > 0 && (

@@ -115,13 +115,38 @@ export function colourDistance(first: string, second: string): number {
 /** Medium colours this far apart stay apart in a stacked bar and a legend. */
 export const MEDIUM_DISTANCE = 20;
 
+/* Machado, Oliveira and Fernandes (2009), full severity, on linear RGB. */
+const PROTAN = [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]] as const;
+const DEUTAN = [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]] as const;
+
+/** A colour as a reader with red-blind or green-blind sight sees it. */
+function simulate(hex: string, matrix: typeof PROTAN | typeof DEUTAN): string {
+  const linear = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255)
+    .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  return `#${matrix.map((row) => {
+    const value = Math.min(1, Math.max(0, row[0] * linear[0]! + row[1] * linear[1]! + row[2] * linear[2]!));
+    const encoded = value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+    return Math.round(encoded * 255).toString(16).padStart(2, "0");
+  }).join("")}`;
+}
+
+/** How far apart two colours look to a red-blind or green-blind reader: the nearer of the two. */
+export function colourBlindDistance(first: string, second: string): number {
+  return Math.min(...[PROTAN, DEUTAN].map((matrix) => colourDistance(simulate(first.slice(0, 7), matrix), simulate(second.slice(0, 7), matrix))));
+}
+
+/** Medium colours this far apart still part for red- and green-blind readers; legends name them too. */
+export const MEDIUM_COLOUR_BLIND_DISTANCE = 10;
+
 /**
  * One mark colour per medium, drawn from the theme's own materials so every
  * theme drives them: books in its pen, films in its stamp, games in its kraft,
  * and shows and music a turn of the pen's hue either way (towards violet and
  * green). Each is shaded until it clears 3:1 on the page and a panel, then
- * turned around the colour wheel until it stands apart from the ones before
- * it. They mark bars, dots and meters; text stays in ink.
+ * turned around the colour wheel, and lightened or darkened, until it stands
+ * apart from the ones before it for every reader, red- and green-blind ones
+ * included. Where nothing clears both, the one that stands furthest apart wins.
+ * They mark bars, dots and meters; text stays in ink.
  */
 export function mediumTones(tokens: ToneInputs): Record<MediumTone, string> {
   const readable = readableOn(tokens);
@@ -137,13 +162,21 @@ export function mediumTones(tokens: ToneInputs): Record<MediumTone, string> {
     game: (tokens.kraft ?? tokens.highlighter).slice(0, 7),
   };
   const chosen: Partial<Record<MediumTone, string>> = {};
+  // How far short of both distances a colour falls; 0 means it clears them.
+  const shortfall = (colour: string) => Object.values(chosen).reduce((worst, other) => Math.max(worst,
+    MEDIUM_DISTANCE - colourDistance(colour, other), MEDIUM_COLOUR_BLIND_DISTANCE - colourBlindDistance(colour, other)), 0);
   for (const medium of MEDIUM_TONES) {
     const [seedHue, seedSaturation, seedLightness] = toHsl(seeds[medium]);
-    let colour = readable(seeds[medium], 3);
-    for (let turn = 1; turn < 12 && Object.values(chosen).some((other) => colourDistance(colour, other) < MEDIUM_DISTANCE); turn += 1) {
-      colour = readable(fromHsl((seedHue + turn * 30) % 360, Math.max(seedSaturation, 0.45), seedLightness), 3);
+    let best = readable(seeds[medium], 3);
+    // The seed first, then a turn of the wheel at a time; lighter or darker only when no turn will do.
+    search: for (const lift of [0, 0.12, -0.12, 0.24, -0.24]) {
+      for (let turn = 0; turn < 12; turn += 1) {
+        if (shortfall(best) === 0) break search;
+        const candidate = readable(fromHsl((seedHue + turn * 30) % 360, turn === 0 ? seedSaturation : Math.max(seedSaturation, 0.45), Math.min(0.95, Math.max(0.05, seedLightness + lift))), 3);
+        if (shortfall(candidate) < shortfall(best)) best = candidate;
+      }
     }
-    chosen[medium] = colour;
+    chosen[medium] = best;
   }
   return chosen as Record<MediumTone, string>;
 }

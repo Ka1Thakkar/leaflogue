@@ -3,7 +3,8 @@ import type { AssistantProposal, AssistantProposalCard, Work } from "@leaflogue/
 import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { carryOutProposal, describeProposal, restoreStatus } from "../assistant-actions";
-import { MEDIUM_ICON, Strip, Thumb, useWorks } from "./AssistantCards";
+import { Strip, Thumb, useWorks } from "./AssistantCards";
+import { MEDIUM_ICON } from "./shared";
 import { offerUndo } from "./undo";
 import cards from "./assistant-cards.module.css";
 import styles from "./knowledge.module.css";
@@ -20,7 +21,7 @@ type Outcome =
 const workOf = (proposal: AssistantProposal): string | undefined =>
   proposal.kind === "set_status" || proposal.kind === "open" || proposal.kind === "keep_quote" ? proposal.workId : undefined;
 
-const KIND_ICON: Readonly<Record<AssistantProposal["kind"], IconName>> = { keep_quote: "passages", add_to_thread: "threads", tag_quote: "tag", set_status: "check", open: "open" };
+const KIND_ICON: Readonly<Record<AssistantProposal["kind"], IconName>> = { keep_quote: "passages", add_to_thread: "add-to-thread", tag_quote: "tag", set_status: "check", open: "open" };
 
 /** What the suggestion would touch: a work with what changes on it, or the quote's words. */
 function Body({ proposal, work, reflection }: { readonly proposal: AssistantProposal; readonly work?: Work; readonly reflection?: string }) {
@@ -50,7 +51,7 @@ function Body({ proposal, work, reflection }: { readonly proposal: AssistantProp
       {words.map((text, index) => <p key={index} className={`font-reader ${cards.words}`}>“{text}”</p>)}
       {reflection && (
         <div className={cards.reflection}>
-          <Icon name="feather" size={13} aria-hidden="true" />
+          <Icon name="note" size={13} aria-hidden="true" />
           <p className={cards.reflectionText}><span className="sr-only">With this reflection: </span>{reflection}</p>
         </div>
       )}

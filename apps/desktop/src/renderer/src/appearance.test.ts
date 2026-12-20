@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appearanceConfiguration, BUILT_IN_THEMES } from "@leaflogue/appearance";
 import { STATISTICS_MEDIA } from "@leaflogue/contracts";
-import { colourDistance, contrastRatio, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTones } from "@leaflogue/ui";
+import { colourBlindDistance, colourDistance, contrastRatio, MEDIUM_COLOUR_BLIND_DISTANCE, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTones } from "@leaflogue/ui";
 import { activateAppearance, activateStoredAppearance, applyAppearance } from "./appearance";
 
 afterEach(() => {
@@ -93,7 +93,10 @@ describe("medium colours", () => {
           expect(contrastRatio(tone, tokens.ruled), `${theme.id} ${mode} ${tone} on panels`).toBeGreaterThanOrEqual(3);
         }
         for (const [index, tone] of tones.entries()) {
-          for (const other of tones.slice(index + 1)) expect(colourDistance(tone, other), `${theme.id} ${mode} ${tone} and ${other}`).toBeGreaterThanOrEqual(MEDIUM_DISTANCE);
+          for (const other of tones.slice(index + 1)) {
+            expect(colourDistance(tone, other), `${theme.id} ${mode} ${tone} and ${other}`).toBeGreaterThanOrEqual(MEDIUM_DISTANCE);
+            expect(colourBlindDistance(tone, other), `${theme.id} ${mode} ${tone} and ${other}, colour-blind`).toBeGreaterThanOrEqual(MEDIUM_COLOUR_BLIND_DISTANCE);
+          }
         }
       }
     }

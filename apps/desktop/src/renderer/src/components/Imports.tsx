@@ -1,6 +1,6 @@
 import { useLibraryRefresh } from "../library-changes";
 import { IMPORT_PROVIDER_NAMES } from "@leaflogue/contracts";
-import { getWorkAdapter, importedDocument } from "@leaflogue/domain";
+import { getWorkAdapter, importedDocument, readablePlace } from "@leaflogue/domain";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -603,7 +603,7 @@ function Version({ title, data }: { readonly title: string; readonly data: Impor
     <section className="ll-conflict-version">
       <h3>{title}</h3>
       <blockquote>{data.text || "No quote text"}</blockquote>
-      {data.location && <p className="ll-muted ll-conflict-note">{data.location}</p>}
+      {readablePlace(data.location) && <p className="ll-muted ll-conflict-note">{readablePlace(data.location)}</p>}
       {data.note && (
         <div>
           <p className="ll-muted">Reflection</p>

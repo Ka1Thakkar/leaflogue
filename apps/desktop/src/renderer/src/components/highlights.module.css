@@ -1,41 +1,27 @@
 .page { display: flex; flex-direction: column; gap: 12px; }
 
-/* Writing: every quote a card of its own, in as many columns as fit. */
+/* Writing: the shared source-strip cards, in as many columns as fit. */
 .writing { display: grid; gap: 12px; min-width: 0; }
-.writing [data-passages] {
-  columns: 19rem;
-  column-gap: 12px;
-  overflow: visible;
-  padding: 0;
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-.writing [data-passages] > article {
-  display: flex;
-  flex-direction: column;
-  margin: 0 0 12px;
-  break-inside: avoid;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius);
-  background: var(--ui-panel);
-}
-.writing [data-passages] > article:last-child { border-bottom: 1px solid var(--ui-line); }
-/* Each card carries a wash of its work's artwork, strongest where the quote begins. */
+.writing [data-passages] { display: block; columns: 19rem; column-gap: 12px; }
+.writing [data-passages] > article { margin: 0 0 12px; break-inside: avoid; }
+/* Where works are mixed, a faint glow of each work's artwork along the top edge only, gone well before the strip. */
 .writing [data-passages] > article[data-tinted] {
   background:
-    radial-gradient(130% 100% at 0% 0%, color-mix(in oklab, var(--tint) 24%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in oklab, var(--tint) 16%, transparent), transparent 70px),
     var(--ui-panel);
-  border-color: color-mix(in oklab, var(--tint) 22%, var(--ui-line));
 }
-.writing [data-passages] > article:hover { box-shadow: none; }
-/* The quote leads in the colour it was kept in; where it came from closes the card. */
-.writing [data-passages] blockquote { padding-left: 14px; border-left: 2px solid var(--passage-colour, var(--ui-chart)); font-size: 1.15rem; line-height: 1.45; }
+.writing [data-passages] > article[data-tinted]:hover {
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--tint) 16%, transparent), transparent 70px),
+    color-mix(in srgb, var(--muted) 25%, var(--ui-panel));
+}
+.writing [data-passages] blockquote { font-size: 1.15rem; line-height: 1.45; }
 /* A card reads as a quote, not a record: no character count. */
-.writing [data-passages] [data-length] { display: none; }
-.writing [data-passages] > article > [data-meta] {
-  order: 2;
-  margin: 10px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--ui-line);
-}
+.writing [data-passages] > article > [data-meta] > [data-thumb] { flex-basis: 16px; width: 16px; }
+/* One line, however long the title or place: they give way with an ellipsis, the date and actions keep their room. */
+.writing [data-passages] > article > [data-meta] { flex-wrap: nowrap; }
+.writing [data-passages] > article > [data-meta] > * { flex: none; }
+.writing [data-passages] > article > [data-meta] > :is(a:not([class]), span:not([class])) { flex: 0 1 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.writing [data-passages] > article > [data-meta] > span:not([class]) { flex-shrink: 3; }
+/* Tags give way first, cut at the card's edge. */
+.writing [data-passages] > article > [data-meta] > ul { flex: 0 4 auto; flex-wrap: nowrap; min-width: 0; overflow: hidden; }

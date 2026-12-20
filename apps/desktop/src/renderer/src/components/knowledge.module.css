@@ -23,6 +23,7 @@
 .knowledgePage .toolbar label:first-child {
   flex: 2 1 18rem;
 }
+.knowledgePage .toolbar label.sortField { flex: 0 1 10.5rem; min-width: 8rem; }
 .knowledgePage .toolbar select {
   width: 100%;
   max-width: 100%;
@@ -35,6 +36,9 @@
   padding: 0 0 12px;
   margin-bottom: 4px;
 }
+/* A work page's tabs and toolbar in one small card above its quote cards. */
+.browserHead { display: grid; gap: 8px; padding: 10px 12px 12px; }
+.browserHead .toolbar { padding: 0; margin: 0; }
 .toolbar label:first-child {
   flex: 1 1 16rem;
 }
@@ -85,18 +89,27 @@
     radial-gradient(circle, color-mix(in srgb, var(--ui-bg) 85%, transparent) 0 34%, transparent 36%) right top / 11% 9% repeat-y,
     color-mix(in srgb, var(--kraft-ink) 26%, var(--kraft));
 }
+/* With artwork, the print takes a darker shade of its colour, as a game's band does. */
+.cover[data-medium="film"][data-accent] .coverFace { background-color: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Show: the season stack, sleeves offset behind the front. */
+/* The poster and its sleeves all fit inside the tile's box, as a book's page block does: a sleeve
+   drawn past it made the last tile in a row push the page sideways. */
+.cover[data-medium="show"] .coverFace { inset: 6% 8% 0 0; }
 .cover[data-medium="show"]::before, .cover[data-medium="show"]::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  content: ""; position: absolute; z-index: -1; border-radius: inherit;
   background: color-mix(in srgb, var(--kraft) 55%, var(--ui-bg));
 }
-.cover[data-medium="show"]::before { transform: translate(8%, -5%); opacity: 0.55; }
-.cover[data-medium="show"]::after { transform: translate(4%, -2.5%); opacity: 0.85; }
+.cover[data-medium="show"]::before { inset: 0 0 6% 8%; opacity: 0.55; }
+.cover[data-medium="show"]::after { inset: 3% 4% 3% 4%; opacity: 0.85; }
+/* With artwork, the sleeves behind are shades of its colour, as a game's band is. */
+.cover[data-medium="show"][data-accent]::before, .cover[data-medium="show"][data-accent]::after { background: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Episode: one still, with a bar along its foot. */
 .cover[data-medium="episode"] .coverFace {
   inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 16 / 10;
   border-bottom: 4px solid color-mix(in srgb, var(--kraft-ink) 30%, var(--kraft));
 }
+/* With artwork, the bar is a darker shade of its colour, as a game's band is. */
+.cover[data-medium="episode"][data-accent] .coverFace { border-bottom-color: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Album: the full artwork on a square sleeve, with its record half out. */
 .cover[data-medium="album"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
 /* Song: a 7-inch single. A smaller sleeve, its centre hole showing the record's
@@ -118,6 +131,12 @@
   background:
     radial-gradient(circle, var(--kraft) 0 13%, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 14% 15%, transparent 16%),
     repeating-radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 70%, var(--ui-bg)) 0 2px, color-mix(in srgb, var(--kraft-ink) 58%, var(--ui-bg)) 2px 3px);
+}
+/* With artwork, the record is pressed in a dark shade of its colour, the label in the colour itself. */
+.cover:is([data-medium="album"], [data-medium="recording"])[data-accent]::before {
+  background:
+    radial-gradient(circle, var(--cover-accent) 0 13%, color-mix(in oklab, var(--cover-accent) 30%, black) 14% 15%, transparent 16%),
+    repeating-radial-gradient(circle, color-mix(in oklab, var(--cover-accent) 34%, black) 0 2px, color-mix(in oklab, var(--cover-accent) 46%, black) 2px 3px);
 }
 /* A single's record rises out of the top of its sleeve. */
 .cover[data-medium="recording"]::before { right: auto; left: 50%; width: 58%; translate: -50% -86%; }
@@ -190,51 +209,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
-}
-/* A passage's controls float in its top-right margin, level with the date
-   line above the text, and appear only while the passage is hovered or holds
-   keyboard focus: the text keeps the whole width and is never covered. They
-   are compact so the bar fits the height of that line. Touch screens and
-   narrow windows keep them underneath. */
-.record > .actions {
-  position: absolute;
-  top: 3px;
-  right: 10px;
-  z-index: 2;
-  flex-wrap: wrap;
-  max-width: calc(100% - 20px);
-  gap: 0;
-  padding: 1px;
-  border: 1px solid var(--ui-line-strong);
-  border-radius: var(--ui-radius);
-  background: var(--ui-panel);
-  box-shadow: 0 6px 16px -10px var(--drop);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-.annotation:hover .record > .actions,
-.annotation:focus-within .record > .actions,
-.record > .actions:has(dialog[open], details[open]) {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: hover) and (min-width: 761px) {
-  .record > .actions :global(.ll-icon-button) { min-width: 26px; min-height: 26px; }
-  .record > .actions :global(.ll-icon-button) svg { width: 16px; height: 16px; }
-  /* Only the colour swatches: dialogs opened from this bar render inside it. */
-  .record > .actions > [role="radiogroup"] label { width: 22px; height: 26px; }
-}
-@media (hover: none) {
-  .record > .actions {
-    position: static;
-    justify-self: start;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    opacity: 0.8;
-    pointer-events: auto;
-  }
 }
 .descriptionDetails summary:focus-visible {
   outline: var(--ui-focus-ring);
@@ -318,7 +292,7 @@
   margin-top: 0.15rem;
 }
 /* Suggestions about likely duplicates: a quiet ruled note, never an alarm. */
-.repeats, .duplicates { padding: 10px 14px; border: 1px solid var(--ui-line); border-left: 3px solid var(--accent); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
+.repeats, .duplicates { padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--ui-line)); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
 .repeats p, .duplicates p { margin: 0 0 0.5rem; }
 .repeats ul, .duplicates ul { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 .repeats li, .duplicates li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.85rem; }
@@ -355,11 +329,18 @@
 .inlineCreate { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.65rem; padding-top: 0.85rem; border-top: 1px solid var(--border); }
 .inlineCreate label { margin: 0; }
 @media (max-width: 520px) { .inlineCreate { grid-template-columns: 1fr; } }
-.tagChips { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin: 0.8rem 0 0; }
-.tagChips li::before { content: ""; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--ui-chart); }
-.tagChips li { padding: 0 7px; height: 20px; display: inline-flex; align-items: center; border-radius: 4px; background: var(--muted); color: var(--foreground); font: 600 var(--text-xs) var(--font-condensed); letter-spacing: 0.06em; text-transform: uppercase; }
+/* A quote's tags ride in its strip as quiet pills. */
+.tagChips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; list-style: none; padding: 0; margin: 0; }
+/* Tags read as part of the citation, not as pills: they aren't buttons here. */
+.tagChips li { display: inline-flex; align-items: center; gap: 3px; color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
+.tagChips li::before { content: "#"; opacity: 0.6; }
+/* A description reads as Markdown; a single line break inside a paragraph still shows. */
+.description p, .description li { white-space: pre-line; }
+.description > :first-child { margin-top: 0; }
+.description > :last-child { margin-bottom: 0; }
+.description :is(p, ul, ol) { margin: 0 0 0.7em; }
+.description a { color: var(--pen); }
 .description {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.7;
   font-size: var(--text-sm);
@@ -393,20 +374,52 @@
 .annotation[data-focused], .localNoteRecord[data-focused] { outline: none; animation: focused-passage 2.4s ease-out 1; }
 .annotation[data-focused]:focus-visible, .localNoteRecord[data-focused]:focus-visible { outline: var(--ui-focus-ring); outline-offset: -2px; }
 @keyframes focused-passage {
-  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 3px 0 var(--ui-tone-mark); }
-  100% { background: transparent; box-shadow: inset 3px 0 transparent; }
+  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 0 0 0 1.5px var(--ui-tone-mark); }
+  100% { background: transparent; box-shadow: inset 0 0 0 1.5px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .annotation[data-focused], .localNoteRecord[data-focused] { animation: none; box-shadow: inset 3px 0 var(--ui-tone-mark); }
+  .annotation[data-focused], .localNoteRecord[data-focused] { animation: none; box-shadow: inset 0 0 0 1.5px var(--ui-tone-mark); }
 }
-.passageList { overflow: hidden; }
+/* Every quote is a source-strip card: the words first, then a strip that cites
+   where they came from, the way a footnote sits under a passage. */
+.passageList { display: grid; gap: 10px; min-width: 0; }
+.passageList > .annotation {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 0;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-panel);
+}
+.compactHighlights .passageList > .annotation { padding: 10px 14px 0; }
+.passageList > .annotation:hover { background: color-mix(in srgb, var(--muted) 25%, var(--ui-panel)); }
+.passageList > .annotation > [data-meta] {
+  order: 2;
+  align-items: center;
+  min-height: 40px;
+  margin: 10px -14px 0;
+  padding: 7px 14px;
+  /* A faint wash of the quote's highlight colour, so it reads while scrolling. */
+  border-top: 1px solid color-mix(in srgb, var(--passage-colour) 22%, var(--ui-line));
+  border-radius: 0 0 calc(var(--ui-radius-card) - 1px) calc(var(--ui-radius-card) - 1px);
+  background: color-mix(in srgb, var(--passage-colour) 10%, color-mix(in srgb, var(--muted) 45%, transparent));
+}
 .passageMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .passageMeta a { color: var(--foreground); font-weight: 600; text-decoration: none; }
-.passageMeta time { color: var(--ui-tone-chart-text, var(--muted-foreground)); }
 .passageMeta a:hover { text-decoration: underline; }
+/* A work's own quotes keep three ways in at the strip's far end: context, a thread, and ⋯. */
+.stripActions { display: flex; align-items: center; align-self: center; gap: 2px; margin: -4px -8px -4px auto; }
+.stripActions :global(.ll-icon-button) { min-width: 28px; min-height: 28px; color: var(--muted-foreground); }
+.stripActions :global(.ll-icon-button) svg { width: 16px; height: 16px; }
+.stripActions > :first-child:not([aria-haspopup]) { color: var(--pen); }
+/* A dialog the ⋯ menu opens keeps its own button out of sight. */
+.menuDialogTrigger { display: none; }
+/* The strip's way in, at its far end. */
+.passageMeta a.stripOpen { display: inline-grid; place-items: center; align-self: center; width: 26px; height: 26px; margin: -4px -6px -4px auto; border-radius: var(--ui-radius-sm); color: var(--pen); }
+.passageMeta a.stripOpen:hover { background: color-mix(in srgb, var(--muted) 70%, transparent); }
+.passageMeta a.stripOpen:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
 /* A small cover beside the title, where quotes from many works are mixed. */
 .metaCover { flex: 0 0 22px; width: 22px; align-self: center; }
-.passageList > .annotation:last-child { border-bottom: 0; }
 .record {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -497,34 +510,32 @@
 .quoteBody {
   min-width: 0;
 }
-/* Notes are calm marginal annotations, not simulated handwriting. A complete
-   edge and a label distinguish them without a coloured rule competing with
-   the book accent beside the passage. */
+/* Notes are calm marginal annotations, not simulated handwriting: a quiet
+   inset box, its icon beside the words, and no coloured rule down one side. */
 .note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
   width: 100%;
   max-width: none;
-  padding: 8px 12px;
-  border-left: 2px solid var(--highlighter);
-  border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
-  background: var(--muted);
-  color: var(--foreground);
+  padding: 9px 11px;
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--muted-foreground);
 }
+.note > :not(.noteLabel) { grid-column: 2; }
 .noteLabel {
+  grid-row: 1 / span 2;
   display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: 0 0 0.45rem;
-  color: var(--ui-tone-mark-text, var(--muted-foreground));
-  font: 600 var(--text-xs)/1.2 var(--font-condensed);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  padding-top: 3px;
+  color: var(--pen);
 }
 .noteText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-sans);
-  font-size: var(--text-md);
-  line-height: 1.62;
+  font-size: var(--text-sm);
+  line-height: 1.55;
   margin: 0;
 }
 .generatedNoteText {
@@ -600,7 +611,7 @@
   top: 2px;
   right: 4px;
   display: flex;
-  opacity: 0.5;
+  opacity: 0;
 }
 .localNoteRecord:hover .localNoteActions,
 .localNoteActions:focus-within { opacity: 1; }
@@ -647,16 +658,6 @@
   .record {
     grid-template-columns: minmax(0, 1fr);
   }
-  .record > .actions {
-    position: static;
-    justify-self: start;
-    flex-wrap: wrap;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    opacity: 1;
-    pointer-events: auto;
-  }
   .formColumns {
     grid-template-columns: 1fr;
   }
@@ -669,11 +670,11 @@
 
 /* Desktop additions: shapes the hosted app does not need, drawn from the
    same materials. */
-.archivedNotice { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--ui-line); border-left: 3px solid var(--stamp); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
+.archivedNotice { margin: 0 0 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--stamp) 45%, var(--ui-line)); border-radius: var(--ui-radius); background: var(--ruled); font-size: var(--text-sm); }
 .standaloneNotes { display: grid; gap: 0.75rem; margin-bottom: 0.75rem; }
 .standaloneNotes > h2 { font-size: var(--text-lg); }
 .importedOriginal { display: grid; gap: 1rem; max-width: 42rem; }
-.importedOriginal blockquote { padding-left: 1rem; border-left: 3px solid var(--accent); font-family: var(--font-reader); }
+.importedOriginal blockquote { padding: 0.75rem 1rem; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm); background: color-mix(in srgb, var(--muted) 60%, transparent); font-family: var(--font-reader); }
 .importedOriginal aside { display: grid; gap: 0.4rem; padding: 0.85rem 1rem; background: var(--surface); }
 .importedOriginal aside strong { font-size: var(--text-xs); }
 .exportStatus { display: block; font-size: var(--text-sm); }
@@ -713,7 +714,7 @@
 .companionComposer textarea:focus { outline: 0; border-color: var(--ui-field-edge-hover); }
 .companionBar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 /* What the Assistant suggested: a card each, waiting for the reader. */
-.proposals { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.proposals { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
 /* Each is an Assistant card (assistant-cards.module.css): what it touches, then a strip saying
    what it would do, with a tick to confirm and a cross to dismiss. */
 .proposals > .proposal { margin: 0; }
@@ -753,7 +754,7 @@
 @keyframes chat-step-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .chatSteps li[data-latest] > span { animation: none; color: var(--ink); background: none; } }
 /* A thought: the model's own summary of its reasoning, quieter than the reply and set off by a rule. */
-.chatSteps li.chatThought { display: block; margin-left: 6px; padding: 0 0 0 12px; border-left: 2px solid var(--ui-line-strong); line-height: 1.5; }
+.chatSteps li.chatThought { display: block; margin-left: 6px; padding: 0; color: var(--muted-foreground); font-style: italic; line-height: 1.5; }
 .chatThought :global(.ui-companion-markdown) { color: inherit; font-size: var(--text-sm); }
 .chatThought :global(.ui-companion-markdown) > * { margin: 0; }
 .chatThought :global(.ui-companion-markdown) > * + * { margin-top: 6px; }

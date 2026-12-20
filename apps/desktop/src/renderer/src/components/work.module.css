@@ -1,7 +1,8 @@
 /* A work's page: the cover leads, its art washes the top of the page. */
 .page { --work-tint: var(--tint, var(--ui-mark)); position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 16px; }
 
-.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: end; padding: 16px 0 8px; }
+/* The title starts level with the top of the cover, however long it runs. */
+.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 32px; align-items: start; padding: 16px 0 8px; }
 .heroCover { filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.45)); }
 .heroCover > * { max-width: none; }
 /* A shelf keeps every medium in the same 2:3 box so a row lines up; a page's
@@ -12,26 +13,25 @@
 :root[data-appearance="light"] .heroCover { filter: drop-shadow(0 20px 28px rgb(40 30 20 / 0.25)); }
 .heroText { display: grid; gap: 12px; min-width: 0; padding-bottom: 4px; }
 .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
-.chip {
-  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
-  background: color-mix(in srgb, var(--work-tint) 18%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--work-tint) 35%, transparent);
-  color: var(--ui-text);
-  font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed);
-  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
-}
-.title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
-.byline { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.status { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-text); font-weight: 600; }
+.title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere;
+  /* A soft halo in the page's own colour keeps the title clear of a bright or busy cover. */
+  text-shadow: 0 1px 22px color-mix(in srgb, var(--ui-bg) 70%, transparent); }
+.byline { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.byline > span + span::before { content: "·"; margin: 0 8px; }
 .panelHead > :global(.ui-tabs) { border: 0; }
 .byline b { color: var(--ui-text); font-weight: 500; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
-/* Where the pinned quote sits: beside the title, under it on narrow windows. */
-.pull { min-width: 0; margin-bottom: 4px; overflow-wrap: anywhere; }
+/* The pinned quote heads the side column, above the details. */
+.pull { min-width: 0; overflow-wrap: anywhere; }
 
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .main, .side { display: grid; gap: 16px; min-width: 0; }
 .panel { display: grid; gap: 12px; padding: 14px 16px 16px; }
+/* A work's writing sits on the page: a small card of tabs and toolbar, then each quote its own card, as the mock has it. */
+.writing { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.writingHead { padding: 10px 12px 12px; }
 .panel h2 { margin: 0; }
 .panelHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .panelHead > h2 { white-space: nowrap; }
@@ -76,7 +76,12 @@
 .details dt:first-child { margin-top: 0; }
 .details dd { margin: 0; }
 .disclosure { margin-top: 12px; }
-.description { margin: 8px 0 0; white-space: pre-line; font-size: var(--ui-text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+/* A description reads as Markdown; a single line break inside a paragraph still shows. */
+.description { margin: 8px 0 0; font-size: var(--ui-text-sm); line-height: 1.55; overflow-wrap: anywhere; }
+.description p, .description li { white-space: pre-line; }
+.description :is(p, ul, ol) { margin: 0 0 0.7em; }
+.description > :last-child { margin-bottom: 0; }
+.description a { color: var(--pen); }
 
 .credits { display: grid; gap: 14px; margin: 0; }
 .credits > div { display: grid; gap: 6px; }
@@ -112,14 +117,13 @@
 @container workspace (max-width: 1000px) {
   .hero { grid-template-columns: 148px minmax(0, 1fr); gap: 20px 24px; align-items: start; }
   .title { font-size: clamp(36px, 5.5cqi, 56px); }
-  .hero > .pull { grid-column: 1 / -1; }
 }
 @container workspace (max-width: 880px) {
   .body { grid-template-columns: minmax(0, 1fr); }
   /* One column: the details (status and facts) come before the quotes so they don't scroll away
      below a long list; credits and related works stay after them. */
   .side { display: contents; }
-  .side > [data-details] { order: -1; }
+  .side > :is(.pull, [data-details]) { order: -1; }
 }
 @container workspace (max-width: 640px) {
   /* On a phone the cover leads as a centred poster, and everything about the work is centred under it. */

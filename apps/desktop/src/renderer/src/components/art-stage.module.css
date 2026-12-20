@@ -13,7 +13,13 @@
   transform: scale(1.15);
   transition: opacity 0.4s;
 }
-.stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, var(--ui-bg)); }
+/* A scrim in the page's own colour over the whole stage, so text on it stays
+   readable on a light cover in a dark theme (and a dark one in a light theme),
+   then the stage fades into the page. */
+.stage::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-bg) 30%, transparent), color-mix(in srgb, var(--ui-bg) 45%, transparent) 40%, var(--ui-bg));
+}
 @media (prefers-reduced-transparency: reduce) {
   .stage::before { display: none; }
   .stage { background: linear-gradient(180deg, color-mix(in srgb, var(--tint, var(--ui-mark)) 14%, var(--ui-bg)), var(--ui-bg)); }

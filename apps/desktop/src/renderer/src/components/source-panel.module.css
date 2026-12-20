@@ -16,10 +16,10 @@
 /* The line a quote opened: lit, then fading back, as a quote on its page is. */
 .cues li[data-focused] { animation: found-line 2.4s ease-out 1; }
 @keyframes found-line {
-  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 3px 0 var(--ui-tone-mark); }
-  100% { background: transparent; box-shadow: inset 3px 0 transparent; }
+  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 0 0 0 1.5px var(--ui-tone-mark); }
+  100% { background: transparent; box-shadow: inset 0 0 0 1.5px transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .cues li[data-focused] { animation: none; box-shadow: inset 3px 0 var(--ui-tone-mark); } }
+@media (prefers-reduced-motion: reduce) { .cues li[data-focused] { animation: none; box-shadow: inset 0 0 0 1.5px var(--ui-tone-mark); } }
 .keep { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid var(--ui-line); }
 .keep > p { flex: 1; min-width: 0; margin: 0; font-size: var(--ui-text-sm); overflow: hidden; text-overflow: ellipsis; }
 

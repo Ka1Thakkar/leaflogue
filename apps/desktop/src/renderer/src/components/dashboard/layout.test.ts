@@ -14,6 +14,11 @@ describe("dashboard layout", () => {
   it("resizes panels, never tiles, and keeps the default width implicit", () => {
     expect(update(layout, "activity", { width: "third", tall: true })[2]).toEqual({ widget: "activity", tall: true });
     expect(update(layout, "activity", { tall: false })[2]).toEqual({ widget: "activity", width: "half" });
+    // A chart style is kept through other changes; columns, the default, is left out.
+    const area = update(layout, "activity", { chart: "area" });
+    expect(update(area, "activity", { tall: true })[2]).toEqual({ widget: "activity", width: "half", tall: true, chart: "area" });
+    expect(update(area, "activity", { chart: "columns" })[2]).toEqual({ widget: "activity", width: "half" });
+    expect(sameLayout(area, layout)).toBe(false);
     expect(update(layout, "reflections", { width: "full" })[1]).toEqual({ widget: "reflections" });
   });
 

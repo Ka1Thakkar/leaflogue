@@ -45,10 +45,16 @@ const run = async (name: string, args: object, session = proposalCollector()) =>
 
 describe("the library tools over any repository", () => {
   it("reads works, their contents and statistics from a reader that answers later", async () => {
-    expect(((await run("list_works", { status: "paused" })).works as { title: string; card: string }[]).map(({ title, card }) => [title, card])).toEqual([["Piranesi", `leaflogue://work/${ids.book}`]]);
+    const session = proposalCollector();
+    const paused = await run("list_works", { status: "paused" }, session);
+    expect((paused.works as { title: string }[]).map(({ title }) => title)).toEqual(["Piranesi"]);
+    // The card link stays with the app: the reply names the work as [[Piranesi]].
+    expect(paused.works).not.toEqual(expect.arrayContaining([expect.objectContaining({ card: expect.anything() })]));
     expect(await run("get_work", { workId: ids.show })).toMatchObject({ contains: [{ workId: ids.episode, title: "The Green Seat", season: 1, number: 1 }] });
     expect(await run("get_work", { workId: ids.episode })).toMatchObject({ partOf: [{ workId: ids.show, title: "Mushishi" }] });
-    expect(await run("get_statistics", {})).toMatchObject({ quotes: 3, finished: { total: 1 }, card: "leaflogue://stats/year" });
+    expect(await run("get_statistics", {}, session)).toMatchObject({ quotes: 3, finished: { total: 1 } });
+    expect(session.named()[0]).toEqual({ title: "Piranesi", link: `leaflogue://work/${ids.book}`, medium: "book", kind: "Book" });
+    expect(session.named().at(-1)).toEqual({ title: "Statistics", link: "leaflogue://stats/year" });
   });
 
   it("suggests from what it read, and names each step by title", async () => {

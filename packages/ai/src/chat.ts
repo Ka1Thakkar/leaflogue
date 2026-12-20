@@ -17,9 +17,28 @@ export interface ChatAccess {
 const topics = (access?: ChatAccess) => access && (access.library || access.appState) ? `${CHAT_TOPICS}, and ${LIBRARY_TOPICS}` : CHAT_TOPICS;
 
 /** How to use what the reader allowed, in words the model follows. */
+/**
+ * How the Assistant writes what it found. The app turns these plain forms
+ * into quote sources and cards (citeQuotes, linkCards), so the model never
+ * copies a link or an id.
+ */
+const LIBRARY_GUIDANCE = `Look things up in the reader's library with the library tools instead of guessing what they keep. Write what you found like this:
+- A quote: a Markdown blockquote of its exact words, then a last line "— Title · Author · place" (place only when the tools gave one). One blockquote per quote; never quote inside a sentence or a list.
+- A work or thread the reader asked about, or several of them: [[Title]] on a line of its own. Lines in a row show as one list.
+- A pick from the reader's own library: [[Title]] — one short reason, on a line of its own. Pick only works the tools returned.
+- Counts (how many finished, how much kept): call get_statistics, then [[Statistics]] on a line of its own, and say in words only what stands out.
+- Inside a sentence, write a title plainly, without brackets.
+- When two works share a title, add the kind: [[Arrival · film]].
+For example:
+> So we beat on, boats against the current, borne back ceaselessly into the past.
+> — The Great Gatsby · F. Scott Fitzgerald · chapter 9
+
+[[The Great Gatsby]]
+`;
+
 function toolGuidance(access: ChatAccess): string {
   return [
-    access.library ? "You can look things up in the reader's library with the library tools. Use them instead of guessing about what they keep, and cite titles and locations as the tools return them. Show each quote you share as its own Markdown blockquote: the quote's words, then a last line of its own starting with \"— \" that gives the title, then the author, then the location when the tools gave one, separated by \" · \", as in — Title · Author · chapter 3. Never put quotes in a list or run them into a sentence. When a quote's citation has openInReader, make that whole line the link, as in — [Title · Author](that link), with no separate link text; never write out positions or anchors the tools did not give as a location. When a work or thread the tools gave a card link for is what the reader asked about, or you list several, write each as [Title](its card link) on a line of its own with nothing else on it; the app shows that line as a card, and lines one after another as one list. Inside a sentence, name a work or thread without a link. For counts (how many finished, how much kept), call get_statistics and write [Statistics](its card link) on a line of its own: the app draws the card from the library's own figures, so do not repeat them as a list, and say in words only what stands out. To recommend works from the reader's own library (such as unread or paused ones that fit the question), write each as [Title](its card link) — one short reason, on a line of its own; lines one after another are one list of picks. Recommend only works the tools returned, never a work the tools did not return." :"You cannot read the reader's library this time; do not claim to have.",
+    access.library ? LIBRARY_GUIDANCE : "You cannot read the reader's library this time; do not claim to have.",
     access.appState ? "`viewing` in the data below is what the reader has open in Leaflogue right now (get_app_state returns the same); when they say \"this\" or \"here\" they mean it, so answer about it directly." : "",
     access.suggestions
       ? "To change anything (keep a quote, add to a thread, tag, set a status, open a page) call a propose_* tool. The reader sees each suggestion as a card and decides; never say a change was made, say you suggested it."

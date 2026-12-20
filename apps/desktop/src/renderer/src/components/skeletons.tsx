@@ -41,16 +41,16 @@ function ToolbarSkeleton() {
 }
 
 /**
- * Passages as the list they arrive in: rows in a work's panel, cards in
- * Writing's columns (its stylesheet turns the same list into cards). With
- * `showWork` each carries its work's cover and title, as mixed lists do.
+ * Passages as the cards they arrive as: a column on a work's page, columns on
+ * Writing, each with its strip under the words. With `showWork` each strip
+ * carries its work's cover and title, as mixed lists do.
  */
 function PassagesSkeleton({ count, showWork }: { readonly count: number; readonly showWork: boolean }) {
   const lines = [[96, 70], [92, 88, 40], [80], [94, 60], [90, 84, 52], [72]];
-  return <div className={`ui-panel ${knowledge.passageList}`} data-passages="">
+  return <div className={knowledge.passageList} data-passages="">
     {Array.from({ length: count }, (_, index) => <article key={index} className={knowledge.annotation}>
       <p className={`${knowledge.passageMeta} ${s.meta}`} data-meta="">
-        {showWork && <><Bone w="22px" h="33px" /><Bone w="88px" h="11px" /></>}
+        {showWork && <><Bone w="16px" h="24px" /><Bone w="88px" h="11px" /></>}
         <Bone w="64px" h="11px" />
       </p>
       <blockquote className={`${knowledge.quote} ${s.lines}`}>
@@ -108,15 +108,12 @@ export function ShelfSkeleton({ label = "Loading your library…" }: { readonly 
 export function DailyQuoteSkeleton() {
   return <Skeleton label="Choosing today's quote…" className={daily.spot}>
     <div className={`${daily.cover} ${s.dailyCover}`}><Bone w="100%" h="100%" /></div>
+    {/* The band's own body keeps room for the longest quote, so the shelf below never moves. */}
     <div className={daily.body}>
-      <div className={s.row}><Bone w="96px" h="20px" round /><Bone w="120px" h="12px" /></div>
-      {/* The band's own figure keeps room for the longest quote, so the shelf below never moves. */}
-      <div className={daily.figure}>
-        <div className={`${s.lines} ${s.indent}`}><Bone w="min(420px, 92%)" h="20px" /><Bone w="min(380px, 80%)" h="20px" /></div>
-        <Bone w="110px" h="12px" style={{ marginLeft: 21 }} />
-      </div>
-      <div className={daily.actions}><Bone w="96px" h="30px" /><Bone w="30px" h="30px" /><Bone w="30px" h="30px" /></div>
+      <Bone w="140px" h="13px" />
+      <div className={s.lines}><Bone w="min(420px, 92%)" h="20px" /><Bone w="min(380px, 80%)" h="20px" /></div>
     </div>
+    <div className={daily.strip}><Bone w="180px" h="12px" /></div>
   </Skeleton>;
 }
 

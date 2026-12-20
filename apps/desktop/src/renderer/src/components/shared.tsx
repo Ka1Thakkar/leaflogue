@@ -1,6 +1,6 @@
 import { useWorkspaceArtwork } from "./ArtworkWorkspace";
-import { KeyHint, MultiSelect, type Crumb, type MultiSelectProps } from "@leaflogue/ui";
-import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Icon, KeyHint, MultiSelect, type Crumb, type IconName, type MultiSelectProps } from "@leaflogue/ui";
+import { Component, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage, WorkId, WorkMedium } from "@leaflogue/contracts";
 import { INHERITS_COVER, parentCover } from "./parent-covers";
@@ -9,7 +9,12 @@ import { useModalDialog } from "./dismiss";
 import styles from "./knowledge.module.css";
 import stageSheet from "./art-stage.module.css";
 
-export const authorsLabel = (authors: readonly string[]) => authors.join(", ") || "Author unknown";
+/** Each medium's icon, for tabs, chips and cards. */
+export const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
+/** A status at a glance; not started yet needs no mark. */
+export const STATUS_ICON: Readonly<Record<ReadingStatus, IconName | undefined>> = { unread: undefined, reading: "status-started", paused: "status-paused", finished: "status-done" };
+
+export const authorsLabel =(authors: readonly string[]) => authors.join(", ") || "Author unknown";
 /** Who made a work. A book without an author says so; a film or game with nobody named says nothing. */
 export const creatorsLabel = (work: { readonly authors: readonly string[]; readonly medium?: WorkMedium }): string | undefined =>
   work.medium === undefined || work.medium === "book" ? authorsLabel(work.authors) : work.authors.join(", ") || undefined;
@@ -89,15 +94,18 @@ class PageBoundary extends Component<{ readonly children: ReactNode }, { failed:
 }
 
 /** The button that reveals a page's secondary filters, with how many are active. */
-export function FilterToggle({ open, count, controls, onToggle }: {
+export function FilterToggle({ open, count, controls, onToggle, iconOnly = false }: {
   readonly open: boolean;
   readonly count: number;
   readonly controls: string;
   readonly onToggle: () => void;
+  /** A square icon button, for a toolbar that keeps its words to the search field. */
+  readonly iconOnly?: boolean;
 }) {
   return (
-    <button type="button" className="ll-button-secondary ll-filter-toggle" aria-expanded={open} aria-controls={controls} onClick={onToggle}>
-      <SlidersHorizontal size={16} aria-hidden="true" />Filters
+    <button type="button" className={`ll-button-secondary ll-filter-toggle${iconOnly ? " ll-button-square" : ""}`} aria-expanded={open} aria-controls={controls} onClick={onToggle}
+      {...(iconOnly ? { "aria-label": count > 0 ? `Filters, ${count} active` : "Filters", title: "Filters" } : {})}>
+      <SlidersHorizontal size={16} aria-hidden="true" />{!iconOnly && "Filters"}
       {count > 0 && <span className="ll-filter-count" aria-label={`${count} active`}>{count}</span>}
     </button>
   );
@@ -148,6 +156,7 @@ export function Dialog({
   triggerRef,
   tooltip,
   shortcut,
+  returnFocusTo,
 }: {
   readonly label: string;
   readonly title: string;
@@ -166,6 +175,8 @@ export function Dialog({
   readonly tooltip?: string;
   /** The keys that open it, shown on the trigger while the modifier is held. */
   readonly shortcut?: string;
+  /** Where focus goes on close, for a dialog opened from a menu row rather than its own button. */
+  readonly returnFocusTo?: RefObject<HTMLElement | null>;
 }) {
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? ownTrigger;
@@ -203,7 +214,7 @@ export function Dialog({
           // dialog may already be open again by then, and must stay open.
           if (event.currentTarget.open) return;
           setOpen(false);
-          trigger.current?.focus();
+          (returnFocusTo ?? trigger).current?.focus();
         }}
       >
         <div className={presentation === "sidebar" ? "ui-companion-heading" : styles.dialogHeading}>
@@ -250,6 +261,43 @@ export function SheetDialog({ open, title, onClose, className, children }: {
 export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | undefined {
   if (!art) return undefined;
   return { "--art": `url(${JSON.stringify(art.url)})`, ...(art.accent ? { "--tint": art.accent } : {}) } as CSSProperties;
+}
+
+type ArtWashProps = { readonly style?: CSSProperties; readonly "data-art"?: "" };
+
+/** The `ll-art-wash` props for these covers: one fills the band; several share it in equal slices, in order. */
+function artWashProps(arts: readonly ResolvedCoverImage[]): ArtWashProps {
+  if (arts.length === 0) return {};
+  if (arts.length === 1) return { style: artStyle(arts[0]), "data-art": "" };
+  const style = {
+    "--art": arts.map((art) => `url(${JSON.stringify(art.url)})`).join(", "),
+    "--art-size": `${100 / arts.length}% 100%`,
+    "--art-position": arts.map((_, index) => `${(index / (arts.length - 1)) * 100}% 0`).join(", "),
+  } as CSSProperties;
+  return { style, "data-art": "" };
+}
+
+/**
+ * A card's cover art for the `ll-art-wash` style: spread `props` on the card
+ * and pass `onArt` to its Cover. A stable callback, as Cover asks.
+ */
+export function useArtWash(): { readonly props: ArtWashProps; readonly onArt: (art: ResolvedCoverImage | undefined) => void } {
+  const [art, setArt] = useState<ResolvedCoverImage>();
+  const onArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
+  return { props: artWashProps(art ? [art] : []), onArt };
+}
+
+/**
+ * The same for a card listing several works: the covers of the first `limit`
+ * blended across the top. `onArtFor(id)` is each work's stable Cover callback;
+ * works with no cover leave their slice to the rest.
+ */
+export function useArtBlend(ids: readonly string[], limit = 4): { readonly props: ArtWashProps; readonly onArtFor: (id: string) => ((art: ResolvedCoverImage | undefined) => void) | undefined } {
+  const key = ids.slice(0, limit).join(" ");
+  const [arts, setArts] = useState<Readonly<Record<string, ResolvedCoverImage | undefined>>>({});
+  const callbacks = useMemo(() => new Map(key.split(" ").filter(Boolean).map((id) => [id, (art: ResolvedCoverImage | undefined) => setArts((current) => current[id] === art ? current : { ...current, [id]: art })] as const)), [key]);
+  const shown = [...callbacks.keys()].map((id) => arts[id]).filter((art): art is ResolvedCoverImage => art !== undefined);
+  return { props: artWashProps(shown), onArtFor: (id) => callbacks.get(id) };
 }
 
 /** The cover's art blurred behind the top of a page that carries artStyle and is relative and isolated. */
@@ -358,11 +406,12 @@ export function PassageText({
   }, [text, expanded]);
   return (
     <div className={note ? styles.note : styles.quoteBody}>
+      {/* A reflection is marked by its icon alone; the words are for screen readers. */}
       {note && (
-        <p className={styles.noteLabel}>
-          <StickyNote size={13} aria-hidden="true" />
-          {generated ? "AI reflection" : "Reflection"}
-        </p>
+        <span className={styles.noteLabel} title={generated ? "AI reflection" : "Reflection"}>
+          {generated ? <Icon name="ask" size={14} /> : <StickyNote size={14} aria-hidden="true" />}
+          <span className="sr-only">{generated ? "AI reflection" : "Reflection"}</span>
+        </span>
       )}
       <Text
         ref={ref}

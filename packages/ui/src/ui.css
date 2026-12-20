@@ -24,6 +24,7 @@
   --ui-bg: var(--paper, #f8f4ec);
   --ui-panel: var(--ruled, #fffdf8);
   --ui-raised: var(--muted, #efe8da);
+  --ui-card: var(--muted, #efe8da);
   --ui-text: var(--ink, #1d1a16);
   --ui-dim: var(--pencil, #5a5148);
   --ui-accent: var(--pen, #23518c);
@@ -61,8 +62,10 @@
   --ui-rail-width: 52px;
   /* The phone tab bar floats this far up from the bottom, as a pill. */
   --ui-tabbar-height: calc(76px + env(safe-area-inset-bottom, 0px));
-  --ui-radius: 6px;
-  --ui-radius-sm: 5px;
+  /* Cards and panels are the roundest, controls less, small marks least. */
+  --ui-radius-card: 12px;
+  --ui-radius: 8px;
+  --ui-radius-sm: 6px;
   --ui-gutter: 24px;
 
   --ui-text-xs: 11px;
@@ -197,6 +200,8 @@ a.ui-status:hover { color: var(--ui-text); }
 }
 .ui-rail-item:hover { color: var(--ui-text); background: var(--ui-hover); }
 .ui-rail-item[aria-current="page"] { color: var(--ui-text); background: var(--ui-selected); }
+/* The page you're on is marked by its icon in the accent, as the brand's leaf is. */
+.ui-rail-item[aria-current="page"] > svg { color: var(--ui-accent); }
 .ui-rail-item > span:not(.ui-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ui-rail-gap { height: 10px; flex: none; }
 .ui-rail-end { margin-top: auto; }
@@ -214,7 +219,7 @@ a.ui-status:hover { color: var(--ui-text); }
 }
 .ui-rail-brand:hover { background: var(--ui-hover); }
 .ui-rail-brand:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
-.ui-rail-brand > svg { flex: none; }
+.ui-rail-brand > svg { flex: none; color: var(--ui-accent); }
 .ui-rail-brand > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 641px) { .ui-rail:not([data-expanded]) { display: none; } }
 .ui-header-start { display: flex; align-items: center; flex: none; margin-left: -6px; }
@@ -308,11 +313,13 @@ a.ui-status:hover { color: var(--ui-text); }
 
 /* --- panels and controls ---------------------------------------------------- */
 
+/* A raised card with no outline. Inside it, empty cells, meters and bar tracks
+   step one shade up from the card so they still read against it. */
 .ui-panel {
+  --ui-raised: color-mix(in srgb, var(--ui-text) 7%, var(--ui-card));
   min-width: 0;
-  border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius);
-  background: var(--ui-panel);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-card);
   color: var(--ui-text);
 }
 .ui-panel-head {
@@ -321,8 +328,8 @@ a.ui-status:hover { color: var(--ui-text); }
   gap: 10px;
   min-height: 38px;
   padding: 0 14px;
-  border-bottom: 1px solid var(--ui-line);
 }
+.ui-panel-head + .ui-panel-body { padding-top: 2px; }
 .ui-panel-head > .ui-label { flex: 1; min-width: 0; }
 .ui-panel-head > h2, .ui-panel-head > h3 { margin: 0; flex: 1; min-width: 0; }
 .ui-panel-body { min-width: 0; padding: 14px; }
@@ -359,8 +366,10 @@ a.ui-status:hover { color: var(--ui-text); }
   text-decoration: none;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   cursor: pointer;
 }
+.ui-tab > svg { flex: none; opacity: 0.8; }
 .ui-tab:hover { color: var(--ui-text); background: var(--ui-hover); }
 .ui-tab[aria-selected="true"], .ui-tab[aria-current="page"] { color: var(--ui-text); background: var(--ui-selected); }
 
@@ -427,8 +436,10 @@ a.ui-status:hover { color: var(--ui-text); }
 .ui-chip[data-tone="danger"]::before { background: var(--ui-danger); }
 .ui-chip[data-plain]::before { display: none; }
 
-.ui-meter { height: 4px; border-radius: 2px; background: var(--ui-raised); overflow: hidden; }
-.ui-meter > span { display: block; height: 100%; border-radius: 2px; background: var(--ui-chart); }
+.ui-meter { height: 5px; border-radius: 3px; background: var(--ui-raised); overflow: hidden; }
+.ui-meter[data-parts] { display: flex; gap: 2px; }
+.ui-meter[data-parts] > span { flex: none; }
+.ui-meter > span { display: block; height: 100%; border-radius: 3px; background: var(--ui-chart); }
 
 .ui-field {
   width: 100%;
@@ -492,9 +503,25 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 
 /* One shrinkable column: labels never widen the chart past its panel. */
 .ui-bars { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; }
-.ui-bars-plot { min-width: 0; display: flex; align-items: flex-end; gap: var(--ui-bars-gap, 4px); height: var(--ui-bars-height, 120px); }
+/* The average: a dashed rule across the plot, over the bars, named at its left end. */
+.ui-bars-average { position: absolute; z-index: 1; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--ui-dim); pointer-events: none; }
+.ui-bars-average > span { position: absolute; left: 0; bottom: 3px; padding: 0 4px; border-radius: 3px; background: var(--ui-card); color: var(--ui-dim); font: 600 10.5px/1.3 var(--ui-font-condensed); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.ui-area { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; }
+.ui-area-plot { position: relative; height: var(--ui-bars-height, 130px); min-width: 0; border-bottom: 1px solid var(--ui-line); }
+.ui-area-plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ui-area-line { fill: none; stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.ui-area-points { position: absolute; inset: 0; display: flex; }
+.ui-area-points > span { position: relative; flex: 1; min-width: 0; }
+.ui-area-points i { position: absolute; left: 50%; width: 9px; height: 9px; margin: 0 0 -4.5px -4.5px; border-radius: 50%; background: var(--ui-chart); box-shadow: 0 0 0 2px var(--ui-card); opacity: 0; }
+/* Over stacked bands the point marks the total, which belongs to no one series. */
+.ui-area[data-stacked] .ui-area-points i { background: var(--ui-text); }
+.ui-area-points > span:hover i, .ui-area-points > span[data-peak] i { opacity: 1; }
+.ui-area-points b { position: absolute; left: 50%; margin-bottom: 10px; transform: translateX(-50%); font: 600 11px/1 var(--ui-font-condensed); font-variant-numeric: tabular-nums; color: var(--ui-text); white-space: nowrap; }
+
+.ui-bars-plot { position: relative; min-width: 0; display: flex; align-items: flex-end; gap: var(--ui-bars-gap, 4px); height: var(--ui-bars-height, 120px); }
 .ui-bars-col { flex: 1; min-width: 0; max-width: var(--ui-bars-max, 140px); height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
-.ui-bars-col > i { display: block; width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--ui-chart) 45%, var(--ui-raised)); }
+.ui-bars-col > i { display: block; width: 100%; min-height: 2px; border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--ui-chart) 45%, var(--ui-raised)); }
 .ui-bars-col[data-highlight] > i { background: var(--ui-chart); }
 .ui-bars-col > b { font: 600 11px/1 var(--ui-font-condensed); font-variant-numeric: tabular-nums; color: var(--ui-dim); }
 .ui-bars-axis { min-width: 0; display: flex; gap: var(--ui-bars-gap, 4px); }
@@ -506,7 +533,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-rank-row[data-lead] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .ui-rank-row[data-lead] > .ui-rank-lead { grid-row: span 2; display: grid; place-items: end center; width: 34px; }
 .ui-rank-row[data-lead] > .ui-meter { grid-column: 2 / 3; }
-.ui-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.ui-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .ui-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--ui-dim); }
 .ui-legend > li { display: inline-flex; align-items: center; gap: 5px; }
 .ui-bars-col > i[data-stack] { display: flex; flex-direction: column-reverse; gap: 1px; overflow: hidden; background: none; }
@@ -515,11 +542,10 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-rank-row > .ui-meter { grid-column: 1 / -1; }
 .ui-rank-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* A chart's hidden data table cannot shrink below its text, so at large text
-   sizes it could widen the page. Pinned to its container's top right, it can
-   only spill left, which never adds a scrollbar. */
+/* Pinned inside its box's top-left corner with no negative margin, so it can never stick out past a
+   scrolling column's edge and make it scroll sideways. */
 .ui-visually-hidden {
-  position: absolute; top: 0; right: 0; width: 1px; height: 1px; padding: 0; margin: 0;
+  position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; margin: 0;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 
@@ -585,6 +611,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 
 .ui-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .ui-tile-head > .ui-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ui-tile .ui-label > svg { display: inline-block; margin-right: 6px; vertical-align: -2px; color: var(--ui-accent); }
 .ui-tile-badge { flex: none; font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--ui-dim); }
 .ui-tile-badge[data-tone="mark"] { color: var(--ui-tone-mark-text, var(--ui-text)); }
 .ui-label[data-tone="good"] { color: var(--ui-tone-good-text, var(--ui-dim)); }
@@ -637,10 +664,12 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-heading { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--ui-line); }
 .ui-companion-heading h2 { display: flex; align-items: center; gap: 7px; margin: 0; font: 600 20px/1.2 var(--ui-font-condensed); }
 .ui-companion-body { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; padding: 4px 4px 16px 0; overscroll-behavior: contain; }
-.ui-companion-answer { min-width: 0; padding: 12px 14px; border: 1px solid var(--ui-line); border-left: 2px solid var(--ui-chart); border-radius: 0 var(--ui-radius) var(--ui-radius) 0; background: var(--ui-bg); }
+.ui-companion-answer { min-width: 0; padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-bg); }
 .ui-companion-label { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--ui-dim); font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; }
 .ui-companion-markdown { min-width: 0; overflow-wrap: anywhere; line-height: 1.65; }
-.ui-companion-markdown > :first-child, .ui-companion-markdown > :last-child { margin-block: 0; }
+/* Only the reply's outer edges lose their margin: a card that ends a reply keeps its room above. */
+.ui-companion-markdown > :first-child { margin-top: 0; }
+.ui-companion-markdown > :last-child { margin-bottom: 0; }
 .ui-companion-markdown :is(h1, h2, h3, h4, h5, h6) { margin-block: 1em 0.5em; font: 600 18px/1.3 var(--ui-font-condensed); }
 .ui-companion-markdown p + p { margin-top: 0.85rem; }
 .ui-companion-markdown :is(ul, ol) { padding-left: 1.4em; }
@@ -650,12 +679,19 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .ui-companion-markdown :is(td, th) { min-width: 8rem; max-width: 24rem; vertical-align: top; padding: 6px 8px; border: 1px solid var(--ui-line-strong); text-align: left; }
 /* A quote card: the words, then a strip with the source and, in the desktop app, Open. */
-.ui-companion-markdown blockquote { max-width: none; margin: 12px 0; padding: 14px 16px; overflow: hidden; border-radius: var(--ui-radius); background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
-.ui-companion-markdown blockquote + blockquote { margin-top: 10px; }
+.ui-companion-markdown blockquote { max-width: none; margin: 10px 0; padding: 14px 16px; overflow: hidden; border-radius: var(--ui-radius); background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
 .ui-companion-markdown blockquote > :first-child { margin-top: 0; }
 .ui-companion-markdown blockquote > :last-child { margin-bottom: 0; }
 .ui-companion-markdown blockquote .ui-quote-citation { display: flex; align-items: center; gap: 8px; margin: 12px -16px -14px; padding: 8px 16px; background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-raised)); color: var(--ui-dim); font: var(--ui-text-sm)/1.35 var(--ui-font); }
 .ui-companion-markdown blockquote .ui-quote-citation::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; opacity: 0.8; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z'/%3E%3C/svg%3E") center / contain no-repeat; }
+/* A quote the library knows shows its work's cover in place of the book mark, as a Writing card's strip does. */
+.ui-companion-markdown blockquote .ui-quote-citation:has(> svg, > [data-thumb])::before { content: none; }
+.ui-companion-markdown blockquote .ui-quote-citation > svg { flex: none; opacity: 0.8; }
+.ui-companion-markdown blockquote .ui-quote-citation > [data-thumb] { flex: none; width: 22px; }
+/* The cover's wash sits behind the strip, fainter than a card's so the source stays easy to read. */
+.ui-companion-markdown blockquote .ui-quote-citation:has(> [data-quote-wash]) { position: relative; isolation: isolate; }
+.ui-companion-markdown blockquote .ui-quote-citation > [data-quote-wash] { position: absolute; inset: 0; z-index: -1; }
+.ui-companion-markdown blockquote .ui-quote-citation > [data-quote-wash]::before { opacity: calc(var(--art-strength, 0.3) * 0.6); }
 .ui-companion-markdown blockquote .ui-quote-source { flex: 1; min-width: 0; }
 .ui-companion-markdown blockquote .ui-quote-source strong { color: var(--ui-text); font-weight: 500; }
 .ui-companion-markdown blockquote .ui-quote-citation a { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0; border-radius: var(--ui-radius-sm); color: var(--ui-accent); }
@@ -701,6 +737,8 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
   font: var(--ui-text-md)/1.4 var(--ui-font);
 }
 .ui-select-popup { min-width: var(--radix-select-trigger-width); max-height: min(320px, var(--radix-select-content-available-height)); }
+/* A long menu in a short window scrolls inside the space left, instead of running off the screen. */
+.ui-menu-popup { max-height: var(--radix-dropdown-menu-content-available-height); overflow-y: auto; }
 .ui-popup-items { padding: 0; }
 .ui-popup-item {
   position: relative;
@@ -725,9 +763,12 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-popup-check { position: absolute; right: 9px; color: var(--ui-text); }
 .ui-select-scroll { display: flex; align-items: center; justify-content: center; height: 24px; color: var(--ui-dim); }
 .ui-popup-separator { height: 1px; margin: 4px 0; background: var(--ui-line); }
+/* A small heading over a group of menu items, such as a work's statuses. */
+.ui-popup-label { padding: 6px 9px 2px; color: var(--ui-dim); font: 600 var(--ui-text-xs)/1.2 var(--ui-font); }
+/* What a context menu belongs to takes no box of its own, so grids and lists lay out as before. */
+.ui-context-target { display: contents; }
 @media (pointer: coarse) { .ui-popup-item { min-height: 44px; } }
 
-.ui-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .ui-combo-field { display: inline-flex; position: relative; min-width: 0; width: 100%; align-items: center; }
 .ui-combo-input, .ui-date-input { width: 100%; min-width: 0; padding-right: 32px !important; }
 .ui-combo-toggle { position: absolute; right: 1px; top: 1px; bottom: 1px; display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-dim); cursor: pointer; }

@@ -1,9 +1,9 @@
-import { forwardRef, Fragment, memo, type MouseEvent, type ReactNode } from "react";
+import { forwardRef, Fragment, memo, type MouseEvent } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import type { BookId, HighlightId, ThreadId, WorkId } from "@leaflogue/contracts";
 import { href as route } from "../router";
 import { PickCards, StatsCard, ThreadCard, WorkCards, type CardItem } from "./AssistantCards";
-import { useReaderJump } from "./reader-jump";
+import { QuoteSource, ReaderLink } from "./QuoteSource";
 import remarkGfm from "remark-gfm";
 
 function openLink(event: MouseEvent<HTMLAnchorElement>, href: string) {
@@ -13,33 +13,24 @@ function openLink(event: MouseEvent<HTMLAnchorElement>, href: string) {
   void window.leaflogue.system.openExternal(href).catch(() => undefined);
 }
 
-/** `leaflogue://read/<book>?highlight=<quote>`: the Assistant's link to a quote's place in the reader. */
+/** `leaflogue://read/<book>?highlight=<quote>`: the Assistant's link to a quote's place in the reader, in replies written before quote links. */
 const READER_LINK = /^leaflogue:\/\/read\/([\da-f-]{36})\?highlight=([\da-f-]{36})$/iu;
+/** `leaflogue://quote/<work>/<quote>[?reader]`: a quote the Assistant cites; `reader` when its book's file is attached. */
+const QUOTE_LINK = /^leaflogue:\/\/quote\/([\da-f-]{36})\/([\da-f-]{36})(\?reader)?$/iu;
 /** `leaflogue://work/<id>` and `leaflogue://thread/<id>`: a work or thread the Assistant shows as a card. */
 const CARD_LINK = /^leaflogue:\/\/(work|thread)\/([\da-f-]{36})$/iu;
 /** `leaflogue://stats/<year|all>[/<medium>]`: a period's statistics, drawn from the library's own figures. */
 const STATS_LINK = /^leaflogue:\/\/stats\/(year|all)(?:\/(book|film|show|music|game))?$/iu;
 /** Links the app handles itself survive; everything else goes through the usual safe filter. */
-const urlTransform = (url: string) => READER_LINK.test(url) || CARD_LINK.test(url) || STATS_LINK.test(url) ? url : defaultUrlTransform(url);
-
-/** Opens the book in the side reader at the quote; where there is no reader (the web), it stays words. */
-function ReaderLink({ bookId, highlightId, children, onlyWithReader }: { readonly bookId: BookId; readonly highlightId: HighlightId; readonly children: ReactNode; readonly onlyWithReader?: boolean }) {
-  const showReaderAt = useReaderJump();
-  if (!showReaderAt || !window.leaflogue.reader) return onlyWithReader ? null : <span>{children}</span>;
-  const open = async (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    const works = window.leaflogue.works;
-    const title = (works?.getMany ? (await works.getMany([bookId]).catch(() => []))[0]?.title : undefined)
-      ?? (await window.leaflogue.library.getBookContents(bookId).catch(() => undefined))?.book.title ?? "Book";
-    // The reader opens the attached file; a link that no longer resolves says so in the panel.
-    await window.leaflogue.reader?.open(bookId).catch(() => undefined);
-    showReaderAt(bookId, title, highlightId);
-  };
-  return <a href={`#/library/${bookId}?highlight=${highlightId}`} data-reader-link="" onClick={(event) => void open(event)}>{children}</a>;
-}
+const urlTransform = (url: string) => READER_LINK.test(url) || QUOTE_LINK.test(url) || CARD_LINK.test(url) || STATS_LINK.test(url) ? url : defaultUrlTransform(url);
 
 const components: Components = {
   a({ href, children, node }) {
+    // Inside a sentence, a quote link goes to the quote.
+    const quote = href && QUOTE_LINK.exec(href);
+    if (quote) return quote[3]
+      ? <ReaderLink bookId={quote[1] as BookId} highlightId={quote[2] as HighlightId}>{children}</ReaderLink>
+      : <a href={`#/library/${quote[1]}?highlight=${quote[2]}`}>{children}</a>;
     const reader = href && READER_LINK.exec(href);
     // A quote card's "Open" means nothing where there is no reader, so it goes.
     if (reader) return <ReaderLink bookId={reader[1] as BookId} highlightId={reader[2] as HighlightId} onlyWithReader={node?.properties?.dataQuoteOpen !== undefined}>{children}</ReaderLink>;
@@ -58,6 +49,13 @@ const components: Components = {
   // Remote images stay blocked by the content policy, so show their words.
   img({ alt }) {
     return alt ? <span>{alt}</span> : null;
+  },
+  // A cited quote's source, drawn from the library; the reply's words stand in until then.
+  span({ node, children, ...rest }) {
+    const source = node?.properties?.dataQuoteSource;
+    if (typeof source !== "string") return <span {...rest}>{children}</span>;
+    const [, bookId, highlightId, reader] = QUOTE_LINK.exec(source)!;
+    return <QuoteSource bookId={bookId as BookId} highlightId={highlightId as HighlightId} inReader={Boolean(reader)}>{children}</QuoteSource>;
   },
   // The cards cardLines made, and every other div as it was.
   div({ node, children, ...rest }) {
@@ -107,6 +105,9 @@ function sourceStrip(citation: HastNode): HastNode[] {
   const source = textOf(citation).replace(ATTRIBUTION, "").trim();
   const split = source.indexOf(" · ");
   const words = split > 0 ? [element("strong", {}, [text(source.slice(0, split))]), text(source.slice(split))] : [text(source)];
+  const quote = (citation.children ?? []).find((child) => child.tagName === "a" && QUOTE_LINK.test(String(child.properties?.href ?? "")));
+  // The library knows the work and the quote, so the strip is drawn from them.
+  if (quote) return [element("span", { dataQuoteSource: String(quote.properties!.href) }, words)];
   const link = (citation.children ?? []).find((child) => child.tagName === "a" && READER_LINK.test(String(child.properties?.href ?? "")));
   return [
     element("span", { className: ["ui-quote-source"] }, words),

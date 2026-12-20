@@ -1,5 +1,11 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { selectOption } from "./select";
+
+/** Choose one of a quote's actions from the ⋯ at the end of its strip. */
+export async function quoteAction(quote: Locator, name: string): Promise<void> {
+  await quote.getByRole("button", { name: "More passage actions" }).click();
+  await quote.page().getByRole("menuitem", { name, exact: true }).click();
+}
 
 /** Answer one of Leaflogue's in-app confirmation dialogs, checking its title. */
 export async function confirmDialog(page: Page, title: RegExp, confirmLabel: string): Promise<void> {

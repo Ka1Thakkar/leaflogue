@@ -1,4 +1,4 @@
-import { getWorkAdapter } from "@leaflogue/domain";
+import { getWorkAdapter, readablePlace } from "@leaflogue/domain";
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import type { AiChoice, AiConnectionSummary, AiTaskDisclosure, HighlightId, HighlightListEntry, HighlightSource, Tag, Thread, ThreadId } from "@leaflogue/contracts";
 import { useDesktop } from "../host";
@@ -305,7 +305,7 @@ export function ImportedOriginal({ highlight, onClose }: {
     <div className={styles.importedOriginal}>
       <p className="ll-muted">Latest version from {source.sourceName}</p>
       <blockquote><PassageText text={source.text} /></blockquote>
-      {source.location && <p className={styles.location}>{source.location}</p>}
+      {readablePlace(source.location) && <p className={styles.location}>{readablePlace(source.location)}</p>}
       {source.note && <aside><strong>Imported reflection</strong><PassageText text={source.note} note /></aside>}
       <p className="ll-muted">{source.differs ? "Your current passage differs from this imported version." : "Your current passage matches this imported version."}</p>
       <InlineError>{error}</InlineError>

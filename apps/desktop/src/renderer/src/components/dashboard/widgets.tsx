@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
-import type { DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics, StatisticsMedium } from "@leaflogue/contracts";
+import type { DashboardChart, DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics, StatisticsMedium } from "@leaflogue/contracts";
 import { statisticsMediumOf, statisticsPolicy } from "@leaflogue/domain";
-import { Bars, FillHeatmap, Panel, StatTile, type Bar } from "@leaflogue/ui";
+import { Bars, Dot, FillHeatmap, Panel, StatTile, type Bar } from "@leaflogue/ui";
 import { href } from "../../router";
 import { DailyHighlight } from "../DailyHighlight";
 import { countOf } from "../shared";
 import { formatDay, parseDay } from "../local-days";
 import { sub, hourName } from "./helpers";
 import { scopeChart, tabLabel, worksIn } from "./media";
-import { CoverageList, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, progressGap, ProgressList, progressTitle, scopedMedia, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
+import { CoverageList, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, progressGap, ProgressList, progressTitle, reflectionColor, scopedMedia, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
 import styles from "./dashboard.module.css";
 
 /** Everything a widget draws from: the library's statistics, and the tab and period chosen. */
@@ -16,7 +16,11 @@ export interface WidgetContext extends ScopeContext {
   readonly statistics: LibraryStatistics;
   readonly width: DashboardWidth;
   readonly tall: boolean;
+  /** How the widget's chart draws, for widgets that offer `charts`. */
+  readonly chart: DashboardChart;
 }
+
+export const CHART_LABELS: Readonly<Record<DashboardChart, string>> = { columns: "Columns", area: "Area" };
 
 export interface WidgetDefinition {
   readonly title: string;
@@ -29,6 +33,8 @@ export interface WidgetDefinition {
    * books, so they show only where a tab holds nothing else.
    */
   readonly counts?: readonly StatisticsMedium[];
+  /** The ways its chart can draw, offered while customising; the first is the default. */
+  readonly charts?: readonly DashboardChart[];
   /** Nothing to show for this library: hidden on the page, a placeholder while customising. */
   readonly render: (context: WidgetContext) => ReactNode | null;
 }
@@ -130,14 +136,14 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     description: "How many quotes you kept, and from which work most",
     render: ({ slice }) => {
       const top = [...slice.topWorks].sort((a, b) => b.quotes - a.quotes)[0];
-      return <StatTile label="Quotes" value={slice.quotes.toLocaleString()} sub={top && top.quotes > 0 ? `top: ${top.title}` : undefined} />;
+      return <StatTile icon="passages" label="Quotes" value={slice.quotes.toLocaleString()} sub={top && top.quotes > 0 ? `top: ${top.title}` : undefined} />;
     },
   },
   reflections: {
     title: "Reflections",
     description: "How many reflections you wrote, and how many quotes have one",
     render: ({ slice }) => (
-      <StatTile label="Reflections" value={slice.reflections.toLocaleString()}
+      <StatTile icon="note" label="Reflections" value={slice.reflections.toLocaleString()}
         sub={slice.quotes > 0 ? `on ${Math.round((slice.quotesWithReflection / slice.quotes) * 100)}% of quotes` : undefined} />
     ),
   },
@@ -150,7 +156,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       const detail = context.scope === "all"
         ? (tabs.size > 1 ? `across ${tabs.size} media` : undefined)
         : (context.slice.worksByMedium.length > 1 ? worksIn(context.slice.worksByMedium) : undefined);
-      return <StatTile label={worksTitle(context)} value={context.slice.works.toLocaleString()} sub={detail} />;
+      return <StatTile icon="library" label={worksTitle(context)} value={context.slice.works.toLocaleString()} sub={detail} />;
     },
   },
   finished: {
@@ -158,36 +164,36 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     description: "Works finished, each medium in its own unit",
     render: ({ slice, scope, period }) => {
       if (slice.finished.length === 0) {
-        return <StatTile label="Finished" value="–" sub={scope === "all" ? "nothing here finishes" : statisticsPolicy(scope).unfinished} />;
+        return <StatTile icon="check" label="Finished" value="–" sub={scope === "all" ? "nothing here finishes" : statisticsPolicy(scope).unfinished} />;
       }
       // This year counts only known finish dates; all time counts everything marked finished.
       const when = period === "year" ? "this year" : "all time";
       // Only the media with something finished are named; "0 games finished" says nothing.
       const done = slice.finished.filter(({ count }) => count > 0);
-      if (done.length === 0) return <StatTile label="Finished" value="None yet" size={15} sub={when} />;
+      if (done.length === 0) return <StatTile icon="check" label="Finished" value="None yet" size={15} sub={when} />;
       if (done.length === 1) {
         const [{ medium, count }] = done as [typeof done[number]];
         const finished = statisticsPolicy(medium).finished!;
-        return <StatTile label="Finished" value={count.toLocaleString()} sub={`${count === 1 ? finished.one : finished.other} ${when}`} />;
+        return <StatTile icon="check" label="Finished" value={count.toLocaleString()} sub={`${count === 1 ? finished.one : finished.other} ${when}`} />;
       }
-      return <StatTile label="Finished" value={<FinishedUnits finished={done} />} size={15} sub={when} />;
+      return <StatTile icon="check" label="Finished" value={<FinishedUnits finished={done} />} size={15} sub={when} />;
     },
   },
   "active-days": {
     title: "Active days",
     description: "Days you kept a quote or wrote a reflection",
-    render: ({ slice }) => <StatTile label="Active days" value={slice.activeDays.toLocaleString()} sub={slice.spanDays > 0 ? `of ${countOf(slice.spanDays, "day")}` : undefined} />,
+    render: ({ slice }) => <StatTile icon="calendar" label="Active days" value={slice.activeDays.toLocaleString()} sub={slice.spanDays > 0 ? `of ${countOf(slice.spanDays, "day")}` : undefined} />,
   },
   "longest-run": {
     title: "Longest run",
     description: "Most days in a row with something kept",
-    render: ({ slice }) => <StatTile label="Longest run" value={`${slice.longestRun}d`} sub="days in a row" />,
+    render: ({ slice }) => <StatTile icon="streak" label="Longest run" value={`${slice.longestRun}d`} sub="days in a row" />,
   },
   "busiest-day": {
     title: "Busiest day",
     description: "The day you kept the most",
     render: ({ slice }) => slice.busiest
-      ? <StatTile label="Busiest day" value={slice.busiest.count.toLocaleString()} sub={formatDay(slice.busiest.day, { month: "short", day: "numeric", year: "numeric" })} />
+      ? <StatTile icon="statistics" label="Busiest day" value={slice.busiest.count.toLocaleString()} sub={formatDay(slice.busiest.day, { month: "short", day: "numeric", year: "numeric" })} />
       : null,
   },
   activity: {
@@ -200,9 +206,17 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       const days = slice.days.map(({ day, count, medium }) => ({ day, value: count, ...(scope === "all" ? { detail: `mostly ${tabLabel(medium).toLowerCase()}` } : {}) }));
       return (
         <TabPanel context={context} title="Activity" actions={sub("quotes and reflections per day")}>
-          {width === "full"
-            ? <FillHeatmap title="Quotes and reflections per day over the last year" unit="quote or reflection" units="quotes and reflections" days={days} through={today()} weeks={53} />
-            : <FillHeatmap title="Quotes and reflections per day" unit="quote or reflection" units="quotes and reflections" days={days} cell={18} />}
+          {width === "full" ? (
+            <div className={styles.activity}>
+              <FillHeatmap title="Quotes and reflections per day over the last year" unit="quote or reflection" units="quotes and reflections" days={days} through={today()} weeks={53} />
+              {/* The calendar's three headlines, read out beside it. */}
+              <dl className={styles.readout}>
+                <div><dt>active days</dt><dd>{slice.activeDays.toLocaleString()}</dd></div>
+                <div><dt>longest run</dt><dd>{`${slice.longestRun}d`}</dd></div>
+                {slice.busiest && <div><dt>busiest day</dt><dd>{formatDay(slice.busiest.day, { month: "short", day: "numeric" })}</dd></div>}
+              </dl>
+            </div>
+          ) : <FillHeatmap title="Quotes and reflections per day" unit="quote or reflection" units="quotes and reflections" days={days} cell={18} />}
         </TabPanel>
       );
     },
@@ -210,8 +224,9 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   months: {
     title: "Where it came from",
     description: "Quotes and reflections each month this year, or each year, by medium",
+    charts: ["columns", "area"],
     render: (context) => {
-      const { busiest, body } = whereItCameFrom(context);
+      const { busiest, body } = whereItCameFrom(context, context.chart);
       const by = context.period === "year" ? "month" : "year";
       return (
         <TabPanel context={context} title={context.scope === "all" ? "Where it came from" : `Writing by ${by}`} actions={busiest ? sub(`${busiest} was busiest`) : undefined}>
@@ -223,11 +238,15 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   "top-works": {
     title: "Most quoted works",
     description: "The works you kept the most from",
-    render: (context) => (
-      <TabPanel context={context} title={context.scope === "all" ? "Most quoted works" : `Most quoted ${tabLabel(context.scope).toLowerCase()}`} actions={sub("quotes · reflections")}>
-        {context.slice.topWorks.length === 0 ? <p className="ui-sub">Nothing kept yet.</p> : <TopWorks context={context} tall={context.tall} />}
-      </TabPanel>
-    ),
+    render: (context) => {
+      // On All media each work keeps its medium's colour, so the key shows the solid-and-tint pair in a neutral ink.
+      const key = context.scope === "all" ? "var(--ui-dim)" : "var(--ui-chart)";
+      return (
+        <TabPanel context={context} title={context.scope === "all" ? "Most quoted works" : `Most quoted ${tabLabel(context.scope).toLowerCase()}`} actions={<span className="ui-sub"><Dot color={key} /> quotes · <Dot color={reflectionColor(key)} /> reflections</span>}>
+          {context.slice.topWorks.length === 0 ? <p className="ui-sub">Nothing kept yet.</p> : <TopWorks context={context} tall={context.tall} />}
+        </TabPanel>
+      );
+    },
   },
   voices: {
     title: "Voices you quote",
