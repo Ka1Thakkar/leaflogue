@@ -423,9 +423,10 @@
   min-height: 40px;
   margin: 10px -14px 0;
   padding: 7px 14px;
-  border-top: 1px solid var(--ui-line);
+  /* A faint wash of the quote's highlight colour, so it reads while scrolling. */
+  border-top: 1px solid color-mix(in srgb, var(--passage-colour) 22%, var(--ui-line));
   border-radius: 0 0 calc(var(--ui-radius) - 1px) calc(var(--ui-radius) - 1px);
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  background: color-mix(in srgb, var(--passage-colour) 10%, color-mix(in srgb, var(--muted) 45%, transparent));
 }
 /* A work's own quotes keep their actions at the strip's far end, shown on hover or focus. */
 .passageList > .annotation .record > .actions { top: auto; bottom: 6px; right: 8px; }
