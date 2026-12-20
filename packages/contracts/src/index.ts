@@ -1647,6 +1647,9 @@ export const DASHBOARD_WIDGET_RENAMES: Readonly<Record<string, DashboardWidgetId
 /** How much of the row a panel takes. Tiles always take one sixth. */
 export const DASHBOARD_WIDTHS = ["third", "half", "two-thirds", "full"] as const;
 export type DashboardWidth = (typeof DASHBOARD_WIDTHS)[number];
+/** How a chart widget draws: columns against the average, or an area over the period. */
+export const DASHBOARD_CHARTS = ["columns", "area"] as const;
+export type DashboardChart = (typeof DASHBOARD_CHARTS)[number];
 
 /**
  * Where the library page's own list of books sits among its widgets: those
@@ -1675,6 +1678,8 @@ export interface DashboardPlacement {
   readonly width?: DashboardWidth;
   /** Panels only: spans two rows so shorter panels can stack beside it. */
   readonly tall?: boolean;
+  /** Chart widgets that offer a choice: how this one draws. Columns when left out. */
+  readonly chart?: DashboardChart;
 }
 
 /** A dashboard left out uses Leaflogue's default layout. */

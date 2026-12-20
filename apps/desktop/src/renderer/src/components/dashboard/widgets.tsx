@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
-import type { DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics, StatisticsMedium } from "@leaflogue/contracts";
+import type { DashboardChart, DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics, StatisticsMedium } from "@leaflogue/contracts";
 import { statisticsMediumOf, statisticsPolicy } from "@leaflogue/domain";
-import { Bars, FillHeatmap, Panel, StatTile, type Bar } from "@leaflogue/ui";
+import { Bars, Dot, FillHeatmap, Panel, StatTile, type Bar } from "@leaflogue/ui";
 import { href } from "../../router";
 import { DailyHighlight } from "../DailyHighlight";
 import { countOf } from "../shared";
 import { formatDay, parseDay } from "../local-days";
 import { sub, hourName } from "./helpers";
 import { scopeChart, tabLabel, worksIn } from "./media";
-import { CoverageList, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, progressGap, ProgressList, progressTitle, scopedMedia, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
+import { CoverageList, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, progressGap, ProgressList, progressTitle, reflectionColor, scopedMedia, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
 import styles from "./dashboard.module.css";
 
 /** Everything a widget draws from: the library's statistics, and the tab and period chosen. */
@@ -16,7 +16,11 @@ export interface WidgetContext extends ScopeContext {
   readonly statistics: LibraryStatistics;
   readonly width: DashboardWidth;
   readonly tall: boolean;
+  /** How the widget's chart draws, for widgets that offer `charts`. */
+  readonly chart: DashboardChart;
 }
+
+export const CHART_LABELS: Readonly<Record<DashboardChart, string>> = { columns: "Columns", area: "Area" };
 
 export interface WidgetDefinition {
   readonly title: string;
@@ -29,6 +33,8 @@ export interface WidgetDefinition {
    * books, so they show only where a tab holds nothing else.
    */
   readonly counts?: readonly StatisticsMedium[];
+  /** The ways its chart can draw, offered while customising; the first is the default. */
+  readonly charts?: readonly DashboardChart[];
   /** Nothing to show for this library: hidden on the page, a placeholder while customising. */
   readonly render: (context: WidgetContext) => ReactNode | null;
 }
@@ -200,9 +206,17 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       const days = slice.days.map(({ day, count, medium }) => ({ day, value: count, ...(scope === "all" ? { detail: `mostly ${tabLabel(medium).toLowerCase()}` } : {}) }));
       return (
         <TabPanel context={context} title="Activity" actions={sub("quotes and reflections per day")}>
-          {width === "full"
-            ? <FillHeatmap title="Quotes and reflections per day over the last year" unit="quote or reflection" units="quotes and reflections" days={days} through={today()} weeks={53} />
-            : <FillHeatmap title="Quotes and reflections per day" unit="quote or reflection" units="quotes and reflections" days={days} cell={18} />}
+          {width === "full" ? (
+            <div className={styles.activity}>
+              <FillHeatmap title="Quotes and reflections per day over the last year" unit="quote or reflection" units="quotes and reflections" days={days} through={today()} weeks={53} />
+              {/* The calendar's three headlines, read out beside it. */}
+              <dl className={styles.readout}>
+                <div><dt>active days</dt><dd>{slice.activeDays.toLocaleString()}</dd></div>
+                <div><dt>longest run</dt><dd>{`${slice.longestRun}d`}</dd></div>
+                {slice.busiest && <div><dt>busiest day</dt><dd>{formatDay(slice.busiest.day, { month: "short", day: "numeric" })}</dd></div>}
+              </dl>
+            </div>
+          ) : <FillHeatmap title="Quotes and reflections per day" unit="quote or reflection" units="quotes and reflections" days={days} cell={18} />}
         </TabPanel>
       );
     },
@@ -210,8 +224,9 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   months: {
     title: "Where it came from",
     description: "Quotes and reflections each month this year, or each year, by medium",
+    charts: ["columns", "area"],
     render: (context) => {
-      const { busiest, body } = whereItCameFrom(context);
+      const { busiest, body } = whereItCameFrom(context, context.chart);
       const by = context.period === "year" ? "month" : "year";
       return (
         <TabPanel context={context} title={context.scope === "all" ? "Where it came from" : `Writing by ${by}`} actions={busiest ? sub(`${busiest} was busiest`) : undefined}>
@@ -223,11 +238,15 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   "top-works": {
     title: "Most quoted works",
     description: "The works you kept the most from",
-    render: (context) => (
-      <TabPanel context={context} title={context.scope === "all" ? "Most quoted works" : `Most quoted ${tabLabel(context.scope).toLowerCase()}`} actions={sub("quotes · reflections")}>
-        {context.slice.topWorks.length === 0 ? <p className="ui-sub">Nothing kept yet.</p> : <TopWorks context={context} tall={context.tall} />}
-      </TabPanel>
-    ),
+    render: (context) => {
+      // On All media each work keeps its medium's colour, so the key shows the solid-and-tint pair in a neutral ink.
+      const key = context.scope === "all" ? "var(--ui-dim)" : "var(--ui-chart)";
+      return (
+        <TabPanel context={context} title={context.scope === "all" ? "Most quoted works" : `Most quoted ${tabLabel(context.scope).toLowerCase()}`} actions={<span className="ui-sub"><Dot color={key} /> quotes · <Dot color={reflectionColor(key)} /> reflections</span>}>
+          {context.slice.topWorks.length === 0 ? <p className="ui-sub">Nothing kept yet.</p> : <TopWorks context={context} tall={context.tall} />}
+        </TabPanel>
+      );
+    },
   },
   voices: {
     title: "Voices you quote",

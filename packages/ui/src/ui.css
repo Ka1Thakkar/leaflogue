@@ -437,6 +437,8 @@ a.ui-status:hover { color: var(--ui-text); }
 .ui-chip[data-plain]::before { display: none; }
 
 .ui-meter { height: 5px; border-radius: 3px; background: var(--ui-raised); overflow: hidden; }
+.ui-meter[data-parts] { display: flex; gap: 2px; }
+.ui-meter[data-parts] > span { flex: none; }
 .ui-meter > span { display: block; height: 100%; border-radius: 3px; background: var(--ui-chart); }
 
 .ui-field {
@@ -501,7 +503,23 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 
 /* One shrinkable column: labels never widen the chart past its panel. */
 .ui-bars { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; }
-.ui-bars-plot { min-width: 0; display: flex; align-items: flex-end; gap: var(--ui-bars-gap, 4px); height: var(--ui-bars-height, 120px); }
+/* The average: a dashed rule across the plot, over the bars, named at its left end. */
+.ui-bars-average { position: absolute; z-index: 1; left: 0; right: 0; height: 0; border-top: 1.5px dashed var(--ui-dim); pointer-events: none; }
+.ui-bars-average > span { position: absolute; left: 0; bottom: 3px; padding: 0 4px; border-radius: 3px; background: var(--ui-card); color: var(--ui-dim); font: 600 10.5px/1.3 var(--ui-font-condensed); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.ui-area { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; }
+.ui-area-plot { position: relative; height: var(--ui-bars-height, 130px); min-width: 0; border-bottom: 1px solid var(--ui-line); }
+.ui-area-plot > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ui-area-line { fill: none; stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.ui-area-points { position: absolute; inset: 0; display: flex; }
+.ui-area-points > span { position: relative; flex: 1; min-width: 0; }
+.ui-area-points i { position: absolute; left: 50%; width: 9px; height: 9px; margin: 0 0 -4.5px -4.5px; border-radius: 50%; background: var(--ui-chart); box-shadow: 0 0 0 2px var(--ui-card); opacity: 0; }
+/* Over stacked bands the point marks the total, which belongs to no one series. */
+.ui-area[data-stacked] .ui-area-points i { background: var(--ui-text); }
+.ui-area-points > span:hover i, .ui-area-points > span[data-peak] i { opacity: 1; }
+.ui-area-points b { position: absolute; left: 50%; margin-bottom: 10px; transform: translateX(-50%); font: 600 11px/1 var(--ui-font-condensed); font-variant-numeric: tabular-nums; color: var(--ui-text); white-space: nowrap; }
+
+.ui-bars-plot { position: relative; min-width: 0; display: flex; align-items: flex-end; gap: var(--ui-bars-gap, 4px); height: var(--ui-bars-height, 120px); }
 .ui-bars-col { flex: 1; min-width: 0; max-width: var(--ui-bars-max, 140px); height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
 .ui-bars-col > i { display: block; width: 100%; min-height: 2px; border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--ui-chart) 45%, var(--ui-raised)); }
 .ui-bars-col[data-highlight] > i { background: var(--ui-chart); }

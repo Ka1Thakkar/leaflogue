@@ -532,7 +532,7 @@ export const leaflogueTables = {
     libraryId: v.string(),
     identityTokenIdentifier: v.string(),
     dashboard: v.union(v.literal("library"), v.literal("statistics")),
-    layout: v.array(v.object({ widget: v.string(), width: v.optional(v.string()), tall: v.optional(v.boolean()) })),
+    layout: v.array(v.object({ widget: v.string(), width: v.optional(v.string()), tall: v.optional(v.boolean()), chart: v.optional(v.string()) })),
     updatedAt: v.number(),
   }).index("by_identity_and_library", ["identityTokenIdentifier", "libraryId", "dashboard"]),
 
