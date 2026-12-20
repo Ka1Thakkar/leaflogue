@@ -462,7 +462,7 @@ test("persists a per-highlight colour across passage and reader views", async ()
     await expect.poll(painted).toBe(1);
     await session.close(); session = await launch(profile); page = session.page;
     await page.evaluate((id) => { location.hash = `#/library/${id}`; }, saved.bookId);
-    await expect(page.locator(`#highlight-${saved.id}`).getByRole("radio", { name: "Green", exact: true })).toBeChecked();
+    await expect(page.locator(`#highlight-${saved.id}`).getByRole("button", { name: "Highlight colour: Green", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Read", exact: true }).click();
     await expect.poll(painted).toBe(1);
     expect((await page.evaluate(async (id) => window.leaflogue.library.getBookContents(id), saved.bookId))!.highlights).toEqual([coloured]);

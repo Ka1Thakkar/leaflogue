@@ -106,7 +106,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await page.getByRole("searchbox", { name: "Search quotes and reflections" }).fill("lighthouse");
     const found = passage(page, KINDLE_PASSAGE);
     await expect(found).toContainText(KINDLE_NOTE);
-    await expect(found.getByRole("link", { name: KINDLE_BOOK })).toBeVisible();
+    await expect(found.getByRole("link", { name: KINDLE_BOOK, exact: true })).toBeVisible();
     await expect(page.getByRole("article")).toHaveCount(1);
   });
 

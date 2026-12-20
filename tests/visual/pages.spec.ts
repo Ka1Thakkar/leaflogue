@@ -1,5 +1,4 @@
 import { selectOption } from "../shared/select";
-import { quoteAction } from "../shared/library";
 import { expect, test, type Page } from "@playwright/test";
 
 // Keep date labels stable across runs and developer time zones.
@@ -128,7 +127,7 @@ test.describe("appearance regression", () => {
     page.on("dialog", (dialog) => dialog.accept());
     await page.evaluate(() => { window.location.hash = "#/library/bd809783-25e1-4d95-80a0-d03442a57d5c"; });
     await page.getByRole("heading", { name: "Piranesi", exact: true }).waitFor();
-    await quoteAction(page.getByRole("article", { name: "Highlight from Piranesi" }).first(), "Explain this passage");
+    await page.getByRole("article", { name: "Highlight from Piranesi" }).first().getByRole("button", { name: "Explain this passage" }).click();
     const companion = page.getByRole("complementary", { name: "Reading context" });
     await expect(page.locator("#context-reader")).toBeHidden();
     const consent = companion.getByRole("button", { name: /Send to / });

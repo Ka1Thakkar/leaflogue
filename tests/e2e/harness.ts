@@ -84,6 +84,15 @@ export interface Session {
 }
 
 /**
+ * The app runs off screen unless a run asks to see it: no window, focus or dock
+ * icon on a workstation. CI shows its windows on a virtual display, and
+ * `LEAFLOGUE_E2E_SHOW=1` shows them on purpose; `LEAFLOGUE_E2E_BACKGROUND=1`
+ * keeps them hidden even there.
+ */
+export const launchesInBackground = process.env.LEAFLOGUE_E2E_BACKGROUND === "1"
+  || (process.env.LEAFLOGUE_E2E_SHOW !== "1" && process.env.CI !== "true");
+
+/**
  * Launch the built desktop app against `profile`. On Linux the XDG variables
  * select the profile; elsewhere Leaflogue keeps its files in Electron's
  * userData, which `--user-data-dir` redirects. The launch refuses to continue
@@ -97,7 +106,7 @@ export async function launch(profile: Profile, options: { readonly env?: Readonl
   const netLog = join(profile.root, `net-log-${profile.launches}.json`);
   // Test-only settings a spec passes on purpose, after inherited ones were dropped.
   const environment = { ...isolatedProfileEnvironment(profile), ...options.env };
-  const background = process.env.LEAFLOGUE_E2E_BACKGROUND === "1";
+  const background = launchesInBackground;
   if (background) environment.LEAFLOGUE_E2E_MAIN_URL = pathToFileURL(mainEntry).href;
   const app = await _electron.launch({
     executablePath: electronExecutable,
