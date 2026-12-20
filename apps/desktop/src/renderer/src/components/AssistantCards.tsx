@@ -1,9 +1,9 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { BookId, MediaStatistics, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId } from "@leaflogue/contracts";
+import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId } from "@leaflogue/contracts";
 import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { href } from "../router";
-import { countOf, Cover, creatorsLabel, MEDIUM_ICON, STATUS_ICON, useArtWash } from "./shared";
+import { countOf, Cover, creatorsLabel, MEDIUM_ICON, STATUS_ICON, useArtBlend, useArtWash } from "./shared";
 import { useQuotePlace } from "./quote-place";
 import { finishedIn, mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./assistant-cards.module.css";
@@ -96,9 +96,30 @@ function WorkCard({ work }: { readonly work: Work }) {
   );
 }
 
-export function Thumb({ work }: { readonly work: Work }) {
+export function Thumb({ work, onArt }: { readonly work: Work; readonly onArt?: (art: ResolvedCoverImage | undefined) => void }) {
   // Beside the title, the cover is decoration: hidden, so a link's name is the title alone.
-  return <span className={styles.thumb} data-thumb="" aria-hidden="true"><Cover book={work} /></span>;
+  return <span className={styles.thumb} data-thumb="" aria-hidden="true"><Cover book={work} onArt={onArt} /></span>;
+}
+
+/** Works of one medium, one per row, the first few covers blended across the top. */
+function WorkRows({ works, foot, icon }: { readonly works: readonly Work[]; readonly foot: ReactNode; readonly icon: IconName }) {
+  const { props: wash, onArtFor } = useArtBlend(works.map((work) => work.id));
+  return (
+    <div className={`${styles.card} ll-art-wash`} {...wash}>
+      <ul className={styles.rows}>
+        {works.map((work) => (
+          <li key={work.id}>
+            <a href={href.work(work.id)} className={styles.row}>
+              <Thumb work={work} onArt={onArtFor(work.id)} />
+              <span className={styles.grow}><b>{work.title}</b>{creatorsLabel(work) && <small>{creatorsLabel(work)}</small>}</span>
+              {work.highlightCount > 0 && <span className={styles.count} aria-label={countOf(work.highlightCount, "quote")}><Icon name="passages" size={13} aria-hidden="true" />{work.highlightCount.toLocaleString()}</span>}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <Strip icon={icon}>{foot}</Strip>
+    </div>
+  );
 }
 
 /** One medium reads best as a list; mixed media as a shelf of their covers. */
@@ -126,22 +147,7 @@ function WorkGroup({ items, works }: { readonly items: readonly CardItem[]; read
       </div>
     );
   }
-  return (
-    <div className={styles.card}>
-      <ul className={styles.rows}>
-        {found.map((work) => (
-          <li key={work.id}>
-            <a href={href.work(work.id)} className={styles.row}>
-              <Thumb work={work} />
-              <span className={styles.grow}><b>{work.title}</b>{creatorsLabel(work) && <small>{creatorsLabel(work)}</small>}</span>
-              {work.highlightCount > 0 && <span className={styles.count} aria-label={countOf(work.highlightCount, "quote")}><Icon name="passages" size={13} aria-hidden="true" />{work.highlightCount.toLocaleString()}</span>}
-            </a>
-          </li>
-        ))}
-      </ul>
-      <Strip icon={[...kinds][0] ?? "library"}>{foot}</Strip>
-    </div>
-  );
+  return <WorkRows works={found} foot={foot} icon={[...kinds][0] ?? "library"} />;
 }
 
 /** Words the link gave, while the library is read or when the work has gone. */

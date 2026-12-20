@@ -400,11 +400,14 @@ textarea.ll-field {
 :root { --art-strength: 0.3; }
 :root[data-artwork="immersive"] { --art-strength: 0.6; }
 /* A work's card: its art, blurred and faint, behind the top edge. The card
-   sets --art (artStyle) and data-art once the cover has loaded. */
+   sets --art (artWashStyle) and data-art once a cover has loaded; several
+   works' covers sit side by side and the blur blends them. */
 .ll-art-wash { position: relative; isolation: isolate; overflow: hidden; }
 .ll-art-wash[data-art]::before {
   content: ""; position: absolute; inset: -30px -30px auto; height: 170px; z-index: -1; pointer-events: none;
-  background: var(--art) center / cover; filter: blur(28px) saturate(1.3); transform: scale(1.1);
+  background-image: var(--art); background-repeat: no-repeat;
+  background-size: var(--art-size, cover); background-position: var(--art-position, center);
+  filter: blur(28px) saturate(1.3); transform: scale(1.1);
   opacity: var(--art-strength, 0.3);
   mask: linear-gradient(#000 10%, transparent 85%);
 }

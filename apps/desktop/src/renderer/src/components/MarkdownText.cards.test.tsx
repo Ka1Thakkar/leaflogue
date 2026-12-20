@@ -103,6 +103,28 @@ describe("works and threads in the Assistant's replies", () => {
     expect(mixed.textContent).toContain("Watched");
   });
 
+  it("blends the covers of a list's first works across its top, skipping a work with none", async () => {
+    const covered = (id: string, title: string) => work(id, title, "book", { coverUrl: `https://covers.test/${title}.jpg` } as Partial<Work>);
+    const extra = ["55555555-5555-4555-8555-55555555555a", "55555555-5555-4555-8555-55555555555b", "55555555-5555-4555-8555-55555555555c", "55555555-5555-4555-8555-55555555555d"];
+    library.push(covered(extra[0]!, "One"), work(extra[1]!, "Bare", "book"), covered(extra[2]!, "Three"), covered(extra[3]!, "Four"));
+    const resolve = vi.fn(async (url: string) => ({ url: url.replace("https://covers.test/", "leaflogue://cover/") }));
+    (window.leaflogue as unknown as { covers: { resolve: typeof resolve } }).covers.resolve = resolve;
+    // Covers load once on screen; without an observer they count as on screen at once.
+    vi.stubGlobal("IntersectionObserver", undefined);
+    try {
+      const container = await render([extra[0]!, extra[1]!, extra[2]!, extra[3]!, ids.dune].map((id) => link("A book", "work", id)).join("\n"));
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      const card = container.querySelector<HTMLElement>(".ll-art-wash")!;
+      expect(card.hasAttribute("data-art")).toBe(true);
+      // The first four rows give the band; the one with no cover leaves it to the other three, in order.
+      expect(card.style.getPropertyValue("--art")).toBe(["One", "Three", "Four"].map((name) => `url("leaflogue://cover/${name}.jpg")`).join(", "));
+      expect(card.style.getPropertyValue("--art-position")).toBe("0% 0, 50% 0, 100% 0");
+    } finally {
+      library.splice(3);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("says when a work the Assistant named is no longer there", async () => {
     const container = await render(link("Lost Book", "work", ids.gone));
     expect(container.textContent).toContain("Lost Book");

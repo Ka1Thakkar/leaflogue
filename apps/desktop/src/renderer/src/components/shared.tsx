@@ -1,6 +1,6 @@
 import { useWorkspaceArtwork } from "./ArtworkWorkspace";
 import { Icon, KeyHint, MultiSelect, type Crumb, type IconName, type MultiSelectProps } from "@leaflogue/ui";
-import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage, WorkId, WorkMedium } from "@leaflogue/contracts";
 import { INHERITS_COVER, parentCover } from "./parent-covers";
@@ -263,14 +263,41 @@ export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | u
   return { "--art": `url(${JSON.stringify(art.url)})`, ...(art.accent ? { "--tint": art.accent } : {}) } as CSSProperties;
 }
 
+type ArtWashProps = { readonly style?: CSSProperties; readonly "data-art"?: "" };
+
+/** The `ll-art-wash` props for these covers: one fills the band; several share it in equal slices, in order. */
+function artWashProps(arts: readonly ResolvedCoverImage[]): ArtWashProps {
+  if (arts.length === 0) return {};
+  if (arts.length === 1) return { style: artStyle(arts[0]), "data-art": "" };
+  const style = {
+    "--art": arts.map((art) => `url(${JSON.stringify(art.url)})`).join(", "),
+    "--art-size": `${100 / arts.length}% 100%`,
+    "--art-position": arts.map((_, index) => `${(index / (arts.length - 1)) * 100}% 0`).join(", "),
+  } as CSSProperties;
+  return { style, "data-art": "" };
+}
+
 /**
  * A card's cover art for the `ll-art-wash` style: spread `props` on the card
  * and pass `onArt` to its Cover. A stable callback, as Cover asks.
  */
-export function useArtWash(): { readonly props: { readonly style?: CSSProperties; readonly "data-art"?: "" }; readonly onArt: (art: ResolvedCoverImage | undefined) => void } {
+export function useArtWash(): { readonly props: ArtWashProps; readonly onArt: (art: ResolvedCoverImage | undefined) => void } {
   const [art, setArt] = useState<ResolvedCoverImage>();
   const onArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
-  return { props: art ? { style: artStyle(art), "data-art": "" } : {}, onArt };
+  return { props: artWashProps(art ? [art] : []), onArt };
+}
+
+/**
+ * The same for a card listing several works: the covers of the first `limit`
+ * blended across the top. `onArtFor(id)` is each work's stable Cover callback;
+ * works with no cover leave their slice to the rest.
+ */
+export function useArtBlend(ids: readonly string[], limit = 4): { readonly props: ArtWashProps; readonly onArtFor: (id: string) => ((art: ResolvedCoverImage | undefined) => void) | undefined } {
+  const key = ids.slice(0, limit).join(" ");
+  const [arts, setArts] = useState<Readonly<Record<string, ResolvedCoverImage | undefined>>>({});
+  const callbacks = useMemo(() => new Map(key.split(" ").filter(Boolean).map((id) => [id, (art: ResolvedCoverImage | undefined) => setArts((current) => current[id] === art ? current : { ...current, [id]: art })] as const)), [key]);
+  const shown = [...callbacks.keys()].map((id) => arts[id]).filter((art): art is ResolvedCoverImage => art !== undefined);
+  return { props: artWashProps(shown), onArtFor: (id) => callbacks.get(id) };
 }
 
 /** The cover's art blurred behind the top of a page that carries artStyle and is relative and isolated. */
