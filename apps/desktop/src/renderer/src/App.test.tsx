@@ -4385,11 +4385,44 @@ describe("command palette", () => {
       ai: { describe: vi.fn().mockResolvedValue(enabledAi), saveAssistantAccess: vi.fn().mockResolvedValue(enabledAi) },
       remote: { describe: vi.fn().mockResolvedValue({ configured: true, provider: "convex", host: "example.convex.cloud", deployment: "example", source: "file", transport: "tls", syncKeySaved: true }) },
       windows: { open: vi.fn().mockResolvedValue(undefined), reopen: vi.fn().mockResolvedValue(undefined), restoration: vi.fn().mockResolvedValue(false), background: vi.fn().mockResolvedValue({ keepRunning: false, openAtLogin: false }) },
+      imports: { listRememberedReaders: vi.fn().mockResolvedValue([]), forgetReader: vi.fn() },
     });
     await render("#/settings");
     await settle(50);
     const missing = SETTINGS.filter(({ id, host }: { id: string; host?: string }) => host !== "web" && !document.querySelector(`[data-setting='${id}']`)).map(({ id }) => id);
     expect(missing).toEqual([]);
+  });
+
+  it("watches a folder of Boox exports from the Import page, and forgets it in Settings", async () => {
+    const folder = { id: "b".repeat(32), kind: "boox", label: "Boox exports" } as const;
+    const connectReader = vi.fn().mockResolvedValueOnce(folder).mockRejectedValueOnce(new Error("Error invoking remote method: nothing there"));
+    const chooseReader = vi.fn().mockRejectedValue(new Error("unreadable"));
+    override({ imports: { connectReader, chooseReader } });
+    await render("#/import");
+    expect(document.body.textContent).toContain("Watch a folder of Boox exports, such as one your cloud storage syncs");
+    await click(button("Watch a Boox folder"));
+    expect(chooseReader).toHaveBeenCalledWith(folder.id);
+    await click(button("Watch a Boox folder"));
+    expect(document.body.textContent).toContain("Leaflogue found no Boox exports in that folder.");
+  });
+
+  it("lists the Boox folders it watches in Settings, and forgets one", async () => {
+    const folder = { id: "b".repeat(32), kind: "boox", label: "Boox exports" } as const;
+    const forgetReader = vi.fn().mockResolvedValue(undefined);
+    override({ imports: {
+      listRememberedReaders: vi.fn().mockResolvedValue([folder]), forgetReader,
+      listApprovals: vi.fn().mockResolvedValue([{ readerId: folder.id, kind: "boox", label: "Boox exports", approvedAt: 1, sourceName: "My Boox" }]),
+    } });
+    await render("#/settings");
+    await settle(50);
+    const list = document.querySelector("ul[aria-label='Watched Boox folders']")!;
+    expect(list.textContent).toContain("Boox exports");
+    await click(button("Forget Boox exports", list as HTMLElement));
+    expect(forgetReader).toHaveBeenCalledWith(folder.id);
+    expect(document.querySelector("ul[aria-label='Watched Boox folders']")).toBeNull();
+    expect(document.querySelector("#settings-imports")?.textContent).toContain("None yet. Choose Watch a Boox folder on the Import page");
+    // It no longer imports automatically either.
+    expect(document.querySelector("#settings-imports")?.textContent).toContain("No readers import automatically.");
   });
 
   describe("in the web app", () => {

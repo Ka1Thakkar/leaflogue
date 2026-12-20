@@ -177,7 +177,10 @@ export function ImportTool({ history, onImported }: {
     return () => { active = false; stop(); };
   }, [desktop, connectReader]);
 
-  /** Web: choose the reader's drive once; its import review opens straight away. */
+  /**
+   * Choose the reader's drive (web) or a folder of Boox exports to watch
+   * (desktop) once; its import review opens straight away.
+   */
   async function connect() {
     if (!connectReader) return;
     setError("");
@@ -185,7 +188,8 @@ export function ImportTool({ history, onImported }: {
       const reader = await connectReader();
       if (reader) await choose(reader);
     } catch (problem) {
-      setError(problem instanceof Error && problem.message.startsWith("Leaflogue") ? problem.message : "Leaflogue couldn't read that drive. Choose the drive itself, such as KOBOeReader.");
+      if (desktop) setError("Leaflogue found no Boox exports in that folder. Choose the folder NeoReader's .txt exports are in.");
+      else setError(problem instanceof Error && problem.message.startsWith("Leaflogue") ? problem.message : "Leaflogue couldn't read that drive. Choose the drive itself, such as KOBOeReader.");
     }
   }
 
@@ -329,7 +333,10 @@ export function ImportTool({ history, onImported }: {
               {desktop ? (
                 <>
                   <button type="button" className="ll-button-secondary" onClick={() => void choose("folder")}>Choose folder</button>
-                  <span className="ui-sub">A folder is for KOReader or a set of Boox exports.</span>
+                  {connectReader && <button type="button" className="ll-button-secondary" onClick={() => void connect()}><Usb size={15} aria-hidden="true" />Watch a Boox folder</button>}
+                  <span className="ui-sub">{connectReader
+                    ? "A folder is for KOReader or a set of Boox exports. Watch a folder of Boox exports, such as one your cloud storage syncs, to import new ones by themselves."
+                    : "A folder is for KOReader or a set of Boox exports."}</span>
                 </>
               ) : (
                 <>

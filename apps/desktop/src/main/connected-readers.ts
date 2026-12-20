@@ -26,6 +26,11 @@ export interface DetectedReader extends ConnectedReader {
    * failing those the drive's name. Kept in the main process.
    */
   readonly device: string;
+  /**
+   * What a reader that stays connected holds right now, for a watched folder
+   * of exports: a change imports it again. Kept in the main process.
+   */
+  readonly revision?: string;
 }
 
 /** Works out what identifies the device mounted at `volume`, whose files are under `root`. */
@@ -229,26 +234,32 @@ export function findConnectedReaders(roots: readonly string[], identify: Identif
 }
 
 /**
- * Check every few seconds and report when the set of connected readers
- * changes. Returns a function that stops watching.
+ * Check every few seconds and report when the set of connected readers, or
+ * what a watched folder holds, changes. `extra` adds readers found another
+ * way, such as watched folders. `refresh` checks straight away.
  */
 export function watchConnectedReaders(options: {
   readonly roots: readonly string[];
   readonly onChange: (readers: readonly DetectedReader[]) => void;
+  readonly extra?: () => readonly DetectedReader[];
   readonly intervalMs?: number;
   readonly identify?: IdentifyDevice;
-}): { current(): readonly DetectedReader[]; stop(): void } {
+}): { current(): readonly DetectedReader[]; refresh(): void; stop(): void } {
   const identify = options.identify ?? defaultIdentity;
-  let current = findConnectedReaders(options.roots, identify);
-  let signature = current.map(({ id }) => id).join(",");
-  const timer = setInterval(() => {
-    const next = findConnectedReaders(options.roots, identify);
-    const nextSignature = next.map(({ id }) => id).join(",");
+  const find = () => [...findConnectedReaders(options.roots, identify), ...(options.extra?.() ?? [])]
+    .sort((a, b) => a.label.localeCompare(b.label) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+  const signatureOf = (readers: readonly DetectedReader[]) => readers.map(({ id, revision }) => `${id}\0${revision ?? ""}`).join("\n");
+  let current = find();
+  let signature = signatureOf(current);
+  const check = () => {
+    const next = find();
+    const nextSignature = signatureOf(next);
     if (nextSignature === signature) return;
     current = next;
     signature = nextSignature;
     options.onChange(next);
-  }, options.intervalMs ?? 4_000);
+  };
+  const timer = setInterval(check, options.intervalMs ?? 4_000);
   timer.unref();
-  return { current: () => current, stop: () => clearInterval(timer) };
+  return { current: () => current, refresh: check, stop: () => clearInterval(timer) };
 }

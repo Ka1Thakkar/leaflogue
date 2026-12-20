@@ -523,32 +523,47 @@ function AutomaticImportPanel() {
         <InlineError>{error}</InlineError>
       </div>
       {desktop && <BackgroundSettingsRows />}
-      {!desktop && <RememberedDrives />}
+      {/* Forgetting a drive or folder also stops it importing automatically. */}
+      <RememberedDrives desktop={desktop} onForgotten={(id) => setApprovals((current) => current?.filter(({ readerId }) => readerId !== id))} />
     </section>
   );
 }
 
-/** Web: the drives this browser remembers, and a way to forget each. */
-function RememberedDrives() {
+const REMEMBERED_TEXT = {
+  web: {
+    anchor: "remembered-drives", title: "Drives this browser remembers", listError: "Leaflogue couldn't list the drives this browser remembers.",
+    empty: "None yet. Connect a reader's drive or a folder of Boox exports on the Import page.",
+    intro: "Forgetting one stops it importing automatically. Connect it again on the Import page whenever you like.",
+  },
+  desktop: {
+    anchor: "watched-folders", title: "Watched Boox folders", listError: "Leaflogue couldn't list the folders it watches.",
+    empty: "None yet. Choose Watch a Boox folder on the Import page to import new exports from a folder by themselves.",
+    intro: "Forgetting one stops it importing. Its highlights stay in your library.",
+  },
+} as const;
+
+/** The drives this browser remembers (web) or the Boox folders being watched (desktop), and a way to forget each. */
+function RememberedDrives({ desktop, onForgotten }: { readonly desktop: boolean; readonly onForgotten: (id: string) => void }) {
+  const text = REMEMBERED_TEXT[desktop ? "desktop" : "web"];
   const { listRememberedReaders, forgetReader } = window.leaflogue.imports;
   const [drives, setDrives] = useState<readonly ConnectedReader[]>();
   const [error, setError] = useState("");
   useEffect(() => {
     if (!listRememberedReaders) return;
     let active = true;
-    listRememberedReaders().then((list) => { if (active) setDrives(list); }, () => { if (active) setError("Leaflogue couldn't list the drives this browser remembers."); });
+    listRememberedReaders().then((list) => { if (active) setDrives(list); }, () => { if (active) setError(text.listError); });
     return () => { active = false; };
-  }, [listRememberedReaders]);
+  }, [listRememberedReaders, text]);
   if (!listRememberedReaders || !forgetReader) return null;
   const named = (drive: ConnectedReader) => drive.kind === "koreader" ? `KOReader on ${drive.label}` : drive.label;
   return (
-    <div className={styles.readers} {...settingAnchor("remembered-drives")}>
-      <h3>Drives this browser remembers</h3>
-      {drives === undefined ? (!error && <Loading>Loading drives…</Loading>) : drives.length === 0 ? (
-        <p className="ui-sub">None yet. Connect a reader's drive or a folder of Boox exports on the Import page.</p>
+    <div className={styles.readers} {...settingAnchor(text.anchor)}>
+      <h3>{text.title}</h3>
+      {drives === undefined ? (!error && <Loading>{desktop ? "Loading folders…" : "Loading drives…"}</Loading>) : drives.length === 0 ? (
+        <p className="ui-sub">{text.empty}</p>
       ) : (<>
-      <p className="ui-sub">Forgetting one stops it importing automatically. Connect it again on the Import page whenever you like.</p>
-      <ul className={styles.approvals} aria-label="Drives this browser remembers">
+      <p className="ui-sub">{text.intro}</p>
+      <ul className={styles.approvals} aria-label={text.title}>
         {drives.map((drive) => (
           <li key={drive.id}>
             <div><strong>{named(drive)}</strong><span className="ui-sub">{IMPORT_PROVIDER_NAMES[drive.kind]}</span></div>
@@ -557,6 +572,7 @@ function RememberedDrives() {
               try {
                 await forgetReader(drive.id);
                 setDrives((current) => current?.filter(({ id }) => id !== drive.id));
+                onForgotten(drive.id);
               } catch { setError(`Leaflogue couldn't forget ${named(drive)}.`); }
             }}>Forget</button>
           </li>

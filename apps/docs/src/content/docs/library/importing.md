@@ -27,7 +27,7 @@ on your reader, and nothing is uploaded.
 | KOReader | **Choose folder** and pick the reader's drive, or your books folder. |
 | PocketBook or Vivlio | `system/config/books.db` (on some readers, `system/profiles/default/config/books.db`). If new highlights are missing, eject the reader properly once and try again. |
 | Tolino | `notes.txt` at the top of the reader. |
-| Boox | In NeoReader, export a book's notes as text. They're saved in the `note` folder: choose one `.txt`, or **Choose folder** for all of them. On a Mac, copy them to your computer first. |
+| Boox | In NeoReader, export a book's notes as text. They're saved in the `note` folder: choose one `.txt`, or **Choose folder** for all of them. On a Mac or Windows PC, copy them to your computer first, or [watch a folder](#boox-exports) they sync to. |
 
 On Linux, Leaflogue also notices a Boox and the newest Kindles, which connect
 like a phone. Unlock the reader if it asks, and open its storage once in your
@@ -66,6 +66,25 @@ choose **Stop** beside the reader. Its highlights stay in your library.
 Leaflogue recognises the reader itself, not the computer port or drive letter
 it uses. Two readers of the same kind are kept apart.
 
+### Boox exports
+
+A Boox connects like a phone rather than a drive. Leaflogue can notice a
+plugged-in Boox only on Linux. On a Mac or Windows PC, let the exports come to
+your computer instead and have Leaflogue watch the folder they arrive in:
+
+1. Get NeoReader's exports into a folder on your computer. If your Boox can
+   export to cloud storage that syncs to your computer, such as Dropbox, use
+   the folder it syncs into. Otherwise copy the `.txt` files over now and then.
+2. On the Import page, choose **Watch a Boox folder** and pick that folder. Its
+   import opens straight away.
+3. After importing, choose **Import from … automatically** on the receipt.
+
+From then on, a new or updated export is imported a few seconds after it
+appears, while Leaflogue is open (or [running in the
+background](#with-leaflogue-closed)). Other text files in the folder, and its
+subfolders, are left alone. **Settings → Automatic import** lists the watched
+folders; **Forget** one to stop.
+
 ### With Leaflogue closed
 
 Readers import only while Leaflogue is running. In **Settings → Automatic
@@ -99,15 +118,9 @@ on any of them, which shows as a reader of its own. To stop, open **Settings →
 drives this browser remembers; **Forget** one you no longer use.
 Firefox and Safari can't connect a drive; choose the file there instead.
 
-#### Boox exports
-
-A Boox's NeoReader exports each book's notes as a `.txt` file. Copy them into
-a folder on your computer (or a synced folder the Boox saves to), then choose
-**Connect a reader's drive** and pick that folder, or the reader's own `note`
-folder. Once you've approved it, Leaflogue watches the folder while it's open
-in a tab you can see: a new or updated export is imported a few seconds after
-it appears. Other text files in the folder, and its subfolders, are left
-alone.
+To watch a folder of [Boox exports](#boox-exports) in the browser, choose
+**Connect a reader's drive** and pick the folder. Once you've approved it, a new
+or updated export is imported while Leaflogue is open in a tab you can see.
 
 ## Import again
 

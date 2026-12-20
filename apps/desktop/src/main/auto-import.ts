@@ -102,6 +102,11 @@ export function importFingerprint(provider: ImportProvider, document: ImportDocu
  * The shared automatic importer, recognising unchanged highlights by a hash
  * of what the import would write.
  */
+/** A watched folder's revision is read from the reader itself, so a new export is imported again. */
 export function createAutoImporter(options: Omit<AutoImporterOptions<DetectedReader>, "fingerprint">) {
-  return createSharedAutoImporter<DetectedReader>({ ...options, fingerprint: (pending) => importFingerprint(pending.provider, pending.preview.document) });
+  return createSharedAutoImporter<DetectedReader>({
+    revision: (reader) => reader.revision,
+    ...options,
+    fingerprint: (pending) => importFingerprint(pending.provider, pending.preview.document),
+  });
 }

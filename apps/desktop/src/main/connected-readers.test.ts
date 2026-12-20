@@ -152,4 +152,24 @@ describe("connected readers", () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
     watch.stop();
   });
+
+  it("adds readers found another way, reports when what one holds changes, and checks on request", () => {
+    vi.useFakeTimers();
+    const onChange = vi.fn();
+    let extra = [{ id: "b".repeat(32), kind: "boox" as const, label: "Boox exports", path: "/exports", device: "folder:b", revision: "one" }];
+    const watch = watchConnectedReaders({ roots: [root], onChange, extra: () => extra, intervalMs: 1_000, identify });
+    expect(watch.current().map(({ label }) => label)).toEqual(["Boox exports"]);
+    vi.advanceTimersByTime(1_000);
+    expect(onChange).not.toHaveBeenCalled();
+
+    extra = [{ ...extra[0]!, revision: "two" }];
+    vi.advanceTimersByTime(1_000);
+    expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ id: "b".repeat(32), revision: "two" })]);
+
+    extra = [];
+    watch.refresh();
+    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    watch.stop();
+  });
 });

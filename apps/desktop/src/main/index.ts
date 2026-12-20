@@ -114,6 +114,9 @@ import {
   IMPORT_APPROVAL_REMOVE_CHANNEL,
   IMPORT_AUTOMATIC_CHANNEL,
   IMPORT_AUTOMATIC_RECENT_CHANNEL,
+  IMPORT_FOLDER_WATCH_CHANNEL,
+  IMPORT_FOLDERS_LIST_CHANNEL,
+  IMPORT_FOLDER_FORGET_CHANNEL,
   IMPORT_COMMIT_CHANNEL,
   IMPORT_CONFLICTS_LIST_CHANNEL,
   IMPORT_CONFLICT_RESOLVE_CHANNEL,
@@ -281,6 +284,7 @@ import { writeMarkdownExport } from "./markdown-export";
 import { parseLetterboxdArchive } from "./letterboxd-archive";
 import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
 import { createAutoImporter, importFingerprint, ReaderApprovals, type StoredApproval } from "./auto-import";
+import { WatchedFolders, watchedReaders } from "./watched-folders";
 import { createUpdateTransport } from "./update-transport";
 
 /** Answers a bridge channel for this app's own pages; the reply type comes from BRIDGE_CHANNELS. */
@@ -1242,6 +1246,8 @@ void app.whenReady().then(async () => {
   /** The last import from each reader in this session, which approving it repeats. */
   const lastReaderImports = new Map<string, Omit<StoredApproval, "approvedAt">>();
   const approvals = new ReaderApprovals(join(app.getPath("userData"), "reader-approvals.json"));
+  /** Folders of Boox exports to watch, such as one a cloud service syncs the exports into. */
+  const watchedFolders = new WatchedFolders(join(app.getPath("userData"), "watched-folders.json"));
   const prepareReader = async (reader: DetectedReader) => {
     const pending = reader.kind === "koreader" || reader.kind === "boox" ? await prepareFolderImport(reader.path) : await prepareImport(reader.path);
     readerImports.set(pending.token, reader);
@@ -1309,6 +1315,7 @@ void app.whenReady().then(async () => {
   });
   const readerWatch = watchConnectedReaders({
     roots: readerMountRoots(),
+    extra: () => watchedReaders(watchedFolders.list()),
     onChange: (readers) => {
       broadcast(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader));
       autoImporter.readersChanged(readers);
@@ -1319,6 +1326,30 @@ void app.whenReady().then(async () => {
   stopReaderWatch = () => { readerWatch.stop(); autoImporter.stop(); };
   handle(IMPORT_READERS_LIST_CHANNEL, () => readerWatch.current().map(publicReader));
   handle(IMPORT_AUTOMATIC_RECENT_CHANNEL, () => recentAutomaticImports);
+  handle(IMPORT_FOLDER_WATCH_CHANNEL, async () => {
+    if (!lastFocusedWindow) throw new Error("Application window unavailable");
+    const selected = await dialog.showOpenDialog(originWindow(), {
+      title: "Choose a folder of Boox exports to watch",
+      buttonLabel: "Watch folder",
+      properties: ["openDirectory"],
+    });
+    const selectedPath = selected.filePaths[0];
+    if (selected.canceled || !selectedPath) return undefined;
+    let exports: string[];
+    try { exports = collectBooxExports(selectedPath, looksLikeBooxExport); } catch { exports = []; }
+    if (!exports.length) throw new Error("Leaflogue found no Boox exports in that folder");
+    const folder = watchedFolders.add(selectedPath);
+    readerWatch.refresh();
+    return { id: folder.id, kind: "boox" as const, label: folder.label };
+  });
+  handle(IMPORT_FOLDERS_LIST_CHANNEL, () => watchedFolders.list().map(({ id, label }) => ({ id, kind: "boox" as const, label })));
+  handle(IMPORT_FOLDER_FORGET_CHANNEL, (id: unknown) => {
+    const folder = readerId(id);
+    watchedFolders.remove(folder);
+    approvals.remove(folder);
+    lastReaderImports.delete(folder);
+    readerWatch.refresh();
+  });
   handle(IMPORT_READER_CHOOSE_CHANNEL, async (id: unknown) => {
     const reader = readerWatch.current().find((candidate) => candidate.id === readerId(id));
     if (!reader) throw new Error("That reader is no longer connected");
