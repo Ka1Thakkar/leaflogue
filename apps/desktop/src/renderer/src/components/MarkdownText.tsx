@@ -52,6 +52,59 @@ const components: Components = {
 
 const plugins = [remarkGfm];
 
+/** The little of the HTML tree the quote plugin reads. */
+interface HastNode { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] }
+
+/** An attribution opens with a dash: "— Author, Title". */
+const ATTRIBUTION = /^\s*[—―]\s/u;
+/** The same, on its own line at the end of the quote's words. */
+const ATTRIBUTION_LINE = /\n\s*(?=[—―]\s)/u;
+
+const textOf = (node: HastNode): string => node.value ?? node.children?.map(textOf).join("") ?? "";
+
+/** Splits "words\n— Author, Title" into the words and a paragraph of their own for the attribution. */
+function splitAttribution(paragraph: HastNode): HastNode[] {
+  const children = paragraph.children ?? [];
+  const at = children.findIndex((child) => child.type === "text" && ATTRIBUTION_LINE.test(child.value ?? ""));
+  if (at < 0) return [paragraph];
+  const [before = "", after = ""] = (children[at]!.value ?? "").split(ATTRIBUTION_LINE, 2);
+  return [
+    { ...paragraph, children: [...children.slice(0, at), { type: "text", value: before }] },
+    { type: "element", tagName: "p", properties: {}, children: [{ type: "text", value: after }, ...children.slice(at + 1)] },
+  ];
+}
+
+/**
+ * Marks the attribution that closes a quoted passage, so a quote reads as the
+ * words and, under them, who said them and where.
+ */
+function quoteAttributions() {
+  /** An attribution written as the paragraph after the quote belongs inside it. */
+  const takeInAttribution = (parent: HastNode, index: number) => {
+    const siblings = parent.children!;
+    const next = siblings.findIndex((child, at) => at > index && !(child.type === "text" && !child.value?.trim()));
+    const paragraph = siblings[next];
+    if (next < 0 || paragraph?.tagName !== "p" || !ATTRIBUTION.test(textOf(paragraph))) return;
+    siblings.splice(index + 1, next - index);
+    siblings[index]!.children!.push({ type: "text", value: "\n" }, paragraph);
+  };
+  const visit = (node: HastNode) => {
+    node.children?.forEach((child, index) => { if (child.tagName === "blockquote" && child.children) takeInAttribution(node, index); });
+    node.children?.forEach(visit);
+    if (node.tagName !== "blockquote" || !node.children) return;
+    const last = node.children.findLastIndex((child) => child.tagName === "p");
+    if (last < 0) return;
+    const parts = splitAttribution(node.children[last]!);
+    const citation = parts.at(-1)!;
+    if (!ATTRIBUTION.test(textOf(citation))) return;
+    citation.properties = { ...citation.properties, className: ["ui-quote-citation"] };
+    node.children.splice(last, 1, ...parts.flatMap((part, index) => index ? [{ type: "text", value: "\n" }, part] : [part]));
+  };
+  return (tree: HastNode) => { visit(tree); };
+}
+
+const htmlPlugins = [quoteAttributions];
+
 /**
  * Reader-written Markdown with raw HTML dropped and links kept inside the app.
  * Memoised, so a growing conversation only parses the message that changed.
@@ -60,7 +113,7 @@ export const MarkdownText = memo(forwardRef<HTMLDivElement, { readonly text: str
   function MarkdownText({ text, className, id }, ref) {
     return (
       <div ref={ref} id={id} className={className}>
-        <ReactMarkdown remarkPlugins={plugins} skipHtml urlTransform={urlTransform} components={components}>
+        <ReactMarkdown remarkPlugins={plugins} rehypePlugins={htmlPlugins} skipHtml urlTransform={urlTransform} components={components}>
           {text}
         </ReactMarkdown>
       </div>
