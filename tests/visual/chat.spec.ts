@@ -120,6 +120,22 @@ test("shows the works and thread an answer names as cards, and suggestions with 
   await expect(thread.getByRole("button", { name: /^Only quotes from / })).toHaveCount(2);
   await thread.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath("assistant-cards.png") });
+  // All-time statistics, from the preview's own figures, and two picks with their reasons.
+  const stats = panel.getByRole("article", { name: "Statistics, all time", exact: true });
+  await expect(stats.getByRole("link", { name: "Open Statistics", exact: true })).toBeVisible();
+  await expect(stats.getByRole("list", { name: "Finished, by medium" })).toBeVisible();
+  const picks = panel.getByRole("list", { name: "Picks from your library" });
+  await expect(picks.getByRole("listitem")).toHaveCount(2);
+  await expect(picks.getByRole("link", { name: "Open Outer Wilds", exact: true })).toBeVisible();
+  await picks.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("assistant-stats-picks.png") });
+  // Tabbing from the statistics card reaches the first pick's open action, with a focus ring.
+  await stats.getByRole("link", { name: "Open Statistics", exact: true }).focus();
+  await page.keyboard.press("Tab");
+  const open = picks.getByRole("link", { name: "Open Mushishi", exact: true });
+  await expect(open).toBeFocused();
+  await expect(open).toHaveCSS("outline-style", "solid");
+  await page.screenshot({ path: testInfo.outputPath("assistant-picks-focus.png") });
   await panel.locator("[data-chat-scroll]").evaluate((element) => { element.scrollTop = 0; });
   await page.screenshot({ path: testInfo.outputPath("assistant-cards-top.png") });
 

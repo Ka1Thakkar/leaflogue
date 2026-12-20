@@ -1,10 +1,11 @@
 import { z } from "zod";
 import {
-  MAX_ASSISTANT_PROPOSALS, MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH, WORK_MEDIA,
+  MAX_ASSISTANT_PROPOSALS, MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH, STATISTICS_MEDIA, WORK_MEDIA,
   type AppStateSnapshot, type AssistantAccess, type AssistantProposal, type Book, type BookId, type HighlightId, type HighlightListEntry,
-  type LibraryRepository, type Note, type QuoteLocation, type ReadingStatus, type ThreadId, type Work, type WorkId, type WorkMedium,
+  type LibraryRepository, type MediaStatistics, type Note, type QuoteLocation, type ReadingStatus, type StatisticsMedium, type StatisticsPeriod,
+  type ThreadId, type Work, type WorkId, type WorkMedium,
 } from "@leaflogue/contracts";
-import { describeQuoteLocation, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
+import { describeQuoteLocation, getWorkAdapter, statisticsPolicy, statusLabelFor, workLabel } from "@leaflogue/domain";
 import type { LocalLibrary } from "@leaflogue/storage";
 
 /**
@@ -15,7 +16,26 @@ import type { LocalLibrary } from "@leaflogue/storage";
  * tools suggest a change the reader then confirms. None of them writes.
  */
 export type ToolReader = Pick<LibraryRepository, "listBooks" | "getBook" | "listHighlights" | "listThreads" | "getThread" | "listTags">
-  & Pick<LocalLibrary, "listStandaloneNotes" | "listAllWorks" | "getWork" | "listWorkLinks" | "getQuote">;
+  & Pick<LocalLibrary, "listStandaloneNotes" | "listAllWorks" | "getWork" | "listWorkLinks" | "getQuote">
+  & {
+    /** The Statistics page's own figures, where the host can work them out; without them there is nothing to count. */
+    readonly mediaStatistics?: () => MediaStatistics;
+  };
+
+/**
+ * A library with the Statistics page's figures beside it. Every other read
+ * goes to the library itself, bound to it, so a class with private state
+ * (LocalLibrary) reads as before.
+ */
+export function withStatistics<T extends object>(library: T, mediaStatistics: () => MediaStatistics): T & { readonly mediaStatistics: () => MediaStatistics } {
+  return new Proxy(library, {
+    get(target, key) {
+      if (key === "mediaStatistics") return mediaStatistics;
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as T & { readonly mediaStatistics: () => MediaStatistics };
+}
 
 /** What an in-app Assistant turn carries beside the library: the reader's view, and a place for suggestions. */
 export interface ToolSession {
@@ -33,6 +53,8 @@ export const readerLink = (bookId: string, highlightId: string) => `leaflogue://
 /** The links the Assistant writes on a line of their own to show a work or a thread as a card. */
 export const workCardLink = (workId: string) => `leaflogue://work/${workId}`;
 export const threadCardLink = (threadId: string) => `leaflogue://thread/${threadId}`;
+/** The link that shows a period's statistics as a card, drawn from the library's own figures. */
+export const statsCardLink = (period: StatisticsPeriod, medium?: StatisticsMedium) => `leaflogue://stats/${period}${medium ? `/${medium}` : ""}`;
 /** Only the app draws cards; an outside agent gets no link it cannot open. */
 const withCard = <T extends object>(item: T, session: ToolSession | undefined, link: string) => session ? { ...item, card: link } : item;
 
@@ -72,6 +94,7 @@ const pagination = { limit: z.number().int().min(1).max(50).default(20), offset:
 const uuid = z.string().uuid();
 const search = z.string().trim().max(200).optional();
 const medium = z.enum(WORK_MEDIA);
+const readingStatus = z.enum(["unread", "reading", "finished", "paused"]);
 const clip = (value: string | undefined, limit = 8000) => value === undefined ? undefined : value.length <= limit ? value : `${value.slice(0, limit)}… [truncated]`;
 const excerptOf = (text: string) => text.length > 140 ? `${text.slice(0, 140).trimEnd()}…` : text;
 const notes = (items: readonly Note[]) => items.slice(0, 20).map(note => ({ id: note.id, origin: note.origin, markdown: clip(note.markdown) }));
@@ -135,9 +158,9 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
     const page = library.listStandaloneNotes(bookId as BookId, { limit: size + 1, offset });
     return { book: withCard(book(item), session, workCardLink(item.id)), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size };
   } }),
-  tool({ name: "list_works", description: "List everything in the local library: books, films, shows, episodes, albums, songs and games. Optionally filter by medium or by title and makers.", input: { ...pagination, query: search, medium: medium.optional() }, run: (library, { limit, offset, query, medium: only }, session) => {
+  tool({ name: "list_works", description: "List everything in the local library: books, films, shows, episodes, albums, songs and games. Optionally filter by medium, by status (unread, reading, finished or paused, in any medium's words) or by title and makers.", input: { ...pagination, query: search, medium: medium.optional(), status: readingStatus.optional() }, run: (library, { limit, offset, query, medium: only, status }, session) => {
     const needle = query?.toLocaleLowerCase();
-    const matching = library.listAllWorks(only ? { medium: only } : {}).filter(item => (!needle || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(needle)));
+    const matching = library.listAllWorks(only ? { medium: only } : {}).filter(item => (!needle || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(needle)) && (!status || item.status === status));
     return { works: matching.slice(offset, offset + limit).map(item => withCard(work(item), session, workCardLink(item.id))), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
   } }),
   tool({ name: "get_work", description: "Read any work's details and credits, a bounded page of its standalone notes, and what it contains (a show's episodes, an album's songs) or is part of.", input: { workId: uuid, ...pagination }, run: (library, { workId, offset, limit }, session) => {
@@ -164,6 +187,25 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   tool({ name: "get_thread", description: "Read a bounded page of passages in a thematic thread with source citations and separate notes.", input: { threadId: uuid, ...pagination }, run: (library, { threadId, offset, limit }, session) => {
     const detail = library.getThread(threadId as ThreadId);
     return detail ? { thread: withCard({ id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, session, threadCardLink(detail.thread.id)), passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { title: clip(item.bookTitle, 1000), authors: item.authors.slice(0, 20).map(author => clip(author, 500)), ...citedPlace({ bookId: item.bookId, id: item.highlightId, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
+  } }),
+  tool({ name: "get_statistics", description: "Count the reader's library this year or all time, across every medium or for one: quotes and reflections kept, works finished by medium in each medium's unit, and the most quoted works and creators. These are the Statistics page's own figures. This year counts only works with a known finish date in this year; all time counts every finished work.", input: { period: z.enum(["year", "all"]).default("year"), medium: z.enum(STATISTICS_MEDIA).optional() }, run: (library, { period, medium: only }, session) => {
+    const statistics = library.mediaStatistics?.();
+    if (!statistics) return { unavailable: "Statistics can't be worked out here." };
+    const slice = statistics.scopes[only ?? "all"]?.[period];
+    const card = (figures: object) => withCard({ period, ...(only ? { medium: only } : {}), ...(period === "year" ? { year: new Date().getFullYear() } : {}), ...figures }, session, statsCardLink(period, only));
+    if (!slice) return card({ empty: true, note: only ? `There are no ${statisticsPolicy(only).label.toLocaleLowerCase()} in the library.` : "The library is empty." });
+    const undated = slice.coverage.find(({ key }) => key === "finish-dates");
+    return card({
+      quotes: slice.quotes, reflections: slice.reflections, worksWithWriting: slice.works,
+      finished: {
+        total: slice.finished.reduce((sum, { count }) => sum + count, 0),
+        byMedium: slice.finished.map(({ medium: tab, count }) => ({ medium: tab, count, unit: statisticsPolicy(tab).finished?.other })),
+        // Finished works without a date count for all time but not for this year; say so rather than guess.
+        ...(period === "year" && undated && undated.of > undated.have ? { withoutFinishDate: undated.of - undated.have } : {}),
+      },
+      mostQuotedWorks: slice.topWorks.slice(0, 5).map(item => withCard({ id: item.workId, title: clip(item.title, 1000), medium: item.medium, quotes: item.quotes, reflections: item.reflections }, session, workCardLink(item.workId))),
+      mostQuotedCreators: slice.voices.slice(0, 5).map(voice => ({ name: clip(voice.name, 500), quotes: voice.quotes })),
+    });
   } }),
 
   // The app's own Assistant only.
@@ -251,6 +293,10 @@ export function describeToolCall(library: ToolReader | undefined, name: string, 
       let thread: string | undefined;
       try { thread = typeof input.threadId === "string" ? library?.getThread(input.threadId as ThreadId)?.thread.name : undefined; } catch { thread = undefined; }
       return thread ? `Read the thread ${quoted(thread)}` : "Read a thread";
+    }
+    case "get_statistics": {
+      const tab = typeof input.medium === "string" && (STATISTICS_MEDIA as readonly string[]).includes(input.medium) ? statisticsPolicy(input.medium as StatisticsMedium).label.toLocaleLowerCase() : undefined;
+      return `Counted your ${tab ?? "library"}${input.period === "all" ? ", all time" : " this year"}`;
     }
     case "get_app_state": return "Checked what you have open";
     case "propose_keep_quote": return work ? `Suggested keeping a quote from ${work}` : "Suggested keeping a quote";

@@ -31,12 +31,17 @@ describe("read-only local MCP", () => {
     try {
       await server.connect(serverTransport); await client.connect(clientTransport);
       const tools = await client.listTools();
-      expect(tools.tools.map(tool => tool.name).sort()).toEqual(["get_book", "get_thread", "get_work", "list_books", "list_threads", "list_works", "search_passages"]);
+      expect(tools.tools.map(tool => tool.name).sort()).toEqual(["get_book", "get_statistics", "get_thread", "get_work", "list_books", "list_threads", "list_works", "search_passages"]);
       expect(tools.tools.every(tool => tool.annotations?.readOnlyHint)).toBe(true);
       expect((await client.callTool({ name: "list_books", arguments: {} })).isError).toBe(true);
       saveMcpAccess(access, true);
       expect(mcpAccessEnabled(access)).toBe(true);
       const before = readFileSync(file);
+      // Counting reads the same snapshot the Statistics page does, from the read-only file, with no card link outside the app.
+      const counted = await client.callTool({ name: "get_statistics", arguments: { period: "all" } });
+      expect(counted.isError).not.toBe(true);
+      expect(JSON.parse((counted.content as { text: string }[])[0]!.text)).toMatchObject({ period: "all", quotes: 2 });
+      expect(textOf(counted)).not.toContain("leaflogue://");
       const result = await client.callTool({ name: "search_passages", arguments: { query: "tide" } });
       expect(result.isError).not.toBe(true);
       // A book without an attached file gives no location: the raw place is often an anchor, not words.

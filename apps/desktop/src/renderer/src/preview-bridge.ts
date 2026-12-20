@@ -726,8 +726,10 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
           if (previewQuery.get("ai-cards") === "1") {
             const card = (kind: string, id: string, title: string) => `[${title}](leaflogue://${kind}/${id})`;
             const [film, album, game] = previewWorks;
+            const [, show, , wilds] = previewWorks;
+            // Statistics are drawn from the preview's own figures; picks are works it holds, each with a reason.
             return { providerId: "anthropic", model: "preview", saveable: false,
-              explanation: `This is the one you asked about:\n\n${card("work", previewBook.id, previewBook.title)}\n\nAnd what you finished lately, across media:\n\n${[film, album, game].map((work) => card("work", work!.id, work!.title)).join("\n")}\n\nIts quotes sit in a thread:\n\n${card("thread", previewThreads[0]!.id, previewThreads[0]!.name)}` };
+              explanation: `This is the one you asked about:\n\n${card("work", previewBook.id, previewBook.title)}\n\nAnd what you finished lately, across media:\n\n${[film, album, game].map((work) => card("work", work!.id, work!.title)).join("\n")}\n\nIts quotes sit in a thread:\n\n${card("thread", previewThreads[0]!.id, previewThreads[0]!.name)}\n\nEverything you've kept so far:\n\n[Statistics](leaflogue://stats/all)\n\nTwo you haven't finished that fit the same mood:\n\n${card("work", show!.id, show!.title)} — Quiet episodes about small living things, one a night.\n${card("work", wilds!.id, wilds!.title)} — A solar system that rewards *noticing* more than winning.` };
           }
           // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
           const proposals = previewQuery.get("ai-proposals") === "1" ? [

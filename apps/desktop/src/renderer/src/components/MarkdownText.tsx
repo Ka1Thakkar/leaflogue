@@ -2,7 +2,7 @@ import { forwardRef, Fragment, memo, type MouseEvent, type ReactNode } from "rea
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
 import type { BookId, HighlightId, ThreadId, WorkId } from "@leaflogue/contracts";
 import { href as route } from "../router";
-import { ThreadCard, WorkCards, type CardItem } from "./AssistantCards";
+import { PickCards, StatsCard, ThreadCard, WorkCards, type CardItem } from "./AssistantCards";
 import { useReaderJump } from "./reader-jump";
 import remarkGfm from "remark-gfm";
 
@@ -17,8 +17,10 @@ function openLink(event: MouseEvent<HTMLAnchorElement>, href: string) {
 const READER_LINK = /^leaflogue:\/\/read\/([\da-f-]{36})\?highlight=([\da-f-]{36})$/iu;
 /** `leaflogue://work/<id>` and `leaflogue://thread/<id>`: a work or thread the Assistant shows as a card. */
 const CARD_LINK = /^leaflogue:\/\/(work|thread)\/([\da-f-]{36})$/iu;
+/** `leaflogue://stats/<year|all>[/<medium>]`: a period's statistics, drawn from the library's own figures. */
+const STATS_LINK = /^leaflogue:\/\/stats\/(year|all)(?:\/(book|film|show|music|game))?$/iu;
 /** Links the app handles itself survive; everything else goes through the usual safe filter. */
-const urlTransform = (url: string) => READER_LINK.test(url) || CARD_LINK.test(url) ? url : defaultUrlTransform(url);
+const urlTransform = (url: string) => READER_LINK.test(url) || CARD_LINK.test(url) || STATS_LINK.test(url) ? url : defaultUrlTransform(url);
 
 /** Opens the book in the side reader at the quote; where there is no reader (the web), it stays words. */
 function ReaderLink({ bookId, highlightId, children, onlyWithReader }: { readonly bookId: BookId; readonly highlightId: HighlightId; readonly children: ReactNode; readonly onlyWithReader?: boolean }) {
@@ -44,6 +46,7 @@ const components: Components = {
     // Named inside a sentence, a work or thread is a plain link to its page.
     const card = href && CARD_LINK.exec(href);
     if (card) return <a href={card[1]!.toLowerCase() === "work" ? route.work(card[2] as WorkId) : route.thread(card[2] as ThreadId)}>{children}</a>;
+    if (href && STATS_LINK.test(href)) return <a href={route.statistics()}>{children}</a>;
     if (!href || !/^https:\/\//iu.test(href)) return <span>{children}</span>;
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" onClick={(event) => openLink(event, href)} title={href}>
@@ -62,6 +65,8 @@ const components: Components = {
     const items = kind ? JSON.parse(String(node?.properties?.dataItems)) as CardItem[] : [];
     if (kind === "works") return <WorkCards items={items} />;
     if (kind === "thread") return <ThreadCard item={items[0]!} />;
+    if (kind === "stats") return <StatsCard spec={items[0]!.id} />;
+    if (kind === "picks") return <PickCards items={items} />;
     return <div {...rest}>{children}</div>;
   },
 };
@@ -140,33 +145,70 @@ function quoteAttributions() {
   return (tree: HastNode) => { visit(tree); };
 }
 
-type Card = CardItem & { readonly kind: "work" | "thread" };
+/** A work, a thread, a period's statistics, or a work recommended with a reason. */
+type Card = CardItem & { kind: "work" | "thread" | "stats" | "pick"; why?: string };
 
-/** The cards a paragraph or list item holds, if card links are all it holds; otherwise undefined. */
+/** The card a link stands for, if it is one of the app's card links. */
+function cardOf(node: HastNode): Card | undefined {
+  if (node.tagName !== "a") return undefined;
+  const href = String(node.properties?.href ?? "");
+  const card = CARD_LINK.exec(href);
+  if (card) return { kind: card[1]!.toLowerCase() as Card["kind"], id: card[2]!.toLowerCase(), title: textOf(node).trim() };
+  const stats = STATS_LINK.exec(href);
+  return stats ? { kind: "stats", id: [stats[1], stats[2]].filter(Boolean).join("/").toLowerCase(), title: textOf(node).trim() } : undefined;
+}
+
+/** A reason opens with a dash after a work's link: "[Dune](…) — another desert". */
+const REASON = /^\s*[—–-]\s+/u;
+
+/**
+ * The cards a paragraph or list item holds, if card links are all it holds,
+ * each work's link perhaps followed by a dash and a reason to the end of its
+ * line; otherwise undefined.
+ */
 function cardsIn(node: HastNode): Card[] | undefined {
   const cards: Card[] = [];
+  /** The pick whose reason is still being written, until its line ends. */
+  let open: Card | undefined;
   for (const child of node.children ?? []) {
-    if (child.type === "text" && !child.value?.trim()) continue;
-    if (child.tagName === "br") continue;
+    if (child.tagName === "br") { open = undefined; continue; }
+    if (child.type === "text") {
+      const [line = "", ...rest] = (child.value ?? "").split("\n");
+      const last = cards.at(-1);
+      if (open) open.why += line;
+      else if (line.trim() && last?.kind === "work" && REASON.test(line)) { last.kind = "pick"; last.why = line.replace(REASON, ""); open = last; }
+      else if (line.trim()) return undefined;
+      // Anything after the line's end is a new line, which must start with a link.
+      if (rest.length) { open = undefined; if (rest.some((more) => more.trim())) return undefined; }
+      continue;
+    }
+    // A reason may have emphasis or another link in it; it is kept as words.
+    if (open) { open.why += textOf(child); continue; }
     // A list item's single paragraph, as a loose list writes it.
     const nested = child.tagName === "p" ? cardsIn(child) : undefined;
     if (nested) { cards.push(...nested); continue; }
-    const match = child.tagName === "a" ? CARD_LINK.exec(String(child.properties?.href ?? "")) : null;
-    if (!match) return undefined;
-    cards.push({ kind: match[1]!.toLowerCase() as Card["kind"], id: match[2]!.toLowerCase(), title: textOf(child).trim() });
+    const card = cardOf(child);
+    if (!card) return undefined;
+    cards.push(card);
   }
+  for (const card of cards) if (card.why !== undefined) card.why = card.why.trim();
   return cards.length ? cards : undefined;
 }
 
-/** The divs MarkdownText's components show as cards: works one after another make one list. */
+/** The divs MarkdownText's components show as cards: works one after another make one list, and picks another. */
 function cardElements(cards: readonly Card[]): HastNode[] {
   const out: HastNode[] = [];
-  let works: CardItem[] = [];
-  const flush = () => { if (works.length) out.push(element("div", { dataCards: "works", dataItems: JSON.stringify(works) }, [])); works = []; };
-  for (const { kind, id, title } of cards) {
-    if (kind === "work") { if (!works.some((work) => work.id === id)) works.push({ id, title }); continue; }
+  let run: { kind: "works" | "picks"; items: CardItem[] } | undefined;
+  const flush = () => { if (run?.items.length) out.push(element("div", { dataCards: run.kind, dataItems: JSON.stringify(run.items) }, [])); run = undefined; };
+  for (const { kind, id, title, why } of cards) {
+    if (kind === "work" || kind === "pick") {
+      const group = kind === "work" ? "works" : "picks";
+      if (run?.kind !== group) { flush(); run = { kind: group, items: [] }; }
+      if (!run.items.some((item) => item.id === id)) run.items.push({ id, title, ...(why ? { why } : {}) });
+      continue;
+    }
     flush();
-    out.push(element("div", { dataCards: "thread", dataItems: JSON.stringify([{ id, title }]) }, []));
+    out.push(element("div", { dataCards: kind, dataItems: JSON.stringify([{ id, title }]) }, []));
   }
   flush();
   return out;
