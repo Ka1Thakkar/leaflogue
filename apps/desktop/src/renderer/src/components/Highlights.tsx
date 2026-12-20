@@ -8,7 +8,7 @@ import { Icon, Menu, MenuItem, MenuSeparator } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, Network, Pencil, Pin, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
+import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, AddToThread, Pencil, Pin, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
@@ -21,7 +21,7 @@ import { aiAvailable } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import { scheduleDelete } from "./undo";
 import { DatePicker } from "./DatePicker";
-import { Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, PassageText } from "./shared";
+import { Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, MEDIUM_ICON, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
 import { CardsSkeleton, TabsSkeleton } from "./skeletons";
 import sheet from "./highlights.module.css";
@@ -194,7 +194,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
               </button>
             )}
             {editable && <>
-              <Dialog label="Add to thematic thread" title="Thematic threads" icon={Network} iconOnly>
+              <Dialog label="Add to thematic thread" title="Thematic threads" icon={AddToThread} iconOnly>
                 {() => <HighlightThreads highlight={highlight} />}
               </Dialog>
               <Menu label="Passage actions" trigger={<button ref={more} type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={17} aria-hidden="true" /></button>}>
@@ -573,7 +573,13 @@ export function HighlightBrowser({
   initialBookId,
   empty,
   contained,
+  head,
+  before,
 }: {
+  /** With a head (a work page's tabs), the tabs and toolbar sit together in one card above the cards. */
+  readonly head?: ReactNode;
+  /** Shown between the toolbar and the quotes, such as a work's reflections. */
+  readonly before?: ReactNode;
   /** What an unfiltered empty list shows instead of the book invitation. */
   readonly empty?: ReactNode;
   /**
@@ -638,10 +644,13 @@ export function HighlightBrowser({
         <div className="ui-tabs" role="tablist" aria-label="Medium">
           {([["any", "All", total], ...mediumCounts.map(([medium, count]) => [medium, getWorkAdapter(medium).plural, count] as const)] as const).map(([value, label, count]) => (
             <button key={value} type="button" role="tab" className="ui-tab" aria-selected={(filters.medium ?? "any") === value}
-              onClick={() => setFilters((current) => ({ ...current, medium: value, bookId: undefined }))}>{label} {count.toLocaleString()}</button>
+              onClick={() => setFilters((current) => ({ ...current, medium: value, bookId: undefined }))}>
+              <Icon name={value === "any" ? "passages" : MEDIUM_ICON[value]} size={14} />{label} {count.toLocaleString()}
+            </button>
           ))}
         </div>
       )}
+      <HeadCard head={head}>
       <div className={styles.toolbar}>
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
@@ -718,6 +727,8 @@ export function HighlightBrowser({
           <DatePicker label="Filter date" value={filters.date} onChange={(value) => change("date", value)} />
         </div>
       </div>
+      </HeadCard>
+      {before}
       {!fixedBookId && filters.bookId && books === undefined ? (
         <Loading>Loading your library…</Loading>
       ) : (
@@ -740,6 +751,11 @@ export function HighlightBrowser({
   if (fixedBookId) return browser;
   // Writing lays its cards out in columns, as the mockup does.
   return <div className={sheet.writing} data-writing="">{browser}</div>;
+}
+
+/** A work page's tabs and the toolbar, together in one card; elsewhere the toolbar stands alone. */
+function HeadCard({ head, children }: { readonly head?: ReactNode; readonly children: ReactNode }) {
+  return head ? <div className={`ui-panel ${styles.browserHead}`} data-browser-head="">{head}{children}</div> : <>{children}</>;
 }
 
 /** Writing: every quote you kept, from every medium, to read and return to. Numbers live on Statistics. */

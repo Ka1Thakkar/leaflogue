@@ -6,7 +6,7 @@ import { href } from "../router";
 import { artStyle, Cover, creatorsLabel, Dialog, Loading } from "./shared";
 import { AddHighlight } from "./Highlights";
 import { HighlightThreads } from "./PassageActions";
-import { Network } from "./icons";
+import { AddToThread } from "./icons";
 import { useScrollFade } from "./scroll-fade";
 import styles from "./daily-quote.module.css";
 import { DailyQuoteSkeleton } from "./skeletons";
@@ -105,7 +105,7 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
           <a className="ll-button" href={open}>Open {label.toLocaleLowerCase()}</a>
           {editable && <>
             <AddHighlight bookId={work.id} medium={work.medium} iconOnly onSaved={() => undefined} />
-            <Dialog label="Add to thread" title="Thematic threads" icon={Network} triggerClassName="ll-button-secondary ll-button-square" iconOnly>
+            <Dialog label="Add to thread" title="Thematic threads" icon={AddToThread} triggerClassName="ll-button-secondary ll-button-square" iconOnly>
               {() => current.entry ? <HighlightThreads highlight={current.entry} /> : <LeadThreads bookId={work.id} highlightId={quote.id} />}
             </Dialog>
           </>}

@@ -31,6 +31,7 @@ export const StickyNote = make("note-paper");
 export const Search = make("search");
 export const Plus = make("plus");
 export const Network = make("threads");
+export const AddToThread = make("add-to-thread");
 export const Check = make("check");
 export const Copy = make("copy");
 export const CheckCheck = make("check-all");

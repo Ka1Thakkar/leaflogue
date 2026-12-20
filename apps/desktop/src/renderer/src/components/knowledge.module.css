@@ -36,6 +36,9 @@
   padding: 0 0 12px;
   margin-bottom: 4px;
 }
+/* A work page's tabs and toolbar in one small card above its quote cards. */
+.browserHead { display: grid; gap: 8px; padding: 10px 12px 12px; }
+.browserHead .toolbar { padding: 0; margin: 0; }
 .toolbar label:first-child {
   flex: 1 1 16rem;
 }

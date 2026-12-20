@@ -57,14 +57,14 @@
 .quote[data-scrolls] { scrollbar-width: thin; scrollbar-color: transparent transparent; }
 .quote[data-scrolls][data-scrollbar-hover] { scrollbar-color: color-mix(in srgb, var(--ui-dim) 72%, var(--ui-bg)) transparent; }
 .quote[data-scrolls]:focus-visible { outline: var(--ui-focus-ring); outline-offset: 4px; }
-.cite { margin: 0; padding-left: 21px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.cite { margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
 /* Room for the longest quote and its source, whatever today's is, so switching media never moves the shelf. */
 .figure {
   --quote-size: clamp(17px, 1.6vw, 21px);
   display: grid; gap: 8px; margin: 0; align-content: center;
   min-height: calc(3 * 1.35 * var(--quote-size) + 8px + 1.5 * var(--ui-text-sm));
 }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 21px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* The other media's covers, to switch to: three to a column, a new column for each three more media. */
 .recent { display: grid; grid-template-rows: repeat(3, auto); grid-auto-flow: column; grid-auto-columns: 40px; gap: 8px; align-self: center; align-content: center; }
 .recent button { width: 40px; padding: 0; border: 0; border-radius: 3px; background: none; opacity: 0.6; cursor: pointer; transition: opacity 0.2s, transform 0.2s; }
@@ -75,18 +75,22 @@
 
 @media (prefers-reduced-motion: reduce) { .cover, .recent button { transition: none; } }
 
-/* Narrow: a centred poster. Today's cover leads, the other media's sit in a row under it
-   (scrolling sideways when there are many), and the words are centred beneath. */
+/* Narrow: a compact card. A small cover beside where the quote is from and the other media's
+   covers (scrolling sideways when there are many); the quote full width beneath; actions in one row. */
 @media (max-width: 720px) {
-  .spot { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; padding: 16px; text-align: center; }
-  .cover { width: 132px; order: -2; }
-  .recent { order: -1; margin-top: -4px; display: flex; justify-content: safe center; gap: 8px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 4px 2px 0; }
-  .recent button { flex: none; width: 32px; }
-  .body { justify-items: center; gap: 10px; }
-  .eyebrow, .actions { justify-content: center; }
-  .figure { min-height: 0; gap: 8px; }
-  .quote { max-width: none; }
-  .cite, .actions { padding-left: 0; }
-  .actions { width: 100%; margin-top: 4px; }
-  .actions > :global(.ll-button):first-child { flex: 1 0 100%; justify-content: center; }
+  .spot {
+    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-areas: "cover eyebrow" "cover recent" "figure figure" "actions actions";
+    align-items: start; gap: 6px 14px; padding: 14px;
+  }
+  .body { display: contents; }
+  .cover { grid-area: cover; width: 56px; filter: drop-shadow(0 6px 12px rgb(0 0 0 / 0.3)); }
+  .eyebrow { grid-area: eyebrow; flex-direction: column; align-items: start; gap: 4px; align-self: end; }
+  .eyebrow > span:last-child { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+  .recent { grid-area: recent; display: flex; gap: 6px; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 0; align-self: start; }
+  .recent button { flex: none; width: 22px; }
+  .figure { grid-area: figure; min-height: 0; gap: 6px; margin-top: 8px; }
+  .quote { max-width: none; text-wrap: pretty; }
+  .actions { grid-area: actions; flex-wrap: nowrap; margin-top: 6px; }
+  .actions > :global(.ll-button):first-child { flex: 1; justify-content: center; }
 }

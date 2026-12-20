@@ -1,5 +1,5 @@
 import { useWorkspaceArtwork } from "./ArtworkWorkspace";
-import { KeyHint, MultiSelect, type Crumb, type MultiSelectProps } from "@leaflogue/ui";
+import { KeyHint, MultiSelect, type Crumb, type IconName, type MultiSelectProps } from "@leaflogue/ui";
 import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, Sparkles, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage, WorkId, WorkMedium } from "@leaflogue/contracts";
@@ -9,7 +9,10 @@ import { useModalDialog } from "./dismiss";
 import styles from "./knowledge.module.css";
 import stageSheet from "./art-stage.module.css";
 
-export const authorsLabel = (authors: readonly string[]) => authors.join(", ") || "Author unknown";
+/** Each medium's icon, for tabs, chips and cards. */
+export const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
+
+export const authorsLabel =(authors: readonly string[]) => authors.join(", ") || "Author unknown";
 /** Who made a work. A book without an author says so; a film or game with nobody named says nothing. */
 export const creatorsLabel = (work: { readonly authors: readonly string[]; readonly medium?: WorkMedium }): string | undefined =>
   work.medium === undefined || work.medium === "book" ? authorsLabel(work.authors) : work.authors.join(", ") || undefined;

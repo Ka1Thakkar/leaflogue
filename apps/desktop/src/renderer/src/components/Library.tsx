@@ -9,7 +9,7 @@ import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href, navigate } from "../router";
 import { useAppStateContribution } from "../app-state";
-import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, statusLabel } from "./shared";
+import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, MEDIUM_ICON, statusLabel } from "./shared";
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
@@ -355,6 +355,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           <div className="ui-tabs" role="tablist" aria-label="Medium">
             {([["all", matching?.length ?? 0] as const, ...mediumCounts]).map(([medium, count]) => (
               <button key={medium} type="button" role="tab" className="ui-tab" aria-selected={mediumTab === medium} onClick={() => chooseMedium(medium)}>
+                <Icon name={medium === "all" ? "library" : MEDIUM_ICON[medium]} size={14} />
                 {medium === "all" ? "All" : getWorkAdapter(medium).plural} {count}
               </button>
             ))}

@@ -362,7 +362,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
       )}
 
       <div className={layout.body}>
-        <section aria-label="Book highlights" className={`ui-panel ${layout.panel} ${sheet.passages}`}>
+        <section aria-label="Book highlights" className={`${layout.writing} ${sheet.passages}`}>
           {readOnly && (
             <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its quotes and reflections.</p>
           )}
@@ -375,8 +375,10 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
                 {standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
               </section>
             )}
-            quotes={(
+            quotes={({ head, before }) => (
               <HighlightBrowser
+                head={head}
+                before={before}
                 bookId={book.id}
                 focusHighlightId={focusHighlightId}
                 readOnly={readOnly}

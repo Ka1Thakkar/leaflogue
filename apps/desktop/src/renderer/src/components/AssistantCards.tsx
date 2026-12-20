@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId, WorkMedium } from "@leaflogue/contracts";
+import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId } from "@leaflogue/contracts";
 import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { href } from "../router";
-import { artStyle, countOf, Cover, creatorsLabel } from "./shared";
+import { artStyle, countOf, Cover, creatorsLabel, MEDIUM_ICON } from "./shared";
 import { finishedIn, mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./assistant-cards.module.css";
 
@@ -20,7 +20,6 @@ export interface CardItem {
 }
 
 /** The icon a medium's works share: an episode is a show's, a song an album's. */
-export const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
 
 /** Live works by id, in one call where the host has it; missing ids are left out. */
 async function loadWorks(ids: readonly string[]): Promise<ReadonlyMap<string, Work>> {
@@ -181,7 +180,7 @@ function ThreadQuote({ passage, work }: { readonly passage: ThreadPassage; reado
   return (
     <li className={styles.quote}>
       <Clipped className={`font-reader ${styles.words}`} text={passage.text} />
-      {note?.markdown && <div className={styles.reflection}><Icon name="feather" size={13} aria-hidden="true" /><Clipped className={styles.reflectionText} text={note.markdown} /></div>}
+      {note?.markdown && <div className={styles.reflection}><Icon name="note" size={13} aria-hidden="true" /><Clipped className={styles.reflectionText} text={note.markdown} /></div>}
       <div className={styles.source}>
         <span className={styles.grow}><strong>{passage.bookTitle}</strong>{source && ` · ${source}`}</span>
         <a className={styles.go} href={page} aria-label={`Open this quote in ${passage.bookTitle}`} title="Open the quote"><Icon name="open" size={15} aria-hidden="true" /></a>
@@ -336,7 +335,7 @@ export function StatsCard({ spec }: { readonly spec: string }) {
     <article className={styles.card} aria-label={label}>
       <dl className={styles.tiles}>
         <div><dt><Icon name="passages" size={13} aria-hidden="true" />Quotes</dt><dd>{slice.quotes.toLocaleString()}</dd></div>
-        <div><dt><Icon name="feather" size={13} aria-hidden="true" />Reflections</dt><dd>{slice.reflections.toLocaleString()}</dd></div>
+        <div><dt><Icon name="note" size={13} aria-hidden="true" />Reflections</dt><dd>{slice.reflections.toLocaleString()}</dd></div>
         {slice.finished.length > 0 && <div><dt><Icon name="check" size={13} aria-hidden="true" />Finished</dt><dd>{finished.toLocaleString()}</dd></div>}
       </dl>
       {byMedium.length > 0 && (

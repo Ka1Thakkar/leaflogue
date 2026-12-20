@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
 import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
-import { Select, SelectItem } from "@leaflogue/ui";
+import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -19,7 +19,7 @@ import { useContainedWorks, type ContainedEntry } from "./contained-works";
 import { formatDuration, WorkForm } from "./WorkForm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions, useWorkOrganization } from "./work-shelf";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, countOf, Cover, Dialog, Empty, InlineError, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
 import { WorkSkeleton } from "./skeletons";
@@ -172,7 +172,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
-            <section className={`ui-panel ${sheet.panel}`} aria-label="Quotes and reflections">
+            <section className={sheet.writing} aria-label="Quotes and reflections">
               <WritingPanel
                 quoteCount={highlights.length + contained.quoteCount}
                 noteCount={standaloneNotes.length + contained.reflections.length}
@@ -186,8 +186,10 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
                     </div>
                   ))}
                 </>}
-                quotes={(
+                quotes={({ head, before }) => (
                   <HighlightBrowser
+                    head={head}
+                    before={before}
                     bookId={work.id}
                     {...(contained.enabled ? { contained: contained.places } : {})}
                     version={quotesVersion}
@@ -208,6 +210,8 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
           </div>
           <aside className={sheet.side}>
             <WorkDetails work={work} editable={editable} onWorkChanged={onWorkChanged} />
+            <YourNumbers quotes={highlights.length + contained.quoteCount}
+              reflections={standaloneNotes.length + contained.reflections.length + highlights.reduce((sum, highlight) => sum + highlight.notes.length, 0)} />
             <WorkCredits work={work} />
             <RelatedWorks work={work} readOnly={!editable} />
           </aside>
@@ -281,7 +285,11 @@ type WritingTab = "all" | "quotes" | "notes";
 export function WritingPanel({ quoteCount, noteCount, quotes, notes, empty }: {
   readonly quoteCount: number;
   readonly noteCount: number;
-  readonly quotes: ReactNode;
+  /**
+   * The quotes' browser, given the tabs to set beside its toolbar in one card
+   * and the reflections to show between that card and the quotes.
+   */
+  readonly quotes: (slots: { readonly head: ReactNode; readonly before: ReactNode }) => ReactNode;
   /** The reflections, shown only while there are some. */
   readonly notes: ReactNode;
   /** What a work with no quotes and no reflections shows instead of the tabs. */
@@ -290,18 +298,23 @@ export function WritingPanel({ quoteCount, noteCount, quotes, notes, empty }: {
   const [tab, setTab] = useState<WritingTab>("all");
   if (quoteCount + noteCount === 0) return <>{empty}</>;
   const tabs: readonly (readonly [WritingTab, string, number])[] = [["all", "All", quoteCount + noteCount], ["quotes", "Quotes", quoteCount], ["notes", "Reflections", noteCount]];
-  const hint = "No reflections yet.";
+  const head = (
+    <div className={sheet.panelHead}>
+      <div className="ui-tabs" role="tablist" aria-label="Show">
+        {tabs.map(([value, name, count]) => (
+          <button key={value} type="button" role="tab" className="ui-tab" aria-selected={tab === value} onClick={() => setTab(value)}>{name} {count}</button>
+        ))}
+      </div>
+    </div>
+  );
+  const reflections = tab !== "quotes" && (noteCount > 0 ? notes : tab === "notes" && <p className={sheet.emptyPart}>No reflections yet.</p>);
+  // With quotes on show, the tabs join their toolbar; otherwise the tabs make the card alone.
+  if (tab !== "notes" && quoteCount > 0) return <>{quotes({ head, before: reflections })}</>;
   return (
     <>
-      <div className={sheet.panelHead}>
-        <div className="ui-tabs" role="tablist" aria-label="Show">
-          {tabs.map(([value, name, count]) => (
-            <button key={value} type="button" role="tab" className="ui-tab" aria-selected={tab === value} onClick={() => setTab(value)}>{name} {count}</button>
-          ))}
-        </div>
-      </div>
-      {tab !== "quotes" && (noteCount > 0 ? notes : tab === "notes" && <p className={sheet.emptyPart}>{hint}</p>)}
-      {tab !== "notes" && (quoteCount > 0 ? quotes : <p className={sheet.emptyPart} data-compact={tab === "all" ? "" : undefined}>No quotes yet.</p>)}
+      <div className={`ui-panel ${sheet.writingHead}`}>{head}</div>
+      {reflections}
+      {tab !== "notes" && <p className={sheet.emptyPart}>No quotes yet.</p>}
     </>
   );
 }
@@ -519,6 +532,20 @@ function LinkWorkForm({ work, onClose, onLinked }: { readonly work: Work; readon
         <button type="button" className="ll-button-secondary" disabled={pending} onClick={onClose}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+/** How much the reader kept from this work, as the mock's side card shows it: icons and counts, no more. */
+export function YourNumbers({ quotes, reflections }: { readonly quotes: number; readonly reflections: number }) {
+  if (quotes + reflections === 0) return null;
+  return (
+    <section className={`ui-panel ${sheet.panel}`} aria-labelledby="work-numbers-heading">
+      <h2 id="work-numbers-heading" className="ui-label">Your numbers</h2>
+      <p className={sheet.numbers}>
+        <span><Icon name="passages" size={14} aria-hidden="true" />{countOf(quotes, "quote")}</span>
+        <span><Icon name="note" size={14} aria-hidden="true" />{countOf(reflections, "reflection")}</span>
+      </p>
+    </section>
   );
 }
 
