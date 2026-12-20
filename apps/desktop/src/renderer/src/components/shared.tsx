@@ -11,6 +11,8 @@ import stageSheet from "./art-stage.module.css";
 
 /** Each medium's icon, for tabs, chips and cards. */
 export const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
+/** A status at a glance; not started yet needs no mark. */
+export const STATUS_ICON: Readonly<Record<ReadingStatus, IconName | undefined>> = { unread: undefined, reading: "status-started", paused: "status-paused", finished: "status-done" };
 
 export const authorsLabel =(authors: readonly string[]) => authors.join(", ") || "Author unknown";
 /** Who made a work. A book without an author says so; a film or game with nobody named says nothing. */

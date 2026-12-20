@@ -1918,6 +1918,20 @@ describe("library", () => {
     expect(button("Add quote")?.textContent).toContain("Add quote");
   });
 
+  it("gives a Writing card the same strip: open, a thread, and ⋯, without leaving the page", async () => {
+    installLibrary();
+    override({ library: { listHighlights: vi.fn().mockResolvedValue({ entries: [entry()], hasMore: false }) } });
+    await render("#/highlights");
+    const strip = document.querySelector("[data-passages] > article[aria-label^='Highlight from'] [data-meta]") ?? document;
+    expect(strip.querySelector("a[aria-label$='at this quote']")).not.toBeNull();
+    for (const name of ["Add to thematic thread", "More passage actions"]) expect(button(name, strip)?.getAttribute("title")).toBe(name);
+    await click(button("More passage actions", strip));
+    const rows = Array.from(document.querySelectorAll("[role='menuitem']"), (row) => row.textContent?.trim());
+    expect(rows).toEqual(expect.arrayContaining(["Add a reflection", "Manage tags", "Edit quote", "Delete highlight"]));
+    // Opening the menu is not opening the card: Writing stays put.
+    expect(window.location.hash).toBe("#/highlights");
+  });
+
   it("creates a passage and its first note through one atomic mutation", async () => {
     const { createHighlight } = installLibrary();
     await render(`#/library/${firstBookId}`);
@@ -2099,7 +2113,7 @@ describe("work page", () => {
     ] } }));
     await render(`#/works/${filmId}`);
     const hero = document.querySelector("[data-work-page] section");
-    expect(Array.from(hero?.querySelectorAll("[data-byline] > span") ?? []).map((part) => part.textContent)).toEqual(["Directed by Wim Wenders", "Written by Takuma Takasaki", "Starring Koji Yakusho, Tokio Emoto"]);
+    expect(Array.from(hero?.querySelectorAll("[data-byline] > span") ?? []).map((part) => part.textContent)).toEqual(["Directed by Wim Wenders", "Written by Takuma Takasaki", "Starring Koji Yakusho, Tokio Emoto", "Film · 2023"]);
     expect(button("Add quote", hero ?? document)).toBeDefined();
   });
 
@@ -2316,7 +2330,7 @@ describe("work page", () => {
     await click(button("Change to show", dialog ?? document));
     expect(changeMedium).toHaveBeenCalledWith({ id: filmId, medium: "show", expectedRevision: 1, confirmationToken: "token-1" });
     expect(window.location.hash).toBe(`#/works/${filmId}`);
-    expect(document.querySelector("[data-work-page] p")?.textContent).toContain("Show");
+    expect(document.querySelector("[data-work-page] [data-byline]")?.textContent).toContain("Show");
   });
 
   it("changes a film's status in the film's own words", async () => {

@@ -17,6 +17,7 @@ import {
   IconCalendar,
   IconChartHistogram,
   IconCheck,
+  IconCircleCheck,
   IconCopy,
   IconChecks,
   IconChevronDown,
@@ -56,7 +57,9 @@ import {
   IconPalette,
   IconPencil,
   IconPin,
+  IconPlayerPause,
   IconPlayerStopFilled,
+  IconProgress,
   IconPlus,
   IconQuote,
   IconRefresh,
@@ -160,6 +163,9 @@ const ICONS = {
   "alert-triangle": IconAlertTriangle,
   feather: IconFeather,
   computer: IconDeviceLaptop,
+  "status-started": IconProgress,
+  "status-paused": IconPlayerPause,
+  "status-done": IconCircleCheck,
 } as const satisfies Record<string, TablerIcon>;
 
 export type IconName = keyof typeof ICONS;

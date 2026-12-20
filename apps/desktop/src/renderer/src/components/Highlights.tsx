@@ -35,6 +35,8 @@ const PAGE_SIZE = 20;
 /** A click on a Writing card opens it, unless it selected text or hit a control inside the card. */
 function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
   if (event.defaultPrevented || event.button !== 0 || !window.getSelection()?.isCollapsed) return false;
+  // A dialog or menu the card opened sits in a portal; React still bubbles its clicks here.
+  if (!event.currentTarget.contains(event.target as Node)) return false;
   return !(event.target as Element).closest("a, button, input, select, textarea, summary, [role='button'], [role='menuitem']");
 }
 
@@ -152,9 +154,8 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
     }
   };
   const inContext = inContextLabel(highlight, contextWorkspace);
-  // Writing only opens quotes; a work's page is where they are changed.
-  const editable = !showBook && !readOnly;
-  // On Writing a card is a way in, not a place to edit: it opens the work's page at the quote.
+  const editable = !readOnly;
+  // On Writing a click on the card opens the work's page at the quote; its strip keeps the same actions as there.
   const page = href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" }, { highlightId: highlight.id });
   const openFromWriting = () => {
     navigate(page);
@@ -183,12 +184,12 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
         {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
         <StripDate at={highlight.sourceCreatedAt ?? highlight.createdAt} />
         {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
-        {showBook && <a className={styles.stripOpen} href={page} aria-label={`Open ${highlight.bookTitle} at this quote`} title="Open"
-          onClick={(event) => { event.preventDefault(); openFromWriting(); }}><Icon name="open" size={16} /></a>}
-        {/* A work's own quotes: the way into its context, a thread, and the rest under ⋯. */}
-        {!showBook && (inContext || editable) && (
+        {/* The way in (its work's page on Writing, its context on the work's page), a thread, and the rest under ⋯. */}
+        {(showBook || inContext || editable) && (
           <span className={styles.stripActions}>
-            {inContext && (
+            {showBook && <a className="ll-icon-button" href={page} aria-label={`Open ${highlight.bookTitle} at this quote`} title="Open"
+              onClick={(event) => { event.preventDefault(); openFromWriting(); }}><Icon name="open" size={16} /></a>}
+            {!showBook && inContext && (
               <button type="button" className="ll-icon-button" aria-label={inContext} title={inContext} onClick={() => contextWorkspace?.showPassage(highlight)}>
                 <Icon name="open" size={16} />
               </button>
@@ -198,6 +199,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
                 {() => <HighlightThreads highlight={highlight} />}
               </Dialog>
               <Menu label="Passage actions" trigger={<button ref={more} type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={17} aria-hidden="true" /></button>}>
+                {showBook && inContext && <MenuItem asChild onSelect={() => contextWorkspace?.showPassage(highlight)}><button type="button"><BookOpen size={16} aria-hidden="true" />{inContext}</button></MenuItem>}
                 {aiEnabled && <MenuItem asChild onSelect={explain}><button type="button"><Sparkles size={16} aria-hidden="true" />Explain this passage</button></MenuItem>}
                 {pin && <MenuItem asChild disabled={pin.pending} onSelect={() => void pin.toggle()}><button type="button"><Pin size={16} aria-hidden="true" />{pin.label}</button></MenuItem>}
                 <MenuItem asChild onSelect={() => noteTrigger.current?.click()}><button type="button"><StickyNote size={16} aria-hidden="true" />Add a reflection</button></MenuItem>

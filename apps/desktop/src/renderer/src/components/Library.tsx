@@ -1,6 +1,6 @@
 import { useLibraryRefresh } from "../library-changes";
 
-import { ContextMenu, Icon, MenuItem, MenuSeparator, Select, SelectItem } from "@leaflogue/ui";
+import { ContextMenu, Icon, MenuItem, MenuSeparator, Select, SelectItem, type IconName } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Archive, ArchiveRestore, ArrowDownWideNarrow, Folder, History, Library as LibraryIcon, Plus, Search, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
@@ -9,7 +9,7 @@ import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href, navigate } from "../router";
 import { useAppStateContribution } from "../app-state";
-import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, MEDIUM_ICON, statusLabel } from "./shared";
+import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, MEDIUM_ICON, STATUS_ICON, statusLabel } from "./shared";
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
@@ -59,6 +59,20 @@ function workCaption(work: Work): string {
   return [medium, status].filter(Boolean).join(" · ");
 }
 
+/** Under a cover, at a glance: medium and year, status, quotes. Each mark is named for screen readers and on hover. */
+function TileFacts({ work }: { readonly work: Work }) {
+  const statusIcon = work.status ? STATUS_ICON[work.status] : undefined;
+  const fact = (label: string, icon: IconName, text?: string) => (
+    <span title={label}><Icon name={icon} size={13} /><span className="ui-visually-hidden">{label}</span>{text}</span>
+  );
+  return (
+    <p className={sheet.facts}>
+      {fact(workLabel(work), MEDIUM_ICON[work.medium], work.releaseYear ? String(work.releaseYear) : undefined)}
+      {statusIcon && work.status && fact(statusWord(work.status, work.medium), statusIcon)}
+      {work.highlightCount > 0 && fact(countOf(work.highlightCount, "quote"), "passages", work.highlightCount.toLocaleString())}
+    </p>
+  );
+}
 
 export function LibraryPage({ initialCollectionId, initialTagId }: { readonly initialCollectionId?: CollectionId; readonly initialTagId?: TagId } = {}) {
   // Where the reader left the shelf is where they find it on coming back from a work.
@@ -499,7 +513,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                   <div>
                     <h2>{book.title}</h2>
                     {creatorsLabel(book) && <p className="ui-sub">{creatorsLabel(book)}</p>}
-                    <p className={sheet.status}>{[workCaption(book), book.highlightCount > 0 ? countOf(book.highlightCount, "quote") : undefined].filter(Boolean).join(" · ")}</p>
+                    <TileFacts work={book} />
                   </div>
                 </a>
               );

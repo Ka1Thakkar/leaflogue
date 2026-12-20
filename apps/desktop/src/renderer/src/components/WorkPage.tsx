@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
 import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
-import { Select, SelectItem } from "@leaflogue/ui";
+import { Icon, Select, SelectItem } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -19,7 +19,7 @@ import { useContainedWorks, type ContainedEntry } from "./contained-works";
 import { formatDuration, WorkForm } from "./WorkForm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions, useWorkOrganization } from "./work-shelf";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, InlineError, STATUS_ICON, useCrumb } from "./shared";
 import { listAllWorks } from "./works-list";
 import styles from "./knowledge.module.css";
 import { WorkSkeleton } from "./skeletons";
@@ -121,6 +121,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
 }) {
   const adapter = getWorkAdapter(work.medium);
   const statusWord = statusLabelFor(work.medium, work.status);
+  const statusIcon = work.status ? STATUS_ICON[work.status] : undefined;
   const [quotesVersion, setQuotesVersion] = useState(0);
   // A quote kept anywhere (this page's form, or a line chosen in the side panel) refreshes the list once.
   useEffect(() => {
@@ -150,11 +151,15 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
         <section className={sheet.hero}>
           <div className={sheet.heroCover}><Cover book={work} onArt={showArt} /></div>
           <div className={sheet.heroText}>
-            <p className={sheet.eyebrow}>
-              {/* Plain words, not a pill: a chip is only for something to click. */}
-              {(work.archived || statusWord) && <b className={sheet.status}>{work.archived ? "Archived" : statusWord}</b>}
-              <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
-            </p>
+            {/* The status alone above the title, in plain words: a chip is only for something to click. */}
+            {(work.archived || statusWord) && (
+              <p className={sheet.eyebrow}>
+                <b className={sheet.status}>
+                  {!work.archived && statusIcon && <Icon name={statusIcon} size={14} />}
+                  {work.archived ? "Archived" : statusWord}
+                </b>
+              </p>
+            )}
             <h1 className={`font-reader ${sheet.title}`}>{work.title}</h1>
             <Byline work={work} />
             <div className={sheet.actions}>
@@ -327,10 +332,11 @@ function Byline({ work }: { readonly work: Work }) {
     ...rows.map(({ label, roles, limit = 3 }) => [label, credits.filter((credit) => roles.includes(credit.role)).slice(0, limit).map((credit) => credit.name)] as const),
   ];
   const shown = parts.filter(([, names]) => names.length > 0);
-  if (shown.length === 0) return null;
+  // One citation line: who made it, then what it is and when.
   return (
     <p className={sheet.byline} data-byline>
       {shown.map(([label, names]) => <span key={label}>{label} <b>{authorsLabel(names)}</b></span>)}
+      <span>{[workLabel(work), work.releaseYear].filter(Boolean).join(" · ")}</span>
     </p>
   );
 }

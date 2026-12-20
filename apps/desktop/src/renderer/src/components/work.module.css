@@ -13,11 +13,12 @@
 :root[data-appearance="light"] .heroCover { filter: drop-shadow(0 20px 28px rgb(40 30 20 / 0.25)); }
 .heroText { display: grid; gap: 12px; min-width: 0; padding-bottom: 4px; }
 .eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-sm); }
-.status { color: var(--ui-text); font-weight: 600; }
+.status { display: inline-flex; align-items: center; gap: 5px; color: var(--ui-text); font-weight: 600; }
 .title { margin: 0; font-size: clamp(36px, 4.6vw, 64px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere;
   /* A soft halo in the page's own colour keeps the title clear of a bright or busy cover. */
   text-shadow: 0 1px 22px color-mix(in srgb, var(--ui-bg) 70%, transparent); }
-.byline { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.byline { display: flex; flex-wrap: wrap; gap: 4px 0; margin: 0; color: var(--ui-dim); font-size: var(--ui-text-md); }
+.byline > span + span::before { content: "·"; margin: 0 8px; }
 .panelHead > :global(.ui-tabs) { border: 0; }
 .byline b { color: var(--ui-text); font-weight: 500; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

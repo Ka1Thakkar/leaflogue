@@ -85,7 +85,8 @@ export function ShelfMenu({ archived, actions }: { readonly archived: boolean; r
   const { setShelf, deleteArchived, pending, noun } = actions;
   const label = `More ${noun} actions`;
   return (
-    <Menu trigger={<button type="button" className="ll-icon-button" aria-label={label} title={label}><MoreHorizontal size={18} aria-hidden="true" /></button>}>
+    // Boxed, like the header's other buttons beside it.
+    <Menu trigger={<button type="button" className="ll-button-secondary ll-button-square" aria-label={label} title={label}><MoreHorizontal size={17} aria-hidden="true" /></button>}>
       {archived ? <>
         <MenuItem asChild disabled={pending} onSelect={() => void setShelf(false)}><button type="button" disabled={pending}>
           <ArchiveRestore size={16} aria-hidden="true" />Restore to library

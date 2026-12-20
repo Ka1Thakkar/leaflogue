@@ -2,7 +2,7 @@ import { useLibraryRefresh, useLibraryVersion } from "../library-changes";
 import { useContextActions } from "./ContextPanel";
 
 
-import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
+import { Icon, Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { GitMerge, Pencil, RotateCcw, Shapes, StickyNote } from "../components/icons";
 import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, Work } from "@leaflogue/contracts";
@@ -17,7 +17,7 @@ import { NoteCard, NoteForm } from "./PassageForms";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions } from "./work-shelf";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, statusLabel, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, STATUS_ICON, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
 import { formatDay } from "./local-days";
 import styles from "./knowledge.module.css";
@@ -317,6 +317,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const readOnly = book.archived;
   const applyBook = (updated: Book) => setContents((current) => current ? { ...current, book: updated } : current);
   const standaloneNotes = contents.standaloneNotes;
+  const statusIcon = STATUS_ICON[book.status];
   const series = book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : undefined;
   return (
     <QuotePinsProvider value={worksEditable ? pins : undefined}>
@@ -330,12 +331,20 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
       <section className={layout.hero} aria-label="About this book">
         <div className={layout.heroCover}><Cover book={book} onArt={showArt} /></div>
         <div className={layout.heroText}>
+          {/* The status alone above the title, in plain words: a chip is only for something to click. */}
           <p className={layout.eyebrow} data-eyebrow>
-            <span className={layout.chip}>{book.archived ? "Archived" : statusLabel(book.status)}</span>
-            {series && <span>{series}</span>}
+            <b className={layout.status}>
+              {!book.archived && statusIcon && <Icon name={statusIcon} size={14} />}
+              {book.archived ? "Archived" : statusLabel(book.status)}
+            </b>
           </p>
           <h1 className={`font-reader ${layout.title}`}>{book.title}</h1>
-          {book.authors.length > 0 && <p className={layout.byline}><span>by <b>{authorsLabel(book.authors)}</b></span></p>}
+          {/* One citation line: who, what, and where it sits in a series. */}
+          <p className={layout.byline}>
+            {book.authors.length > 0 && <span>by <b>{authorsLabel(book.authors)}</b></span>}
+            <span>Book</span>
+            {series && <span>{series}</span>}
+          </p>
           <div className={layout.actions}>
             {!readOnly && (
               <>
