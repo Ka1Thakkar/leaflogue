@@ -70,9 +70,9 @@ const withCard = <T extends object>(item: T, session: ToolSession | undefined, l
 
 /** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
 export type ToolKind = "read" | "state" | "suggest";
-/** The switch, of the reader's three, that allows each kind of tool. */
 /** The most quotes one thread suggestion carries. */
 const MAX_THREAD_SUGGESTION_QUOTES = 20;
+/** The switch, of the reader's three, that allows each kind of tool. */
 const SWITCH: Readonly<Record<ToolKind, keyof ToolPermissions>> = { read: "library", state: "appState", suggest: "suggestions" };
 
 export interface LibraryTool {
