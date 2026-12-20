@@ -43,6 +43,7 @@ const MAX_CACHED_VOLUMES = 256;
  * Folders where the desktop mounts removable drives. On Linux this includes
  * GVFS, which mounts MTP devices (Boox, newer Kindles) at
  * `/run/user/<uid>/gvfs/mtp:host=…`, one folder per storage area inside.
+ * Windows has none: its drive letters are listed instead (windows-drives.ts).
  */
 export function mountRoots(platform: NodeJS.Platform, user: string | undefined, uid?: number): string[] {
   if (platform === "darwin") return ["/Volumes"];
@@ -152,6 +153,11 @@ export function mountSource(mountinfo: string, mountPoint: string): string | und
 /** The volume's UUID as the system reports it; undefined for MTP devices and when there is none. */
 export function volumeUuid(volume: string, platform: NodeJS.Platform = process.platform): string | undefined {
   try {
+    if (platform === "win32") {
+      // A drive's device number is its volume serial number, which stays until the drive is formatted.
+      const serial = lstatSync(volume).dev;
+      return serial > 0 ? serial.toString(16).toLocaleUpperCase("en").padStart(8, "0") : undefined;
+    }
     if (platform === "darwin") {
       const info = execFileSync("/usr/sbin/diskutil", ["info", "-plist", volume], { encoding: "utf8", timeout: 2_000, stdio: ["ignore", "pipe", "ignore"] });
       return /<key>VolumeUUID<\/key>\s*<string>([0-9A-Fa-f-]{8,64})<\/string>/u.exec(info)?.[1]?.toLocaleUpperCase("en");
@@ -200,17 +206,29 @@ export function deviceIdentity(uuidOf: (volume: string) => string | undefined = 
 
 const defaultIdentity = deviceIdentity();
 
-export function findConnectedReaders(roots: readonly string[], identify: IdentifyDevice = defaultIdentity): DetectedReader[] {
+/**
+ * Where to find drives besides the mount folders, and how to name them: on
+ * Windows, its drive letters and their names.
+ */
+export interface DriveLocator {
+  readonly volumes: () => readonly string[];
+  readonly labelOf: (volume: string) => string;
+}
+
+export function findConnectedReaders(roots: readonly string[], identify: IdentifyDevice = defaultIdentity, drives?: DriveLocator): DetectedReader[] {
   const found = new Map<string, DetectedReader>();
   const ids = new Set<string>();
-  for (const volume of roots.flatMap(volumes)) {
-    const label = volumeLabel(volume);
+  for (const volume of drives ? drives.volumes() : roots.flatMap(volumes)) {
+    // Named only once a reader is found, as asking Windows for a drive's name takes a moment.
+    let name: string | undefined;
+    const labelOf = () => name ??= drives ? drives.labelOf(volume) : volumeLabel(volume);
     for (const root of readerRoots(volume)) {
       // Only a drive with a reader on it is identified, so other disks are left alone.
       let device: string | undefined;
       // The device, the kind, and where on the device: stable across mounts.
       // Two drives that cannot be told apart fall back to their paths.
       const add = (kind: ConnectedReader["kind"], path: string) => {
+        const label = labelOf();
         device ??= identify(volume, root, label);
         const stable = createHash("sha256").update(`${kind}\0${device}\0${relative(volume, path)}`).digest("hex").slice(0, 32);
         const id = ids.has(stable) ? createHash("sha256").update(`${kind}\0${path}`).digest("hex").slice(0, 32) : stable;
@@ -242,11 +260,13 @@ export function watchConnectedReaders(options: {
   readonly roots: readonly string[];
   readonly onChange: (readers: readonly DetectedReader[]) => void;
   readonly extra?: () => readonly DetectedReader[];
+  /** Drives found another way than the mount folders: Windows drive letters. */
+  readonly drives?: DriveLocator;
   readonly intervalMs?: number;
   readonly identify?: IdentifyDevice;
 }): { current(): readonly DetectedReader[]; refresh(): void; stop(): void } {
   const identify = options.identify ?? defaultIdentity;
-  const find = () => [...findConnectedReaders(options.roots, identify), ...(options.extra?.() ?? [])]
+  const find = () => [...findConnectedReaders(options.roots, identify, options.drives), ...(options.extra?.() ?? [])]
     .sort((a, b) => a.label.localeCompare(b.label) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
   const signatureOf = (readers: readonly DetectedReader[]) => readers.map(({ id, revision }) => `${id}\0${revision ?? ""}`).join("\n");
   let current = find();

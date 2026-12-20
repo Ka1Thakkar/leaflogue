@@ -35,6 +35,9 @@ runs:
     - name: Verify native update helper startup before packaging
       shell: bash
       run: npx vitest run apps/desktop/src/main/update-native.test.ts
+    - name: Verify reader drive detection on this platform
+      shell: bash
+      run: npx vitest run apps/desktop/src/main/windows-drives.test.ts
     - name: Build and verify native beta packages
       shell: bash
       env:

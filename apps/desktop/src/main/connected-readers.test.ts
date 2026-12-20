@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { deviceIdentity, findConnectedReaders, mountRoots, mountSource, watchConnectedReaders } from "./connected-readers";
+import { deviceIdentity, findConnectedReaders, mountRoots, mountSource, volumeUuid, watchConnectedReaders } from "./connected-readers";
 
 /** No volume UUIDs, so tests never ask the system about the temp folder's disk. */
 const identify = deviceIdentity(() => undefined);
@@ -135,6 +135,27 @@ describe("connected readers", () => {
     expect(mountRoots("linux", "reader")).toEqual(["/run/media/reader", "/media/reader", "/media", "/mnt"]);
     expect(mountRoots("linux", "reader", 1000)).toEqual(["/run/media/reader", "/media/reader", "/media", "/mnt", "/run/user/1000/gvfs"]);
     expect(mountRoots("win32", "reader")).toEqual([]);
+  });
+
+  it("finds readers on drives listed another way, naming only drives with a reader on them", () => {
+    volume("E", [".kobo", "KoboReader.sqlite"]);
+    volume("F", ["documents", "My Clippings.txt"]);
+    mkdirSync(join(root, "G", "Photos"), { recursive: true });
+    const labelOf = vi.fn((drive: string) => drive.endsWith("E") ? "KOBOeReader" : "Kindle");
+    const drives = { volumes: () => ["E", "F", "G"].map((letter) => join(root, letter)), labelOf };
+    const found = findConnectedReaders([], identify, drives);
+    expect(found.map(({ kind, label }) => [kind, label])).toEqual([["kindle", "Kindle"], ["kobo", "KOBOeReader"]]);
+    expect(labelOf).toHaveBeenCalledTimes(2);
+    expect(labelOf).not.toHaveBeenCalledWith(join(root, "G"));
+    // The mount folders aren't listed when drives are found another way.
+    expect(findConnectedReaders([root], identify, { volumes: () => [], labelOf })).toEqual([]);
+  });
+
+  it("identifies a Windows drive by its volume serial number", () => {
+    const drive = join(root, "E");
+    mkdirSync(drive);
+    expect(volumeUuid(drive, "win32")).toMatch(/^[0-9A-F]{8,}$/u);
+    expect(volumeUuid(join(root, "missing"), "win32")).toBeUndefined();
   });
 
   it("reports when a reader is plugged in and unplugged", () => {

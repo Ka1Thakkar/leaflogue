@@ -597,9 +597,12 @@ function BackgroundSettingsRows() {
   }, [background]);
   if (!background) return null;
   const place = isMac() ? "menu bar" : "tray";
+  // The switch moves at once and moves back if the change can't be saved.
   const change = (patch: Partial<Record<keyof BackgroundSettings, boolean>>) => {
     setError("");
-    background(patch).then(setSettings, () => setError("This setting could not be saved."));
+    const before = settings;
+    setSettings((current) => current && { ...current, ...patch });
+    background(patch).then(setSettings, () => { setSettings(before); setError("This setting could not be saved."); });
   };
   return (
     <div className={styles.background}>
