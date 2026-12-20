@@ -202,3 +202,54 @@ export const boundLegacyAttachedNotes = internalMutation({
     return { updated: 1, detached: detach ? 1 : 0, isDone: notes.length === 1, requiresReview: false };
   },
 });
+
+/** Tables whose deleted rows stay behind, carrying the deletion's revision. */
+const DELETED_ROW_TABLES = {
+  book: "books",
+  highlight: "highlights",
+  note: "notes",
+  collection: "collections",
+  tag: "tags",
+  thread: "threads",
+  "work-link": "workLinks",
+} as const;
+const TOMBSTONE_REPAIR_BATCH = 100;
+
+/**
+ * Put deleted rows, and the writer claims on them, back on their deletion's
+ * revision. A deletion that arrived again for an already deleted row once
+ * advanced only the tombstone (fixed in recordSyncedTombstone), and pull
+ * serves nothing for an entity whose row, claim and tombstone disagree, so
+ * every other device stopped there. Revisions only move forward, and only for
+ * rows that are deleted and claimed as deleted. Call again with the returned
+ * cursor until it is done.
+ */
+export const repairDeletedRevisions = internalMutation({
+  args: { libraryId: v.string(), cursor: v.optional(v.string()) },
+  returns: v.object({ repaired: v.number(), isDone: v.boolean(), cursor: v.string() }),
+  handler: async (ctx, args) => {
+    const page = await ctx.db.query("syncTombstones")
+      .withIndex("by_library_entity", (q) => q.eq("libraryId", args.libraryId))
+      .paginate({ numItems: TOMBSTONE_REPAIR_BATCH, cursor: args.cursor ?? null });
+    let repaired = 0;
+    for (const tombstone of page.page) {
+      const table = DELETED_ROW_TABLES[tombstone.entityType as keyof typeof DELETED_ROW_TABLES];
+      if (!table) continue;
+      const revision = Number(tombstone.revision);
+      const row = await ctx.db.query(table)
+        .withIndex("by_library_and_id", (q) => q.eq("libraryId", args.libraryId).eq("id", tombstone.entityId))
+        .unique() as { _id: string; revision: number; deletedAt?: number } | null;
+      if (!row || row.deletedAt === undefined || Number(row.revision) > revision) continue;
+      const writer = await ctx.db.query("syncedWriters").withIndex("by_library_entity", (q) => q
+        .eq("libraryId", args.libraryId).eq("entityType", tombstone.entityType).eq("entityId", tombstone.entityId)).unique();
+      if (writer && writer.operation !== "tombstone") continue;
+      const rowBehind = Number(row.revision) < revision;
+      const writerBehind = writer !== null && Number(writer.entityRevision) !== revision;
+      if (!rowBehind && !writerBehind) continue;
+      if (rowBehind) await ctx.db.patch(row._id as never, { revision });
+      if (writer && writerBehind) await ctx.db.patch(writer._id, { entityRevision: revision });
+      repaired += 1;
+    }
+    return { repaired, isDone: page.isDone, cursor: page.continueCursor };
+  },
+});
