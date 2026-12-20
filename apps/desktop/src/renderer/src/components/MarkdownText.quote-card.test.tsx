@@ -2,7 +2,7 @@
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MarkdownText } from "./MarkdownText";
 
 async function render(text: string): Promise<HTMLDivElement> {
@@ -49,6 +49,30 @@ describe("quotes in the Assistant's replies", () => {
       // No reader here, so the way to it is the work's page at the quote.
       expect(citation.querySelector("a")?.getAttribute("href")).toContain(`highlight=${quote.id}`);
     } finally { Object.assign(window, { leaflogue: was }); }
+  });
+
+  it("washes a cited quote's source strip with its work's cover", async () => {
+    const work = { id: "11111111-1111-4111-8111-111111111111", medium: "book", title: "Red Rising", authors: ["Pierce Brown"], coverUrl: "https://covers.test/red-rising.jpg" };
+    const quote = { id: "22222222-2222-4222-8222-222222222222", bookId: work.id, text: "But I am no Gold." };
+    const was = window.leaflogue;
+    Object.assign(window, { leaflogue: {
+      works: { get: () => Promise.resolve(work), getMany: () => Promise.resolve([work]) },
+      library: { getBookContents: () => Promise.resolve({ book: work, highlights: [quote], standaloneNotes: [] }) },
+      covers: { resolve: (url: string) => Promise.resolve({ url: url.replace("https://covers.test/", "leaflogue://cover/") }) },
+    } });
+    // Covers load once on screen; without an observer they count as on screen at once.
+    vi.stubGlobal("IntersectionObserver", undefined);
+    try {
+      const container = await render(`> "But I am no Gold."\n>\n> — [Red Rising · Pierce Brown](leaflogue://quote/${work.id}/${quote.id})`);
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      const wash = citationOf(container)!.querySelector<HTMLElement>("[data-quote-wash]")!;
+      expect(wash.classList.contains("ll-art-wash")).toBe(true);
+      expect(wash.getAttribute("aria-hidden")).toBe("true");
+      expect(wash.style.getPropertyValue("--art")).toBe("url(\"leaflogue://cover/red-rising.jpg\")");
+    } finally {
+      Object.assign(window, { leaflogue: was });
+      vi.unstubAllGlobals();
+    }
   });
 
   it("finds the attribution on the line right after the words", async () => {

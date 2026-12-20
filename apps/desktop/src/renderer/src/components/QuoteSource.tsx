@@ -6,7 +6,7 @@ import { Thumb, useWorks } from "./AssistantCards";
 import { onAnnotationsChanged } from "./annotations-changed";
 import { useQuotePlace } from "./quote-place";
 import { useReaderJump } from "./reader-jump";
-import { creatorsLabel } from "./shared";
+import { creatorsLabel, useArtWash } from "./shared";
 
 /** Opens the book in the side reader at the quote; where there is no reader (the web), it stays words. */
 export function ReaderLink({ bookId, highlightId, children, onlyWithReader }: { readonly bookId: BookId; readonly highlightId: HighlightId; readonly children: ReactNode; readonly onlyWithReader?: boolean }) {
@@ -62,8 +62,11 @@ export function QuoteSource({ bookId, highlightId, inReader, children }: { reado
   const maker = work ? creatorsLabel(work) : undefined;
   const label = work ? `Open this quote in ${work.title}` : "Open this quote";
   const words = work ? [work.title, maker, place].filter(Boolean).join(" · ") : undefined;
+  const { props: wash, onArt } = useArtWash();
   return <>
-    {work ? <Thumb work={work} /> : <Icon name="book" size={14} aria-hidden="true" />}
+    {/* A faint wash of the work's cover behind the strip, as the work's own cards have. */}
+    {work && <span className="ll-art-wash" data-quote-wash="" aria-hidden="true" {...wash} />}
+    {work ? <Thumb work={work} onArt={onArt} /> : <Icon name="book" size={14} aria-hidden="true" />}
     <span className="ui-quote-source">{work ? <><strong>{work.title}</strong>{words!.slice(work.title.length)}</> : children}</span>
     {inReader && showReaderAt && window.leaflogue.reader
       ? <ReaderLink bookId={bookId} highlightId={highlightId}><span className="sr-only">{label}</span></ReaderLink>

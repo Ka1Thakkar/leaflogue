@@ -688,6 +688,10 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-markdown blockquote .ui-quote-citation:has(> svg, > [data-thumb])::before { content: none; }
 .ui-companion-markdown blockquote .ui-quote-citation > svg { flex: none; opacity: 0.8; }
 .ui-companion-markdown blockquote .ui-quote-citation > [data-thumb] { flex: none; width: 22px; }
+/* The cover's wash sits behind the strip, fainter than a card's so the source stays easy to read. */
+.ui-companion-markdown blockquote .ui-quote-citation:has(> [data-quote-wash]) { position: relative; isolation: isolate; }
+.ui-companion-markdown blockquote .ui-quote-citation > [data-quote-wash] { position: absolute; inset: 0; z-index: -1; }
+.ui-companion-markdown blockquote .ui-quote-citation > [data-quote-wash]::before { opacity: calc(var(--art-strength, 0.3) * 0.6); }
 .ui-companion-markdown blockquote .ui-quote-source { flex: 1; min-width: 0; }
 .ui-companion-markdown blockquote .ui-quote-source strong { color: var(--ui-text); font-weight: 500; }
 .ui-companion-markdown blockquote .ui-quote-citation a { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0; border-radius: var(--ui-radius-sm); color: var(--ui-accent); }
