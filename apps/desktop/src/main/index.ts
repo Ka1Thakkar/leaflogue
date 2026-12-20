@@ -282,7 +282,8 @@ import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate,
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
 import { parseLetterboxdArchive } from "./letterboxd-archive";
-import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
+import { mountRoots, watchConnectedReaders, type DetectedReader, type DriveLocator } from "./connected-readers";
+import { windowsDriveLabels, windowsDriveRoots } from "./windows-drives";
 import { createAutoImporter, importFingerprint, ReaderApprovals, type StoredApproval } from "./auto-import";
 import { WatchedFolders, watchedReaders } from "./watched-folders";
 import { createUpdateTransport } from "./update-transport";
@@ -1313,8 +1314,10 @@ void app.whenReady().then(async () => {
       if (windows.size === 0) notifyInBackground(event);
     },
   });
+  const drives = readerDrives();
   const readerWatch = watchConnectedReaders({
     roots: readerMountRoots(),
+    ...(drives ? { drives } : {}),
     extra: () => watchedReaders(watchedFolders.list()),
     onChange: (readers) => {
       broadcast(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader));
@@ -2037,9 +2040,19 @@ function isReaderProvider(provider: ImportProvider): boolean {
 }
 
 /** Where to look for readers; end-to-end tests point this at a folder of pretend drives. */
+function readerTestRoot(): string | undefined {
+  return !app.isPackaged ? process.env.LEAFLOGUE_E2E_READER_MOUNTS : undefined;
+}
+
 function readerMountRoots(): string[] {
-  const testRoot = !app.isPackaged ? process.env.LEAFLOGUE_E2E_READER_MOUNTS : undefined;
+  const testRoot = readerTestRoot();
   return testRoot ? [testRoot] : mountRoots(process.platform, process.env.USER, process.getuid?.());
+}
+
+/** On Windows, readers are drive letters rather than folders under a mount point. */
+function readerDrives(): DriveLocator | undefined {
+  if (process.platform !== "win32" || readerTestRoot()) return undefined;
+  return { volumes: () => windowsDriveRoots(), labelOf: windowsDriveLabels() };
 }
 
 async function chooseImportFile(): Promise<PendingImport | undefined> {

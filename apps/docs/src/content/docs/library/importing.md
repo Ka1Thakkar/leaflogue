@@ -29,9 +29,12 @@ on your reader, and nothing is uploaded.
 | Tolino | `notes.txt` at the top of the reader. |
 | Boox | In NeoReader, export a book's notes as text. They're saved in the `note` folder: choose one `.txt`, or **Choose folder** for all of them. On a Mac or Windows PC, copy them to your computer first, or [watch a folder](#boox-exports) they sync to. |
 
-On Linux, Leaflogue also notices a Boox and the newest Kindles, which connect
-like a phone. Unlock the reader if it asks, and open its storage once in your
-file manager.
+Leaflogue notices a reader that shows up as a drive: under `/Volumes` on a
+Mac, as a drive letter such as `E:` on Windows, or wherever Linux mounts it. On
+Linux, it also notices a Boox and the newest Kindles, which connect like a
+phone. Unlock the reader if it asks, and open its storage once in your file
+manager. On a Mac or Windows PC, those readers aren't noticed: choose their
+file, or [watch a folder](#boox-exports) of Boox exports.
 
 Kobo passages keep their chapter and how far through the book they are, such
 as "Part 2 · 41%". Kindle and Tolino files in other languages work too.
