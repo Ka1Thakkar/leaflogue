@@ -24,6 +24,7 @@
   --ui-bg: var(--paper, #f8f4ec);
   --ui-panel: var(--ruled, #fffdf8);
   --ui-raised: var(--muted, #efe8da);
+  --ui-card: var(--muted, #efe8da);
   --ui-text: var(--ink, #1d1a16);
   --ui-dim: var(--pencil, #5a5148);
   --ui-accent: var(--pen, #23518c);
@@ -312,11 +313,13 @@ a.ui-status:hover { color: var(--ui-text); }
 
 /* --- panels and controls ---------------------------------------------------- */
 
+/* A raised card with no outline. Inside it, empty cells, meters and bar tracks
+   step one shade up from the card so they still read against it. */
 .ui-panel {
+  --ui-raised: color-mix(in srgb, var(--ui-text) 7%, var(--ui-card));
   min-width: 0;
-  border: 1px solid var(--ui-line);
   border-radius: var(--ui-radius-card);
-  background: var(--ui-panel);
+  background: var(--ui-card);
   color: var(--ui-text);
 }
 .ui-panel-head {
@@ -325,8 +328,8 @@ a.ui-status:hover { color: var(--ui-text); }
   gap: 10px;
   min-height: 38px;
   padding: 0 14px;
-  border-bottom: 1px solid var(--ui-line);
 }
+.ui-panel-head + .ui-panel-body { padding-top: 2px; }
 .ui-panel-head > .ui-label { flex: 1; min-width: 0; }
 .ui-panel-head > h2, .ui-panel-head > h3 { margin: 0; flex: 1; min-width: 0; }
 .ui-panel-body { min-width: 0; padding: 14px; }
@@ -433,8 +436,8 @@ a.ui-status:hover { color: var(--ui-text); }
 .ui-chip[data-tone="danger"]::before { background: var(--ui-danger); }
 .ui-chip[data-plain]::before { display: none; }
 
-.ui-meter { height: 4px; border-radius: 2px; background: var(--ui-raised); overflow: hidden; }
-.ui-meter > span { display: block; height: 100%; border-radius: 2px; background: var(--ui-chart); }
+.ui-meter { height: 5px; border-radius: 3px; background: var(--ui-raised); overflow: hidden; }
+.ui-meter > span { display: block; height: 100%; border-radius: 3px; background: var(--ui-chart); }
 
 .ui-field {
   width: 100%;
@@ -500,7 +503,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-bars { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; margin: 0; }
 .ui-bars-plot { min-width: 0; display: flex; align-items: flex-end; gap: var(--ui-bars-gap, 4px); height: var(--ui-bars-height, 120px); }
 .ui-bars-col { flex: 1; min-width: 0; max-width: var(--ui-bars-max, 140px); height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
-.ui-bars-col > i { display: block; width: 100%; min-height: 2px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--ui-chart) 45%, var(--ui-raised)); }
+.ui-bars-col > i { display: block; width: 100%; min-height: 2px; border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--ui-chart) 45%, var(--ui-raised)); }
 .ui-bars-col[data-highlight] > i { background: var(--ui-chart); }
 .ui-bars-col > b { font: 600 11px/1 var(--ui-font-condensed); font-variant-numeric: tabular-nums; color: var(--ui-dim); }
 .ui-bars-axis { min-width: 0; display: flex; gap: var(--ui-bars-gap, 4px); }
@@ -512,7 +515,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-rank-row[data-lead] { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 .ui-rank-row[data-lead] > .ui-rank-lead { grid-row: span 2; display: grid; place-items: end center; width: 34px; }
 .ui-rank-row[data-lead] > .ui-meter { grid-column: 2 / 3; }
-.ui-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.ui-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .ui-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--ui-dim); }
 .ui-legend > li { display: inline-flex; align-items: center; gap: 5px; }
 .ui-bars-col > i[data-stack] { display: flex; flex-direction: column-reverse; gap: 1px; overflow: hidden; background: none; }
@@ -521,9 +524,6 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-rank-row > .ui-meter { grid-column: 1 / -1; }
 .ui-rank-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* A chart's hidden data table cannot shrink below its text, so at large text
-   sizes it could widen the page. Pinned to its container's top right, it can
-   only spill left, which never adds a scrollbar. */
 /* Pinned inside its box's top-left corner with no negative margin, so it can never stick out past a
    scrolling column's edge and make it scroll sideways. */
 .ui-visually-hidden {
@@ -593,6 +593,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 
 .ui-tile-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .ui-tile-head > .ui-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ui-tile .ui-label > svg { display: inline-block; margin-right: 6px; vertical-align: -2px; color: var(--ui-accent); }
 .ui-tile-badge { flex: none; font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--ui-dim); }
 .ui-tile-badge[data-tone="mark"] { color: var(--ui-tone-mark-text, var(--ui-text)); }
 .ui-label[data-tone="good"] { color: var(--ui-tone-good-text, var(--ui-dim)); }

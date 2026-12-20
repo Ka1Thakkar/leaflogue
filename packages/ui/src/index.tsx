@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useChartTip } from "./tip";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import type { AnchorHTMLAttributes, ComponentPropsWithoutRef, ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 
 /**
@@ -291,7 +291,9 @@ export function Panel({ title, actions, children, className, bodyClassName, padd
 
 export type Tone = "chart" | "mark" | "good" | "danger";
 
-export function StatTile({ label, value, sub, size, tone, badge, badgeTone }: {
+export function StatTile({ label, value, sub, size, tone, badge, badgeTone, icon }: {
+  /** A small accent icon before the label. */
+  readonly icon?: IconName;
   /** Colours the figure with a theme accent, where the theme makes it readable. */
   readonly tone?: Tone;
   /** A short note beside the label, such as a rank: "#3 of 15". */
@@ -304,11 +306,12 @@ export function StatTile({ label, value, sub, size, tone, badge, badgeTone }: {
   /** Figure size in pixels; tiles in a dense row may want it smaller. */
   readonly size?: number;
 }) {
+  const labelled = <span className="ui-label">{icon && <Icon name={icon} size={14} aria-hidden="true" />}{label}</span>;
   return (
     <div className="ui-panel ui-tile">
-      {badge === undefined ? <span className="ui-label">{label}</span> : (
+      {badge === undefined ? labelled : (
         <span className="ui-tile-head">
-          <span className="ui-label">{label}</span>
+          {labelled}
           <span className="ui-tile-badge" data-tone={badgeTone ?? "mark"}>{badge}</span>
         </span>
       )}

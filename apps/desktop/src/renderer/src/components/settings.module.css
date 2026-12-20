@@ -145,7 +145,7 @@
 .status:empty { display: none; }
 .panel .status { margin-top: 0.75rem; }
 /* Sync and AI are panels that open to their forms. */
-.section { border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-panel); }
+.section { border-radius: var(--ui-radius-card); background: var(--ui-card); }
 .sectionHeading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.75rem; align-items: start; padding: 12px 14px; }
 .sectionHeading { cursor: pointer; list-style: none; }
 .sectionHeading::-webkit-details-marker { display: none; }

@@ -130,14 +130,14 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     description: "How many quotes you kept, and from which work most",
     render: ({ slice }) => {
       const top = [...slice.topWorks].sort((a, b) => b.quotes - a.quotes)[0];
-      return <StatTile label="Quotes" value={slice.quotes.toLocaleString()} sub={top && top.quotes > 0 ? `top: ${top.title}` : undefined} />;
+      return <StatTile icon="passages" label="Quotes" value={slice.quotes.toLocaleString()} sub={top && top.quotes > 0 ? `top: ${top.title}` : undefined} />;
     },
   },
   reflections: {
     title: "Reflections",
     description: "How many reflections you wrote, and how many quotes have one",
     render: ({ slice }) => (
-      <StatTile label="Reflections" value={slice.reflections.toLocaleString()}
+      <StatTile icon="note" label="Reflections" value={slice.reflections.toLocaleString()}
         sub={slice.quotes > 0 ? `on ${Math.round((slice.quotesWithReflection / slice.quotes) * 100)}% of quotes` : undefined} />
     ),
   },
@@ -150,7 +150,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       const detail = context.scope === "all"
         ? (tabs.size > 1 ? `across ${tabs.size} media` : undefined)
         : (context.slice.worksByMedium.length > 1 ? worksIn(context.slice.worksByMedium) : undefined);
-      return <StatTile label={worksTitle(context)} value={context.slice.works.toLocaleString()} sub={detail} />;
+      return <StatTile icon="library" label={worksTitle(context)} value={context.slice.works.toLocaleString()} sub={detail} />;
     },
   },
   finished: {
@@ -158,36 +158,36 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     description: "Works finished, each medium in its own unit",
     render: ({ slice, scope, period }) => {
       if (slice.finished.length === 0) {
-        return <StatTile label="Finished" value="–" sub={scope === "all" ? "nothing here finishes" : statisticsPolicy(scope).unfinished} />;
+        return <StatTile icon="check" label="Finished" value="–" sub={scope === "all" ? "nothing here finishes" : statisticsPolicy(scope).unfinished} />;
       }
       // This year counts only known finish dates; all time counts everything marked finished.
       const when = period === "year" ? "this year" : "all time";
       // Only the media with something finished are named; "0 games finished" says nothing.
       const done = slice.finished.filter(({ count }) => count > 0);
-      if (done.length === 0) return <StatTile label="Finished" value="None yet" size={15} sub={when} />;
+      if (done.length === 0) return <StatTile icon="check" label="Finished" value="None yet" size={15} sub={when} />;
       if (done.length === 1) {
         const [{ medium, count }] = done as [typeof done[number]];
         const finished = statisticsPolicy(medium).finished!;
-        return <StatTile label="Finished" value={count.toLocaleString()} sub={`${count === 1 ? finished.one : finished.other} ${when}`} />;
+        return <StatTile icon="check" label="Finished" value={count.toLocaleString()} sub={`${count === 1 ? finished.one : finished.other} ${when}`} />;
       }
-      return <StatTile label="Finished" value={<FinishedUnits finished={done} />} size={15} sub={when} />;
+      return <StatTile icon="check" label="Finished" value={<FinishedUnits finished={done} />} size={15} sub={when} />;
     },
   },
   "active-days": {
     title: "Active days",
     description: "Days you kept a quote or wrote a reflection",
-    render: ({ slice }) => <StatTile label="Active days" value={slice.activeDays.toLocaleString()} sub={slice.spanDays > 0 ? `of ${countOf(slice.spanDays, "day")}` : undefined} />,
+    render: ({ slice }) => <StatTile icon="calendar" label="Active days" value={slice.activeDays.toLocaleString()} sub={slice.spanDays > 0 ? `of ${countOf(slice.spanDays, "day")}` : undefined} />,
   },
   "longest-run": {
     title: "Longest run",
     description: "Most days in a row with something kept",
-    render: ({ slice }) => <StatTile label="Longest run" value={`${slice.longestRun}d`} sub="days in a row" />,
+    render: ({ slice }) => <StatTile icon="streak" label="Longest run" value={`${slice.longestRun}d`} sub="days in a row" />,
   },
   "busiest-day": {
     title: "Busiest day",
     description: "The day you kept the most",
     render: ({ slice }) => slice.busiest
-      ? <StatTile label="Busiest day" value={slice.busiest.count.toLocaleString()} sub={formatDay(slice.busiest.day, { month: "short", day: "numeric", year: "numeric" })} />
+      ? <StatTile icon="statistics" label="Busiest day" value={slice.busiest.count.toLocaleString()} sub={formatDay(slice.busiest.day, { month: "short", day: "numeric", year: "numeric" })} />
       : null,
   },
   activity: {
