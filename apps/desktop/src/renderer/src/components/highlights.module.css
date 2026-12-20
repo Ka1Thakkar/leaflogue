@@ -11,31 +11,37 @@
   background: none;
   box-shadow: none;
 }
+/* A source-strip card: the words first, then a strip that cites where they came from. */
 .writing [data-passages] > article {
   display: flex;
   flex-direction: column;
   margin: 0 0 12px;
+  padding-bottom: 0;
+  overflow: hidden;
   break-inside: avoid;
   border: 1px solid var(--ui-line);
   border-radius: var(--ui-radius);
   background: var(--ui-panel);
 }
 .writing [data-passages] > article:last-child { border-bottom: 1px solid var(--ui-line); }
-/* Each card carries a wash of its work's artwork, strongest where the quote begins. */
+/* A faint glow of the work's artwork along the top edge only, gone well before the strip. */
 .writing [data-passages] > article[data-tinted] {
   background:
-    radial-gradient(130% 100% at 0% 0%, color-mix(in oklab, var(--tint) 24%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in oklab, var(--tint) 16%, transparent), transparent 70px),
     var(--ui-panel);
-  border-color: color-mix(in oklab, var(--tint) 22%, var(--ui-line));
 }
-.writing [data-passages] > article:hover { box-shadow: none; }
-/* The quote leads in the colour it was kept in; where it came from closes the card. */
-.writing [data-passages] blockquote { padding-left: 14px; border-left: 2px solid var(--passage-colour, var(--ui-chart)); font-size: 1.15rem; line-height: 1.45; }
+.writing [data-passages] > article:hover { box-shadow: none; background-color: color-mix(in srgb, var(--muted) 25%, var(--ui-panel)); }
+.writing [data-passages] blockquote { font-size: 1.15rem; line-height: 1.45; }
 /* A card reads as a quote, not a record: no character count. */
 .writing [data-passages] [data-length] { display: none; }
+/* The strip runs the card's full width as its last band, like a citation under the words. */
 .writing [data-passages] > article > [data-meta] {
   order: 2;
-  margin: 10px 0 0;
-  padding-top: 10px;
+  align-items: center;
+  margin: 10px -14px 0;
+  padding: 7px 14px;
   border-top: 1px solid var(--ui-line);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
 }
+.writing [data-passages] > article > [data-meta] > [data-thumb] { flex-basis: 16px; width: 16px; }
+.writing [data-passages] > article > [data-meta] > a:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

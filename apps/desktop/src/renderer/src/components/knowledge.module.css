@@ -393,17 +393,22 @@
 .annotation[data-focused], .localNoteRecord[data-focused] { outline: none; animation: focused-passage 2.4s ease-out 1; }
 .annotation[data-focused]:focus-visible, .localNoteRecord[data-focused]:focus-visible { outline: var(--ui-focus-ring); outline-offset: -2px; }
 @keyframes focused-passage {
-  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 3px 0 var(--ui-tone-mark); }
-  100% { background: transparent; box-shadow: inset 3px 0 transparent; }
+  0%, 40% { background: color-mix(in srgb, var(--ui-tone-mark) 30%, transparent); box-shadow: inset 0 0 0 1.5px var(--ui-tone-mark); }
+  100% { background: transparent; box-shadow: inset 0 0 0 1.5px transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .annotation[data-focused], .localNoteRecord[data-focused] { animation: none; box-shadow: inset 3px 0 var(--ui-tone-mark); }
+  .annotation[data-focused], .localNoteRecord[data-focused] { animation: none; box-shadow: inset 0 0 0 1.5px var(--ui-tone-mark); }
 }
 .passageList { overflow: hidden; }
 .passageMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .passageMeta a { color: var(--foreground); font-weight: 600; text-decoration: none; }
-.passageMeta time { color: var(--ui-tone-chart-text, var(--muted-foreground)); }
 .passageMeta a:hover { text-decoration: underline; }
+/* The colour a quote was kept in, as a dot where the strip begins. */
+.colourDot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--passage-colour, var(--ui-chart)); }
+/* The strip's way in, at its far end. */
+.passageMeta a.stripOpen { display: inline-grid; place-items: center; align-self: center; width: 26px; height: 26px; margin: -4px -6px -4px auto; border-radius: var(--ui-radius-sm); color: var(--pen); }
+.passageMeta a.stripOpen:hover { background: color-mix(in srgb, var(--muted) 70%, transparent); }
+.passageMeta a.stripOpen:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
 /* A small cover beside the title, where quotes from many works are mixed. */
 .metaCover { flex: 0 0 22px; width: 22px; align-self: center; }
 .passageList > .annotation:last-child { border-bottom: 0; }
@@ -497,16 +502,15 @@
 .quoteBody {
   min-width: 0;
 }
-/* Notes are calm marginal annotations, not simulated handwriting. A complete
-   edge and a label distinguish them without a coloured rule competing with
-   the book accent beside the passage. */
+/* Notes are calm marginal annotations, not simulated handwriting: a quiet
+   inset box with its label, and no coloured rule down one side. */
 .note {
   width: 100%;
   max-width: none;
   padding: 8px 12px;
-  border-left: 2px solid var(--highlighter);
-  border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0;
-  background: var(--muted);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--muted) 75%, transparent);
   color: var(--foreground);
 }
 .noteLabel {

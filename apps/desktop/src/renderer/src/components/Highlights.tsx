@@ -4,7 +4,7 @@ import { PinQuoteButton } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
 import { useContextActions } from "./ContextPanel";
 
-import { Menu, MenuItem } from "@leaflogue/ui";
+import { Icon, Menu, MenuItem } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
@@ -91,7 +91,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
 }) {
   const contextWorkspace = useContextActions();
   const palette = useHighlightPalette();
-  const highlightInk = palette[highlightColour(highlight)].ink;
+  const { ink: highlightInk, name: colourName } = palette[highlightColour(highlight)];
   // Where works are mixed, each card takes a wash of its own work's artwork.
   const [art, setArt] = useState<ResolvedCoverImage>();
   const { tags, reload, readOnly, aiEnabled, setActiveId } = useContext(PassageContext);
@@ -155,15 +155,19 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
       // The passage a link opened, e.g. from Today's highlight: marked so the eye lands on it.
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
     >
+      {/* The source strip: the colour it was kept in, where it came from, and when. */}
       <div className={styles.passageMeta} data-meta="">
+        <span className={styles.colourDot} role="img" aria-label={`${colourName} highlight`} title={`${colourName} highlight`} />
         {showBook && work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
         {!showBook && place && <a href={page} data-contained-place="">{place}</a>}
-        <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
+        {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
+        <time dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
           {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
-        {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
         <span data-length="">{highlight.text.length.toLocaleString()} chars</span>
+        {showBook && <a className={styles.stripOpen} href={page} aria-label={`Open ${highlight.bookTitle} at this quote`} title="Open"
+          onClick={(event) => { event.preventDefault(); openFromWriting(); }}><Icon name="open" size={16} /></a>}
       </div>
       {deleted && !error && <p role="status" className="ll-muted">{highlight.medium ? "Quote" : "Highlight"} deleted.</p>}
       {editing ? (
@@ -291,6 +295,7 @@ function ReflectionCard({ reflection, work, onSaved }: {
         <time dateTime={new Date(reflection.createdAt).toISOString()}>
           {new Date(reflection.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
         </time>
+        <a className={styles.stripOpen} href={page} aria-label={`Open ${reflection.bookTitle} at this reflection`} title="Open"><Icon name="open" size={16} /></a>
       </div>
       {/* Edited on its work's page, where it opens. */}
       <NoteCard note={reflection} readOnly onSaved={onSaved} />
