@@ -649,7 +649,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-markdown code { font-size: 0.9em; }
 .ui-companion-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .ui-companion-markdown :is(td, th) { min-width: 8rem; max-width: 24rem; vertical-align: top; padding: 6px 8px; border: 1px solid var(--ui-line-strong); text-align: left; }
-.ui-companion-markdown blockquote { max-width: none; margin: 12px 0; padding: 12px 14px; border-left: 2px solid var(--ui-chart); border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0; background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
+.ui-companion-markdown blockquote { max-width: none; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
 .ui-companion-markdown blockquote + blockquote { margin-top: 8px; }
 .ui-companion-markdown blockquote > :first-child { margin-top: 0; }
 .ui-companion-markdown blockquote > :last-child { margin-bottom: 0; }
