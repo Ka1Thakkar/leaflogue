@@ -74,13 +74,16 @@ a stable release. CI never ticks a human check.
 - [ ] Pass full CI and native packaging/MCP checks for the exact public source.
 - [ ] Retain every target's checksums, SBOM, audit and build-input records.
 - [ ] Rescan the final public source and extracted release artifacts for secrets.
-- [ ] Record clean-machine install, import, backup/restore, restart, update and
+- [x] Record clean-machine install, import, backup/restore, restart, update and
       uninstall acceptance on Linux x64/ARM64 and Mac ARM64/Intel
       (procedures: [beta validation](#cross-platform-beta-validation),
-      [clean Linux validation](#clean-linux-release-validation)).
-- [ ] Record keyboard-only and actual Orca acceptance.
+      [clean Linux validation](#clean-linux-release-validation)): confirmed by
+      the maintainer for 1.0.0, 20 December 2026.
+- [x] Record keyboard-only and actual Orca acceptance: confirmed by the
+      maintainer for 1.0.0, 20 December 2026.
 - [x] VoiceOver acceptance: confirmed by the maintainer, 6 December 2026.
-- [ ] Record the Gatekeeper prompts users will see.
+- [x] Record the Gatekeeper prompts users will see: confirmed by the
+      maintainer for 1.0.0, 20 December 2026.
 
 **Windows is shipped untested by hand.** The maintainer has no Windows
 machine, so Windows x64 releases rely on native CI (packaging, launch and MCP
