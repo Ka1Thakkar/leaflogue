@@ -219,6 +219,7 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
   }, [item.id]);
   const bookIds = [...new Set(details?.passages.map((passage) => passage.bookId) ?? [])];
   const works = useWorks(bookIds);
+  const { props: wash, onArtFor } = useArtBlend(bookIds);
   if (details === undefined) return <Placeholder items={[item]} busy />;
   if (details === null) return <Placeholder items={[item]} busy={false} />;
   const { thread, passages } = details;
@@ -226,10 +227,14 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
   const shown = filtered.slice(0, expanded ? MOST : FIRST);
   const left = filtered.length - shown.length;
   const page = href.thread(thread.id);
+  // A thread from one work wears that work's cover in place of the thread mark, so its wash has a cover to come from.
+  const onlyWork = bookIds.length === 1 ? works?.get(bookIds[0]!) : undefined;
   return (
-    <article className={styles.card} aria-label={`Thread: ${thread.name}`}>
+    <article className={`${styles.card} ll-art-wash`} {...wash} aria-label={`Thread: ${thread.name}`}>
       <header className={styles.threadHead}>
-        <span className={styles.badge}><Icon name="threads" size={15} aria-hidden="true" /></span>
+        {onlyWork
+          ? <Thumb work={onlyWork} onArt={onArtFor(onlyWork.id)} />
+          : <span className={styles.badge}><Icon name="threads" size={15} aria-hidden="true" /></span>}
         <span className={styles.grow}>
           <b><a href={page}>{thread.name}</a></b>
           <small>{countOf(passages.length, "quote")} · {bookIds.length === 1 ? `all from ${passages[0]!.bookTitle}` : `from ${countOf(bookIds.length, "work")}`}</small>
@@ -243,7 +248,7 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
             return (
               <li key={bookId}>
                 <button type="button" aria-pressed={only === bookId} aria-label={`Only quotes from ${title}`} title={title} onClick={() => setOnly(only === bookId ? undefined : bookId)}>
-                  {work ? <Thumb work={work} /> : <span className={styles.thumb} data-thumb="" />}
+                  {work ? <Thumb work={work} onArt={onArtFor(bookId)} /> : <span className={styles.thumb} data-thumb="" />}
                 </button>
               </li>
             );
