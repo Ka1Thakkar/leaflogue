@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import type { BookId, ResolvedCoverImage, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId, WorkMedium } from "@leaflogue/contracts";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId, WorkMedium } from "@leaflogue/contracts";
 import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { href } from "../router";
 import { artStyle, countOf, Cover, creatorsLabel } from "./shared";
+import { finishedIn, mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./assistant-cards.module.css";
 
 /**
@@ -11,7 +12,12 @@ import styles from "./assistant-cards.module.css";
  * cards from the library itself: the link only says which, so a title the
  * model got wrong, or a work since deleted, never shows as if it were there.
  */
-export interface CardItem { readonly id: string; readonly title: string }
+export interface CardItem {
+  readonly id: string;
+  readonly title: string;
+  /** Why the Assistant picked a work, in its words; only recommendations have one. */
+  readonly why?: string;
+}
 
 /** The icon a medium's works share: an episode is a show's, a song an album's. */
 export const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
@@ -235,6 +241,112 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
         ? <a className={styles.moreRow} href={page}>{countOf(left, "more quote")} in the thread<Icon name="chevron-right" size={13} aria-hidden="true" /></a>
         : <button type="button" className={styles.moreRow} onClick={() => setExpanded(true)}>{countOf(Math.min(left, MOST - FIRST), "more quote")}<Icon name="chevron-down" size={13} aria-hidden="true" /></button>)}
       <Strip icon="threads" open={{ href: page, label: `Open the thread ${thread.name}` }}>Thread</Strip>
+    </article>
+  );
+}
+
+/** Works the Assistant recommends from the library, each with its reason; a work no longer there is left out. */
+export function PickCards({ items }: { readonly items: readonly CardItem[] }) {
+  const works = useWorks(items.map((item) => item.id));
+  if (!works) return <Placeholder items={items} busy />;
+  const picks = items.flatMap((item) => { const work = works.get(item.id); return work ? [{ work, why: item.why }] : []; });
+  if (picks.length === 0) return <Placeholder items={items} busy={false} />;
+  return (
+    <div className={styles.card}>
+      <ul className={styles.rows} aria-label="Picks from your library">
+        {picks.map(({ work, why }) => {
+          const maker = creatorsLabel(work);
+          return (
+            <li key={work.id} className={styles.pick}>
+              <span className={styles.pickCover} data-thumb="" aria-hidden="true"><Cover book={work} /></span>
+              <span className={styles.grow}>
+                <b>{work.title}</b>
+                {maker && <small>{maker}</small>}
+                {why && <span className={styles.why} data-why="">{why}</span>}
+              </span>
+              <a className={styles.go} href={href.work(work.id)} aria-label={`Open ${work.title}`} title={`Open ${work.title}`}><Icon name="open" size={16} aria-hidden="true" /></a>
+            </li>
+          );
+        })}
+      </ul>
+      <Strip icon="explain">{countOf(picks.length, "pick")} from your library</Strip>
+    </div>
+  );
+}
+
+/** Reads the Statistics page's figures once; undefined while reading, null if they can't be read. */
+function useStatistics(): MediaStatistics | null | undefined {
+  const [statistics, setStatistics] = useState<MediaStatistics | null>();
+  useEffect(() => {
+    let active = true;
+    void window.leaflogue.statistics.get().then((found) => found.media, () => null).then((found) => { if (active) setStatistics(found); });
+    return () => { active = false; };
+  }, []);
+  return statistics;
+}
+
+/** One row of bars, as long as its share of the longest. */
+function Bars({ label, rows }: { readonly label: string; readonly rows: readonly { readonly key: string; readonly name: ReactNode; readonly count: number; readonly color?: string; readonly said?: string }[] }) {
+  const most = Math.max(1, ...rows.map(({ count }) => count));
+  return (
+    <>
+      <p className={styles.sec} aria-hidden="true">{label}</p>
+      <ul className={styles.bars} aria-label={label}>
+        {rows.map(({ key, name, count, color, said }) => (
+          <li key={key} aria-label={said}>
+            <span className={styles.barName}>{name}</span>
+            <i aria-hidden="true" style={{ "--w": `${(count / most) * 100}%`, ...(color ? { "--col": color } : {}) } as CSSProperties} />
+            <em>{count.toLocaleString()}</em>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+const STATS_ICON: Readonly<Record<StatisticsMedium, IconName>> = { book: "book", film: "film", show: "show", music: "music", game: "game" };
+
+/**
+ * A period's statistics, from the same figures the Statistics page shows:
+ * counts as tiles, finished works by medium as bars, then who was quoted most.
+ * The link only names the period and medium, so the numbers are never the model's.
+ */
+export function StatsCard({ spec }: { readonly spec: string }) {
+  const [period, medium] = spec.split("/") as [StatisticsPeriod, StatisticsMedium | undefined];
+  const statistics = useStatistics();
+  const when = period === "all" ? "all time" : "this year";
+  const label = ["Statistics", medium && tabLabel(medium).toLocaleLowerCase(), when].filter(Boolean).join(", ");
+  const foot = [period === "all" ? "All time" : `This year · ${new Date().getFullYear()}`, medium && tabLabel(medium)].filter(Boolean).join(" · ");
+  const open = { href: href.statistics(), label: "Open Statistics" };
+  if (statistics === undefined) return <div className={styles.card} aria-busy="true"><p className={styles.empty}>Counting…</p></div>;
+  const slice = statistics?.scopes[medium ?? "all"]?.[period];
+  if (!slice) {
+    return (
+      <div className={styles.card}>
+        <p className={styles.empty}>{statistics ? "Nothing to count yet." : "Statistics aren't available right now."}</p>
+        <Strip icon="statistics" open={open}>{foot}</Strip>
+      </div>
+    );
+  }
+  const finished = slice.finished.reduce((sum, { count }) => sum + count, 0);
+  // Bars only for media with finishes, and only where there are several media to set side by side.
+  const byMedium = slice.finished.length > 1 ? slice.finished.filter(({ count }) => count > 0) : [];
+  const voices = slice.voices.slice(0, 4);
+  return (
+    <article className={styles.card} aria-label={label}>
+      <dl className={styles.tiles}>
+        <div><dt><Icon name="passages" size={13} aria-hidden="true" />Quotes</dt><dd>{slice.quotes.toLocaleString()}</dd></div>
+        <div><dt><Icon name="feather" size={13} aria-hidden="true" />Reflections</dt><dd>{slice.reflections.toLocaleString()}</dd></div>
+        {slice.finished.length > 0 && <div><dt><Icon name="check" size={13} aria-hidden="true" />Finished</dt><dd>{finished.toLocaleString()}</dd></div>}
+      </dl>
+      {byMedium.length > 0 && (
+        <Bars label="Finished, by medium" rows={byMedium.map(({ medium: tab, count }) => ({
+          key: tab, count, color: mediumColor(tab), said: finishedIn(tab, count),
+          name: <><Icon name={STATS_ICON[tab]} size={13} aria-hidden="true" />{tabLabel(tab)}</>,
+        }))} />
+      )}
+      {voices.length > 0 && <Bars label="Who you quoted most" rows={voices.map((voice) => ({ key: voice.name, name: voice.name, count: voice.quotes }))} />}
+      <Strip icon="statistics" open={open}>{foot}</Strip>
     </article>
   );
 }

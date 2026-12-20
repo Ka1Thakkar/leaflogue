@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LeaflogueBridge, ThreadDetails, Work } from "@leaflogue/contracts";
+import type { LeaflogueBridge, LibraryStatistics, ThreadDetails, Work } from "@leaflogue/contracts";
 import { MarkdownText } from "./MarkdownText";
 
 const ids = {
@@ -39,6 +39,21 @@ const thread: ThreadDetails = {
   ],
 } as unknown as ThreadDetails;
 
+/** One period of one tab, with only what the stats card reads. */
+const slice = (quotes: number, reflections: number, finished: readonly [string, number][], voices: readonly [string, number][] = []) => ({
+  quotes, reflections, finished: finished.map(([medium, count]) => ({ medium, count })),
+  voices: voices.map(([name, count]) => ({ name, roles: ["Author"], media: ["book"], quotes: count })),
+});
+const statistics = {
+  media: {
+    media: ["book", "film"], gaps: [],
+    scopes: {
+      all: { year: slice(1903, 42, [["book", 13], ["film", 4]], [["Matt Dinniman", 1085], ["Susanna Clarke", 292]]), all: slice(5000, 90, [["book", 60], ["film", 20]]) },
+      book: { year: slice(1800, 40, [["book", 13]]), all: slice(4800, 88, [["book", 60]]) },
+    },
+  },
+} as unknown as LibraryStatistics;
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 beforeEach(() => {
@@ -49,6 +64,7 @@ beforeEach(() => {
     },
     threads: { get: vi.fn(async (id: string) => id === ids.thread ? thread : undefined) },
     covers: { resolve: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) },
+    statistics: { get: vi.fn(async () => statistics) },
   } as unknown as LeaflogueBridge;
 });
 afterEach(() => { delete (window as { leaflogue?: unknown }).leaflogue; });
@@ -124,5 +140,71 @@ describe("works and threads in the Assistant's replies", () => {
     const more = [...card.querySelectorAll("button")].find((button) => button.textContent?.startsWith("2 more quotes"))!;
     await act(async () => { more.click(); });
     expect(quotes()).toHaveLength(4);
+  });
+});
+
+describe("statistics in the Assistant's replies", () => {
+  it("draws the card from the library's own figures, never from numbers the reply wrote", async () => {
+    const container = await render("You kept a lot this year.\n\n[Statistics: 99 quotes, 99 finished](leaflogue://stats/year)\n\nMost of it was in July.");
+    const card = container.querySelector("article")!;
+    expect(card.getAttribute("aria-label")).toBe("Statistics, this year");
+    const tiles = [...card.querySelectorAll("dl > div")].map((tile) => [tile.querySelector("dt")?.textContent, tile.querySelector("dd")?.textContent]);
+    expect(tiles).toEqual([["Quotes", "1,903"], ["Reflections", "42"], ["Finished", "17"]]);
+    expect(card.textContent).not.toContain("99");
+    // Finished works by medium, each counted in its medium's own words, then who was quoted most.
+    const finished = card.querySelector("ul[aria-label='Finished, by medium']")!;
+    expect([...finished.querySelectorAll("li")].map((row) => row.getAttribute("aria-label"))).toEqual(["13 books finished", "4 films watched"]);
+    expect([...card.querySelectorAll("ul[aria-label='Who you quoted most'] li")].map((row) => row.textContent)).toEqual(["Matt Dinniman1,085", "Susanna Clarke292"]);
+    expect(card.querySelector("a[aria-label='Open Statistics']")?.getAttribute("href")).toBe("#/statistics");
+    expect([...container.querySelectorAll(":scope > div > p")].map((line) => line.textContent)).toEqual(["You kept a lot this year.", "Most of it was in July."]);
+  });
+
+  it("counts one medium for all time, and says when the figures can't be read", async () => {
+    const books = await render("[Statistics](leaflogue://stats/all/book)");
+    expect(books.querySelector("article")?.getAttribute("aria-label")).toBe("Statistics, books, all time");
+    expect(books.querySelector("dl")?.textContent).toContain("4,800");
+
+    (window.leaflogue.statistics.get as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("no"));
+    const failed = await render("[Statistics](leaflogue://stats/year)");
+    expect(failed.querySelector("article")).toBeNull();
+    expect(failed.textContent).toContain("Statistics aren't available");
+  });
+
+  it("keeps a statistics link inside a sentence as a link to the Statistics page", async () => {
+    const container = await render("See [your statistics](leaflogue://stats/year) for more.");
+    expect(container.querySelector("article")).toBeNull();
+    expect(container.querySelector("p a")?.getAttribute("href")).toBe("#/statistics");
+  });
+});
+
+describe("recommendations in the Assistant's replies", () => {
+  const pick = (title: string, id: string, why: string) => `${link(title, "work", id)} — ${why}`;
+
+  it("lists picks from the library with their cover, maker, reason and an open action", async () => {
+    const container = await render(`Two you haven't finished:\n\n${pick("Dune", ids.dune, "Another *desert* of rules and ritual.")}\n${pick("Arrival", ids.arrival, "Language that changes how time feels.")}`);
+    const picks = container.querySelector("ul[aria-label='Picks from your library']")!;
+    const rows = [...picks.querySelectorAll(":scope > li")];
+    expect(rows.map((row) => row.querySelector("b")?.textContent)).toEqual(["Dune", "Arrival"]);
+    expect(rows[0]!.querySelector("small")?.textContent).toBe("An Author");
+    expect(rows.map((row) => row.querySelector("[data-why]")?.textContent)).toEqual(["Another desert of rules and ritual.", "Language that changes how time feels."]);
+    expect(rows[1]!.querySelector("a[aria-label='Open Arrival']")?.getAttribute("href")).toBe(`#/works/${ids.arrival}`);
+    expect(rows[0]!.querySelector("[data-thumb]")?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("leaves out a work that isn't in the library, so nothing invented shows as a pick", async () => {
+    const container = await render(`- ${pick("Dune", ids.dune, "Unfinished.")}\n- ${pick("Invented Book", ids.gone, "Made up.")}`);
+    const rows = [...container.querySelectorAll("ul[aria-label='Picks from your library'] > li")];
+    expect(rows.map((row) => row.querySelector("b")?.textContent)).toEqual(["Dune"]);
+    expect(container.textContent).not.toContain("Invented Book");
+
+    const none = await render(pick("Invented Book", ids.gone, "Made up."));
+    expect(none.querySelector("ul[aria-label='Picks from your library']")).toBeNull();
+    expect(none.textContent).toContain("No longer in your library");
+  });
+
+  it("keeps a work and a dash in the middle of a sentence as words", async () => {
+    const container = await render(`I liked ${link("Dune", "work", ids.dune)} — a lot.`);
+    expect(container.querySelector("ul")).toBeNull();
+    expect(container.querySelector("p a")?.getAttribute("href")).toBe(`#/works/${ids.dune}`);
   });
 });
