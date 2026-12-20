@@ -16,7 +16,8 @@ export function NativeDestinationLinks() {
       const route = destination(event); if (!route) return;
       event.preventDefault(); void window.leaflogue.windows!.open(route);
     };
-    const menu = (event: MouseEvent) => { const route = destination(event); if (route) { event.preventDefault(); setContext({ route, left: Math.min(event.clientX, window.innerWidth - 240), top: Math.min(event.clientY, window.innerHeight - 80) }); } };
+    // A link inside its own context menu (a library tile) has already answered; one menu at a time.
+    const menu = (event: MouseEvent) => { if (event.defaultPrevented) return; const route = destination(event); if (route) { event.preventDefault(); setContext({ route, left: Math.min(event.clientX, window.innerWidth - 240), top: Math.min(event.clientY, window.innerHeight - 80) }); } };
     const close = () => setContext(undefined);
     document.addEventListener("click", open); document.addEventListener("auxclick", open); document.addEventListener("contextmenu", menu); document.addEventListener("click", close); window.addEventListener("blur", close);
     const key = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };

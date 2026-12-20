@@ -311,6 +311,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const tileMenu = (work: Work) => (
     <>
       <MenuItem onSelect={() => navigate(href.page(work))}><Icon name="open" size={15} />Open</MenuItem>
+      {window.leaflogue.windows && <MenuItem onSelect={() => void window.leaflogue.windows!.open(href.page(work)).catch(() => undefined)}><Icon name="pop-out" size={15} />Open in new window</MenuItem>}
       <MenuSeparator />
       <p className="ui-popup-label">Status</p>
       {getWorkAdapter(work.medium).statuses.map(({ value }) => (

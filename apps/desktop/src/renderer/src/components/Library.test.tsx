@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Book, BookId, LeaflogueBridge, WorkQuery } from "@leaflogue/contracts";
 import { LibraryPage } from "./Library";
 import { ImportDialogProvider } from "./shared";
+import { NativeDestinationLinks } from "./WindowTools";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -94,6 +95,25 @@ it('opens a work\'s menu where its tile is right-clicked, in that work\'s own wo
   expect(items).toEqual(['Open', 'Want to read', 'Reading', 'Read', 'Paused', 'Copy title', 'Archive', 'Delete']);
   // The current status is the one marked.
   expect(menu!.querySelector('[aria-label="Current status"]')?.closest('[role="menuitem"]')?.textContent).toBe('Want to read');
+});
+
+it('shows only the tile\'s menu on right-click, with opening in a new window inside it', async () => {
+  const open = vi.fn().mockResolvedValue(undefined);
+  (window.leaflogue as unknown as { windows: unknown }).windows = { open };
+  await act(async () => {
+    root.render(<ImportDialogProvider value={() => undefined}><NativeDestinationLinks /><LibraryPage /></ImportDialogProvider>);
+    await tick();
+  });
+  await act(async () => {
+    cards()[0]!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 60 }));
+    await tick();
+  });
+  // The app-wide link menu stands aside: one menu, the tile's.
+  expect(document.body.querySelector('[role="menu"][aria-label="Open destination"]')).toBeNull();
+  const menu = document.body.querySelector('[role="menu"][aria-label="Book 000 actions"]')!;
+  const item = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((entry) => entry.textContent === 'Open in new window')!;
+  await act(async () => { item.click(); await tick(); });
+  expect(open).toHaveBeenCalledWith('#/library/book-0');
 });
 
 it('opens the same menu from the keyboard with Shift+F10 on a focused tile', async () => {
