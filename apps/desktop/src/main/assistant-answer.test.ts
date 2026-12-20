@@ -64,6 +64,21 @@ describe("an Assistant answer", () => {
     expect(answer.explanation).toBe(`This one:\n\n> “The Beauty of the House is immeasurable; its Kindness infinite.”\n> — [Piranesi · Susanna Clarke](leaflogue://quote/${book.id}/${kept.id})`);
   });
 
+  it("shows a work the reply names as [[Title]] as the card its look-ups returned", async () => {
+    using library = new LocalLibrary(":memory:");
+    const film = library.createWork({ medium: "film", title: "Arrival" });
+    library.createWork({ medium: "book", title: "Arrival" });
+    const request: AiChatRequest = { requestId: "1", choice: { connectionId: "anthropic", model: "m" }, question: "Which films do I have?", history: [] };
+    const replies = [
+      { stop_reason: "tool_use", content: [{ type: "tool_use", id: "a", name: "list_works", input: {} }] },
+      { stop_reason: "end_turn", content: [{ type: "text", text: "[[Arrival · film]]\n\nAnd [[Dune]], which you have not added." }] },
+    ];
+    const fetch = vi.fn(async () => json(replies.shift()));
+    const answer = await answerWithAssistant({ runtime: { id: "anthropic", model: "m", apiKey: "k" }, access: allowed, request, signal: new AbortController().signal, library, generate: inScope, mcp, sessions, fetch });
+    // A name the look-ups never returned stays as its words.
+    expect(answer.explanation).toBe(`[Arrival](leaflogue://work/${film.id})\n\nAnd Dune, which you have not added.`);
+  });
+
   it("offers only what the reader allowed, and nothing at all when every switch is off", async () => {
     using library = new LocalLibrary(":memory:");
     const request: AiChatRequest = { requestId: "1", choice: { connectionId: "anthropic", model: "m" }, question: "Recommend a film", history: [], appState: { page: "library" } };
@@ -114,6 +129,7 @@ describe("an Assistant answer", () => {
     using library = new LocalLibrary(":memory:");
     const request: AiChatRequest = { requestId: "1", choice: { connectionId: "claude-local", model: "default" }, question: "A line about chaos", history: [] };
     const link = "leaflogue://quote/11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222";
+    const work = "leaflogue://work/11111111-1111-4111-8111-111111111111";
     const generate = vi.fn(async (_runtime: unknown, call: { mcp?: { args: readonly string[] } }) => {
       if (!call.mcp) return { provider: "claude-local", model: "default", text: "IN_SCOPE" };
       // The server, in its own process, notes each quote it returns in the session.
@@ -121,10 +137,15 @@ describe("an Assistant answer", () => {
       const server = readAssistantSession(sessions, id)!;
       server.session.cite?.({ text: "Violence breeds chaos. From chaos we were born.", title: "The Gate of the Feral Gods", authors: ["Matt Dinniman"], link });
       server.session.cite?.({ text: "A quote with a link that is not the app's own.", title: "X", authors: [], link: "https://example.com" });
-      return { provider: "claude-local", model: "default", text: "> Violence breeds chaos.\n> — The Gate of the Feral Gods" };
+      // And each card it returns; statistics asked for twice show the latest.
+      server.session.card?.({ title: "The Gate of the Feral Gods", link: work, medium: "book", kind: "Book" });
+      server.session.card?.({ title: "Statistics", link: "leaflogue://stats/year" });
+      server.session.card?.({ title: "Statistics", link: "leaflogue://stats/all" });
+      server.session.card?.({ title: "Elsewhere", link: "https://example.com" });
+      return { provider: "claude-local", model: "default", text: "> Violence breeds chaos.\n> — The Gate of the Feral Gods\n\n[[The Gate of the Feral Gods]]\n[[Statistics]]\n[[Elsewhere]]" };
     });
     const answer = await answerWithAssistant({ runtime: { id: "claude-local", model: "default" } as never, access: allowed, request, signal: new AbortController().signal, library, generate: generate as never, mcp, sessions });
-    expect(answer.explanation).toBe(`> Violence breeds chaos.\n> — [The Gate of the Feral Gods · Matt Dinniman](${link})`);
+    expect(answer.explanation).toBe(`> Violence breeds chaos.\n> — [The Gate of the Feral Gods · Matt Dinniman](${link})\n\n[The Gate of the Feral Gods](${work})\n[Statistics](leaflogue://stats/all)\nElsewhere`);
   });
 
   it("gives a custom agent no tools, only the reader's view if allowed", async () => {

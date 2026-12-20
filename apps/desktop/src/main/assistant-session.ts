@@ -1,7 +1,7 @@
 import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { MAX_ASSISTANT_PROPOSALS, MAX_ASSISTANT_STEPS, type AppStateSnapshot, type AssistantProposal, type AssistantToolStep } from "@leaflogue/contracts";
-import { allowedTools, MAX_CITED_QUOTES, type CitedQuote, type ToolPermissions, type ToolSession } from "@leaflogue/library-tools";
+import { allowedTools, MAX_CITED_QUOTES, MAX_NAMED_CARDS, type CitedQuote, type NamedCard, type ToolPermissions, type ToolSession } from "@leaflogue/library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { readProposalCards } from "./proposal-cards";
 
@@ -36,6 +36,8 @@ export function createAssistantSession(input: {
   readonly steps: () => AssistantToolStep[];
   /** The quotes its look-ups returned, for citing the reply's quotes (citeQuotes). */
   readonly quotes: () => CitedQuote[];
+  /** The works, threads and statistics its look-ups returned, for the reply's [[Title]] cards (linkCards). */
+  readonly cards: () => NamedCard[];
   readonly dispose: () => void;
 } {
   const now = input.now ?? Date.now();
@@ -57,6 +59,7 @@ export function createAssistantSession(input: {
     proposals: readProposalCards(join(directory, "proposals.jsonl")),
     steps: () => readSteps(join(directory, "steps.jsonl")),
     quotes: () => readCitedQuotes(join(directory, "quotes.jsonl")),
+    cards: () => readNamedCards(join(directory, "cards.jsonl")),
     dispose: () => rmSync(directory, { recursive: true, force: true }),
   };
 }
@@ -103,6 +106,33 @@ export function readCitedQuotes(file: string): CitedQuote[] {
     } catch { /* a line cut short while being written */ }
   }
   return quotes;
+}
+
+const CARD_LINK = /^leaflogue:\/\/(?:(?:work|thread)\/[\da-f-]{36}|stats\/(?:year|all)(?:\/[a-z]+)?)$/iu;
+
+/**
+ * The works, threads and statistics a session's server noted, each checked:
+ * only the app's own card links, bounded names, and a damaged line skipped. A
+ * card noted twice keeps its latest place, so [[Statistics]] is the last asked for.
+ */
+export function readNamedCards(file: string): NamedCard[] {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  const cards = new Map<string, NamedCard>();
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const value = JSON.parse(line) as Record<string, unknown>;
+      const title = words(value.title, 1000);
+      const link = typeof value.link === "string" && CARD_LINK.test(value.link) ? value.link : undefined;
+      if (!title || !link || (!cards.has(link) && cards.size >= MAX_NAMED_CARDS)) continue;
+      const medium = words(value.medium, 40);
+      const kind = words(value.kind, 80);
+      cards.delete(link);
+      cards.set(link, { title, link, ...(medium ? { medium } : {}), ...(kind ? { kind } : {}) });
+    } catch { /* a line cut short while being written */ }
+  }
+  return [...cards.values()];
 }
 
 /** Sessions left by an answer that never finished, such as when the app quit mid-answer. */
@@ -153,8 +183,11 @@ export function readAssistantSession(root: string, id: string, clock: () => numb
   const proposals = join(directory, "proposals.jsonl");
   const steps = join(directory, "steps.jsonl");
   const quotes = join(directory, "quotes.jsonl");
+  const cards = join(directory, "cards.jsonl");
   let stepCount = 0;
+  let cardCount = 0;
   const cited = new Set<string>();
+  const named = new Set<string>();
   return {
     permissions,
     alive,
@@ -178,6 +211,14 @@ export function readAssistantSession(root: string, id: string, clock: () => numb
         if (cited.has(quote.link) || cited.size >= MAX_CITED_QUOTES || !alive()) return;
         cited.add(quote.link);
         appendFileSync(quotes, `${JSON.stringify(quote)}\n`, { mode: 0o600 });
+      },
+      card(card: NamedCard) {
+        // Statistics are written each time, so the latest asked for is the one [[Statistics]] shows.
+        const again = card.link.startsWith("leaflogue://stats/");
+        if ((named.has(card.link) && !again) || cardCount >= MAX_NAMED_CARDS || !alive()) return;
+        named.add(card.link);
+        cardCount += 1;
+        appendFileSync(cards, `${JSON.stringify(card)}\n`, { mode: 0o600 });
       },
     },
   };

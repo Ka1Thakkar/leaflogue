@@ -7,7 +7,9 @@ import {
 } from "@leaflogue/contracts";
 import { describeQuoteLocation, getWorkAdapter, statisticsPolicy, statusLabelFor, workLabel } from "@leaflogue/domain";
 import type { CitedQuote } from "./cite-quotes";
+import type { NamedCard } from "./card-names";
 export { citeQuotes, type CitedQuote } from "./cite-quotes";
+export { linkCards, type NamedCard } from "./card-names";
 
 /**
  * Every tool an agent can use on the library, defined once. The desktop's
@@ -60,6 +62,8 @@ export interface ToolSession {
   hasReaderFile?(bookId: string): boolean;
   /** Notes a quote a tool returned, so a reply that quotes it without its link can still cite it (citeQuotes). */
   cite?(quote: CitedQuote): void;
+  /** Notes a work, thread or statistics a tool returned, so the reply can show it as [[Title]] (linkCards). */
+  card?(card: NamedCard): void;
 }
 
 /**
@@ -72,8 +76,12 @@ export const workCardLink = (workId: string) => `leaflogue://work/${workId}`;
 export const threadCardLink = (threadId: string) => `leaflogue://thread/${threadId}`;
 /** The link that shows a period's statistics as a card, drawn from the library's own figures. */
 export const statsCardLink = (period: StatisticsPeriod, medium?: StatisticsMedium) => `leaflogue://stats/${period}${medium ? `/${medium}` : ""}`;
-/** Only the app draws cards; an outside agent gets no link it cannot open. */
-const withCard = <T extends object>(item: T, session: ToolSession | undefined, link: string) => session ? { ...item, card: link } : item;
+/**
+ * Notes what a tool returned as a card the reply can name as [[Title]]; the
+ * app puts the link in (linkCards), so the model never copies an id.
+ */
+const withCard = <T extends object>(item: T, session: ToolSession | undefined, card: NamedCard) => { session?.card?.(card); return item; };
+const workCard = (item: Pick<Work, "id" | "title" | "medium">): NamedCard => ({ title: item.title, link: workCardLink(item.id), medium: item.medium, kind: workLabel(item) });
 
 /** What a tool lets an agent do: read the library, see the reader's view, or suggest a change. */
 export type ToolKind = "read" | "state" | "suggest";
@@ -172,19 +180,19 @@ const requireWork = async (library: ToolReader, id: string): Promise<Work | unde
 export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   tool({ name: "list_books", description: "List books in the local library; optionally filter title or author.", input: { ...pagination, query: search }, run: async (library, { limit, offset, query }, session) => {
     const matching = (await library.listBooks()).filter(item => !query || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-    return { books: matching.slice(offset, offset + limit).map(item => withCard(book(item), session, workCardLink(item.id))), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
+    return { books: matching.slice(offset, offset + limit).map(item => withCard(book(item), session, workCard({ ...item, medium: "book" }))), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
   } }),
   tool({ name: "get_book", description: "Read a book's metadata and a bounded page of its standalone notes.", input: { bookId: uuid, ...pagination }, run: async (library, { bookId, offset, limit }, session) => {
     const item = await library.getBook(bookId as BookId);
     if (!item) return { notFound: true };
     const size = Math.min(limit, 20);
     const page = await library.listStandaloneNotes(bookId as BookId, { limit: size + 1, offset });
-    return { book: withCard(book(item), session, workCardLink(item.id)), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size };
+    return { book: withCard(book(item), session, workCard({ ...item, medium: "book" })), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size };
   } }),
   tool({ name: "list_works", description: "List everything in the local library: books, films, shows, episodes, albums, songs and games. Optionally filter by medium, by status (unread, reading, finished or paused, in any medium's words) or by title and makers.", input: { ...pagination, query: search, medium: medium.optional(), status: readingStatus.optional() }, run: async (library, { limit, offset, query, medium: only, status }, session) => {
     const needle = query?.toLocaleLowerCase();
     const matching = (await library.listAllWorks(only ? { medium: only } : {})).filter(item => (!needle || `${item.title} ${item.authors.join(" ")}`.toLocaleLowerCase().includes(needle)) && (!status || item.status === status));
-    return { works: matching.slice(offset, offset + limit).map(item => withCard(work(item), session, workCardLink(item.id))), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
+    return { works: matching.slice(offset, offset + limit).map(item => withCard(work(item), session, workCard(item))), hasMore: matching.length > offset + limit, nextOffset: offset + limit };
   } }),
   tool({ name: "get_work", description: "Read any work's details and credits, a bounded page of its standalone notes, and what it contains (a show's episodes, an album's songs) or is part of.", input: { workId: uuid, ...pagination }, run: async (library, { workId, offset, limit }, session) => {
     const item = await library.getWork(workId as WorkId);
@@ -194,7 +202,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
     const links = (await library.listWorkLinks(workId as WorkId, { limit: 50, offset: 0 })).items.filter(link => link.kind === "contains");
     const titles = new Map(await Promise.all([...new Set(links.flatMap(link => [link.fromWorkId, link.toWorkId]))].map(async id => [id, (await library.getWork(id))?.title] as const)));
     return {
-      work: withCard(work(item), session, workCardLink(item.id)), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size,
+      work: withCard(work(item), session, workCard(item)), notes: notes(page.slice(0, size)), hasMore: page.length > size, nextOffset: offset + size,
       contains: links.filter(link => link.fromWorkId === item.id).map(link => ({ workId: link.toWorkId, title: clip(titles.get(link.toWorkId), 1000), season: link.season, number: link.number, disc: link.disc, position: link.position })),
       partOf: links.filter(link => link.toWorkId === item.id).map(link => ({ workId: link.fromWorkId, title: clip(titles.get(link.fromWorkId), 1000) })),
     };
@@ -205,17 +213,17 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
   } }),
   tool({ name: "list_threads", description: "List thematic threads connecting saved passages.", input: pagination, run: async (library, { offset, limit }, session) => {
     const threads = await library.listThreads();
-    return { threads: threads.slice(offset, offset + limit).map(item => withCard({ id: item.id, name: clip(item.name, 1000), description: clip(item.description), passageCount: item.passageCount }, session, threadCardLink(item.id))), hasMore: threads.length > offset + limit, nextOffset: offset + limit };
+    return { threads: threads.slice(offset, offset + limit).map(item => withCard({ id: item.id, name: clip(item.name, 1000), description: clip(item.description), passageCount: item.passageCount }, session, { title: item.name, link: threadCardLink(item.id), kind: "thread" })), hasMore: threads.length > offset + limit, nextOffset: offset + limit };
   } }),
   tool({ name: "get_thread", description: "Read a bounded page of passages in a thematic thread with source citations and separate notes.", input: { threadId: uuid, ...pagination }, run: async (library, { threadId, offset, limit }, session) => {
     const detail = await library.getThread(threadId as ThreadId);
-    return detail ? { thread: withCard({ id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, session, threadCardLink(detail.thread.id)), passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { ...citationOf({ bookId: item.bookId, id: item.highlightId, text: item.text, bookTitle: item.bookTitle, authors: item.authors, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
+    return detail ? { thread: withCard({ id: detail.thread.id, name: clip(detail.thread.name, 1000), description: clip(detail.thread.description) }, session, { title: detail.thread.name, link: threadCardLink(detail.thread.id), kind: "thread" }), passages: detail.passages.slice(offset, offset + limit).map(item => ({ id: item.highlightId, bookId: item.bookId, text: clip(item.text), notes: notes(item.notes), notesTruncated: item.notes.length > 20, citation: { ...citationOf({ bookId: item.bookId, id: item.highlightId, text: item.text, bookTitle: item.bookTitle, authors: item.authors, ...(item.sourceLocation ? { sourceLocation: item.sourceLocation } : {}) }, session), bookId: item.bookId, passageId: item.highlightId } })), hasMore: detail.passages.length > offset + limit, nextOffset: offset + limit } : { notFound: true };
   } }),
   tool({ name: "get_statistics", description: "Count the reader's library this year or all time, across every medium or for one: quotes and reflections kept, works finished by medium in each medium's unit, and the most quoted works and creators. These are the Statistics page's own figures. This year counts only works with a known finish date in this year; all time counts every finished work.", input: { period: z.enum(["year", "all"]).default("year"), medium: z.enum(STATISTICS_MEDIA).optional() }, run: async (library, { period, medium: only }, session) => {
     const statistics = await library.mediaStatistics?.();
     if (!statistics) return { unavailable: "Statistics can't be worked out here." };
     const slice = statistics.scopes[only ?? "all"]?.[period];
-    const card = (figures: object) => withCard({ period, ...(only ? { medium: only } : {}), ...(period === "year" ? { year: new Date().getFullYear() } : {}), ...figures }, session, statsCardLink(period, only));
+    const card = (figures: object) => withCard({ period, ...(only ? { medium: only } : {}), ...(period === "year" ? { year: new Date().getFullYear() } : {}), ...figures }, session, { title: "Statistics", link: statsCardLink(period, only) });
     if (!slice) return card({ empty: true, note: only ? `There are no ${statisticsPolicy(only).label.toLocaleLowerCase()} in the library.` : "The library is empty." });
     const undated = slice.coverage.find(({ key }) => key === "finish-dates");
     return card({
@@ -226,7 +234,7 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
         // Finished works without a date count for all time but not for this year; say so rather than guess.
         ...(period === "year" && undated && undated.of > undated.have ? { withoutFinishDate: undated.of - undated.have } : {}),
       },
-      mostQuotedWorks: slice.topWorks.slice(0, 5).map(item => withCard({ id: item.workId, title: clip(item.title, 1000), medium: item.medium, quotes: item.quotes, reflections: item.reflections }, session, workCardLink(item.workId))),
+      mostQuotedWorks: slice.topWorks.slice(0, 5).map(item => withCard({ id: item.workId, title: clip(item.title, 1000), medium: item.medium, quotes: item.quotes, reflections: item.reflections }, session, workCard({ id: item.workId, title: item.title, medium: item.medium }))),
       mostQuotedCreators: slice.voices.slice(0, 5).map(voice => ({ name: clip(voice.name, 500), quotes: voice.quotes })),
     });
   } }),
@@ -271,13 +279,18 @@ export const LIBRARY_TOOLS: readonly LibraryTool[] = [
 /** The most quotes one answer remembers for citing; a turn's look-ups return far fewer. */
 export const MAX_CITED_QUOTES = 500;
 
-/** Collects one turn's suggestions, at most a handful, and the quotes its tools returned. */
+/** The most works, threads and statistics one answer can name; a turn's look-ups return far fewer. */
+export const MAX_NAMED_CARDS = 500;
+
+/** Collects one turn's suggestions, at most a handful, and the quotes and cards its tools returned. */
 export function proposalCollector(appState?: AppStateSnapshot): ToolSession & {
   readonly cards: () => readonly { readonly id: string; readonly proposal: AssistantProposal }[];
   readonly quotes: () => readonly CitedQuote[];
+  readonly named: () => readonly NamedCard[];
 } {
   const cards: { id: string; proposal: AssistantProposal }[] = [];
   const quotes = new Map<string, CitedQuote>();
+  const named = new Map<string, NamedCard>();
   return {
     ...(appState ? { appState } : {}),
     propose(proposal) {
@@ -287,8 +300,11 @@ export function proposalCollector(appState?: AppStateSnapshot): ToolSession & {
       return id;
     },
     cite(quote) { if (quotes.size < MAX_CITED_QUOTES) quotes.set(quote.link, quote); },
+    // Statistics share a title, so the latest one asked for goes last.
+    card(card) { if (named.size < MAX_NAMED_CARDS || named.has(card.link)) { named.delete(card.link); named.set(card.link, card); } },
     cards: () => cards,
     quotes: () => [...quotes.values()],
+    named: () => [...named.values()],
   };
 }
 
