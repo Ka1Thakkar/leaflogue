@@ -88,7 +88,8 @@ function WorkCard({ work }: { readonly work: Work }) {
 }
 
 export function Thumb({ work }: { readonly work: Work }) {
-  return <span className={styles.thumb} data-thumb=""><Cover book={work} /></span>;
+  // Beside the title, the cover is decoration: hidden, so a link's name is the title alone.
+  return <span className={styles.thumb} data-thumb="" aria-hidden="true"><Cover book={work} /></span>;
 }
 
 /** One medium reads best as a list; mixed media as a shelf of their covers. */
@@ -105,7 +106,7 @@ function WorkGroup({ items, works }: { readonly items: readonly CardItem[]; read
           {found.map((work) => (
             <li key={work.id}>
               <a href={href.work(work.id)} className={styles.tile}>
-                <span className={styles.tileCover}><Cover book={work} /></span>
+                <span className={styles.tileCover} aria-hidden="true"><Cover book={work} /></span>
                 <b>{work.title}</b>
                 <small><Icon name={MEDIUM_ICON[work.medium]} size={12} aria-hidden="true" />{statusLabelFor(work.medium, work.status) ?? workLabel(work)}</small>
               </a>

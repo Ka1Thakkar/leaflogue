@@ -722,6 +722,13 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
             return { providerId: "anthropic", model: "preview", saveable: false, steps,
               explanation: `You have two quotes about the gods in **The Gate of the Feral Gods**.\n\n> “The gods are not kind, but they are just; they keep the ledger we forget.”\n>\n> — [The Gate of the Feral Gods · Matt Dinniman](leaflogue://read/${previewBook.id}?highlight=98da45c8-a8ea-42fc-aaae-8d75ec12dc16)\n\n> “Even a god can be talked out of a bad bargain, if you bring snacks.”\n>\n> — The Gate of the Feral Gods · Matt Dinniman · chapter 12\n\nNeither has a note yet.` };
           }
+          // ?ai-cards=1: the reply names works and a thread on lines of their own, which show as cards.
+          if (previewQuery.get("ai-cards") === "1") {
+            const card = (kind: string, id: string, title: string) => `[${title}](leaflogue://${kind}/${id})`;
+            const [film, album, game] = previewWorks;
+            return { providerId: "anthropic", model: "preview", saveable: false,
+              explanation: `This is the one you asked about:\n\n${card("work", previewBook.id, previewBook.title)}\n\nAnd what you finished lately, across media:\n\n${[film, album, game].map((work) => card("work", work!.id, work!.title)).join("\n")}\n\nIts quotes sit in a thread:\n\n${card("thread", previewThreads[0]!.id, previewThreads[0]!.name)}` };
+          }
           // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
           const proposals = previewQuery.get("ai-proposals") === "1" ? [
             { id: "proposal-1", proposal: { kind: "keep_quote" as const, workId: previewBook.id, workTitle: previewBook.title, text: "The Beauty of the House is immeasurable; its Kindness infinite.", reflection: "You keep returning to how the House provides; this line is the plainest statement of that trust, and worth setting beside the tides passage." } },
