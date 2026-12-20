@@ -17,6 +17,5 @@
 }
 .writing [data-passages] blockquote { font-size: 1.15rem; line-height: 1.45; }
 /* A card reads as a quote, not a record: no character count. */
-.writing [data-passages] [data-length] { display: none; }
 .writing [data-passages] > article > [data-meta] > [data-thumb] { flex-basis: 16px; width: 16px; }
 .writing [data-passages] > article > [data-meta] > a:not([class]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,7 +1,7 @@
 import { useWorkspaceArtwork } from "./ArtworkWorkspace";
 import { KeyHint, MultiSelect, type Crumb, type MultiSelectProps } from "@leaflogue/ui";
 import { Component, createContext, useCallback, useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
+import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, Sparkles, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage, WorkId, WorkMedium } from "@leaflogue/contracts";
 import { INHERITS_COVER, parentCover } from "./parent-covers";
 import { MarkdownText, PlainText } from "./MarkdownText";
@@ -358,11 +358,12 @@ export function PassageText({
   }, [text, expanded]);
   return (
     <div className={note ? styles.note : styles.quoteBody}>
+      {/* A reflection is marked by its icon alone; the words are for screen readers. */}
       {note && (
-        <p className={styles.noteLabel}>
-          <StickyNote size={13} aria-hidden="true" />
-          {generated ? "AI reflection" : "Reflection"}
-        </p>
+        <span className={styles.noteLabel} title={generated ? "AI reflection" : "Reflection"}>
+          {generated ? <Sparkles size={14} aria-hidden="true" /> : <StickyNote size={14} aria-hidden="true" />}
+          <span className="sr-only">{generated ? "AI reflection" : "Reflection"}</span>
+        </span>
       )}
       <Text
         ref={ref}

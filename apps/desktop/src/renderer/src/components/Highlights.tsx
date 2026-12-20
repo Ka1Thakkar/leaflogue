@@ -77,6 +77,17 @@ async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType
  * list would make every listener (the book page, the reader) refresh twice.
  */
 // Memoised: focusing one card, or loading the next page, leaves the others as they are.
+/** A strip's date, short: the year only when it isn't this one. The full date is its tooltip. */
+function StripDate({ at }: { readonly at: number }) {
+  const date = new Date(at);
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  return (
+    <time dateTime={date.toISOString()} title={date.toLocaleDateString(undefined, { dateStyle: "long" })}>
+      {date.toLocaleDateString(undefined, thisYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" })}
+    </time>
+  );
+}
+
 const Annotation = memo(function Annotation({ highlight, showBook, place, work, focused = false, active = false, refreshList }: {
   readonly highlight: HighlightListEntry;
   /** The passage the reader last focused or a link opened: the palette's "this passage". */
@@ -162,10 +173,8 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
         {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
         {!showBook && place && <a href={page} data-contained-place="">{place}</a>}
         {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
-        <time dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
-          {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
-        </time>
-        <span data-length="">{highlight.text.length.toLocaleString()} chars</span>
+        <StripDate at={highlight.sourceCreatedAt ?? highlight.createdAt} />
+        {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
         {showBook && <a className={styles.stripOpen} href={page} aria-label={`Open ${highlight.bookTitle} at this quote`} title="Open"
           onClick={(event) => { event.preventDefault(); openFromWriting(); }}><Icon name="open" size={16} /></a>}
       </div>
@@ -179,7 +188,6 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
               <PassageText text={highlight.text} />
             </blockquote>
             {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly || showBook} onSaved={refreshList} />)}
-            {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
           </div>
           {!showBook && (inContext || (!readOnly && !deleted)) && (
             <div className={styles.actions}>
@@ -292,9 +300,7 @@ function ReflectionCard({ reflection, work, onSaved }: {
       <div className={styles.passageMeta} data-meta="">
         {work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         <a href={page}>{reflection.bookTitle}</a>
-        <time dateTime={new Date(reflection.createdAt).toISOString()}>
-          {new Date(reflection.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
-        </time>
+        <StripDate at={reflection.createdAt} />
         <a className={styles.stripOpen} href={page} aria-label={`Open ${reflection.bookTitle} at this reflection`} title="Open"><Icon name="open" size={16} /></a>
       </div>
       {/* Edited on its work's page, where it opens. */}

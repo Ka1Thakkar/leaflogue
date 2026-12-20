@@ -355,9 +355,9 @@
 .inlineCreate { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0.65rem; padding-top: 0.85rem; border-top: 1px solid var(--border); }
 .inlineCreate label { margin: 0; }
 @media (max-width: 520px) { .inlineCreate { grid-template-columns: 1fr; } }
-.tagChips { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin: 0.8rem 0 0; }
-.tagChips li::before { content: ""; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--ui-chart); }
-.tagChips li { padding: 0 7px; height: 20px; display: inline-flex; align-items: center; border-radius: 4px; background: var(--muted); color: var(--foreground); font: 600 var(--text-xs) var(--font-condensed); letter-spacing: 0.06em; text-transform: uppercase; }
+/* A quote's tags ride in its strip as quiet pills. */
+.tagChips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; list-style: none; padding: 0; margin: 0; }
+.tagChips li { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--muted) 80%, transparent); color: var(--muted-foreground); font-size: var(--text-xs); white-space: nowrap; }
 /* A description reads as Markdown; a single line break inside a paragraph still shows. */
 .description p, .description li { white-space: pre-line; }
 .description > :first-child { margin-top: 0; }
@@ -532,32 +532,31 @@
   min-width: 0;
 }
 /* Notes are calm marginal annotations, not simulated handwriting: a quiet
-   inset box with its label, and no coloured rule down one side. */
+   inset box, its icon beside the words, and no coloured rule down one side. */
 .note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
   width: 100%;
   max-width: none;
-  padding: 8px 12px;
-  border: 1px solid var(--ui-line);
+  padding: 9px 11px;
   border-radius: var(--ui-radius-sm);
-  background: color-mix(in srgb, var(--muted) 75%, transparent);
-  color: var(--foreground);
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--muted-foreground);
 }
+.note > :not(.noteLabel) { grid-column: 2; }
 .noteLabel {
+  grid-row: 1 / span 2;
   display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  margin: 0 0 0.45rem;
-  color: var(--ui-tone-mark-text, var(--muted-foreground));
-  font: 600 var(--text-xs)/1.2 var(--font-condensed);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  padding-top: 3px;
+  color: var(--pen);
 }
 .noteText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-sans);
-  font-size: var(--text-md);
-  line-height: 1.62;
+  font-size: var(--text-sm);
+  line-height: 1.55;
   margin: 0;
 }
 .generatedNoteText {
@@ -633,7 +632,7 @@
   top: 2px;
   right: 4px;
   display: flex;
-  opacity: 0.5;
+  opacity: 0;
 }
 .localNoteRecord:hover .localNoteActions,
 .localNoteActions:focus-within { opacity: 1; }
