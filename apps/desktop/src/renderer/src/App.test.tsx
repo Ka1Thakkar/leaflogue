@@ -3306,7 +3306,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(await passageAction("Explain this passage"));
+    await click(button("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("has not sent anything to Google Gemini yet");
@@ -3333,7 +3333,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(await passageAction("Explain this passage"));
+    await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("Asking about this passage transmits");
     expect(dialog.textContent).toContain("The House, book 1");
@@ -3356,7 +3356,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(await passageAction("Explain this passage"));
+    await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(explainPassage).toHaveBeenCalledTimes(1);
     expect(explainPassage.mock.calls[0]?.[0]).not.toHaveProperty("followUp");
@@ -3397,7 +3397,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(await passageAction("Explain this passage"));
+    await click(button("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
     await click(button("Save as reflection", dialog));
@@ -3419,7 +3419,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(await passageAction("Explain this passage"));
+    await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("I can only help discuss this saved passage.");
     expect(button("Save as note", dialog)).toBeUndefined();
@@ -3442,7 +3442,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(await passageAction("Explain this passage"));
+    await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     await click(button("Save as reflection", dialog));
     expect(button("Saved to this highlight", dialog)?.disabled).toBe(true);
@@ -3467,7 +3467,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(await passageAction("Explain this passage"));
+    await click(button("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.querySelector("[role='alert']")?.textContent)
       .toContain("The gemini per-day request limit was reached. Try again in 45 seconds.");

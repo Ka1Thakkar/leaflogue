@@ -8,7 +8,7 @@ import { Icon, Menu, MenuItem, MenuSeparator, MenuSub } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, AddToThread, Palette, Pencil, Pin, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
+import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, AddToThread, Palette, Pencil, Pin, Plus, Rows3, Search, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { useQuotePlace } from "./quote-place";
@@ -189,7 +189,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
         <StripDate at={highlight.sourceCreatedAt ?? highlight.createdAt} />
         {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
         {/* The way in (its work's page on Writing, its context on the work's page), a thread, and the rest under ⋯. */}
-        {(showBook || inContext || editable) && (
+        {(showBook || inContext || editable || aiEnabled) && (
           <span className={styles.stripActions}>
             {showBook && <a className="ll-icon-button" href={page} aria-label={`Open ${highlight.bookTitle} at this quote`} title="Open"
               onClick={(event) => { event.preventDefault(); openFromWriting(); }}><Icon name="open" size={16} /></a>}
@@ -198,13 +198,13 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
                 <Icon name="open" size={16} />
               </button>
             )}
+            {aiEnabled && <button type="button" className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" onClick={explain}><Icon name="explain" size={16} /></button>}
             {editable && <>
               <Dialog label="Add to thematic thread" title="Thematic threads" icon={AddToThread} iconOnly>
                 {() => <HighlightThreads highlight={highlight} />}
               </Dialog>
               <Menu label="Passage actions" trigger={<button ref={more} type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={17} aria-hidden="true" /></button>}>
                 {showBook && inContext && <MenuItem asChild onSelect={() => contextWorkspace?.showPassage(highlight)}><button type="button"><BookOpen size={16} aria-hidden="true" />{inContext}</button></MenuItem>}
-                {aiEnabled && <MenuItem asChild onSelect={explain}><button type="button"><Sparkles size={16} aria-hidden="true" />Explain this passage</button></MenuItem>}
                 <MenuSub label={<><Palette size={16} aria-hidden="true" />Highlight colour</>}><HighlightColourItems colour={colour} /></MenuSub>
                 {pin && <MenuItem asChild disabled={pin.pending} onSelect={() => void pin.toggle()}><button type="button"><Pin size={16} aria-hidden="true" />{pin.label}</button></MenuItem>}
                 <MenuItem asChild onSelect={() => noteTrigger.current?.click()}><button type="button"><StickyNote size={16} aria-hidden="true" />Add a reflection</button></MenuItem>
