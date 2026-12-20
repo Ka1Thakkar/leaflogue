@@ -644,7 +644,9 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-answer { min-width: 0; padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-bg); }
 .ui-companion-label { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; color: var(--ui-dim); font: 600 var(--ui-text-xs)/1.2 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; }
 .ui-companion-markdown { min-width: 0; overflow-wrap: anywhere; line-height: 1.65; }
-.ui-companion-markdown > :first-child, .ui-companion-markdown > :last-child { margin-block: 0; }
+/* Only the reply's outer edges lose their margin: a card that ends a reply keeps its room above. */
+.ui-companion-markdown > :first-child { margin-top: 0; }
+.ui-companion-markdown > :last-child { margin-bottom: 0; }
 .ui-companion-markdown :is(h1, h2, h3, h4, h5, h6) { margin-block: 1em 0.5em; font: 600 18px/1.3 var(--ui-font-condensed); }
 .ui-companion-markdown p + p { margin-top: 0.85rem; }
 .ui-companion-markdown :is(ul, ol) { padding-left: 1.4em; }
@@ -654,8 +656,7 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .ui-companion-markdown :is(td, th) { min-width: 8rem; max-width: 24rem; vertical-align: top; padding: 6px 8px; border: 1px solid var(--ui-line-strong); text-align: left; }
 /* A quote card: the words, then a strip with the source and, in the desktop app, Open. */
-.ui-companion-markdown blockquote { max-width: none; margin: 12px 0; padding: 14px 16px; overflow: hidden; border-radius: var(--ui-radius); background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
-.ui-companion-markdown blockquote + blockquote { margin-top: 10px; }
+.ui-companion-markdown blockquote { max-width: none; margin: 10px 0; padding: 14px 16px; overflow: hidden; border-radius: var(--ui-radius); background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
 .ui-companion-markdown blockquote > :first-child { margin-top: 0; }
 .ui-companion-markdown blockquote > :last-child { margin-bottom: 0; }
 .ui-companion-markdown blockquote .ui-quote-citation { display: flex; align-items: center; gap: 8px; margin: 12px -16px -14px; padding: 8px 16px; background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-raised)); color: var(--ui-dim); font: var(--ui-text-sm)/1.35 var(--ui-font); }

@@ -711,7 +711,7 @@
 .companionComposer textarea:focus { outline: 0; border-color: var(--ui-field-edge-hover); }
 .companionBar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 /* What the Assistant suggested: a card each, waiting for the reader. */
-.proposals { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.proposals { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
 /* Each is an Assistant card (assistant-cards.module.css): what it touches, then a strip saying
    what it would do, with a tick to confirm and a cross to dismiss. */
 .proposals > .proposal { margin: 0; }

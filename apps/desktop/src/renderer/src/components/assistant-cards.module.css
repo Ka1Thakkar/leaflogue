@@ -1,10 +1,9 @@
 /* The Assistant's cards: a body, then a strip saying what it is. One radius, no edge lines,
    as its quote cards are (ui.css, .ui-companion-markdown blockquote). */
 .card {
-  position: relative; isolation: isolate; overflow: hidden; margin: 12px 0;
+  position: relative; isolation: isolate; overflow: hidden; margin: 10px 0;
   border-radius: var(--ui-radius-card); background: var(--ui-raised); line-height: 1.45;
 }
-.card + .card { margin-top: 10px; }
 .card a { color: inherit; text-decoration: none; }
 .card a:focus-visible, .card button:focus-visible { outline: var(--ui-focus-ring); outline-offset: -2px; border-radius: var(--ui-radius-sm); }
 
