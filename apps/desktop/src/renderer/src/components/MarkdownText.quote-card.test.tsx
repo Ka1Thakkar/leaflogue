@@ -15,23 +15,33 @@ async function render(text: string): Promise<HTMLDivElement> {
 const citationOf = (container: HTMLElement) => container.querySelector("blockquote .ui-quote-citation");
 
 describe("quotes in the Assistant's replies", () => {
-  it("sets a quote's attribution apart from its words", async () => {
-    const container = await render("Two quotes:\n\n> \"But I am no Gold. I am a Red.\"\n>\n> — Pierce Brown, Red Rising");
+  it("sets a quote's source apart from its words, with the title in bold", async () => {
+    const container = await render("Two quotes:\n\n> \"But I am no Gold. I am a Red.\"\n>\n> — Red Rising · Pierce Brown");
     const quote = container.querySelector("blockquote")!;
     expect(quote.querySelector("p:not(.ui-quote-citation)")?.textContent).toBe("\"But I am no Gold. I am a Red.\"");
-    expect(citationOf(container)?.textContent).toBe("— Pierce Brown, Red Rising");
+    expect(citationOf(container)?.textContent).toBe("Red Rising · Pierce Brown");
+    expect(citationOf(container)?.querySelector("strong")?.textContent).toBe("Red Rising");
+  });
+
+  it("turns the link to the quote's place into an Open at the end of the source", async () => {
+    const link = "leaflogue://read/11111111-1111-4111-8111-111111111111?highlight=22222222-2222-4222-8222-222222222222";
+    const container = await render(`> "But I am no Gold."\n>\n> — [Red Rising · Pierce Brown](${link})`);
+    const citation = citationOf(container)!;
+    expect(citation.querySelector(".ui-quote-source")?.textContent).toBe("Red Rising · Pierce Brown");
+    // Without a reader to open (as here, and on the web), there is nothing to offer.
+    expect(citation.textContent).not.toContain("Open");
   });
 
   it("finds the attribution on the line right after the words", async () => {
-    const container = await render("> \"I would have lived in peace.\"\n> — Pierce Brown, Red Rising");
+    const container = await render("> \"I would have lived in peace.\"\n> — Red Rising · Pierce Brown");
     const paragraphs = [...container.querySelectorAll("blockquote p")];
-    expect(paragraphs.map((paragraph) => paragraph.textContent?.trim())).toEqual(["\"I would have lived in peace.\"", "— Pierce Brown, Red Rising"]);
+    expect(paragraphs.map((paragraph) => paragraph.textContent?.trim())).toEqual(["\"I would have lived in peace.\"", "Red Rising · Pierce Brown"]);
     expect(paragraphs[1]?.classList.contains("ui-quote-citation")).toBe(true);
   });
 
   it("takes in an attribution written just after the quote", async () => {
     const container = await render("> \"The gods are not kind.\"\n\n— Matt Dinniman, The Gate of the Feral Gods\n\nA closing line.");
-    expect(citationOf(container)?.textContent).toBe("— Matt Dinniman, The Gate of the Feral Gods");
+    expect(citationOf(container)?.textContent).toBe("Matt Dinniman, The Gate of the Feral Gods");
     expect([...container.querySelectorAll(":scope > div > p")].map((paragraph) => paragraph.textContent)).toEqual(["A closing line."]);
   });
 

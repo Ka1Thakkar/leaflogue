@@ -649,13 +649,19 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-companion-markdown code { font-size: 0.9em; }
 .ui-companion-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .ui-companion-markdown :is(td, th) { min-width: 8rem; max-width: 24rem; vertical-align: top; padding: 6px 8px; border: 1px solid var(--ui-line-strong); text-align: left; }
-.ui-companion-markdown blockquote { max-width: none; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
-.ui-companion-markdown blockquote + blockquote { margin-top: 8px; }
+/* A quote card: the words, then a strip with the source and, in the desktop app, Open. */
+.ui-companion-markdown blockquote { max-width: none; margin: 12px 0; padding: 14px 16px; overflow: hidden; border-radius: var(--ui-radius); background: var(--ui-raised); font: 15px/1.6 var(--ui-font-reading); text-wrap: pretty; }
+.ui-companion-markdown blockquote + blockquote { margin-top: 10px; }
 .ui-companion-markdown blockquote > :first-child { margin-top: 0; }
 .ui-companion-markdown blockquote > :last-child { margin-bottom: 0; }
-.ui-companion-markdown blockquote .ui-quote-citation { margin-top: 8px; color: var(--ui-dim); font: var(--ui-text-sm)/1.4 var(--ui-font); }
-.ui-companion-markdown blockquote .ui-quote-citation a { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
-.ui-companion-markdown blockquote .ui-quote-citation a:hover { color: var(--ui-text); text-decoration-color: currentColor; }
+.ui-companion-markdown blockquote .ui-quote-citation { display: flex; align-items: center; gap: 8px; margin: 12px -16px -14px; padding: 8px 16px; background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-raised)); color: var(--ui-dim); font: var(--ui-text-sm)/1.35 var(--ui-font); }
+.ui-companion-markdown blockquote .ui-quote-citation::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor; opacity: 0.8; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.ui-companion-markdown blockquote .ui-quote-source { flex: 1; min-width: 0; }
+.ui-companion-markdown blockquote .ui-quote-source strong { color: var(--ui-text); font-weight: 500; }
+.ui-companion-markdown blockquote .ui-quote-citation a { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0; border-radius: var(--ui-radius-sm); color: var(--ui-accent); }
+.ui-companion-markdown blockquote .ui-quote-citation a::before { content: ""; width: 16px; height: 16px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 17 17 7M8 7h9v9'/%3E%3C/svg%3E") center / contain no-repeat; }
+.ui-companion-markdown blockquote .ui-quote-citation a:hover { background: color-mix(in srgb, var(--ui-accent) 16%, transparent); }
+.ui-companion-markdown blockquote .ui-quote-citation a:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
 .ui-companion-markdown a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 640px) {
   .ui-companion { width: 100%; border-left: 0; }
