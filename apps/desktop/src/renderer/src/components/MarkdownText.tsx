@@ -1,6 +1,8 @@
 import { forwardRef, Fragment, memo, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
-import type { BookId, HighlightId } from "@leaflogue/contracts";
+import type { BookId, HighlightId, ThreadId, WorkId } from "@leaflogue/contracts";
+import { href as route } from "../router";
+import { ThreadCard, WorkCards, type CardItem } from "./AssistantCards";
 import { useReaderJump } from "./reader-jump";
 import remarkGfm from "remark-gfm";
 
@@ -13,8 +15,10 @@ function openLink(event: MouseEvent<HTMLAnchorElement>, href: string) {
 
 /** `leaflogue://read/<book>?highlight=<quote>`: the Assistant's link to a quote's place in the reader. */
 const READER_LINK = /^leaflogue:\/\/read\/([\da-f-]{36})\?highlight=([\da-f-]{36})$/iu;
+/** `leaflogue://work/<id>` and `leaflogue://thread/<id>`: a work or thread the Assistant shows as a card. */
+const CARD_LINK = /^leaflogue:\/\/(work|thread)\/([\da-f-]{36})$/iu;
 /** Links the app handles itself survive; everything else goes through the usual safe filter. */
-const urlTransform = (url: string) => READER_LINK.test(url) ? url : defaultUrlTransform(url);
+const urlTransform = (url: string) => READER_LINK.test(url) || CARD_LINK.test(url) ? url : defaultUrlTransform(url);
 
 /** Opens the book in the side reader at the quote; where there is no reader (the web), it stays words. */
 function ReaderLink({ bookId, highlightId, children, onlyWithReader }: { readonly bookId: BookId; readonly highlightId: HighlightId; readonly children: ReactNode; readonly onlyWithReader?: boolean }) {
@@ -37,6 +41,9 @@ const components: Components = {
     const reader = href && READER_LINK.exec(href);
     // A quote card's "Open" means nothing where there is no reader, so it goes.
     if (reader) return <ReaderLink bookId={reader[1] as BookId} highlightId={reader[2] as HighlightId} onlyWithReader={node?.properties?.dataQuoteOpen !== undefined}>{children}</ReaderLink>;
+    // Named inside a sentence, a work or thread is a plain link to its page.
+    const card = href && CARD_LINK.exec(href);
+    if (card) return <a href={card[1]!.toLowerCase() === "work" ? route.work(card[2] as WorkId) : route.thread(card[2] as ThreadId)}>{children}</a>;
     if (!href || !/^https:\/\//iu.test(href)) return <span>{children}</span>;
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" onClick={(event) => openLink(event, href)} title={href}>
@@ -48,6 +55,14 @@ const components: Components = {
   // Remote images stay blocked by the content policy, so show their words.
   img({ alt }) {
     return alt ? <span>{alt}</span> : null;
+  },
+  // The cards cardLines made, and every other div as it was.
+  div({ node, children, ...rest }) {
+    const kind = node?.properties?.dataCards;
+    const items = kind ? JSON.parse(String(node?.properties?.dataItems)) as CardItem[] : [];
+    if (kind === "works") return <WorkCards items={items} />;
+    if (kind === "thread") return <ThreadCard item={items[0]!} />;
+    return <div {...rest}>{children}</div>;
   },
 };
 
@@ -125,7 +140,71 @@ function quoteAttributions() {
   return (tree: HastNode) => { visit(tree); };
 }
 
-const htmlPlugins = [quoteAttributions];
+type Card = CardItem & { readonly kind: "work" | "thread" };
+
+/** The cards a paragraph or list item holds, if card links are all it holds; otherwise undefined. */
+function cardsIn(node: HastNode): Card[] | undefined {
+  const cards: Card[] = [];
+  for (const child of node.children ?? []) {
+    if (child.type === "text" && !child.value?.trim()) continue;
+    if (child.tagName === "br") continue;
+    // A list item's single paragraph, as a loose list writes it.
+    const nested = child.tagName === "p" ? cardsIn(child) : undefined;
+    if (nested) { cards.push(...nested); continue; }
+    const match = child.tagName === "a" ? CARD_LINK.exec(String(child.properties?.href ?? "")) : null;
+    if (!match) return undefined;
+    cards.push({ kind: match[1]!.toLowerCase() as Card["kind"], id: match[2]!.toLowerCase(), title: textOf(child).trim() });
+  }
+  return cards.length ? cards : undefined;
+}
+
+/** The divs MarkdownText's components show as cards: works one after another make one list. */
+function cardElements(cards: readonly Card[]): HastNode[] {
+  const out: HastNode[] = [];
+  let works: CardItem[] = [];
+  const flush = () => { if (works.length) out.push(element("div", { dataCards: "works", dataItems: JSON.stringify(works) }, [])); works = []; };
+  for (const { kind, id, title } of cards) {
+    if (kind === "work") { if (!works.some((work) => work.id === id)) works.push({ id, title }); continue; }
+    flush();
+    out.push(element("div", { dataCards: "thread", dataItems: JSON.stringify([{ id, title }]) }, []));
+  }
+  flush();
+  return out;
+}
+
+/**
+ * A line holding nothing but a link to a work or thread becomes its card, and
+ * lines of them one after another (or a list of them) one card listing them all.
+ * A link inside a sentence stays a link.
+ */
+function cardLines() {
+  const visit = (node: HastNode) => {
+    const children = node.children;
+    if (!children) return;
+    const out: HastNode[] = [];
+    let run: Card[] = [];
+    let gap: HastNode[] = [];
+    const flush = () => { if (run.length) out.push(...cardElements(run)); run = []; out.push(...gap); gap = []; };
+    for (const child of children) {
+      // Blank text between blocks joins a run rather than ending it.
+      if (child.type === "text" && !child.value?.trim()) { (run.length ? gap : out).push(child); continue; }
+      const isList = child.tagName === "ul" || child.tagName === "ol";
+      const items = isList ? child.children?.filter((item) => item.tagName === "li") ?? [] : [];
+      const cards = child.tagName === "p" ? cardsIn(child)
+        : isList && items.length ? items.map(cardsIn).reduce<Card[] | undefined>((all, each) => all && each ? [...all, ...each] : undefined, [])
+        : undefined;
+      if (cards) { run.push(...cards); gap = []; continue; }
+      flush();
+      visit(child);
+      out.push(child);
+    }
+    flush();
+    node.children = out;
+  };
+  return (tree: HastNode) => { visit(tree); };
+}
+
+const htmlPlugins = [quoteAttributions, cardLines];
 
 /**
  * Reader-written Markdown with raw HTML dropped and links kept inside the app.
