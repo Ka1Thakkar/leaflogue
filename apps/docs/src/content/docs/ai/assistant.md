@@ -61,8 +61,12 @@ Open the **Assistant** tab to start a conversation. The button below the
 message box names the model that answers; choose it to switch model or
 account, or press <kbd>⌘</kbd> <kbd>1</kbd>–<kbd>9</kbd>. Models that can
 think harder offer **Effort**. While it works you can see what it looks up;
-afterwards that folds into one line above the answer. When an answer quotes a
-book you've linked, choose the quote to open it in the reader.
+afterwards that folds into one line above the answer.
+
+Answers show what they find in your library as cards: works, threads and your
+statistics, and each quote with its source underneath. Choose a card to open
+it. When an answer quotes a book you've linked, choose the quote to open it in
+the reader.
 
 **New chat** clears the conversation. Conversations aren't kept after you
 close the app.
