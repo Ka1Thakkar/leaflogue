@@ -1,13 +1,13 @@
 import { useLibraryRefresh } from "../library-changes";
 
-import { Icon, Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { Archive, ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Sparkles, Tags } from "../components/icons";
+import { ContextMenu, Icon, MenuItem, MenuSeparator, Select, SelectItem } from "@leaflogue/ui";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Archive, ArchiveRestore, ArrowDownWideNarrow, Folder, Library as LibraryIcon, Plus, Search, Sparkles, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter, statusLabelFor, suggestStatusChanges, workLabel } from "@leaflogue/domain";
 import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
-import { href } from "../router";
+import { href, navigate } from "../router";
 import { useAppStateContribution } from "../app-state";
 import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, statusLabel } from "./shared";
 import { addToLibraryRequests } from "../palette/actions";
@@ -180,8 +180,9 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   const bulkMedia = new Set(chosenNow.map(({ medium }) => medium));
   const bulkWord = (status: ReadingStatus) => bulkMedia.size === 1 ? statusWord(status, [...bulkMedia][0]!) : statusLabel(status);
 
-  async function setSelectedStatus(status: ReadingStatus) {
-    const changes = chosenWorks().filter(({ medium }) => getWorkAdapter(medium).statuses.some(({ value }) => value === status)).map((work) => ({ work, to: status }));
+  // Each action takes the works it acts on: those selected together, or the one a tile's menu was opened on.
+  async function setStatus(works: readonly Work[], status: ReadingStatus) {
+    const changes = works.filter(({ medium }) => getWorkAdapter(medium).statuses.some(({ value }) => value === status)).map((work) => ({ work, to: status }));
     setBulkPending(true);
     const failed = await applyStatusChanges(changes, refresh);
     setBulkPending(false);
@@ -190,8 +191,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     setError(failed ? `${countOf(failed, "work")} changed elsewhere and kept ${failed === 1 ? "its" : "their"} status.` : "");
   }
 
-  async function archiveSelected() {
-    const works = chosenWorks();
+  async function archive(works: readonly Work[]) {
     setBulkPending(true);
     const archived: { id: BookId; revision: number }[] = [];
     for (const work of works) {
@@ -212,8 +212,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     });
   }
 
-  async function restoreSelected() {
-    const works = chosenWorks();
+  async function restore(works: readonly Work[]) {
     setBulkPending(true);
     let failed = 0;
     for (const work of works) {
@@ -228,8 +227,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
   }
 
   // Deleting goes at once with an Undo; the deletes are sent once the Undo has gone.
-  function deleteSelected() {
-    const works = chosenWorks();
+  function remove(works: readonly Work[]) {
     const ids = new Set(works.map(({ id }) => id));
     setSelected(new Set());
     setSelecting(false);
@@ -308,6 +306,29 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
     { id: "library.tags", title: "Manage tags", icon: "tag", run: () => tagsTrigger.current?.click() },
     { id: "library.archived", title: shelf === "archived" ? "Show your shelf" : "Show archived", icon: "archive", run: () => setShelf(shelf === "archived" ? "active" : "archived") },
   ]);
+
+  // A tile's right-click menu: what the tile shows no button for, in that work's own words.
+  const tileMenu = (work: Work) => (
+    <>
+      <MenuItem onSelect={() => navigate(href.page(work))}><Icon name="open" size={15} />Open</MenuItem>
+      <MenuSeparator />
+      <p className="ui-popup-label">Status</p>
+      {getWorkAdapter(work.medium).statuses.map(({ value }) => (
+        <MenuItem key={value} disabled={bulkPending} onSelect={() => { if (work.status !== value) void setStatus([work], value); }}>
+          {statusWord(value, work.medium)}{work.status === value && <span className="ui-popup-check" aria-label="Current status"><Icon name="check" size={14} /></span>}
+        </MenuItem>
+      ))}
+      <MenuSeparator />
+      <MenuItem onSelect={() => void navigator.clipboard?.writeText(work.title).catch(() => undefined)}><Icon name="copy" size={15} />Copy title</MenuItem>
+      {work.archived
+        ? <MenuItem disabled={bulkPending} onSelect={() => void restore([work])}><ArchiveRestore size={15} aria-hidden="true" />Restore</MenuItem>
+        : <MenuItem disabled={bulkPending} onSelect={() => void archive([work])}><Archive size={15} aria-hidden="true" />Archive</MenuItem>}
+      <MenuItem className="ll-danger" onSelect={() => remove([work])}><Trash2 size={15} aria-hidden="true" />{work.archived ? "Delete permanently" : "Delete"}</MenuItem>
+    </>
+  );
+  const withMenu = (work: Work, tile: ReactNode) => selecting ? tile : (
+    <ContextMenu key={work.id} label={`${work.title} actions`} content={tileMenu(work)}>{tile}</ContextMenu>
+  );
 
   // The shelf: everything about the books themselves, placed among the widgets where the reader put it.
   const shelfSection = (
@@ -449,15 +470,15 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
             </button>
             <span className={sheet.bulkActions}>
               {shelf === "archived" ? <>
-                <button type="button" className="ll-button-secondary" disabled={!selected.size || bulkPending} onClick={() => void restoreSelected()}>Restore</button>
-                <button type="button" className="ll-button-secondary ll-danger" disabled={!selected.size || bulkPending} onClick={deleteSelected}>Delete permanently</button>
+                <button type="button" className="ll-button-secondary" disabled={!selected.size || bulkPending} onClick={() => void restore(chosenWorks())}>Restore</button>
+                <button type="button" className="ll-button-secondary ll-danger" disabled={!selected.size || bulkPending} onClick={() => remove(chosenWorks())}>Delete permanently</button>
               </> : <>
                 {/* Only statuses some chosen work can take; each work takes it in its own words. */}
                 <Select className={`ll-field ${sheet.bulkStatus}`} aria-label="Set status" placeholder="Set status…" value="" disabled={!bulkStatuses.length || bulkPending}
-                  onValueChange={(value) => void setSelectedStatus(value as ReadingStatus)}>
+                  onValueChange={(value) => void setStatus(chosenWorks(), value as ReadingStatus)}>
                   {bulkStatuses.map((status) => <SelectItem key={status} value={status}>{bulkWord(status)}</SelectItem>)}
                 </Select>
-                <button type="button" className="ll-button-secondary" disabled={!selected.size || bulkPending} onClick={() => void archiveSelected()}>Archive</button>
+                <button type="button" className="ll-button-secondary" disabled={!selected.size || bulkPending} onClick={() => void archive(chosenWorks())}>Archive</button>
               </>}
             </span>
           </div>}
@@ -470,7 +491,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                 onClick: (event: ReactMouseEvent) => { event.preventDefault(); toggle(book.id); },
                 onKeyDown: (event: ReactKeyboardEvent) => { if (event.key === " ") { event.preventDefault(); toggle(book.id); } },
               } : {};
-              if (layout === "covers") return (
+              if (layout === "covers") return withMenu(book,
                 <a className={sheet.poster} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`} {...choice}>
                   <Cover book={book} />
                   <div>
@@ -480,7 +501,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                   </div>
                 </a>
               );
-              return (
+              return withMenu(book,
                 <a className={`ui-panel ${sheet.book}`} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`} {...choice}>
                   <Cover book={book} />
                   <div>

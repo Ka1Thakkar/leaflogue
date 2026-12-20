@@ -704,7 +704,7 @@ export { colourDistance, contrastRatio, MEDIUM_DISTANCE, MEDIUM_TONES, mediumTon
 export { Icon, type IconName } from "./icons";
 export { onScrollbarLane, revealScrollbarsOnHover, SCROLLBAR_HOVER_ATTRIBUTE } from "./scrollbars";
 
-export { Select, SelectItem, Menu, MenuItem, MenuSeparator } from "./controls";
+export { Select, SelectItem, Menu, MenuItem, MenuSeparator, ContextMenu } from "./controls";
 export type { SelectProps } from "./controls";
 export { ComboBox, DatePicker } from "./pickers";
 export { PickerPopover, MultiSelect } from "./pickers";

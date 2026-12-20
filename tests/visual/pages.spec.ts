@@ -51,6 +51,20 @@ test.describe("appearance regression", () => {
     await expect(page).toHaveScreenshot("library-navigation.png");
   });
 
+  test("opens a work's menu where its tile is right-clicked", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "wide", "A pointer's right-click is a wide-window thing");
+    await open(page, "#/library", "Today's quote");
+    await page.getByRole("link", { name: "Open Piranesi" }).click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "Piranesi actions" });
+    await expect(menu.getByRole("menuitem", { name: "Reading" })).toBeVisible();
+    await expect(menu.getByLabel("Current status")).toBeVisible();
+    await expect(page).toHaveScreenshot("library-menu.png");
+    // Escape closes it and gives focus back to the tile it was opened on.
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(page.getByRole("link", { name: "Open Piranesi" })).toBeFocused();
+  });
+
   test("shows no horizontal overflow at any destination", async ({ page }) => {
     for (const { hash, settled } of DESTINATIONS) {
       await open(page, hash, settled);
