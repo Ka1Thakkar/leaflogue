@@ -130,4 +130,11 @@ a.row:hover { background: var(--ui-hover); }
 }
 .moreRow:hover { background: var(--ui-hover); color: var(--ui-text) !important; }
 
+/* Why the Assistant can't show cards: its library access is off. */
+.notice {
+  display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 8px 8px 8px 12px;
+  border-radius: var(--ui-radius); background: var(--ui-raised); color: var(--ui-dim); font-size: 13px; line-height: 1.4;
+}
+.notice > svg { flex: none; color: var(--ui-accent); }
+
 @media (prefers-reduced-motion: reduce) { .card[data-art]::before { transform: none; } }

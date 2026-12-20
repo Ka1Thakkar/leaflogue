@@ -3190,6 +3190,16 @@ describe("explaining a passage with AI", () => {
     expect(saveAssistantAccess).toHaveBeenCalledWith({ library: true, appState: false, suggestions: false });
   });
 
+  it("says, before the first message, when the Assistant can't look in the library", async () => {
+    const connection = { ...enabledAi.connections[0]!, consented: true };
+    const notice = () => [...document.querySelectorAll("p")].find((line) => line.textContent?.includes("can't look in your library"));
+    override({ ai: statefulAi({ ...enabledAi, connections: [connection], assistant: { library: false, appState: false, suggestions: false } } as AiConfigurationSummary) });
+    await render("#/highlights");
+    await click(button("Open context panel"));
+    await selectSidebar("assistant");
+    expect(notice()?.querySelector("a")?.getAttribute("href")).toBe("#/settings");
+  });
+
   it("requires consent separately when switching between named instances of a provider", async () => {
     const personal = { ...enabledAi.connections[0]!, id: "personal", label: "Personal", consented: true };
     const work = { ...personal, id: "work", label: "Work", consented: false };
