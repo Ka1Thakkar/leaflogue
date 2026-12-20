@@ -23,10 +23,10 @@ import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
 import { downloadOpenSubtitles, fetchLrclibLyrics, fetchMusicBrainzTracks, fetchTvmazeEpisodes, findMusicBrainzReleases, findTvmazeShows, searchCatalog, searchOpenSubtitles, searchWorkCatalog } from "@leaflogue/catalog";
 import { UNKEPT_SOURCE_REVISION, type SaveWorkSource, type SubtitleSettingsInput, type WorkSource } from "@leaflogue/contracts";
-import { isTimedSource, textSourceKind } from "@leaflogue/domain";
+import { isTimedSource, readablePlace, textSourceKind } from "@leaflogue/domain";
 import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_LYRICS_CHANNEL, CATALOG_FIND_SUBTITLES_CHANNEL, CATALOG_SAVE_SUBTITLES_CHANNEL, SUBTITLES_DESCRIBE_CHANNEL, SUBTITLES_SAVE_SETTINGS_CHANNEL } from "@leaflogue/contracts";
 import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
-import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
+import { MAX_READER_PLACES_BOOKS, PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_PLACES_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { readerFileAttached, ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
 import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
@@ -853,6 +853,19 @@ void app.whenReady().then(async () => {
     return result;
   });
   handle(PDF_BYTES_CHANNEL, (id: unknown, hash: unknown) => readerStore().readPdf(readerBook(id), hash));
+  handle(READER_PLACES_CHANNEL, async (ids: unknown) => {
+    if (!Array.isArray(ids) || ids.length > MAX_READER_PLACES_BOOKS || !ids.every((id) => typeof id === "string" && isUuid(id))) throw new Error("Book request is invalid");
+    const places: Record<string, string> = {};
+    for (const id of new Set(ids as string[])) {
+      if (!library || !libraryPath || !readerFileAttached(libraryPath, id)) continue;
+      // Only passages whose reader stored a machine anchor need the book searched.
+      const passages = (library.getBookContents(id as BookId)?.highlights ?? []).filter((highlight) => !highlight.location && !readablePlace(highlight.sourceLocation));
+      if (passages.length === 0) continue;
+      // A book file that moved or can't be read just leaves its passages without a place.
+      Object.assign(places, await readerStore().places(id, passages).catch(() => ({})));
+    }
+    return places;
+  });
   handle(READER_ANCHOR_CHANNEL, (id: unknown, hash: unknown, highlightId: unknown, location: unknown) => readerStore().saveAnchor(readerBook(id), hash, highlightId, location));
   handle(READER_BOOKMARKS_CHANNEL, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
   handle(READER_POSITION_CHANNEL, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown, observedAt: unknown) => { const bookId = readerBook(id); return resumeWrites.run(bookId, observedAt ?? Date.now(), () => readerStore().savePosition(bookId, hash, chapter, paragraph, offset)); });

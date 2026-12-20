@@ -7,6 +7,7 @@ import type { BookId, ResolvedCoverImage, Thread, ThreadDetails, ThreadId, Threa
 import { opensFromCard, StripDate } from "./Highlights";
 import { highlightColour, useHighlightPalette } from "./highlight-colours";
 import { NoteCard } from "./PassageForms";
+import { useQuotePlace } from "./quote-place";
 import knowledge from "./knowledge.module.css";
 import writing from "./highlights.module.css";
 import { listAllWorks } from "./works-list";
@@ -395,6 +396,7 @@ function ThreadQuote({ passage, work, removing, onRemove, onSaved }: {
   const palette = useHighlightPalette();
   const [art, setArt] = useState<ResolvedCoverImage>();
   const link = quoteHref(work, passage.bookId, passage.highlightId);
+  const place = useQuotePlace({ id: passage.highlightId, bookId: passage.bookId, ...(passage.sourceLocation ? { sourceLocation: passage.sourceLocation } : {}), ...(work && work.medium !== "book" ? { medium: work.medium } : {}) });
   return (
     <article className={knowledge.annotation} aria-label={`Quote from ${passage.bookTitle}`} data-opens=""
       onClick={(event) => { if (opensFromCard(event)) navigate(link); }}
@@ -403,6 +405,7 @@ function ThreadQuote({ passage, work, removing, onRemove, onSaved }: {
       <div className={knowledge.passageMeta} data-meta="">
         <span className={knowledge.metaCover} data-thumb="" aria-hidden="true"><Cover book={work ?? { title: passage.bookTitle, authors: passage.authors }} onArt={setArt} /></span>
         <a href={link}>{passage.bookTitle}</a>
+        {place && <span>{place}</span>}
         <span>added <StripDate at={passage.addedAt} /></span>
         <span className={knowledge.stripActions}>
           <a className="ll-icon-button" href={link} aria-label={`Open in ${passage.bookTitle}`} title={`Open in ${passage.bookTitle}`}><Icon name="open" size={16} /></a>

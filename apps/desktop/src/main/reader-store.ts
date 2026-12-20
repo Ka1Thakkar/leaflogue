@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { CalibreReference, ReaderBookmark, ReaderDocument, ReaderFailureKind } from "@leaflogue/contracts";
 import { readReaderSource } from "./reader-source";
 import { parseReaderDocument } from "./reader-formats";
+import { bookPlacer } from "@leaflogue/domain";
 
 const MAX_FILE = 50 * 1024 * 1024;
 
@@ -177,6 +178,42 @@ export class ReaderStore {
     if (saved.sha256 !== document.sha256) return undefined;
     return validPosition(document, saved.chapter, saved.paragraph, saved.offset);
   }
+  /**
+   * Where passages sit in the linked edition ("Chapter 3 · 42%", or a PDF's
+   * page), for passages whose reader stored only a machine anchor. A location
+   * the reader reviewed in this app wins over the imported one. Results are kept
+   * beside the link per edition, so the book is searched once per passage text.
+   */
+  async places(bookId: string, passages: readonly { readonly id: string; readonly text: string; readonly sourceLocation?: string }[]): Promise<Record<string, string>> {
+    const edition = await this.edition(bookId);
+    if (!edition) return {};
+    const { document } = edition;
+    const target = this.path(bookId, "places.json");
+    const saved = await this.sidecar(bookId, "places.json");
+    const known: Record<string, [string, string | null]> = isRecord(saved) && saved.sha256 === document.sha256 && isRecord(saved.places)
+      ? Object.fromEntries(Object.entries(saved.places).filter((entry): entry is [string, [string, string | null]] =>
+        Array.isArray(entry[1]) && typeof entry[1][0] === "string" && (typeof entry[1][1] === "string" || entry[1][1] === null)))
+      : {};
+    const anchors = await this.anchors(bookId, document) ?? {};
+    let place: ReturnType<typeof bookPlacer> | undefined;
+    let changed = false;
+    const places: Record<string, string> = {};
+    for (const passage of passages.slice(0, 10000)) {
+      const sourceLocation = anchors[passage.id] ?? passage.sourceLocation;
+      // The words and the anchor they were placed by: an edit to either places the passage again.
+      const key = createHash("sha256").update(`${sourceLocation ?? ""}\u0000${passage.text}`).digest("hex").slice(0, 16);
+      let found = known[passage.id]?.[0] === key ? known[passage.id]![1] : undefined;
+      if (found === undefined) {
+        place ??= bookPlacer(document);
+        found = place({ text: passage.text, ...(sourceLocation ? { sourceLocation } : {}) }) ?? null;
+        known[passage.id] = [key, found];
+        changed = true;
+      }
+      if (found) places[passage.id] = found;
+    }
+    if (changed) await this.write(target, { sha256: document.sha256, places: known }).catch(() => undefined);
+    return places;
+  }
   async readPdf(bookId: string, sha256: unknown) {
     const link = await this.attachment(bookId);
     if (!link) throw new Error("The linked PDF changed. Relink this edition before reading it.");
@@ -195,6 +232,7 @@ export class ReaderStore {
     await rm(this.path(bookId, "json"), { force: true });
     await rm(this.path(bookId, "bookmarks.json"), { force: true });
     await rm(this.path(bookId, "anchors.json"), { force: true });
+    await rm(this.path(bookId, "places.json"), { force: true });
   }
   /**
    * Point an existing link at a file the reader located. The same edition

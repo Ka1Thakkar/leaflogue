@@ -85,7 +85,8 @@
   .spot {
     grid-template-columns: 56px minmax(0, 1fr);
     grid-template-areas: "cover label" "cover recent" "quote quote" "strip strip";
-    align-items: start; column-gap: 14px;
+    /* As wide as the desktop gap: a book's page edges stand out past its cover. */
+    align-items: start; column-gap: 22px;
   }
   .body { display: contents; }
   .cover { margin: 14px 0 0 14px; width: 56px; filter: drop-shadow(0 6px 12px rgb(0 0 0 / 0.3)); }

@@ -1913,7 +1913,8 @@ describe("library", () => {
     }
     await click(button("More passage actions", strip));
     const rows = Array.from(document.querySelectorAll("[role='menuitem']"), (row) => row.textContent?.trim());
-    expect(rows).toEqual(expect.arrayContaining(["Add a reflection", "Manage tags", "Edit quote", "Delete highlight"]));
+    // Every action the strip has no button for, the colour included, is a named row here.
+    expect(rows).toEqual(expect.arrayContaining(["Highlight colour", "Add a reflection", "Manage tags", "Edit quote", "Delete highlight"]));
     expect(button("Add quote")?.textContent).toContain("Add quote");
   });
 
@@ -1926,7 +1927,8 @@ describe("library", () => {
     for (const name of ["Add to thematic thread", "More passage actions"]) expect(button(name, strip)?.getAttribute("title")).toBe(name);
     await click(button("More passage actions", strip));
     const rows = Array.from(document.querySelectorAll("[role='menuitem']"), (row) => row.textContent?.trim());
-    expect(rows).toEqual(expect.arrayContaining(["Add a reflection", "Manage tags", "Edit quote", "Delete highlight"]));
+    // Every action the strip has no button for, the colour included, is a named row here.
+    expect(rows).toEqual(expect.arrayContaining(["Highlight colour", "Add a reflection", "Manage tags", "Edit quote", "Delete highlight"]));
     // Opening the menu is not opening the card: Writing stays put.
     expect(window.location.hash).toBe("#/highlights");
   });

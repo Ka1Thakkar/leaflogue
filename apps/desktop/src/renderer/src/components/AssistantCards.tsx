@@ -4,6 +4,7 @@ import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { href } from "../router";
 import { artStyle, countOf, Cover, creatorsLabel, MEDIUM_ICON } from "./shared";
+import { useQuotePlace } from "./quote-place";
 import { finishedIn, mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./assistant-cards.module.css";
 
@@ -175,7 +176,8 @@ export function Clipped({ text, className }: { readonly text: string; readonly c
 /** A quote of the thread, its source under it, as the Assistant's quote cards are. */
 function ThreadQuote({ passage, work }: { readonly passage: ThreadPassage; readonly work?: Work }) {
   const note = passage.notes.find((candidate) => candidate.markdown?.trim());
-  const source = [passage.authors.slice(0, 2).join(", "), passage.sourceLocation].filter(Boolean).join(" · ");
+  const place = useQuotePlace({ id: passage.highlightId, bookId: passage.bookId, ...(passage.sourceLocation ? { sourceLocation: passage.sourceLocation } : {}), ...(work && work.medium !== "book" ? { medium: work.medium } : {}) });
+  const source = [passage.authors.slice(0, 2).join(", "), place].filter(Boolean).join(" · ");
   const page = work ? href.page(work, { highlightId: passage.highlightId }) : href.book(passage.bookId, passage.highlightId);
   return (
     <li className={styles.quote}>

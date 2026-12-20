@@ -35,7 +35,7 @@ export const NOT_LIBRARY_WRITES: ChannelGroups = {
   subtitles: ["describe"],
   calibre: ["describe", "choose", "search"],
   articles: ["preview", "cancel"],
-  reader: ["open", "readPdf", "savePosition"],
+  reader: ["open", "readPdf", "savePosition", "places"],
   system: ["describeMcp", "configureMcp", "lookupWord", "listAgentSuggestions", "describeShortcuts", "saveShortcuts", "closeWindow", "getCapabilities", "completeSetup", "openExternal"],
   library: ["findDuplicates", "listBooks", "getMetadataSource", "getBookContents", "listHighlights", "listReflections", "getHighlightSource", "listReadingStatusHistory"],
   covers: ["resolve", "cancel"],

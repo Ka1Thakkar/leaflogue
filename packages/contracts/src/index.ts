@@ -2736,6 +2736,9 @@ export const PDF_BYTES_CHANNEL = "reader:pdf-bytes";
 export const READER_ANCHOR_CHANNEL = "reader:anchor";
 export const READER_BOOKMARKS_CHANNEL = "reader:bookmarks";
 export const READER_RELOCATE_CHANNEL = "reader:relocate";
+export const READER_PLACES_CHANNEL = "reader:places";
+/** Books whose linked files are searched for their passages' places in one request, at most. */
+export const MAX_READER_PLACES_BOOKS = 200;
 export interface ReaderBookmark { readonly chapter: number; readonly paragraph: number; readonly offset?: number }
 /** Why a linked book file could not be opened; carried as `[book-file:<kind>(+calibre)]` in the error message. */
 export type ReaderFailureKind = "missing" | "changed" | "unreadable" | "invalid-link";
@@ -2866,6 +2869,12 @@ export interface LeaflogueBridge {
     savePosition(bookId: BookId, sha256: string, chapter: number, paragraph: number, offset?: number, observedAt?: number): Promise<void>;
     /** Choose where a moved book file is now. Pass true to link the file chosen last when it was another edition. */
     relocate?(bookId: BookId, acceptDifferentEdition?: boolean): Promise<ReaderRelocation>;
+    /**
+     * Readable places ("Chapter 3 · 42%", "Page 12") found in each book's linked
+     * file, by highlight, for passages whose reader stored only a machine anchor.
+     * Books without a linked file, or whose file can't be read, add nothing.
+     */
+    places?(bookIds: readonly BookId[]): Promise<Readonly<Record<HighlightId, string>>>;
   };
   readonly system: {
     getCapabilities(): Promise<SystemCapabilities>;
@@ -3155,7 +3164,7 @@ export const BRIDGE_CHANNELS = {
   reader: {
     unlink: READER_UNLINK_CHANNEL, attach: READER_ATTACH_CHANNEL, open: READER_OPEN_CHANNEL, readPdf: PDF_BYTES_CHANNEL,
     saveAnchor: READER_ANCHOR_CHANNEL, saveBookmarks: READER_BOOKMARKS_CHANNEL, savePosition: READER_POSITION_CHANNEL,
-    relocate: READER_RELOCATE_CHANNEL,
+    relocate: READER_RELOCATE_CHANNEL, places: READER_PLACES_CHANNEL,
   },
   system: {
     describeMcp: MCP_DESCRIBE_CHANNEL, configureMcp: MCP_CONFIGURE_CHANNEL, lookupWord: DICTIONARY_LOOKUP_CHANNEL,

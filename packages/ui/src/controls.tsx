@@ -88,6 +88,15 @@ export function MenuItem({ className = "", onSelect, ...props }: ComponentPropsW
   return <MenuPrimitive.Item {...props} className={`ui-popup-item ${className}`} onSelect={event => { anchor?.focus(); onSelect?.(event); }} />;
 }
 export function MenuSeparator() { return <MenuPrimitive.Separator className="ui-popup-separator" />; }
+/** A menu item that opens a short menu of its own beside it, such as a passage's colours. */
+export function MenuSub({ label, children }: { readonly label: ReactNode; readonly children: ReactNode }) {
+  return <MenuPrimitive.Sub>
+    <MenuPrimitive.SubTrigger className="ui-popup-item">{label}<span className="ui-popup-check" aria-hidden="true"><Icon name="chevron-right" size={14} /></span></MenuPrimitive.SubTrigger>
+    <MenuPrimitive.Portal>
+      <MenuPrimitive.SubContent className="ui-popup ui-menu-popup" sideOffset={4} collisionPadding={12}>{children}</MenuPrimitive.SubContent>
+    </MenuPrimitive.Portal>
+  </MenuPrimitive.Sub>;
+}
 
 /**
  * A menu for whatever is inside it, opened where it was right-clicked, or by

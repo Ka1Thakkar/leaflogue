@@ -1,17 +1,18 @@
 import { useLibraryVersion } from "../library-changes";
-import { HighlightColourDot } from "./HighlightColourPicker";
+import { HighlightColourDot, HighlightColourItems, useHighlightColourChoice } from "./HighlightColourPicker";
 import { useQuotePin } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
 import { useContextActions } from "./ContextPanel";
 
-import { Icon, Menu, MenuItem, MenuSeparator } from "@leaflogue/ui";
+import { Icon, Menu, MenuItem, MenuSeparator, MenuSub } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, AddToThread, Pencil, Pin, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
+import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, AddToThread, Palette, Pencil, Pin, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
-import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
+import { useQuotePlace } from "./quote-place";
+import { findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
 import { useRestoredScroll, useSessionState } from "./session-state";
 import { useSearchMarks } from "./search-marks";
@@ -154,6 +155,9 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
     }
   };
   const inContext = inContextLabel(highlight, contextWorkspace);
+  const quotePlace = useQuotePlace(highlight);
+  // The dot and the ⋯ menu both change the colour; one choice keeps them in step.
+  const colour = useHighlightColourChoice(highlight, refreshList, setError);
   const editable = !readOnly;
   // On Writing a click on the card opens the work's page at the quote; its strip keeps the same actions as there.
   const page = href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" }, { highlightId: highlight.id });
@@ -177,11 +181,11 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
     >
       {/* The source strip: the colour it was kept in, where it came from, and when. */}
       <div className={styles.passageMeta} data-meta="">
-        <HighlightColourDot highlight={highlight} readOnly={showBook || readOnly} onSaved={refreshList} onError={setError} />
+        <HighlightColourDot highlight={highlight} {...(showBook || readOnly ? {} : { colour })} />
         {showBook && work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
         {!showBook && place && <a href={page} data-contained-place="">{place}</a>}
-        {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
+        {quotePlace && <span>{quotePlace}</span>}
         <StripDate at={highlight.sourceCreatedAt ?? highlight.createdAt} />
         {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
         {/* The way in (its work's page on Writing, its context on the work's page), a thread, and the rest under ⋯. */}
@@ -201,6 +205,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
               <Menu label="Passage actions" trigger={<button ref={more} type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={17} aria-hidden="true" /></button>}>
                 {showBook && inContext && <MenuItem asChild onSelect={() => contextWorkspace?.showPassage(highlight)}><button type="button"><BookOpen size={16} aria-hidden="true" />{inContext}</button></MenuItem>}
                 {aiEnabled && <MenuItem asChild onSelect={explain}><button type="button"><Sparkles size={16} aria-hidden="true" />Explain this passage</button></MenuItem>}
+                <MenuSub label={<><Palette size={16} aria-hidden="true" />Highlight colour</>}><HighlightColourItems colour={colour} /></MenuSub>
                 {pin && <MenuItem asChild disabled={pin.pending} onSelect={() => void pin.toggle()}><button type="button"><Pin size={16} aria-hidden="true" />{pin.label}</button></MenuItem>}
                 <MenuItem asChild onSelect={() => noteTrigger.current?.click()}><button type="button"><StickyNote size={16} aria-hidden="true" />Add a reflection</button></MenuItem>
                 <MenuItem asChild onSelect={() => tagsTrigger.current?.click()}><button type="button"><Tags size={16} aria-hidden="true" />Manage tags</button></MenuItem>

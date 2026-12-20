@@ -69,14 +69,19 @@
 
 @media (prefers-reduced-motion: reduce) { .poster > div:first-child { transition: none; } }
 
-@media (max-width: 640px) {
-  /* Six media and three statuses: tighter tabs fit more before the row scrolls. */
-  .tabsRow :global(.ui-tab) { padding: 0 9px; }
-  /* The tabs get the whole width; the status menu and layout sit on the next line. */
+/* Where six media tabs and the shelf controls can't share a row, the tabs get the whole
+   width and the archive, status menu and layout sit on the next line, so no medium hides. */
+@container workspace (max-width: 1180px) {
   .tabsRow { flex-wrap: wrap; gap: 6px 12px; }
   .tabsRow > :global(.ui-tabs) { flex: 1 0 100%; }
   .tabsRow .statusSelect { margin-bottom: 8px; }
-  .tabsRow .statusSelect + .layout { margin-left: auto; }
+  .tabsRow .archivedToggle { align-self: center; height: 30px; margin-bottom: 8px; }
+}
+@media (max-width: 640px) {
+  /* Six media and three statuses: tighter tabs fit more before the row scrolls. */
+  .tabsRow :global(.ui-tab) { padding: 0 9px; }
+  /* Archive, status, select and layout share one line under the tabs. */
+  .tabsRow .statusSelect { min-width: 0; }
   .books { grid-template-columns: 1fr; }
   .posters { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 14px; }
 }
