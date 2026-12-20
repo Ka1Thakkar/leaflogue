@@ -1,7 +1,7 @@
 import { useLibraryRefresh } from "../library-changes";
 
 import { ContextMenu, Icon, MenuItem, MenuSeparator, Select, SelectItem, type IconName } from "@leaflogue/ui";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Archive, ArchiveRestore, ArrowDownWideNarrow, Folder, History, Library as LibraryIcon, Plus, Search, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { getWorkAdapter, statusLabelFor, suggestStatusChanges, workLabel } from "@leaflogue/domain";
@@ -9,7 +9,7 @@ import { TitleRow } from "@leaflogue/ui";
 import { useDesktop } from "../host";
 import { href, navigate } from "../router";
 import { useAppStateContribution } from "../app-state";
-import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, MEDIUM_ICON, STATUS_ICON, statusLabel } from "./shared";
+import { countOf, creatorsLabel, Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, MEDIUM_ICON, STATUS_ICON, statusLabel, useArtWash } from "./shared";
 import { addToLibraryRequests } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import styles from "./knowledge.module.css";
@@ -71,6 +71,29 @@ function TileFacts({ work }: { readonly work: Work }) {
       {statusIcon && work.status && fact(statusWord(work.status, work.medium), statusIcon)}
       {work.highlightCount > 0 && fact(countOf(work.highlightCount, "quote"), "passages", work.highlightCount.toLocaleString())}
     </p>
+  );
+}
+
+/**
+ * A work in the Cards layout, its cover's art faintly behind the top as on the
+ * Assistant's work card. Other props (a ref, the choosing handlers) reach the link.
+ */
+function BookCard({ book, counted, ...link }: { readonly book: Work; readonly counted?: LibraryBookStatistics } & ComponentPropsWithRef<"a">) {
+  const { props: wash, onArt } = useArtWash();
+  return (
+    <a className={`ui-panel ll-art-wash ${sheet.book}`} href={href.page(book)} aria-label={`Open ${book.title}`} {...wash} {...link}>
+      <Cover book={book} onArt={onArt} />
+      <div>
+        <h2>{book.title}</h2>
+        {creatorsLabel(book) && <p className="ui-sub">{creatorsLabel(book)}</p>}
+        {book.medium !== "book" && <p className={sheet.status}>{workCaption(book)}</p>}
+        <dl>
+          <div><dt className="ui-label">Quotes</dt><dd className="ui-number">{book.highlightCount.toLocaleString()}</dd></div>
+          <div><dt className="ui-label">Reflections</dt><dd className="ui-number">{(counted?.notes ?? 0).toLocaleString()}</dd></div>
+          <div><dt className="ui-label">Days</dt><dd className="ui-number">{(counted?.activeDays ?? 0).toLocaleString()}</dd></div>
+        </dl>
+      </div>
+    </a>
   );
 }
 
@@ -517,21 +540,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
                   </div>
                 </a>
               );
-              return withMenu(book,
-                <a className={`ui-panel ${sheet.book}`} href={href.page(book)} key={book.id} ref={index === 0 ? firstBook : undefined} aria-label={`Open ${book.title}`} {...choice}>
-                  <Cover book={book} />
-                  <div>
-                    <h2>{book.title}</h2>
-                    {creatorsLabel(book) && <p className="ui-sub">{creatorsLabel(book)}</p>}
-                    {book.medium !== "book" && <p className={sheet.status}>{workCaption(book)}</p>}
-                    <dl>
-                      <div><dt className="ui-label">Quotes</dt><dd className="ui-number">{book.highlightCount.toLocaleString()}</dd></div>
-                      <div><dt className="ui-label">Reflections</dt><dd className="ui-number">{(counted?.notes ?? 0).toLocaleString()}</dd></div>
-                      <div><dt className="ui-label">Days</dt><dd className="ui-number">{(counted?.activeDays ?? 0).toLocaleString()}</dd></div>
-                    </dl>
-                  </div>
-                </a>
-              );
+              return withMenu(book, <BookCard key={book.id} book={book} counted={counted} ref={index === 0 ? firstBook : undefined} {...choice} />);
             })}
           </div>
           {lastPage > 0 && (

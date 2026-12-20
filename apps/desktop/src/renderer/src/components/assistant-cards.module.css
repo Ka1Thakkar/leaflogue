@@ -7,15 +7,6 @@
 .card a { color: inherit; text-decoration: none; }
 .card a:focus-visible, .card button:focus-visible { outline: var(--ui-focus-ring); outline-offset: -2px; border-radius: var(--ui-radius-sm); }
 
-/* A work's art, faintly, behind the top of its card. */
-.card[data-art]::before {
-  content: ""; position: absolute; inset: -30px -30px auto; height: 170px; z-index: -1;
-  background: var(--art) center / cover; filter: blur(28px) saturate(1.3); transform: scale(1.1);
-  opacity: var(--art-strength, 0.3);
-  mask: linear-gradient(#000 10%, transparent 85%);
-}
-:root[data-artwork="off"] .card[data-art]::before { display: none; }
-
 .grow { flex: 1; min-width: 0; }
 .dim { color: var(--ui-dim); }
 

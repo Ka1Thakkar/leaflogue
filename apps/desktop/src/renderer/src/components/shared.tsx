@@ -263,6 +263,16 @@ export function artStyle(art: ResolvedCoverImage | undefined): CSSProperties | u
   return { "--art": `url(${JSON.stringify(art.url)})`, ...(art.accent ? { "--tint": art.accent } : {}) } as CSSProperties;
 }
 
+/**
+ * A card's cover art for the `ll-art-wash` style: spread `props` on the card
+ * and pass `onArt` to its Cover. A stable callback, as Cover asks.
+ */
+export function useArtWash(): { readonly props: { readonly style?: CSSProperties; readonly "data-art"?: "" }; readonly onArt: (art: ResolvedCoverImage | undefined) => void } {
+  const [art, setArt] = useState<ResolvedCoverImage>();
+  const onArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
+  return { props: art ? { style: artStyle(art), "data-art": "" } : {}, onArt };
+}
+
 /** The cover's art blurred behind the top of a page that carries artStyle and is relative and isolated. */
 export function ArtStage({ art }: { readonly art?: ResolvedCoverImage }) {
   const shared = useWorkspaceArtwork(art);

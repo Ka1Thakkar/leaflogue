@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import type { BookId, MediaStatistics, ResolvedCoverImage, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId } from "@leaflogue/contracts";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import type { BookId, MediaStatistics, StatisticsMedium, StatisticsPeriod, ThreadDetails, ThreadId, ThreadPassage, Work, WorkId } from "@leaflogue/contracts";
 import { statusLabelFor, workLabel } from "@leaflogue/domain";
 import { Icon, type IconName } from "@leaflogue/ui";
 import { href } from "../router";
-import { artStyle, countOf, Cover, creatorsLabel, MEDIUM_ICON, STATUS_ICON } from "./shared";
+import { countOf, Cover, creatorsLabel, MEDIUM_ICON, STATUS_ICON, useArtWash } from "./shared";
 import { useQuotePlace } from "./quote-place";
 import { finishedIn, mediumColor, tabLabel } from "./dashboard/media";
 import styles from "./assistant-cards.module.css";
@@ -63,21 +63,14 @@ export function Strip({ icon, children, open, actions, wrap }: {
   );
 }
 
-/** Cover art, faintly, behind the top of the card; a stable callback, as Cover asks. */
-function useArt() {
-  const [art, setArt] = useState<ResolvedCoverImage>();
-  const onArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
-  return { style: artStyle(art), onArt, art: art ? "" : undefined };
-}
-
 function WorkCard({ work }: { readonly work: Work }) {
-  const { style, onArt, art } = useArt();
+  const { props: wash, onArt } = useArtWash();
   const status = statusLabelFor(work.medium, work.status);
   const statusIcon = work.status ? STATUS_ICON[work.status] : undefined;
   const maker = creatorsLabel(work);
   const page = href.work(work.id);
   return (
-    <article className={styles.card} data-art={art} style={style} aria-label={work.title}>
+    <article className={`${styles.card} ll-art-wash`} {...wash} aria-label={work.title}>
       <div className={styles.work}>
         <a className={styles.workCover} href={page} tabIndex={-1} aria-hidden="true"><Cover book={work} onArt={onArt} /></a>
         {/* The title starts level with the cover's top; its facts sit level with its foot. */}

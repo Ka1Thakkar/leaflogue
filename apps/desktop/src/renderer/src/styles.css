@@ -399,6 +399,16 @@ textarea.ll-field {
 /* Artwork setting: how strongly a work's art washes the surfaces behind it. */
 :root { --art-strength: 0.3; }
 :root[data-artwork="immersive"] { --art-strength: 0.6; }
+/* A work's card: its art, blurred and faint, behind the top edge. The card
+   sets --art (artStyle) and data-art once the cover has loaded. */
+.ll-art-wash { position: relative; isolation: isolate; overflow: hidden; }
+.ll-art-wash[data-art]::before {
+  content: ""; position: absolute; inset: -30px -30px auto; height: 170px; z-index: -1; pointer-events: none;
+  background: var(--art) center / cover; filter: blur(28px) saturate(1.3); transform: scale(1.1);
+  opacity: var(--art-strength, 0.3);
+  mask: linear-gradient(#000 10%, transparent 85%);
+}
+:root[data-artwork="off"] .ll-art-wash[data-art]::before { display: none; }
 
 .ll-book-cover {
   aspect-ratio: 2 / 3;
