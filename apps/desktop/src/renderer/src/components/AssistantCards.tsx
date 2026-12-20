@@ -129,25 +129,29 @@ function WorkGroup({ items, works }: { readonly items: readonly CardItem[]; read
   const missing = items.length - found.length;
   const oneMedium = new Set(found.map((work) => workLabel(work))).size === 1;
   const foot = <>{countOf(found.length, oneMedium ? workLabel(found[0]!).toLocaleLowerCase() : "work")}{missing > 0 && ` · ${missing} no longer in your library`}</>;
-  if (kinds.size > 1) {
-    return (
-      <div className={styles.card}>
-        <ul className={styles.shelf}>
-          {found.map((work) => (
-            <li key={work.id}>
-              <a href={href.work(work.id)} className={styles.tile}>
-                <span className={styles.tileCover} aria-hidden="true"><Cover book={work} /></span>
-                <b>{work.title}</b>
-                <small><Icon name={MEDIUM_ICON[work.medium]} size={12} aria-hidden="true" />{statusLabelFor(work.medium, work.status) ?? workLabel(work)}</small>
-              </a>
-            </li>
-          ))}
-        </ul>
-        <Strip icon="library">{foot}</Strip>
-      </div>
-    );
-  }
+  if (kinds.size > 1) return <WorkShelf works={found} foot={foot} />;
   return <WorkRows works={found} foot={foot} icon={[...kinds][0] ?? "library"} />;
+}
+
+/** Works of several media as a shelf of their covers, the first few blended across the top. */
+function WorkShelf({ works, foot }: { readonly works: readonly Work[]; readonly foot: ReactNode }) {
+  const { props: wash, onArtFor } = useArtBlend(works.map((work) => work.id));
+  return (
+    <div className={`${styles.card} ll-art-wash`} {...wash}>
+      <ul className={styles.shelf}>
+        {works.map((work) => (
+          <li key={work.id}>
+            <a href={href.work(work.id)} className={styles.tile}>
+              <span className={styles.tileCover} aria-hidden="true"><Cover book={work} onArt={onArtFor(work.id)} /></span>
+              <b>{work.title}</b>
+              <small><Icon name={MEDIUM_ICON[work.medium]} size={12} aria-hidden="true" />{statusLabelFor(work.medium, work.status) ?? workLabel(work)}</small>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <Strip icon="library">{foot}</Strip>
+    </div>
+  );
 }
 
 /** Words the link gave, while the library is read or when the work has gone. */
@@ -259,16 +263,30 @@ export function ThreadCard({ item }: { readonly item: CardItem }) {
 export function PickCards({ items }: { readonly items: readonly CardItem[] }) {
   const works = useWorks(items.map((item) => item.id));
   if (!works) return <Placeholder items={items} busy />;
-  const picks = items.flatMap((item) => { const work = works.get(item.id); return work ? [{ work, why: item.why }] : []; });
+  // A "reason" that only names the work's maker says nothing the card doesn't already show.
+  const picks = items.flatMap((item) => { const work = works.get(item.id); return work ? [{ work, why: sameWords(item.why, creatorsLabel(work)) ? undefined : item.why }] : []; });
   if (picks.length === 0) return <Placeholder items={items} busy={false} />;
+  // With no reason left, they are a list of works, not picks.
+  if (!picks.some(({ why }) => why)) return <WorkGroup items={items} works={works} />;
+  return <PickRows picks={picks} />;
+}
+
+/** Whether a reason is only the maker's name, "by" or a full stop aside. */
+const sameWords = (why: string | undefined, maker: string | undefined) => {
+  const plain = (text: string) => text.trim().replace(/^by\s+/iu, "").replace(/\.$/u, "").toLocaleLowerCase();
+  return Boolean(why && maker) && plain(why!) === plain(maker!);
+};
+
+function PickRows({ picks }: { readonly picks: readonly { readonly work: Work; readonly why: string | undefined }[] }) {
+  const { props: wash, onArtFor } = useArtBlend(picks.map(({ work }) => work.id));
   return (
-    <div className={styles.card}>
+    <div className={`${styles.card} ll-art-wash`} {...wash}>
       <ul className={styles.rows} aria-label="Picks from your library">
         {picks.map(({ work, why }) => {
           const maker = creatorsLabel(work);
           return (
             <li key={work.id} className={styles.pick}>
-              <span className={styles.pickCover} data-thumb="" aria-hidden="true"><Cover book={work} /></span>
+              <span className={styles.pickCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={onArtFor(work.id)} /></span>
               <span className={styles.grow}>
                 <b>{work.title}</b>
                 {maker && <small>{maker}</small>}

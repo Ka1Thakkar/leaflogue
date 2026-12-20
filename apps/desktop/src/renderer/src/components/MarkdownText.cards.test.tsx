@@ -211,6 +211,16 @@ describe("recommendations in the Assistant's replies", () => {
     expect(rows.map((row) => row.querySelector("[data-why]")?.textContent)).toEqual(["Another desert of rules and ritual.", "Language that changes how time feels."]);
     expect(rows[1]!.querySelector("a[aria-label='Open Arrival']")?.getAttribute("href")).toBe(`#/works/${ids.arrival}`);
     expect(rows[0]!.querySelector("[data-thumb]")?.getAttribute("aria-hidden")).toBe("true");
+    // Picks wash their covers across the top, as a list of works does.
+    expect(picks.closest(".ll-art-wash")).not.toBeNull();
+  });
+
+  it("shows works whose only reason is their maker as a list of works, not picks", async () => {
+    const container = await render(`Reading now:\n\n${pick("Dune", ids.dune, "An Author")}\n${pick("Piranesi", ids.piranesi, "by An Author.")}`);
+    expect(container.querySelector("ul[aria-label='Picks from your library']")).toBeNull();
+    expect(container.querySelector("[data-why]")).toBeNull();
+    expect([...container.querySelectorAll(".ll-art-wash li b")].map((title) => title.textContent)).toEqual(["Dune", "Piranesi"]);
+    expect(container.textContent).toContain("2 books");
   });
 
   it("leaves out a work that isn't in the library, so nothing invented shows as a pick", async () => {
