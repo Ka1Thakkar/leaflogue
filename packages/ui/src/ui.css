@@ -199,6 +199,8 @@ a.ui-status:hover { color: var(--ui-text); }
 }
 .ui-rail-item:hover { color: var(--ui-text); background: var(--ui-hover); }
 .ui-rail-item[aria-current="page"] { color: var(--ui-text); background: var(--ui-selected); }
+/* The page you're on is marked by its icon in the accent, as the brand's leaf is. */
+.ui-rail-item[aria-current="page"] > svg { color: var(--ui-accent); }
 .ui-rail-item > span:not(.ui-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .ui-rail-gap { height: 10px; flex: none; }
 .ui-rail-end { margin-top: auto; }
@@ -216,7 +218,7 @@ a.ui-status:hover { color: var(--ui-text); }
 }
 .ui-rail-brand:hover { background: var(--ui-hover); }
 .ui-rail-brand:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
-.ui-rail-brand > svg { flex: none; }
+.ui-rail-brand > svg { flex: none; color: var(--ui-accent); }
 .ui-rail-brand > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (min-width: 641px) { .ui-rail:not([data-expanded]) { display: none; } }
 .ui-header-start { display: flex; align-items: center; flex: none; margin-left: -6px; }
@@ -522,8 +524,10 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 /* A chart's hidden data table cannot shrink below its text, so at large text
    sizes it could widen the page. Pinned to its container's top right, it can
    only spill left, which never adds a scrollbar. */
+/* Pinned inside its box's top-left corner with no negative margin, so it can never stick out past a
+   scrolling column's edge and make it scroll sideways. */
 .ui-visually-hidden {
-  position: absolute; top: 0; right: 0; width: 1px; height: 1px; padding: 0; margin: 0;
+  position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; margin: 0;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
 
@@ -742,7 +746,6 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-context-target { display: contents; }
 @media (pointer: coarse) { .ui-popup-item { min-height: 44px; } }
 
-.ui-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .ui-combo-field { display: inline-flex; position: relative; min-width: 0; width: 100%; align-items: center; }
 .ui-combo-input, .ui-date-input { width: 100%; min-width: 0; padding-right: 32px !important; }
 .ui-combo-toggle { position: absolute; right: 1px; top: 1px; bottom: 1px; display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-dim); cursor: pointer; }

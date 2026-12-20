@@ -92,12 +92,15 @@
 /* With artwork, the print takes a darker shade of its colour, as a game's band does. */
 .cover[data-medium="film"][data-accent] .coverFace { background-color: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Show: the season stack, sleeves offset behind the front. */
+/* The poster and its sleeves all fit inside the tile's box, as a book's page block does: a sleeve
+   drawn past it made the last tile in a row push the page sideways. */
+.cover[data-medium="show"] .coverFace { inset: 6% 8% 0 0; }
 .cover[data-medium="show"]::before, .cover[data-medium="show"]::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
+  content: ""; position: absolute; z-index: -1; border-radius: inherit;
   background: color-mix(in srgb, var(--kraft) 55%, var(--ui-bg));
 }
-.cover[data-medium="show"]::before { transform: translate(8%, -5%); opacity: 0.55; }
-.cover[data-medium="show"]::after { transform: translate(4%, -2.5%); opacity: 0.85; }
+.cover[data-medium="show"]::before { inset: 0 0 6% 8%; opacity: 0.55; }
+.cover[data-medium="show"]::after { inset: 3% 4% 3% 4%; opacity: 0.85; }
 /* With artwork, the sleeves behind are shades of its colour, as a game's band is. */
 .cover[data-medium="show"][data-accent]::before, .cover[data-medium="show"][data-accent]::after { background: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Episode: one still, with a bar along its foot. */
