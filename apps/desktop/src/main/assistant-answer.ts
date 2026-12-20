@@ -5,7 +5,7 @@ import {
 } from "@leaflogue/ai";
 import { boundedThought, MAX_ASSISTANT_STEPS, type AiChatRequest, type AssistantAccess, type AssistantStep, type PassageExplanation } from "@leaflogue/contracts";
 import { createAssistantSession } from "./assistant-session";
-import { allowedTools, describeToolCall, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "./library-tools";
+import { allowedTools, describeToolCall, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "@leaflogue/library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -92,8 +92,8 @@ export async function answerWithAssistant(deps: {
       if (!tool) return JSON.stringify({ error: `There is no tool called ${name}.` });
       const parsed = z.object(tool.input).safeParse(args);
       if (!parsed.success) return JSON.stringify({ error: "Those arguments do not fit this tool.", issues: parsed.error.issues.slice(0, 5).map((issue) => issue.message) });
-      trail.tool(name, describeToolCall(deps.library, name, parsed.data));
-      try { return JSON.stringify(tool.run(deps.library, parsed.data, collector)); }
+      trail.tool(name, await describeToolCall(deps.library, name, parsed.data));
+      try { return JSON.stringify(await tool.run(deps.library, parsed.data, collector)); }
       catch (error) { return JSON.stringify({ error: error instanceof Error ? error.message : "The tool could not run." }); }
     }, deps.fetch);
     const steps = trail.report();

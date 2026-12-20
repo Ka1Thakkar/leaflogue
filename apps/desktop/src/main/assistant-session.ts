@@ -1,7 +1,7 @@
 import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { MAX_ASSISTANT_PROPOSALS, MAX_ASSISTANT_STEPS, type AppStateSnapshot, type AssistantProposal, type AssistantToolStep } from "@leaflogue/contracts";
-import { allowedTools, type ToolPermissions, type ToolSession } from "./library-tools";
+import { allowedTools, type ToolPermissions, type ToolSession } from "@leaflogue/library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { readProposalCards } from "./proposal-cards";
 
