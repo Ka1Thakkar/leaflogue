@@ -105,6 +105,8 @@
   inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 16 / 10;
   border-bottom: 4px solid color-mix(in srgb, var(--kraft-ink) 30%, var(--kraft));
 }
+/* With artwork, the bar is a darker shade of its colour, as a game's band is. */
+.cover[data-medium="episode"][data-accent] .coverFace { border-bottom-color: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Album: the full artwork on a square sleeve, with its record half out. */
 .cover[data-medium="album"] .coverFace { inset: 50% 16% auto 0; translate: 0 -50%; aspect-ratio: 1; border-radius: 2px; }
 /* Song: a 7-inch single. A smaller sleeve, its centre hole showing the record's
