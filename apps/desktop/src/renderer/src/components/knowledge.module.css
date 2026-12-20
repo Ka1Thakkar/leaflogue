@@ -98,6 +98,8 @@
 }
 .cover[data-medium="show"]::before { transform: translate(8%, -5%); opacity: 0.55; }
 .cover[data-medium="show"]::after { transform: translate(4%, -2.5%); opacity: 0.85; }
+/* With artwork, the sleeves behind are shades of its colour, as a game's band is. */
+.cover[data-medium="show"][data-accent]::before, .cover[data-medium="show"][data-accent]::after { background: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Episode: one still, with a bar along its foot. */
 .cover[data-medium="episode"] .coverFace {
   inset: 50% 0 auto; translate: 0 -50%; aspect-ratio: 16 / 10;
