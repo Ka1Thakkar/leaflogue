@@ -18,6 +18,15 @@ same dataset. The library dashboard is arranged with the normal dashboard
 preferences, with the books above the activity chart. No product behaviour or
 numbers are changed to create the images.
 
+`library.mjs` turns `books.json` into a Leaflogue library export, which every
+capture starts from.
+
+Run `npm run capture:salon` for the docs site and README screenshots in
+`apps/docs/public/salon/app`. It builds the desktop app and runs it hidden on a
+throwaway profile, imports the library, puts these covers in the app's cover
+cache, and captures the library, a work page and a quote with its reflection
+in each accent, light and dark. Nothing is fetched.
+
 Run `npm run capture:marketing -- ../libredex` with both local development
 servers running. The script intercepts read calls in the browser, blocks
 Convex sockets from connecting, serves covers from this directory, and saves

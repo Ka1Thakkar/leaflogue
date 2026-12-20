@@ -268,6 +268,7 @@ import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRol
 import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
+import { ACCENT_SAMPLE_SIZE, accentFromBitmap } from "./cover-accent";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
 import { AiDisclosureLedger } from "./ai-disclosures";
@@ -442,31 +443,7 @@ const developmentRendererUrl = app.isPackaged
 function dominantCoverAccent(bytes: Uint8Array): string | undefined {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes));
   if (image.isEmpty()) throw new Error("Cover image could not be decoded");
-  const bitmap = image.resize({ width: 32, height: 32, quality: "good" }).toBitmap();
-  let red = 0;
-  let green = 0;
-  let blue = 0;
-  let weight = 0;
-  for (let index = 0; index + 3 < bitmap.length; index += 4) {
-    const b = bitmap[index] ?? 0;
-    const g = bitmap[index + 1] ?? 0;
-    const r = bitmap[index + 2] ?? 0;
-    const alpha = bitmap[index + 3] ?? 0;
-    const maximum = Math.max(r, g, b);
-    const minimum = Math.min(r, g, b);
-    const lightness = (maximum + minimum) / 510;
-    const saturation = maximum === 0 ? 0 : (maximum - minimum) / maximum;
-    if (alpha < 128 || saturation < 0.16 || lightness < 0.12 || lightness > 0.88) continue;
-    const pixelWeight = saturation * (0.8 + Math.abs(lightness - 0.5));
-    red += r * pixelWeight;
-    green += g * pixelWeight;
-    blue += b * pixelWeight;
-    weight += pixelWeight;
-  }
-  // Nothing colourful enough to borrow: the active theme's placeholder-cover
-  // colour stays in charge rather than a colour from one particular palette.
-  if (weight === 0) return undefined;
-  return `rgb(${Math.round(red / weight)} ${Math.round(green / weight)} ${Math.round(blue / weight)})`;
+  return accentFromBitmap(image.resize({ width: ACCENT_SAMPLE_SIZE, height: ACCENT_SAMPLE_SIZE, quality: "good" }).toBitmap());
 }
 
 function updateHealthEnvironment() {
