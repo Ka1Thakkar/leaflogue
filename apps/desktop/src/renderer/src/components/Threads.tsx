@@ -1,15 +1,20 @@
 import { useDraftForm } from "../drafts";
 import { DestinationActions } from "./DestinationActions";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { onAnnotationsChanged } from "./annotations-changed";
 import { Network, Pencil, Plus, Trash2, X } from "../components/icons";
-import type { BookId, Thread, ThreadDetails, ThreadId, ThreadPassage, Work } from "@leaflogue/contracts";
+import type { BookId, ResolvedCoverImage, Thread, ThreadDetails, ThreadId, ThreadPassage, Work } from "@leaflogue/contracts";
+import { opensFromCard, StripDate } from "./Highlights";
+import { highlightColour, useHighlightPalette } from "./highlight-colours";
+import { NoteCard } from "./PassageForms";
+import knowledge from "./knowledge.module.css";
+import writing from "./highlights.module.css";
 import { listAllWorks } from "./works-list";
 import { Icon, StatTile, TitleRow } from "@leaflogue/ui";
 import { href, navigate } from "../router";
 import { MarkdownText, PlainText } from "./MarkdownText";
 import { useConfirm } from "./Confirm";
-import { countOf, Cover, Empty, InlineError, useCrumb } from "./shared";
+import { ArtStage, artStyle, countOf, Cover, Empty, InlineError, useCrumb } from "./shared";
 import styles from "./threads.module.css";
 import { RowsSkeleton, ThreadsSkeleton } from "./skeletons";
 import { useAction } from "./useAction";
@@ -53,6 +58,9 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const [books, setBooks] = useState<ReadonlyMap<BookId, Work>>(new Map());
   const [totalPassages, setTotalPassages] = useState<number>();
   const [creating, setCreating] = useState(false);
+  // The open thread's leading work lends the page its artwork, as a work's page has its own.
+  const [art, setArt] = useState<ResolvedCoverImage>();
+  const showArt = useCallback((next: ResolvedCoverImage | undefined) => setArt(next), []);
   const { pending, error, setError, run } = useAction();
 
   const load = useCallback(async () => {
@@ -118,7 +126,8 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
   const newButton = <button className="ll-button" onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />New thread</button>;
   if (threads === undefined && !error) return <ThreadsSkeleton />;
   return (
-    <div className={styles.page}>
+    <div className={styles.page} style={artStyle(art)}>
+      <ArtStage art={art} />
       <TitleRow title="Threads" actions={threads && threads.length > 0 ? newButton : undefined} />
       {creating && <ThreadForm pending={pending} onSubmit={(event) => void create(event)} onCancel={() => setCreating(false)} />}
       <InlineError>{error}</InlineError>
@@ -159,11 +168,12 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
                         <a href={href.thread(thread.id)} aria-current={thread.id === selected ? "page" : undefined}>
                           <strong>{thread.name}</strong>
                           {thread.description && <span className="ui-sub">{thread.description}</span>}
-                          <dl>
-                            <div><dt className="ui-label">Passages</dt><dd className="ui-number">{thread.passageCount.toLocaleString()}</dd></div>
-                            <div><dt className="ui-label">Books</dt><dd className="ui-number">{bookCount.toLocaleString()}</dd></div>
-                            <div><dt className="ui-label">Last added</dt><dd className="ui-number">{lastAdded ? shortDate(lastAdded) : "–"}</dd></div>
-                          </dl>
+                          {/* Its figures as icons with numbers, as under a library tile; the words are there for screen readers and on hover. */}
+                          <p className={styles.facts}>
+                            <span title={countOf(thread.passageCount, "quote")}><Icon name="passages" size={13} /><span className="ui-visually-hidden">Quotes</span>{thread.passageCount.toLocaleString()}</span>
+                            <span title={countOf(bookCount, "work")}><Icon name="library" size={13} /><span className="ui-visually-hidden">Works</span>{bookCount.toLocaleString()}</span>
+                            {lastAdded && <span title="Last added"><Icon name="calendar" size={13} /><span className="ui-visually-hidden">Last added</span>{shortDate(lastAdded)}</span>}
+                          </p>
                         </a>
                       </li>
                     );
@@ -176,6 +186,7 @@ export function ThreadsPage({ selectedId }: { readonly selectedId?: ThreadId } =
                 key={selected}
                 threadId={selected}
                 books={books}
+                onArt={showArt}
                 onChanged={load}
                 onDeleted={async () => { await load(); navigate(href.threads()); }}
                 confirm={confirm}
@@ -219,17 +230,19 @@ function quoteHref(work: Work | undefined, bookId: BookId, highlightId?: ThreadP
   return work ? href.page(work, highlightId ? { highlightId } : undefined) : href.book(bookId, highlightId);
 }
 
-function Thumb({ book, title, href: link }: { readonly book?: Work; readonly title: string; readonly href?: string }) {
-  const cover = <Cover book={book ?? { title, authors: [] }} />;
+function Thumb({ book, title, href: link, onArt }: { readonly book?: Work; readonly title: string; readonly href?: string; readonly onArt?: (art: ResolvedCoverImage | undefined) => void }) {
+  const cover = <Cover book={book ?? { title, authors: [] }} {...(onArt ? { onArt } : {})} />;
   // On a quote, the cover opens the work at that quote; the label names the quote's work.
   return link
     ? <a href={link} className={styles.thumb} data-thumb="" aria-label={`Open in ${title}`} title={`Open in ${title}`}>{cover}</a>
     : <span className={styles.thumb} data-thumb="">{cover}</span>;
 }
 
-function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
+function ThreadPanel({ threadId, books, onArt, onChanged, onDeleted, confirm }: {
   readonly threadId: ThreadId;
   readonly books: ReadonlyMap<BookId, Work>;
+  /** The art of the work with the most quotes here; cleared when the thread closes or has none. */
+  readonly onArt: (art: ResolvedCoverImage | undefined) => void;
   readonly onChanged: () => Promise<void>;
   readonly onDeleted: () => Promise<void>;
   readonly confirm: ReturnType<typeof useConfirm>[0];
@@ -252,6 +265,9 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   // A quote joining a thread elsewhere (such as a confirmed Assistant suggestion) shows here too.
   useEffect(() => onAnnotationsChanged(() => { void load(); }), [load]);
   useCrumb(thread?.thread.name);
+  // The page's artwork leaves with the thread, or when its last quote does.
+  useEffect(() => () => onArt(undefined), [onArt]);
+  useEffect(() => { if (thread?.passages.length === 0) onArt(undefined); }, [thread, onArt]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -326,9 +342,11 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
   // A work whose last quote left the thread no longer narrows anything.
   const shown = only && perBook.has(only) ? passages.filter((passage) => passage.bookId === only) : passages;
   const filtering = perBook.size > 1;
+  // The work with the most quotes here, whose art the page wears.
+  const lead = [...perBook].reduce<[BookId, { count: number }] | undefined>((best, entry) => !best || entry[1].count > best[1].count ? entry : best, undefined)?.[0];
   return (
-    <section className={`ui-panel ${styles.detail}`} aria-labelledby="thread-title">
-      <header className={styles.head}>
+    <section className={styles.detail} aria-labelledby="thread-title">
+      <header className={`ui-panel ${styles.head}`}>
       {editing ? (
           <ThreadForm pending={pending} initial={thread.thread} onSubmit={(event) => void save(event)} onCancel={() => setEditing(false)} />
         ) : (
@@ -350,7 +368,7 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
             {[...perBook].map(([bookId, { title, count }]) => {
               // Covers alone, so a thread across many works stays one row; the title is the name and the hover text.
               const name = `${title}, ${countOf(count, "quote")}`;
-              const label = <><Thumb book={books.get(bookId)} title={title} /><span className={styles.count} aria-hidden="true">{count}</span></>;
+              const label = <><Thumb book={books.get(bookId)} title={title} {...(bookId === lead ? { onArt } : {})} /><span className={styles.count} aria-hidden="true">{count}</span></>;
               return <li key={bookId}>
                 {filtering
                   ? <button type="button" aria-label={name} title={name} aria-pressed={only === bookId} onClick={() => setOnly(only === bookId ? undefined : bookId)}>{label}</button>
@@ -362,31 +380,51 @@ function ThreadPanel({ threadId, books, onChanged, onDeleted, confirm }: {
       </header>
       <InlineError>{error}</InlineError>
       {passages.length === 0 ? (
-        <p className={`ui-sub ${styles.none}`}>No quotes yet. Use the thread action beside any quote to connect it here.</p>
+        <p className={`ui-panel ui-sub ${styles.none}`}>No quotes yet. Use the thread action beside any quote to connect it here.</p>
       ) : (
-        <ol className={styles.passages}>
-          {shown.map((passage) => (
-            <li key={passage.highlightId}>
-              <Thumb book={books.get(passage.bookId)} title={passage.bookTitle} href={quoteHref(books.get(passage.bookId), passage.bookId, passage.highlightId)} />
-              <div className={styles.passageBody}>
-                <p className={styles.passageMeta}>
-                  <a href={quoteHref(books.get(passage.bookId), passage.bookId, passage.highlightId)}>{passage.bookTitle}</a>
-                  <span>added {shortDate(passage.addedAt)}</span>
-                  <span>{passage.text.length.toLocaleString()} chars</span>
-                </p>
-                <blockquote><PlainText text={passage.text} /></blockquote>
-                {passage.notes.map((note) => (
-                  <div key={note.id} className={styles.note}><span>Reflection</span><MarkdownText text={note.markdown} /></div>
-                ))}
-              </div>
-              <div className={styles.passageActions}>
-                <a className="ui-icon-btn" href={quoteHref(books.get(passage.bookId), passage.bookId, passage.highlightId)} aria-label={`Open in ${passage.bookTitle}`} title={`Open in ${passage.bookTitle}`}><Icon name="arrow-right" size={14} /></a>
-                <button type="button" className="ui-icon-btn" aria-label="Remove from thread" title="Remove from thread" disabled={removing === passage.highlightId} onClick={() => void removePassage(passage)}><X size={15} aria-hidden="true" /></button>
-              </div>
-            </li>
-          ))}
-        </ol>
+        // The same source-strip cards as Writing, each faintly tinted by its own work's cover.
+        <div className={writing.writing}>
+          <div className={knowledge.passageList} data-passages="">
+            {shown.map((passage) => (
+              <ThreadQuote key={passage.highlightId} passage={passage} work={books.get(passage.bookId)}
+                removing={removing === passage.highlightId} onRemove={() => void removePassage(passage)} onSaved={load} />
+            ))}
+          </div>
+        </div>
       )}
     </section>
+  );
+}
+
+/** One quote in a thread, as a Writing card: its words, then a strip citing its work, with the way to it and out of the thread. */
+function ThreadQuote({ passage, work, removing, onRemove, onSaved }: {
+  readonly passage: ThreadPassage;
+  readonly work?: Work;
+  readonly removing: boolean;
+  readonly onRemove: () => void;
+  readonly onSaved: () => Promise<void>;
+}) {
+  const palette = useHighlightPalette();
+  const [art, setArt] = useState<ResolvedCoverImage>();
+  const link = quoteHref(work, passage.bookId, passage.highlightId);
+  return (
+    <article className={knowledge.annotation} aria-label={`Quote from ${passage.bookTitle}`} data-opens=""
+      onClick={(event) => { if (opensFromCard(event)) navigate(link); }}
+      style={{ "--passage-colour": palette[highlightColour(passage)].ink, ...(art?.accent ? { "--tint": art.accent } : {}) } as CSSProperties}
+      {...(art?.accent ? { "data-tinted": "" } : {})}>
+      <div className={knowledge.passageMeta} data-meta="">
+        <span className={knowledge.metaCover} data-thumb="" aria-hidden="true"><Cover book={work ?? { title: passage.bookTitle, authors: passage.authors }} onArt={setArt} /></span>
+        <a href={link}>{passage.bookTitle}</a>
+        <span>added <StripDate at={passage.addedAt} /></span>
+        <span className={knowledge.stripActions}>
+          <a className="ll-icon-button" href={link} aria-label={`Open in ${passage.bookTitle}`} title={`Open in ${passage.bookTitle}`}><Icon name="open" size={16} /></a>
+          <button type="button" className="ll-icon-button" aria-label="Remove from thread" title="Remove from thread" disabled={removing} onClick={onRemove}><X size={16} aria-hidden="true" /></button>
+        </span>
+      </div>
+      <div className={knowledge.passage}>
+        <blockquote className={knowledge.quote}><PlainText text={passage.text} /></blockquote>
+        {passage.notes.map((note) => <NoteCard key={note.id} note={note} readOnly onSaved={onSaved} />)}
+      </div>
+    </article>
   );
 }

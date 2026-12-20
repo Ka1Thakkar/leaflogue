@@ -32,8 +32,8 @@ import { announceAnnotationsChanged } from "./annotations-changed";
 
 const PAGE_SIZE = 20;
 
-/** A click on a Writing card opens it, unless it selected text or hit a control inside the card. */
-function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
+/** A click on a Writing or thread card opens it, unless it selected text or hit a control inside the card. */
+export function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
   if (event.defaultPrevented || event.button !== 0 || !window.getSelection()?.isCollapsed) return false;
   // A dialog or menu the card opened sits in a portal; React still bubbles its clicks here.
   if (!event.currentTarget.contains(event.target as Node)) return false;
@@ -80,7 +80,7 @@ async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType
  */
 // Memoised: focusing one card, or loading the next page, leaves the others as they are.
 /** A strip's date, short: the year only when it isn't this one. The full date is its tooltip. */
-function StripDate({ at }: { readonly at: number }) {
+export function StripDate({ at }: { readonly at: number }) {
   const date = new Date(at);
   const thisYear = date.getFullYear() === new Date().getFullYear();
   return (

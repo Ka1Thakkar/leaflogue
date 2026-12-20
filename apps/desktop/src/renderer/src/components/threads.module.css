@@ -1,4 +1,5 @@
-.page { display: flex; flex-direction: column; gap: 12px; }
+/* Relative and isolated so the open thread's artwork can sit behind the top of the page. */
+.page { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 12px; }
 
 /* Four figures across the top, as on the other stat sheets. */
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
@@ -13,14 +14,13 @@
 .list a[aria-current="page"] { background: var(--ui-selected); }
 .list strong { font: 600 var(--ui-text-lg)/1.3 var(--ui-font); }
 .list a > :global(.ui-sub) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 4px 0 0; }
-.list dl div { display: grid; gap: 3px; }
-.list dt { font-size: 10px; }
-.list dd { margin: 0; font-size: var(--ui-text-md); }
+.facts { display: flex; align-items: center; gap: 12px; margin: 2px 0 0; color: var(--ui-dim); font-size: var(--ui-text-xs); font-variant-numeric: tabular-nums; }
+.facts > span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* The open thread. */
-.detail { min-width: 0; overflow: hidden; }
-.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; padding: 14px 16px; border-bottom: 1px solid var(--ui-line); }
+/* Its header is a card of its own; its quotes follow as Writing's cards do. */
+.detail { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 16px; padding: 14px 16px; }
 .head > form { grid-column: 1 / -1; }
 .headText { display: grid; gap: 6px; min-width: 0; }
 .eyebrow { margin: 0; font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-tone-chart-text, var(--ui-accent)); }
@@ -43,25 +43,6 @@
 .thumb :global(.ll-book-cover) { box-shadow: none; border: 1px solid var(--ui-line-strong); }
 .thumb :global(.ll-book-placeholder) > * { display: none; }
 
-.passages { margin: 0; padding: 0; list-style: none; }
-.passages > li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; padding: 14px 16px; }
-.passages > li + li { border-top: 1px solid var(--ui-line); }
-.passages > li > .thumb { width: 36px; align-self: start; }
-.passages > li > a.thumb:hover :global(.ll-book-cover) { border-color: var(--ui-accent); }
-.passages > li > a.thumb:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; border-radius: 2px; }
-.passages > li:hover { background: color-mix(in srgb, var(--ui-raised) 35%, transparent); }
-.passageBody { display: grid; gap: 8px; min-width: 0; }
-.passageMeta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0; font-size: var(--ui-text-xs); color: var(--ui-dim); }
-.passageMeta a { font-weight: 600; font-size: var(--ui-text-sm); color: var(--ui-text); text-decoration: none; }
-.passageMeta a:hover { text-decoration: underline; }
-.passages blockquote { margin: 0; font: 400 16px/1.5 var(--ui-font-reading); color: var(--ui-text); text-wrap: pretty; overflow-wrap: anywhere; }
-.note { display: flex; gap: 10px; align-items: baseline; font-size: var(--ui-text-md); }
-.note > span:first-child { flex: none; font: 600 var(--ui-text-xs)/1 var(--ui-font-condensed); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ui-tone-mark-text, var(--ui-mark)); }
-.note > :last-child { min-width: 0; overflow-wrap: anywhere; }
-.note > :last-child > * + * { margin-top: 0.4rem; }
-.passageActions { display: flex; gap: 2px; align-items: flex-start; opacity: 0.55; transition: opacity 120ms; }
-.passages > li:hover .passageActions, .passageActions:focus-within { opacity: 1; }
-@media (hover: none) { .passageActions { opacity: 1; } }
 .none { margin: 0; padding: 16px; }
 
 .actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
