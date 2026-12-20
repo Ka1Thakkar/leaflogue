@@ -25,6 +25,7 @@
   background: color-mix(in srgb, var(--ui-text) 5%, var(--ui-raised)); color: var(--ui-dim); font-size: var(--ui-text-sm);
 }
 .strip > .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip[data-wrap] > .grow { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .go {
   flex: none; display: grid; place-items: center; width: 26px; height: 26px;
   border-radius: var(--ui-radius-sm); color: var(--ui-accent) !important;
@@ -57,6 +58,10 @@ a.row:hover { background: var(--ui-hover); }
 .row b, .row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row b { font-weight: 500; line-height: 1.3; }
 .row small { color: var(--ui-dim); font-size: var(--ui-text-sm); }
+.flow { display: flex !important; align-items: center; gap: 5px; white-space: normal !important; }
+/* A suggestion's words: what would be kept, tagged or threaded, in full. */
+.suggested { padding: 2px 0 6px; }
+.suggested .words { padding-bottom: 6px; }
 .count { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-dim); font-size: var(--ui-text-sm); }
 .thumb { flex: none; display: block; width: 26px; }
 .thumb:empty { aspect-ratio: 2 / 3; border-radius: 2px; background: var(--kraft); }

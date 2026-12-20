@@ -14,7 +14,7 @@ import styles from "./assistant-cards.module.css";
 export interface CardItem { readonly id: string; readonly title: string }
 
 /** The icon a medium's works share: an episode is a show's, a song an album's. */
-const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
+export const MEDIUM_ICON: Readonly<Record<WorkMedium, IconName>> = { book: "book", film: "film", show: "show", episode: "show", album: "music", recording: "music", game: "game" };
 
 /** Live works by id, in one call where the host has it; missing ids are left out. */
 async function loadWorks(ids: readonly string[]): Promise<ReadonlyMap<string, Work>> {
@@ -26,7 +26,7 @@ async function loadWorks(ids: readonly string[]): Promise<ReadonlyMap<string, Wo
 }
 
 /** Reads once per set of ids; undefined while reading, and an empty map if the library can't be read. */
-function useWorks(ids: readonly string[]): ReadonlyMap<string, Work> | undefined {
+export function useWorks(ids: readonly string[]): ReadonlyMap<string, Work> | undefined {
   const key = ids.join(" ");
   const [works, setWorks] = useState<{ readonly key: string; readonly works: ReadonlyMap<string, Work> }>();
   useEffect(() => {
@@ -38,13 +38,21 @@ function useWorks(ids: readonly string[]): ReadonlyMap<string, Work> | undefined
   return works?.key === key ? works.works : undefined;
 }
 
-/** A card's foot: what it is, and a way to the page it came from. */
-function Strip({ icon, children, open }: { readonly icon: IconName; readonly children: ReactNode; readonly open?: { readonly href: string; readonly label: string } }) {
+/** A card's foot: what it is, and a way to the page it came from or the card's own actions. */
+export function Strip({ icon, children, open, actions, wrap }: {
+  readonly icon: IconName;
+  readonly children: ReactNode;
+  readonly open?: { readonly href: string; readonly label: string };
+  readonly actions?: ReactNode;
+  /** Words that must be read whole, such as what a suggestion would change, wrap instead of being cut. */
+  readonly wrap?: boolean;
+}) {
   return (
-    <div className={styles.strip}>
+    <div className={styles.strip} data-wrap={wrap ? "" : undefined}>
       <Icon name={icon} size={14} aria-hidden="true" />
       <span className={styles.grow}>{children}</span>
       {open && <a className={styles.go} href={open.href} aria-label={open.label} title={open.label}><Icon name="open" size={16} aria-hidden="true" /></a>}
+      {actions}
     </div>
   );
 }
@@ -79,7 +87,7 @@ function WorkCard({ work }: { readonly work: Work }) {
   );
 }
 
-function Thumb({ work }: { readonly work: Work }) {
+export function Thumb({ work }: { readonly work: Work }) {
   return <span className={styles.thumb} data-thumb=""><Cover book={work} /></span>;
 }
 
@@ -147,7 +155,7 @@ export function WorkCards({ items }: { readonly items: readonly CardItem[] }) {
 const CLIP = 240;
 
 /** Long words show their start, with a way to read the rest in place. */
-function Clipped({ text, className }: { readonly text: string; readonly className?: string }) {
+export function Clipped({ text, className }: { readonly text: string; readonly className?: string }) {
   const [open, setOpen] = useState(false);
   const long = text.length > CLIP;
   return (

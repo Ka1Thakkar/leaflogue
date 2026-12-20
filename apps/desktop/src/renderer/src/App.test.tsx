@@ -3133,11 +3133,16 @@ describe("explaining a passage with AI", () => {
     expect(chat).toHaveBeenCalledWith(expect.objectContaining({ appState: expect.objectContaining({ page: "work", work: { id: filmId, title: "Perfect Days", medium: "film" } }) }));
     const cards = () => document.querySelector<HTMLElement>("[aria-label='Suggested changes']")!;
     expect(cards().textContent).toContain("Mark Perfect Days as watched");
+    // The card shows the status the film has now, and the one it would get.
+    expect(cards().querySelector("li")?.textContent).toMatch(/to Watched/u);
     // Nothing changes until the reader confirms.
     expect(setStatus).not.toHaveBeenCalled();
     await click(button("Confirm", cards()));
     expect(setStatus).toHaveBeenCalledWith({ id: filmId, status: "finished", expectedRevision: 1 });
     expect(cards().textContent).toContain("Marked Perfect Days as watched");
+    // The toast's Undo puts the status it had back.
+    await click(button("Undo"));
+    expect(setStatus).toHaveBeenLastCalledWith({ id: filmId, status: "unread", expectedRevision: 1 });
     await click(button("Dismiss", cards()));
     expect(cards().textContent).toContain("Dismissed.");
   });

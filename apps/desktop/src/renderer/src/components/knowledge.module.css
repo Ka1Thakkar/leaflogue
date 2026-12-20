@@ -714,17 +714,26 @@
 .companionBar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 /* What the Assistant suggested: a card each, waiting for the reader. */
 .proposals { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
-.proposal { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ui-line-strong); border-radius: var(--ui-radius); background: var(--ui-panel); }
-.proposal > div:first-child { display: grid; gap: 2px; min-width: 0; }
-.proposal > div:first-child > span { overflow-wrap: anywhere; font-size: var(--ui-text-sm); white-space: pre-line; }
-.proposal[data-state="done"], .proposal[data-state="dismissed"] { opacity: 0.75; }
-.proposal p { margin: 0; font-size: var(--ui-text-sm); }
+/* Each is an Assistant card (assistant-cards.module.css): what it touches, then a strip saying
+   what it would do, with a tick to confirm and a cross to dismiss. */
+.proposals > .proposal { margin: 0; }
+.proposal[data-state="dismissed"] { opacity: 0.6; }
+.proposal[data-state="done"] > :last-child { color: var(--ui-medium-music, var(--ui-accent)); }
+.proposalProblem { margin: 0; padding: 0 12px 10px; color: var(--ui-danger); font-size: var(--ui-text-sm); }
 .proposalActions { display: flex; gap: 6px; }
-/* The reflection a quote would be kept with, shown in full before the reader confirms. */
-.proposalReflection {
-  margin-top: 4px; padding-left: 10px; border-left: 2px solid var(--ui-line-strong);
-  color: var(--ui-text); white-space: pre-wrap; max-height: 12em; overflow-y: auto;
+.proposalYes, .proposalNo, .proposalClear {
+  flex: none; display: grid; place-items: center; height: 28px; border: 0; border-radius: var(--ui-radius);
+  background: none; font: inherit; cursor: pointer;
 }
+.proposalYes, .proposalNo { width: 28px; }
+/* The tick is the primary button's colours, as Confirm was. */
+.proposalYes { background: var(--primary); color: var(--primary-foreground); }
+.proposalYes:hover { background: color-mix(in srgb, var(--primary) 88%, var(--ui-text)); }
+.proposalNo { color: var(--ui-dim); }
+.proposalNo:hover, .proposalClear:hover { background: var(--ui-hover); color: var(--ui-text); }
+.proposalClear { padding: 0 10px; color: var(--ui-text); font-weight: 500; }
+.proposalYes:disabled, .proposalNo:disabled { opacity: 0.5; cursor: progress; }
+.proposalYes:focus-visible, .proposalNo:focus-visible, .proposalClear:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 .proposals:focus-visible { outline: 2px solid var(--ui-focus, var(--ui-text)); outline-offset: 2px; border-radius: var(--ui-radius); }
 .companionBar > a { flex: none; width: 28px; height: 28px; color: var(--ui-dim); }
 .companionFooter { margin: 8px 0 0; color: var(--ui-dim); font: var(--ui-text-xs)/1.4 var(--ui-font); }
