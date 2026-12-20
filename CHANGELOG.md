@@ -4,10 +4,30 @@ Notable changes to Leaflogue are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 the policy in [`docs/releasing.md#release-process`](docs/releasing.md#release-process).
 
-Current betas: `v1.0.0-beta.N` (newest on GitHub Releases). Release gates are in
+Latest stable: `v1.0.0`. Current betas: `v1.0.1-beta.N` (newest on GitHub
+Releases). Release gates are in
 [`docs/releasing.md`](docs/releasing.md#stable-releases).
 
-## 1.0.0 (unreleased; betas as 1.0.0-beta.N)
+## 1.0.1 (unreleased; betas as 1.0.1-beta.N)
+
+Quotes as cards, and an Assistant that shows its work. Full notes:
+[`docs/releases/1.0.1.md`](docs/releases/1.0.1.md).
+
+- Writing, work pages, Threads and today's quote share one quote card, with
+  the source, place and tags in a strip along the bottom and its actions in
+  the strip or under ⋯.
+- Readable places (chapter and how far through, or PDF page) for quotes from
+  books with a linked EPUB or PDF, instead of the reader's internal location.
+- The Assistant shows works, threads, statistics, picks and quotes from your
+  library as cards, counts the library from the Statistics page's figures, and
+  shows suggested changes as cards with Undo.
+- Statistics charts as columns or an area with their average; medium colours
+  that stay distinct for red- and green-blind readers; one style of notice for
+  confirmations, Undo, errors and progress.
+- Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
+  contract 27. Deploy the matching Convex bundle before syncing.
+
+## 1.0.0 — 2026-12-20
 
 Every medium in one library. Full notes: [`docs/releases/1.0.0.md`](docs/releases/1.0.0.md).
 

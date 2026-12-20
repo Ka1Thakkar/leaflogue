@@ -1,14 +1,42 @@
 ---
-title: 1.0.0 release notes
-description: What's new in Leaflogue 1.0.0, its known limits, and where to get it.
+title: Release notes
+description: What's new in Leaflogue 1.0.1 and 1.0.0, their known limits, and where to get them.
 ---
 
-**Leaflogue 1.0.0** keeps the quotes and reflections from everything you
-read, watch, play and listen to. It's in beta as `1.0.0-beta.N`, on the
+Downloads are on the
 [Releases page](https://github.com/Ka1Thakkar/leaflogue/releases). Back up
 your library before trying a beta.
 
-## New
+## 1.0.1 (in beta)
+
+**Leaflogue 1.0.1** is in beta as `1.0.1-beta.N`. Choose **Beta** under
+**Settings → Backups and your data → Updates** to get it in the app.
+
+- **One card for every quote.** Writing, work pages, Threads and today's
+  quote show the words, then a strip with where they come from, the place and
+  the tags. Open, Explain and add to thread are in the strip; the rest is
+  under ⋯.
+- **Places you can read.** When a book has its EPUB or PDF linked, its quotes
+  show the chapter and how far through, or the PDF page, instead of the
+  reader's internal location.
+- **The Assistant shows its work.** Works, threads, your statistics and the
+  quotes it finds show as cards from your own library. It can count what
+  you've read this year, suggest what to pick up next from your shelf, and
+  show suggested changes as cards you confirm or undo. See
+  [The Assistant](/ai/assistant/).
+- **Statistics charts** show the months as columns or an area, with their
+  average.
+- **Medium colours** stay distinct for red- and green-blind readers.
+
+If you sync with Convex, update every computer to 1.0.1, then
+[upgrade your deployment](/sync/convex/#upgrading-an-existing-deployment).
+Until then Leaflogue says which one needs updating and keeps your edits on
+this computer.
+
+## 1.0.0
+
+**Leaflogue 1.0.0** keeps the quotes and reflections from everything you
+read, watch, play and listen to.
 
 - **Films, shows, music and games** share your shelves, with their own pages,
   credits, episodes and tracks, lyrics and transcripts, and Letterboxd import.
@@ -37,7 +65,7 @@ update in the app.
 
 ## Before you update
 
-An older Leaflogue can't open a library this version has upgraded, so keep a
+An older Leaflogue can't open a library a newer one has upgraded, so keep a
 backup. If you sync with Convex, update every computer, then
 [upgrade your deployment](/sync/convex/#upgrading-an-existing-deployment).
 
