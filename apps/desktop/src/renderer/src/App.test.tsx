@@ -197,6 +197,12 @@ function button(name: string, scope: ParentNode = document): HTMLButtonElement |
     .find((candidate) => candidate.getAttribute("aria-label") === name || candidate.textContent?.trim() === name);
 }
 
+/** A quote's action from its ⋯ menu, which renders its rows only once opened. */
+async function passageAction(name: string): Promise<HTMLButtonElement | undefined> {
+  await click(button("More passage actions"));
+  return button(name);
+}
+
 /** The in-app confirmation that replaced window.confirm, if one is open. */
 function confirmation(): HTMLDialogElement | undefined {
   return Array.from(document.querySelectorAll<HTMLDialogElement>("dialog[open][aria-describedby$='-message']")).at(-1);
@@ -1723,7 +1729,7 @@ describe("library", () => {
     await render(`#/library/${firstBookId}`);
     // Nothing pinned yet: no empty card, just the pin on each quote.
     expect(document.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
-    await click(button("Pin to the top of this page"));
+    await click(await passageAction("Pin to the top of this page"));
     expect(pinQuote).toHaveBeenCalledWith({ workId: firstBookId, highlightId: quote.id, expectedRevision: 1 });
     expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Every room of the House keeps its weather.");
   });
@@ -1895,16 +1901,20 @@ describe("library", () => {
     expect(toggle.textContent).toContain("1");
   });
 
-  it("keeps passage controls as named icon buttons beside the passage", async () => {
+  it("keeps a thread and ⋯ in the passage's strip, and its other actions as named rows under ⋯", async () => {
     installLibrary();
     await render(`#/library/${firstBookId}`);
     const passage = document.querySelector(`#highlight-${highlightId}`);
     expect(passage?.textContent).toContain("Every room of the House keeps its weather.");
-    for (const name of ["Add to thematic thread", "Manage tags", "Add a reflection", "Edit quote"]) {
-      const control = button(name, passage ?? document);
+    const strip = passage?.querySelector("[data-meta]") ?? document;
+    for (const name of ["Add to thematic thread", "More passage actions"]) {
+      const control = button(name, strip);
       expect(control?.getAttribute("title")).toBe(name);
       expect(control?.textContent?.trim()).toBe("");
     }
+    await click(button("More passage actions", strip));
+    const rows = Array.from(document.querySelectorAll("[role='menuitem']"), (row) => row.textContent?.trim());
+    expect(rows).toEqual(expect.arrayContaining(["Add a reflection", "Manage tags", "Edit quote", "Delete highlight"]));
     expect(button("Add quote")?.textContent).toContain("Add quote");
   });
 
@@ -2369,15 +2379,14 @@ describe("work page", () => {
     await render(`#/works/${filmId}`);
     const pull = () => document.querySelector("figure[aria-label='Pinned quote']");
     expect(pull()).toBeNull();
-    await click(button("Pin to the top of this page"));
+    await click(await passageAction("Pin to the top of this page"));
     expect(pinQuote).toHaveBeenCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 1 });
     expect(pull()?.querySelector("blockquote")?.textContent).toBe("Next time is next time. Now is now.");
-    expect(button("Unpin from the top of this page")?.getAttribute("aria-pressed")).toBe("true");
     // The pinned card takes you to the quote in the list, where its own pin unpins it: one way to unpin.
     expect(button("Unpin", pull() ?? document)).toBeUndefined();
     await click(pull()?.querySelector("blockquote"));
     expect(window.location.hash).toBe(`#/works/${filmId}?highlight=${quote.id}`);
-    await click(button("Unpin from the top of this page"));
+    await click(await passageAction("Unpin from the top of this page"));
     expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: null, expectedRevision: 2 });
     expect(pull()).toBeNull();
   });
@@ -2419,7 +2428,7 @@ describe("work page", () => {
     const updateHighlight = vi.fn().mockResolvedValue(quote);
     override({ library: { updateHighlight, listHighlights: vi.fn().mockResolvedValue({ entries: [quote], hasMore: false }) } });
     await render(`#/works/${filmId}`);
-    await click(button("Edit quote"));
+    await click(await passageAction("Edit quote"));
     const form = document.querySelector<HTMLFormElement>("article[aria-label='Quote from Perfect Days'] form");
     expect(form?.querySelector<HTMLInputElement>("[name='at']")?.value).toBe("2:15");
     await type(form?.querySelector<HTMLInputElement>("[name='at']"), "");
@@ -2455,10 +2464,10 @@ describe("work page", () => {
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
     const card = document.querySelector<HTMLElement>(`#highlight-${passage.id}`);
-    // No visible words under the quote: an icon among the actions shown on hover or focus.
+    // No visible words under the quote: an icon among the strip's actions.
     expect(card?.querySelector("blockquote")?.parentElement?.textContent).not.toContain("Read in context");
     const action = button("Read in context", card ?? document);
-    expect(action?.closest("[class*='actions']")).not.toBeNull();
+    expect(action?.closest("[data-meta]")).not.toBeNull();
     await click(action);
     expect(open).toHaveBeenCalledWith(passage.bookId);
   });
@@ -2779,14 +2788,14 @@ describe("work page", () => {
       library: { listHighlights: vi.fn().mockImplementation(async (query: HighlightQuery) => ({ entries: query.bookId === filmId ? [quote] : [], hasMore: false })) },
     });
     await render(`#/works/${filmId}`);
-    await click(button("Pin to the top of this page"));
+    await click(await passageAction("Pin to the top of this page"));
     expect(pinQuote).toHaveBeenLastCalledWith({ workId: filmId, highlightId: quote.id, expectedRevision: 2 });
     expect(document.querySelector("figure[aria-label='Pinned quote'] blockquote")?.textContent).toBe("Next time is next time. Now is now.");
 
     // Another device pins something else: this page shows that instead of overwriting it.
     const elsewhere = "1e2d3c4b-5a69-4788-9a6b-5c4d3e2f1a0b" as HighlightId;
     latest = film({ highlightCount: 2, revision: 9, pinnedHighlightId: elsewhere });
-    await click(button("Unpin from the top of this page"));
+    await click(await passageAction("Unpin from the top of this page"));
     expect(pinQuote).toHaveBeenCalledTimes(3);
     expect(document.querySelector("figure[aria-label='Pinned quote'] [role='alert']")?.textContent).toContain("The pin changed elsewhere");
   });
@@ -2877,7 +2886,7 @@ describe("highlights", () => {
     await renderBookPage();
 
     expect(document.body.textContent).not.toContain(sourceLocation);
-    await click(button("Edit quote"));
+    await click(await passageAction("Edit quote"));
     const form = document.querySelector<HTMLFormElement>("main form")!;
     expect(form.querySelector("[name='location']")).toBeNull();
     form.querySelector<HTMLTextAreaElement>("textarea[name='text']")!.value = "Edited without exposing provenance";
@@ -2962,7 +2971,7 @@ describe("highlights", () => {
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
 
-    await click(button("Edit quote"));
+    await click(await passageAction("Edit quote"));
     const form = document.querySelector<HTMLFormElement>("main form")!;
     form.querySelector<HTMLTextAreaElement>("textarea[name='text']")!.value = "A changed passage";
     await act(async () => { form.requestSubmit(); await tick(); await tick(); });
@@ -3282,7 +3291,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(button("Explain this passage"));
+    await click(await passageAction("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("has not sent anything to Google Gemini yet");
@@ -3309,7 +3318,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(button("Explain this passage"));
+    await click(await passageAction("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("Asking about this passage transmits");
     expect(dialog.textContent).toContain("The House, book 1");
@@ -3332,7 +3341,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(button("Explain this passage"));
+    await click(await passageAction("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(explainPassage).toHaveBeenCalledTimes(1);
     expect(explainPassage.mock.calls[0]?.[0]).not.toHaveProperty("followUp");
@@ -3373,7 +3382,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(button("Explain this passage"));
+    await click(await passageAction("Explain this passage"));
 
     const dialog = document.querySelector("#context-assistant")!;
     await click(button("Save as reflection", dialog));
@@ -3395,7 +3404,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(button("Explain this passage"));
+    await click(await passageAction("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.textContent).toContain("I can only help discuss this saved passage.");
     expect(button("Save as note", dialog)).toBeUndefined();
@@ -3418,7 +3427,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(button("Explain this passage"));
+    await click(await passageAction("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     await click(button("Save as reflection", dialog));
     expect(button("Saved to this highlight", dialog)?.disabled).toBe(true);
@@ -3443,7 +3452,7 @@ describe("explaining a passage with AI", () => {
     });
     // Quote actions live on the work's own page; Writing cards only open it.
     await renderBookPage();
-    await click(button("Explain this passage"));
+    await click(await passageAction("Explain this passage"));
     const dialog = document.querySelector("#context-assistant")!;
     expect(dialog.querySelector("[role='alert']")?.textContent)
       .toContain("The gemini per-day request limit was reached. Try again in 45 seconds.");

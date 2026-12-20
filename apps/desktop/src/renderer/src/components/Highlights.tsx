@@ -1,14 +1,14 @@
 import { useLibraryVersion } from "../library-changes";
-import { HighlightColourPicker } from "./HighlightColourPicker";
-import { PinQuoteButton } from "./quote-pins";
+import { HighlightColourDot } from "./HighlightColourPicker";
+import { useQuotePin } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
 import { useContextActions } from "./ContextPanel";
 
-import { Icon, Menu, MenuItem } from "@leaflogue/ui";
+import { Icon, Menu, MenuItem, MenuSeparator } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
+import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, Network, Pencil, Pin, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
 import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
@@ -102,20 +102,26 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
 }) {
   const contextWorkspace = useContextActions();
   const palette = useHighlightPalette();
-  const { ink: highlightInk, name: colourName } = palette[highlightColour(highlight)];
+  const highlightInk = palette[highlightColour(highlight)].ink;
   // Where works are mixed, each card takes a wash of its own work's artwork.
   const [art, setArt] = useState<ResolvedCoverImage>();
   const { tags, reload, readOnly, aiEnabled, setActiveId } = useContext(PassageContext);
   const publishing = window.leaflogue.publishing;
+  const pin = useQuotePin(highlight);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [deleted, setDeleted] = useState(false);
-  const explainTrigger = useRef<HTMLButtonElement>(null);
+  // The ⋯ menu's rows open dialogs whose own buttons stay out of sight; closing one returns to ⋯.
+  const more = useRef<HTMLButtonElement>(null);
+  const tagsTrigger = useRef<HTMLButtonElement>(null);
   const noteTrigger = useRef<HTMLButtonElement>(null);
+  const publishTrigger = useRef<HTMLButtonElement>(null);
+  const originalTrigger = useRef<HTMLButtonElement>(null);
+  const explain = () => contextWorkspace?.showAssistant({ highlight, reload, readOnly });
   const excerpt = highlight.text.length > 70 ? `${highlight.text.slice(0, 70).trimEnd()}…` : highlight.text;
   // The passage in hand offers its actions in the palette.
   useCommands(active && !readOnly && !deleted && !editing ? [
-    ...(aiEnabled ? [{ id: "passage.explain", title: "Explain this passage", subtitle: excerpt, icon: "explain" as const, keywords: "ai companion reading", ai: true, run: () => explainTrigger.current?.click() }] : []),
+    ...(aiEnabled ? [{ id: "passage.explain", title: "Explain this passage", subtitle: excerpt, icon: "explain" as const, keywords: "ai companion reading", ai: true, run: explain }] : []),
     { id: "passage.add-note", title: "Add a reflection to this passage", subtitle: excerpt, icon: "note-paper" as const, run: () => noteTrigger.current?.click() },
     { id: "passage.edit", title: "Edit this passage", subtitle: excerpt, icon: "edit" as const, run: () => setEditing(true) },
   ] : []);
@@ -146,6 +152,8 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
     }
   };
   const inContext = inContextLabel(highlight, contextWorkspace);
+  // Writing only opens quotes; a work's page is where they are changed.
+  const editable = !showBook && !readOnly;
   // On Writing a card is a way in, not a place to edit: it opens the work's page at the quote.
   const page = href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" }, { highlightId: highlight.id });
   const openFromWriting = () => {
@@ -168,7 +176,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
     >
       {/* The source strip: the colour it was kept in, where it came from, and when. */}
       <div className={styles.passageMeta} data-meta="">
-        <span className={styles.colourDot} role="img" aria-label={`${colourName} highlight`} title={`${colourName} highlight`} />
+        <HighlightColourDot highlight={highlight} readOnly={showBook || readOnly} onSaved={refreshList} onError={setError} />
         {showBook && work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
         {!showBook && place && <a href={page} data-contained-place="">{place}</a>}
@@ -177,6 +185,32 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
         {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
         {showBook && <a className={styles.stripOpen} href={page} aria-label={`Open ${highlight.bookTitle} at this quote`} title="Open"
           onClick={(event) => { event.preventDefault(); openFromWriting(); }}><Icon name="open" size={16} /></a>}
+        {/* A work's own quotes: the way into its context, a thread, and the rest under ⋯. */}
+        {!showBook && (inContext || editable) && (
+          <span className={styles.stripActions}>
+            {inContext && (
+              <button type="button" className="ll-icon-button" aria-label={inContext} title={inContext} onClick={() => contextWorkspace?.showPassage(highlight)}>
+                <Icon name="open" size={16} />
+              </button>
+            )}
+            {editable && <>
+              <Dialog label="Add to thematic thread" title="Thematic threads" icon={Network} iconOnly>
+                {() => <HighlightThreads highlight={highlight} />}
+              </Dialog>
+              <Menu label="Passage actions" trigger={<button ref={more} type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={17} aria-hidden="true" /></button>}>
+                {aiEnabled && <MenuItem asChild onSelect={explain}><button type="button"><Sparkles size={16} aria-hidden="true" />Explain this passage</button></MenuItem>}
+                {pin && <MenuItem asChild disabled={pin.pending} onSelect={() => void pin.toggle()}><button type="button"><Pin size={16} aria-hidden="true" />{pin.label}</button></MenuItem>}
+                <MenuItem asChild onSelect={() => noteTrigger.current?.click()}><button type="button"><StickyNote size={16} aria-hidden="true" />Add a reflection</button></MenuItem>
+                <MenuItem asChild onSelect={() => tagsTrigger.current?.click()}><button type="button"><Tags size={16} aria-hidden="true" />Manage tags</button></MenuItem>
+                <MenuItem asChild onSelect={() => setEditing(true)}><button type="button"><Pencil size={16} aria-hidden="true" />Edit quote</button></MenuItem>
+                {publishing && <MenuItem asChild onSelect={() => publishTrigger.current?.click()}><button type="button"><Globe size={16} aria-hidden="true" />Publish passage</button></MenuItem>}
+                {highlight.imported && <MenuItem asChild onSelect={() => originalTrigger.current?.click()}><button type="button"><History size={16} aria-hidden="true" />View imported original</button></MenuItem>}
+                <MenuSeparator />
+                <MenuItem asChild onSelect={remove}><button type="button" className={styles.danger}><Trash2 size={16} aria-hidden="true" />Delete highlight</button></MenuItem>
+              </Menu>
+            </>}
+          </span>
+        )}
       </div>
       {deleted && !error && <p role="status" className="ll-muted">{highlight.medium ? "Quote" : "Highlight"} deleted.</p>}
       {editing ? (
@@ -189,55 +223,26 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
             </blockquote>
             {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly || showBook} onSaved={refreshList} />)}
           </div>
-          {!showBook && (inContext || (!readOnly && !deleted)) && (
-            <div className={styles.actions}>
-              {inContext && (
-                <button type="button" className="ll-icon-button" aria-label={inContext} title={inContext} onClick={() => contextWorkspace?.showPassage(highlight)}>
-                  <BookOpen size={18} aria-hidden="true" />
-                </button>
-              )}
-              {!readOnly && !deleted && <>
-              <PinQuoteButton quote={highlight} />
-              <HighlightColourPicker highlight={highlight} onSaved={refreshList} />
-              {aiEnabled && (
-                <button className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" ref={explainTrigger} onClick={() => contextWorkspace?.showAssistant({ highlight, reload, readOnly })}><Sparkles size={18} aria-hidden="true" /></button>
-              )}
-              <Dialog label="Add to thematic thread" title="Thematic threads" icon={Network} iconOnly>
-                {() => <HighlightThreads highlight={highlight} />}
-              </Dialog>
-              <Dialog label="Manage tags" title="Tags for this highlight" icon={Tags} iconOnly>
-                {() => <HighlightTags highlight={highlight} />}
-              </Dialog>
-              <Dialog label="Add a reflection" title="Add a reflection" icon={StickyNote} iconOnly triggerRef={noteTrigger}>
-                {(close) => <NoteForm bookId={highlight.bookId} highlightId={highlight.id} onClose={close} onSaved={refreshList} />}
-              </Dialog>
-              <button className="ll-icon-button" aria-label="Edit quote" title="Edit quote" onClick={() => setEditing(true)}>
-                <Pencil size={18} aria-hidden="true" />
-              </button>
-              {publishing && (
-                <Dialog label="Publish passage" title="Publish this passage" icon={Globe} iconOnly>
-                  {(close) => <PublishPassage publishing={publishing} highlight={highlight} onClose={close} />}
-                </Dialog>
-              )}
-                  {highlight.imported && (
-                    <Dialog label="View imported original" title="Imported original" icon={History} iconOnly>
-                      {(close) => <ImportedOriginal highlight={highlight} onClose={close} />}
-                    </Dialog>
-                  )}
-              <Menu trigger={<button type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={18} aria-hidden="true" /></button>}>
-
-
-
-                  <MenuItem asChild onSelect={remove}><button type="button" className={styles.danger}>
-                    <Trash2 size={16} aria-hidden="true" />Delete highlight
-                  </button></MenuItem>
-
-              </Menu>
-              </>}
-            </div>
-          )}
         </div>
       )}
+      {editable && <>
+        <Dialog label="Manage tags" title="Tags for this highlight" triggerClassName={styles.menuDialogTrigger} triggerRef={tagsTrigger} returnFocusTo={more}>
+          {() => <HighlightTags highlight={highlight} />}
+        </Dialog>
+        <Dialog label="Add a reflection" title="Add a reflection" triggerClassName={styles.menuDialogTrigger} triggerRef={noteTrigger} returnFocusTo={more}>
+          {(close) => <NoteForm bookId={highlight.bookId} highlightId={highlight.id} onClose={close} onSaved={refreshList} />}
+        </Dialog>
+        {publishing && (
+          <Dialog label="Publish passage" title="Publish this passage" triggerClassName={styles.menuDialogTrigger} triggerRef={publishTrigger} returnFocusTo={more}>
+            {(close) => <PublishPassage publishing={publishing} highlight={highlight} onClose={close} />}
+          </Dialog>
+        )}
+        {highlight.imported && (
+          <Dialog label="View imported original" title="Imported original" triggerClassName={styles.menuDialogTrigger} triggerRef={originalTrigger} returnFocusTo={more}>
+            {(close) => <ImportedOriginal highlight={highlight} onClose={close} />}
+          </Dialog>
+        )}
+      </>}
       <InlineError>{error}</InlineError>
     </article>
   );
@@ -643,15 +648,7 @@ export function HighlightBrowser({
           <span className={styles.srOnly}>{fixedBookId ? "Search quotes and reflections on this page" : "Search quotes and reflections"}</span>
           <input data-page-search className="ll-field" type="search" maxLength={200} placeholder="Find a word you kept…" value={filters.search} onChange={(event) => change("search", event.target.value)} />
         </label>
-        <label className={styles.iconField}>
-          <Rows3 size={16} aria-hidden="true" />
-          <span className={styles.srOnly}>Reading density</span>
-          <Select className="ll-field" value={filters.density} onValueChange={(value) => change("density", value as HighlightFilters["density"])}>
-            <SelectItem value="comfortable">Comfortable</SelectItem>
-            <SelectItem value="compact">Compact</SelectItem>
-          </Select>
-        </label>
-        <label className={styles.iconField}>
+        <label className={`${styles.iconField} ${styles.sortField}`}>
           <ArrowDownWideNarrow size={16} aria-hidden="true" />
           <span className={styles.srOnly}>Sort by</span>
           <Select className="ll-field" value={filters.sort} onValueChange={(value) => change("sort", value as HighlightFilters["sort"])}>
@@ -660,7 +657,13 @@ export function HighlightBrowser({
             <SelectItem value="updated">Recently updated</SelectItem>
           </Select>
         </label>
-        <FilterToggle open={filtersOpen} count={activeFilters} controls={panelId} onToggle={() => setFiltersOpen((open) => !open)} />
+        {/* Words stay in the search field; density and filters are icons beside the sort. */}
+        <button type="button" className="ll-button-secondary ll-button-square" aria-label="Compact cards" aria-pressed={filters.density === "compact"}
+          title={filters.density === "compact" ? "Compact cards: on" : "Compact cards: off"}
+          onClick={() => change("density", filters.density === "compact" ? "comfortable" : "compact")}>
+          <Rows3 size={16} aria-hidden="true" />
+        </button>
+        <FilterToggle iconOnly open={filtersOpen} count={activeFilters} controls={panelId} onToggle={() => setFiltersOpen((open) => !open)} />
         {changed && (
           <button type="button" className="ll-text-button" title="Clear the search and filters" onClick={() => setFilters((current) => ({ ...defaults, medium: current.medium ?? defaults.medium }))}>
             Clear all

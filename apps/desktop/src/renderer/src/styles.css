@@ -328,6 +328,9 @@ textarea.ll-field {
 
 /* Every page's filters follow one pattern: search and sort up front, the rest behind a toggle. */
 .ll-filter-toggle { align-self: end; }
+/* As a square icon button, its count rides on the corner. */
+.ll-filter-toggle.ll-button-square { position: relative; }
+.ll-filter-toggle.ll-button-square .ll-filter-count { position: absolute; top: -6px; right: -6px; }
 .ll-filter-count {
   display: inline-grid;
   place-items: center;

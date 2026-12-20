@@ -438,13 +438,16 @@ test("persists a per-highlight colour across passage and reader views", async ()
     });
     await page.evaluate((id) => { location.hash = `#/library/${id}`; }, saved.bookId);
     const card = page.locator(`#highlight-${saved.id}`);
-    const dateBefore = await card.locator("time").evaluate((node) => getComputedStyle(node).color);
+    const strip = card.locator("[data-meta]");
+    const washBefore = await strip.evaluate((node) => getComputedStyle(node).backgroundColor);
+    // The dot that starts the strip is also where its colour is changed.
+    await card.getByRole("button", { name: /^Highlight colour/ }).click();
+    const colours = page.getByRole("menu", { name: "Highlight colour" });
+    await expect(colours.getByRole("menuitem")).toHaveCount(5);
+    await colours.getByRole("menuitem", { name: "Green", exact: true }).click();
+    await expect.poll(async () => strip.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe(washBefore);
+    // The strip carries the colour; a hovered passage is tinted, never edged.
     await card.hover();
-    await expect(card.getByRole("radiogroup", { name: "Highlight colour", exact: true }).getByRole("radio")).toHaveCount(5);
-    await expect(card.getByRole("radio", { name: "Green", exact: true })).toBeVisible();
-    await card.getByRole("radio", { name: "Green", exact: true }).check();
-    await expect.poll(async () => card.locator("time").evaluate((node) => getComputedStyle(node).color)).not.toBe(dateBefore);
-    // The date carries the colour; a hovered passage is tinted, never edged.
     await expect(card).toHaveCSS("box-shadow", "none");
     const coloured = (await page.evaluate(async (id) => window.leaflogue.library.getBookContents(id), saved.bookId))!.highlights[0]!;
     expect(coloured).toEqual({ ...saved, colour: "green", revision: saved.revision + 1, updatedAt: expect.any(Number) });

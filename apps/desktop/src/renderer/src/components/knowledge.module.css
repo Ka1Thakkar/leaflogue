@@ -23,6 +23,7 @@
 .knowledgePage .toolbar label:first-child {
   flex: 2 1 18rem;
 }
+.knowledgePage .toolbar label.sortField { flex: 0 1 10.5rem; min-width: 8rem; }
 .knowledgePage .toolbar select {
   width: 100%;
   max-width: 100%;
@@ -190,51 +191,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
-}
-/* A passage's controls float in its top-right margin, level with the date
-   line above the text, and appear only while the passage is hovered or holds
-   keyboard focus: the text keeps the whole width and is never covered. They
-   are compact so the bar fits the height of that line. Touch screens and
-   narrow windows keep them underneath. */
-.record > .actions {
-  position: absolute;
-  top: 3px;
-  right: 10px;
-  z-index: 2;
-  flex-wrap: wrap;
-  max-width: calc(100% - 20px);
-  gap: 0;
-  padding: 1px;
-  border: 1px solid var(--ui-line-strong);
-  border-radius: var(--ui-radius);
-  background: var(--ui-panel);
-  box-shadow: 0 6px 16px -10px var(--drop);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-.annotation:hover .record > .actions,
-.annotation:focus-within .record > .actions,
-.record > .actions:has(dialog[open], details[open]) {
-  opacity: 1;
-  pointer-events: auto;
-}
-@media (hover: hover) and (min-width: 761px) {
-  .record > .actions :global(.ll-icon-button) { min-width: 26px; min-height: 26px; }
-  .record > .actions :global(.ll-icon-button) svg { width: 16px; height: 16px; }
-  /* Only the colour swatches: dialogs opened from this bar render inside it. */
-  .record > .actions > [role="radiogroup"] label { width: 22px; height: 26px; }
-}
-@media (hover: none) {
-  .record > .actions {
-    position: static;
-    justify-self: start;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    opacity: 0.8;
-    pointer-events: auto;
-  }
 }
 .descriptionDetails summary:focus-visible {
   outline: var(--ui-focus-ring);
@@ -428,13 +384,16 @@
   border-radius: 0 0 calc(var(--ui-radius) - 1px) calc(var(--ui-radius) - 1px);
   background: color-mix(in srgb, var(--passage-colour) 10%, color-mix(in srgb, var(--muted) 45%, transparent));
 }
-/* A work's own quotes keep their actions at the strip's far end, shown on hover or focus. */
-.passageList > .annotation .record > .actions { top: auto; bottom: 6px; right: 8px; }
 .passageMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-xs); }
 .passageMeta a { color: var(--foreground); font-weight: 600; text-decoration: none; }
 .passageMeta a:hover { text-decoration: underline; }
-/* The colour a quote was kept in, as a dot where the strip begins. */
-.colourDot { flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--passage-colour, var(--ui-chart)); }
+/* A work's own quotes keep three ways in at the strip's far end: context, a thread, and ⋯. */
+.stripActions { display: flex; align-items: center; align-self: center; gap: 2px; margin: -4px -8px -4px auto; }
+.stripActions :global(.ll-icon-button) { min-width: 28px; min-height: 28px; color: var(--muted-foreground); }
+.stripActions :global(.ll-icon-button) svg { width: 16px; height: 16px; }
+.stripActions > :first-child:not([aria-haspopup]) { color: var(--pen); }
+/* A dialog the ⋯ menu opens keeps its own button out of sight. */
+.menuDialogTrigger { display: none; }
 /* The strip's way in, at its far end. */
 .passageMeta a.stripOpen { display: inline-grid; place-items: center; align-self: center; width: 26px; height: 26px; margin: -4px -6px -4px auto; border-radius: var(--ui-radius-sm); color: var(--pen); }
 .passageMeta a.stripOpen:hover { background: color-mix(in srgb, var(--muted) 70%, transparent); }
@@ -678,16 +637,6 @@
   /* No room for a margin at this width: the controls go back underneath. */
   .record {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .record > .actions {
-    position: static;
-    justify-self: start;
-    flex-wrap: wrap;
-    border: 0;
-    background: none;
-    box-shadow: none;
-    opacity: 1;
-    pointer-events: auto;
   }
   .formColumns {
     grid-template-columns: 1fr;

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { quoteAction } from "../shared/library";
 
 test("empty chat keeps model controls and its composer visible through a conversation", async ({ page }) => {
   await page.goto("/#/highlights");
@@ -50,8 +51,7 @@ test("keeps quote context and expired-login errors compact", async ({ page }, te
   await expect(page.getByText("AI preferences saved.", { exact: false })).toBeVisible();
   await page.evaluate(() => { location.hash = "#/library/bd809783-25e1-4d95-80a0-d03442a57d5c"; });
   await page.getByRole("heading", { name: "Piranesi", exact: true }).waitFor();
-  await page.getByRole("article", { name: "Highlight from Piranesi" }).first().hover();
-  await page.getByRole("button", { name: "Explain this passage" }).first().click();
+  await quoteAction(page.getByRole("article", { name: "Highlight from Piranesi" }).first(), "Explain this passage");
   const panel = page.getByRole("complementary", { name: "Reading context" });
   await expect(panel.getByText("This connection needs you to sign in again", { exact: true })).toBeVisible();
   const context = panel.locator("details").filter({ has: page.locator("summary", { hasText: "Context · Piranesi" }) });

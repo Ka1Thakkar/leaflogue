@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type MouseEvent } from "react";
 import type { Highlight, HighlightId, Work } from "@leaflogue/contracts";
-import { ChevronDown, Pin } from "./icons";
+import { ChevronDown } from "./icons";
 import { navigate } from "../router";
 import { InlineError } from "./shared";
 import { useScrollFade } from "./scroll-fade";
@@ -19,22 +19,21 @@ export interface QuotePins {
 const QuotePinsContext = createContext<QuotePins | undefined>(undefined);
 export const QuotePinsProvider = QuotePinsContext.Provider;
 
-/** Pin or unpin one quote; renders nothing outside a page that pins. */
-export function PinQuoteButton({ quote }: { readonly quote: Highlight }) {
+/** Pinning one quote to its page, or nothing outside a page that pins. */
+export function useQuotePin(quote: Highlight): { readonly label: string; readonly pinned: boolean; readonly pending: boolean; readonly toggle: () => Promise<void> } | undefined {
   const pins = useContext(QuotePinsContext);
   const [pending, setPending] = useState(false);
-  if (!pins) return null;
+  if (!pins) return undefined;
   const pinned = pins.pinnedId === quote.id;
-  const label = pinned ? "Unpin from the top of this page" : "Pin to the top of this page";
-  const toggle = async () => {
-    setPending(true);
-    try { await pins.pin(pinned ? null : quote); } finally { setPending(false); }
+  return {
+    label: pinned ? "Unpin from the top of this page" : "Pin to the top of this page",
+    pinned,
+    pending,
+    toggle: async () => {
+      setPending(true);
+      try { await pins.pin(pinned ? null : quote); } finally { setPending(false); }
+    },
   };
-  return (
-    <button type="button" className="ll-icon-button" aria-label={label} title={label} aria-pressed={pinned} disabled={pending} onClick={() => void toggle()}>
-      <Pin size={18} aria-hidden="true" />
-    </button>
-  );
 }
 
 /** A page's pins, with the pinned quote itself and the last failure to show beside it. */

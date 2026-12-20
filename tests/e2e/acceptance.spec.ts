@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { KOREADER_PASSAGE, PORTABLE_PASSAGES, TOLINO_NOTE, TOLINO_PASSAGE, writeKOReaderFolder, writeMalformedPortable, writePortableExport, writeTolinoNotes } from "./fixtures";
 import { createProfile, launch, removeProfile, type Profile } from "./harness";
 import { importFile, openBook, openImport, openRail, passage } from "./steps";
-import { chooseShelf } from "../shared/library";
+import { chooseShelf, quoteAction } from "../shared/library";
 
 /**
  * The accessibility and resilience checks for the `v0.1.0` workflow in the
@@ -254,7 +254,7 @@ test("imports and edits in a compact window and switches light and dark", async 
     await expect(page.getByRole("heading", { level: 1, name: "Notes on Tidewater" })).toBeVisible();
     await expectNoHorizontalOverflow(page, "book page");
     const record = passage(page, PORTABLE_PASSAGES.tide);
-    await record.getByRole("button", { name: "Edit quote" }).click();
+    await quoteAction(record, "Edit quote");
     await record.getByRole("textbox", { name: "Quote" }).fill("Edited in a narrow window.");
     await record.getByRole("button", { name: "Save changes" }).click();
     await expect(passage(page, "Edited in a narrow window.")).toBeVisible();

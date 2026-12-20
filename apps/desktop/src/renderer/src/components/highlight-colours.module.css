@@ -1,7 +1,6 @@
-.palette { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; vertical-align: middle; }
-.palette label { display: grid; place-items: center; width: 24px; height: 24px; cursor: pointer; }
-.palette input { appearance: none; display: grid; place-content: center; width: 16px; height: 16px; margin: 0; border: 1px solid currentColor; border-radius: 50%; cursor: pointer; }
-/* The chosen colour carries a check in its own ink, not a ring around it. */
-.palette input:checked::before { content: "✓"; color: currentColor; font: 700 11px/1 var(--ui-font); }
-.palette input:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
-.palette p { margin: 0; width: 100%; font-size: 12px; }
+/* The dot that starts a source strip, with room around it to be pressed. */
+.dotHolder { display: inline-grid; flex: none; place-items: center; align-self: center; width: 20px; height: 20px; margin: 0 -6px; padding: 0; border: 0; border-radius: 50%; background: none; }
+button.dotHolder { cursor: pointer; }
+button.dotHolder:hover { background: color-mix(in srgb, var(--muted) 70%, transparent); }
+button.dotHolder:focus-visible { outline: var(--ui-focus-ring); outline-offset: 0; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }

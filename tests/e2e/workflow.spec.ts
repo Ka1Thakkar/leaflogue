@@ -16,7 +16,7 @@ import {
 } from "./fixtures";
 import { createProfile, launch, removeProfile, type Profile } from "./harness";
 import { importFile, openBook, openImport, openRail, openSettings, passage } from "./steps";
-import { chooseShelf, confirmDialog } from "../shared/library";
+import { chooseShelf, confirmDialog, quoteAction } from "../shared/library";
 
 /**
  * The explicit `v0.1.0` local workflow, in order, through the real interface
@@ -113,9 +113,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
   await test.step("create and revision-safely edit annotations", async () => {
     await openBook(page, MANUAL_BOOK);
     const record = passage(page, MANUAL_PASSAGE);
-    // A passage's controls show while the pointer is over it, as a reader's would be.
-    await record.hover();
-    await record.getByRole("button", { name: "Add a reflection" }).click();
+    await quoteAction(record, "Add a reflection");
     const note = page.getByRole("dialog", { name: "Add a reflection" });
     await note.getByRole("textbox", { name: "Your reflection" }).fill("A second thought on walls.");
     await note.getByRole("button", { name: "Add reflection" }).click();
@@ -129,8 +127,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     // Open the editor, then let the same passage change underneath it through
     // the real IPC bridge, as a second window would. Saving the stale form must
     // be refused rather than overwrite the newer text.
-    await record.hover();
-    await record.getByRole("button", { name: "Edit quote" }).click();
+    await quoteAction(record, "Edit quote");
     await record.getByRole("textbox", { name: "Quote" }).fill("This stale edit must not win.");
     // The change below refreshes this page as it would every window, so the card soon
     // shows the newer text; follow the card holding the open editor, not its old text.
@@ -152,9 +149,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     const refreshed = passage(page, concurrent);
     await expect(refreshed).toBeVisible();
     await expect(page.getByText("This stale edit must not win.")).toHaveCount(0);
-    // The quote's tools show while the pointer is over it, as for the edits above.
-    await refreshed.hover();
-    await refreshed.getByRole("button", { name: "Edit quote" }).click();
+    await quoteAction(refreshed, "Edit quote");
     await refreshed.getByRole("textbox", { name: "Quote" }).fill(MANUAL_PASSAGE);
     await refreshed.getByRole("button", { name: "Save changes" }).click();
     await expect(passage(page, MANUAL_PASSAGE)).toBeVisible();
@@ -172,7 +167,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await page.getByRole("link", { name: `Open ${MANUAL_BOOK}` }).click();
     await expect(page.getByText("This book is archived.", { exact: false })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add quote" })).toHaveCount(0);
-    await expect(passage(page, MANUAL_PASSAGE).getByRole("button", { name: "Edit quote" })).toHaveCount(0);
+    await expect(passage(page, MANUAL_PASSAGE).getByRole("button", { name: "More passage actions" })).toHaveCount(0);
     await page.getByLabel("More book actions").click();
     await page.getByRole("menuitem", { name: "Restore to library" }).click();
     await expect(page.getByRole("button", { name: "Add quote" })).toBeVisible();
@@ -207,8 +202,7 @@ test("completes the v0.1.0 local workflow without network access", async () => {
     await openBook(page, "Notes on Tidewater");
     const local = "The tide keeps its own calendar, as I read it.";
     const record = passage(page, PORTABLE_PASSAGES.tide);
-    await record.hover();
-    await record.getByRole("button", { name: "Edit quote" }).click();
+    await quoteAction(record, "Edit quote");
     await record.getByRole("textbox", { name: "Quote" }).fill(local);
     await record.getByRole("button", { name: "Save changes" }).click();
     await expect(passage(page, local)).toBeVisible();

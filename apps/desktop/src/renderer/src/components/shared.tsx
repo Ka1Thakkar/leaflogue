@@ -89,15 +89,18 @@ class PageBoundary extends Component<{ readonly children: ReactNode }, { failed:
 }
 
 /** The button that reveals a page's secondary filters, with how many are active. */
-export function FilterToggle({ open, count, controls, onToggle }: {
+export function FilterToggle({ open, count, controls, onToggle, iconOnly = false }: {
   readonly open: boolean;
   readonly count: number;
   readonly controls: string;
   readonly onToggle: () => void;
+  /** A square icon button, for a toolbar that keeps its words to the search field. */
+  readonly iconOnly?: boolean;
 }) {
   return (
-    <button type="button" className="ll-button-secondary ll-filter-toggle" aria-expanded={open} aria-controls={controls} onClick={onToggle}>
-      <SlidersHorizontal size={16} aria-hidden="true" />Filters
+    <button type="button" className={`ll-button-secondary ll-filter-toggle${iconOnly ? " ll-button-square" : ""}`} aria-expanded={open} aria-controls={controls} onClick={onToggle}
+      {...(iconOnly ? { "aria-label": count > 0 ? `Filters, ${count} active` : "Filters", title: "Filters" } : {})}>
+      <SlidersHorizontal size={16} aria-hidden="true" />{!iconOnly && "Filters"}
       {count > 0 && <span className="ll-filter-count" aria-label={`${count} active`}>{count}</span>}
     </button>
   );
@@ -148,6 +151,7 @@ export function Dialog({
   triggerRef,
   tooltip,
   shortcut,
+  returnFocusTo,
 }: {
   readonly label: string;
   readonly title: string;
@@ -166,6 +170,8 @@ export function Dialog({
   readonly tooltip?: string;
   /** The keys that open it, shown on the trigger while the modifier is held. */
   readonly shortcut?: string;
+  /** Where focus goes on close, for a dialog opened from a menu row rather than its own button. */
+  readonly returnFocusTo?: RefObject<HTMLElement | null>;
 }) {
   const ownTrigger = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? ownTrigger;
@@ -203,7 +209,7 @@ export function Dialog({
           // dialog may already be open again by then, and must stay open.
           if (event.currentTarget.open) return;
           setOpen(false);
-          trigger.current?.focus();
+          (returnFocusTo ?? trigger).current?.focus();
         }}
       >
         <div className={presentation === "sidebar" ? "ui-companion-heading" : styles.dialogHeading}>
