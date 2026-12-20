@@ -36,6 +36,30 @@ phone. Unlock the reader if it asks, and open its storage once in your file
 manager. On a Mac or Windows PC, those readers aren't noticed: choose their
 file, or [watch a folder](#boox-exports) of Boox exports.
 
+### On Linux without a desktop environment
+
+GNOME, KDE, Cinnamon, Xfce and most other desktops mount a reader as soon as
+you plug it in and tap **Connect**. A window manager on its own, such as
+Hyprland, Sway or i3, usually doesn't: the reader shows up in `lsblk` with no
+mount point, and Leaflogue can't see it.
+
+To mount it once, find it with `lsblk` and run `udisksctl mount -b /dev/sdX`
+(with the device `lsblk` shows). Unmount it with `udisksctl unmount -b
+/dev/sdX` before you unplug it. For automatic import, run an automounter such
+as `udiskie`, which mounts readers when they're plugged in. Start it with your
+session, for example with `exec-once = udiskie` in Hyprland or `exec udiskie`
+in Sway and i3.
+
+:::caution[Install it from your distribution]
+Leaflogue doesn't need an automounter or any other extra software, and doesn't
+install one. If you add one, install it from your distribution's official
+repositories: on Arch, `sudo pacman -S udiskie` (it's in the `extra`
+repository). A package from the AUR or another third-party source is a script
+written by someone else that runs on your computer, often with root access, so
+read it before you install it. Leaflogue can't vouch for software it doesn't
+ship.
+:::
+
 Kobo passages keep their chapter and how far through the book they are, such
 as "Part 2 · 41%". Kindle and Tolino files in other languages work too.
 
