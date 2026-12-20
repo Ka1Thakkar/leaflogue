@@ -670,10 +670,11 @@ choose **Save connection**. Unsent changes stay queued until then.
 After updating the desktop, download and verify that release's Convex bundle,
 extract it, and run its `deploy.sh` again (`--production` for production). The
 new extracted directory asks you to select the existing project; it never needs
-the desktop sync key to deploy. This desktop requires Convex schema 19 and
-mutation contract 26 (work credits and pins, work links, reflection membership,
-the daily-media setting, replicated medium changes, and quote marks whose
-parts are all optional, including a show's episode). Install the current
+the desktop sync key to deploy. This desktop requires Convex schema 20 and
+mutation contract 27 (work credits and pins, work links, reflection membership,
+the daily-media setting, replicated medium changes, quote marks whose parts
+are all optional, including a show's episode, and a chart style on Statistics
+panels). Install the current
 desktop and deploy its matching bundle
 before syncing. **Check connection** names the exact release archive and deploy
 command on a version mismatch; no data is exchanged with a mismatched backend.

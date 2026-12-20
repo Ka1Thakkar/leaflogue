@@ -194,8 +194,8 @@ or app-store distributions.
 - **PostgreSQL:** major versions 16 and newer that the PostgreSQL project still
   supports. Connections to non-loopback servers must use TLS.
 - **Convex:** the cloud service or a self-hosted backend running a Leaflogue
-  function bundle matching the desktop's current protocol: schema 19 and
-  mutation contract 26. Update the desktop and deploy its matching backend
+  function bundle matching the desktop's current protocol: schema 20 and
+  mutation contract 27. Update the desktop and deploy its matching backend
   bundle before syncing. Other contracts are rejected before exchanging data.
 
 Sync and the self-hosted web client are implemented and optional. They require
