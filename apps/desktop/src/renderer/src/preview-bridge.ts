@@ -720,7 +720,7 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
           await new Promise(resolve => setTimeout(resolve, steps.length ? pause : 300));
           if (steps.length) {
             return { providerId: "anthropic", model: "preview", saveable: false, steps,
-              explanation: `> “The gods are not kind, but they are just; they keep the ledger we forget.”\n\n— [Matt Dinniman, The Gate of the Feral Gods](leaflogue://read/${previewBook.id}?highlight=98da45c8-a8ea-42fc-aaae-8d75ec12dc16)` };
+              explanation: `You have two quotes about the gods in **The Gate of the Feral Gods**.\n\n> “The gods are not kind, but they are just; they keep the ledger we forget.”\n>\n> — [The Gate of the Feral Gods · Matt Dinniman](leaflogue://read/${previewBook.id}?highlight=98da45c8-a8ea-42fc-aaae-8d75ec12dc16)\n\n> “Even a god can be talked out of a bad bargain, if you bring snacks.”\n>\n> — The Gate of the Feral Gods · Matt Dinniman · chapter 12\n\nNeither has a note yet.` };
           }
           // ?ai-proposals=1: the reply suggests changes for the reader to confirm.
           const proposals = previewQuery.get("ai-proposals") === "1" ? [

@@ -17,9 +17,9 @@ const READER_LINK = /^leaflogue:\/\/read\/([\da-f-]{36})\?highlight=([\da-f-]{36
 const urlTransform = (url: string) => READER_LINK.test(url) ? url : defaultUrlTransform(url);
 
 /** Opens the book in the side reader at the quote; where there is no reader (the web), it stays words. */
-function ReaderLink({ bookId, highlightId, children }: { readonly bookId: BookId; readonly highlightId: HighlightId; readonly children: ReactNode }) {
+function ReaderLink({ bookId, highlightId, children, onlyWithReader }: { readonly bookId: BookId; readonly highlightId: HighlightId; readonly children: ReactNode; readonly onlyWithReader?: boolean }) {
   const showReaderAt = useReaderJump();
-  if (!showReaderAt || !window.leaflogue.reader) return <span>{children}</span>;
+  if (!showReaderAt || !window.leaflogue.reader) return onlyWithReader ? null : <span>{children}</span>;
   const open = async (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
     const works = window.leaflogue.works;
@@ -33,9 +33,10 @@ function ReaderLink({ bookId, highlightId, children }: { readonly bookId: BookId
 }
 
 const components: Components = {
-  a({ href, children }) {
+  a({ href, children, node }) {
     const reader = href && READER_LINK.exec(href);
-    if (reader) return <ReaderLink bookId={reader[1] as BookId} highlightId={reader[2] as HighlightId}>{children}</ReaderLink>;
+    // A quote card's "Open" means nothing where there is no reader, so it goes.
+    if (reader) return <ReaderLink bookId={reader[1] as BookId} highlightId={reader[2] as HighlightId} onlyWithReader={node?.properties?.dataQuoteOpen !== undefined}>{children}</ReaderLink>;
     if (!href || !/^https:\/\//iu.test(href)) return <span>{children}</span>;
     return (
       <a href={href} target="_blank" rel="noopener noreferrer" onClick={(event) => openLink(event, href)} title={href}>
@@ -52,6 +53,80 @@ const components: Components = {
 
 const plugins = [remarkGfm];
 
+/** The little of the HTML tree the quote plugin reads. */
+interface HastNode { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] }
+
+/** An attribution opens with a dash: "— Author, Title". */
+const ATTRIBUTION = /^\s*[—―]\s/u;
+/** The same, on its own line at the end of the quote's words. */
+const ATTRIBUTION_LINE = /\n\s*(?=[—―]\s)/u;
+
+const textOf = (node: HastNode): string => node.value ?? node.children?.map(textOf).join("") ?? "";
+
+/** Splits "words\n— Author, Title" into the words and a paragraph of their own for the attribution. */
+function splitAttribution(paragraph: HastNode): HastNode[] {
+  const children = paragraph.children ?? [];
+  const at = children.findIndex((child) => child.type === "text" && ATTRIBUTION_LINE.test(child.value ?? ""));
+  if (at < 0) return [paragraph];
+  const [before = "", after = ""] = (children[at]!.value ?? "").split(ATTRIBUTION_LINE, 2);
+  return [
+    { ...paragraph, children: [...children.slice(0, at), { type: "text", value: before }] },
+    { type: "element", tagName: "p", properties: {}, children: [{ type: "text", value: after }, ...children.slice(at + 1)] },
+  ];
+}
+
+const element = (tagName: string, properties: Record<string, unknown>, children: HastNode[]): HastNode => ({ type: "element", tagName, properties, children });
+const text = (value: string): HastNode => ({ type: "text", value });
+
+/**
+ * "— Title · Author" becomes the source strip under a quote: the title in bold,
+ * then the author and any location. A link to the quote's place in the reader
+ * moves to an open icon at the end of the strip.
+ */
+function sourceStrip(citation: HastNode): HastNode[] {
+  const source = textOf(citation).replace(ATTRIBUTION, "").trim();
+  const split = source.indexOf(" · ");
+  const words = split > 0 ? [element("strong", {}, [text(source.slice(0, split))]), text(source.slice(split))] : [text(source)];
+  const link = (citation.children ?? []).find((child) => child.tagName === "a" && READER_LINK.test(String(child.properties?.href ?? "")));
+  return [
+    element("span", { className: ["ui-quote-source"] }, words),
+    // An icon, named for screen readers and on hover.
+    ...(link ? [element("a", { href: link.properties!.href, dataQuoteOpen: "", title: "Open in the reader" }, [element("span", { className: ["sr-only"] }, [text(`Open ${source} in the reader`)])])] : []),
+  ];
+}
+
+/**
+ * Marks the attribution that closes a quoted passage, so a quote reads as the
+ * words and, under them, who said them and where.
+ */
+function quoteAttributions() {
+  /** An attribution written as the paragraph after the quote belongs inside it. */
+  const takeInAttribution = (parent: HastNode, index: number) => {
+    const siblings = parent.children!;
+    const next = siblings.findIndex((child, at) => at > index && !(child.type === "text" && !child.value?.trim()));
+    const paragraph = siblings[next];
+    if (next < 0 || paragraph?.tagName !== "p" || !ATTRIBUTION.test(textOf(paragraph))) return;
+    siblings.splice(index + 1, next - index);
+    siblings[index]!.children!.push({ type: "text", value: "\n" }, paragraph);
+  };
+  const visit = (node: HastNode) => {
+    node.children?.forEach((child, index) => { if (child.tagName === "blockquote" && child.children) takeInAttribution(node, index); });
+    node.children?.forEach(visit);
+    if (node.tagName !== "blockquote" || !node.children) return;
+    const last = node.children.findLastIndex((child) => child.tagName === "p");
+    if (last < 0) return;
+    const parts = splitAttribution(node.children[last]!);
+    const citation = parts.at(-1)!;
+    if (!ATTRIBUTION.test(textOf(citation))) return;
+    citation.properties = { ...citation.properties, className: ["ui-quote-citation"] };
+    citation.children = sourceStrip(citation);
+    node.children.splice(last, 1, ...parts.flatMap((part, index) => index ? [{ type: "text", value: "\n" }, part] : [part]));
+  };
+  return (tree: HastNode) => { visit(tree); };
+}
+
+const htmlPlugins = [quoteAttributions];
+
 /**
  * Reader-written Markdown with raw HTML dropped and links kept inside the app.
  * Memoised, so a growing conversation only parses the message that changed.
@@ -60,7 +135,7 @@ export const MarkdownText = memo(forwardRef<HTMLDivElement, { readonly text: str
   function MarkdownText({ text, className, id }, ref) {
     return (
       <div ref={ref} id={id} className={className}>
-        <ReactMarkdown remarkPlugins={plugins} skipHtml urlTransform={urlTransform} components={components}>
+        <ReactMarkdown remarkPlugins={plugins} rehypePlugins={htmlPlugins} skipHtml urlTransform={urlTransform} components={components}>
           {text}
         </ReactMarkdown>
       </div>
