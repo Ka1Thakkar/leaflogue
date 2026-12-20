@@ -174,7 +174,6 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             <InlineError>{shelfError}</InlineError>
             {shelf.confirmDialog}
           </div>
-          {pins && <PinnedQuote className={sheet.pull} pins={pins} />}
         </section>
         <div className={sheet.body}>
           <div className={sheet.main}>
@@ -215,6 +214,7 @@ function LoadedWork({ work, highlights, standaloneNotes, onWorkChanged, focusHig
             {work.medium === "album" && <AlbumTracks album={work} readOnly={!editable} />}
           </div>
           <aside className={sheet.side}>
+            {pins && <PinnedQuote className={sheet.pull} pins={pins} />}
             <WorkDetails work={work} editable={editable} onWorkChanged={onWorkChanged} />
             <WorkCredits work={work} />
             <RelatedWorks work={work} readOnly={!editable} />

@@ -360,7 +360,6 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
             <ShelfMenu archived={book.archived} actions={shelf} />
           </div>
         </div>
-        {pins && <PinnedQuote className={layout.pull} pins={pins} />}
       </section>
 
       {refreshFailed && (
@@ -403,6 +402,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           />
         </section>
         <div className={layout.side} data-side>
+        {pins && <PinnedQuote className={layout.pull} pins={pins} />}
         <aside className={`ui-panel ${sheet.details}`} aria-label="Book details" data-details>
           <div className="ui-panel-head">
             <h2 className="ui-label">Details</h2>

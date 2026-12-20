@@ -2,7 +2,7 @@
    as its quote cards are (ui.css, .ui-companion-markdown blockquote). */
 .card {
   position: relative; isolation: isolate; overflow: hidden; margin: 12px 0;
-  border-radius: var(--ui-radius); background: var(--ui-raised); line-height: 1.45;
+  border-radius: var(--ui-radius-card); background: var(--ui-raised); line-height: 1.45;
 }
 .card + .card { margin-top: 10px; }
 .card a { color: inherit; text-decoration: none; }

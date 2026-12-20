@@ -66,16 +66,11 @@ test("keeps a work's header where it is, however long its pinned quote", async (
   const pull = page.getByRole("figure", { name: "Pinned quote" });
   await expect(pull.locator("blockquote")).toContainText("thousand times");
   expect(await coverTop(page)).toBe(steady);
-  // Beside the cover, the card never outgrows it; the rest of the quote scrolls inside, reachable by keyboard.
-  const cover = await page.locator('[class*="heroCover"]').first().boundingBox();
+  // The card stays short at the head of the side column; the rest of the quote scrolls inside, reachable by keyboard.
   const card = await pull.boundingBox();
-  if (card!.y < cover!.y + cover!.height) expect(card!.height).toBeLessThanOrEqual(cover!.height + 24);
-  // The way to the quote in the list hides until the card is pointed at or tabbed into.
-  const reveal = pull.getByRole("button", { name: "Show this quote in the list" });
-  await page.mouse.move(0, 0);
-  await expect(reveal).toHaveCSS("opacity", "0");
-  await pull.hover();
-  await expect(reveal).toHaveCSS("opacity", "1");
+  expect(card!.height).toBeLessThanOrEqual(260);
+  // The way to the quote in the list sits in the card's source strip, always in view.
+  await expect(pull.getByRole("button", { name: "Show this quote in the list" })).toBeVisible();
   const quote = pull.locator("blockquote");
   await expect(quote).toHaveAttribute("tabindex", "0");
   await quote.focus();
@@ -108,7 +103,7 @@ test("reflows the book page when the reader narrows the workspace", async ({ pag
 
   const header = page.getByRole("region", { name: "About this book" });
   const actions = header.getByRole("button", { name: "Read", exact: true });
-  const quote = header.getByRole("figure", { name: "Pinned quote" });
+  const quote = page.getByRole("figure", { name: "Pinned quote" });
   const writing = page.getByRole("region", { name: "Book highlights" });
   const details = page.getByRole("complementary", { name: "Book details" });
   const box = async (locator: typeof header) => {
@@ -125,7 +120,8 @@ test("reflows the book page when the reader narrows the workspace", async ({ pag
       box(actions), box(quote), box(writing), box(details), box(page.locator("#content")),
     ]);
     expect(pull.y).toBeGreaterThanOrEqual(action.y + action.height);
-    // One column: the details come first, so they never scroll away below a long list.
+    // One column: the pinned quote, then the details, so they never scroll away below a long list.
+    expect(detailsPanel.y).toBeGreaterThanOrEqual(pull.y + pull.height);
     expect(writingPanel.y).toBeGreaterThanOrEqual(detailsPanel.y + detailsPanel.height);
     expect(pull.x + pull.width).toBeLessThanOrEqual(pane.x + pane.width);
   }

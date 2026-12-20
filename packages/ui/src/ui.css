@@ -61,8 +61,10 @@
   --ui-rail-width: 52px;
   /* The phone tab bar floats this far up from the bottom, as a pill. */
   --ui-tabbar-height: calc(76px + env(safe-area-inset-bottom, 0px));
-  --ui-radius: 6px;
-  --ui-radius-sm: 5px;
+  /* Cards and panels are the roundest, controls less, small marks least. */
+  --ui-radius-card: 12px;
+  --ui-radius: 8px;
+  --ui-radius-sm: 6px;
   --ui-gutter: 24px;
 
   --ui-text-xs: 11px;
@@ -311,7 +313,7 @@ a.ui-status:hover { color: var(--ui-text); }
 .ui-panel {
   min-width: 0;
   border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-card);
   background: var(--ui-panel);
   color: var(--ui-text);
 }

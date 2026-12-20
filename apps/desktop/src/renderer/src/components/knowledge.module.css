@@ -89,6 +89,8 @@
     radial-gradient(circle, color-mix(in srgb, var(--ui-bg) 85%, transparent) 0 34%, transparent 36%) right top / 11% 9% repeat-y,
     color-mix(in srgb, var(--kraft-ink) 26%, var(--kraft));
 }
+/* With artwork, the print takes a darker shade of its colour, as a game's band does. */
+.cover[data-medium="film"][data-accent] .coverFace { background-color: color-mix(in oklab, var(--cover-accent) 62%, black); }
 /* Show: the season stack, sleeves offset behind the front. */
 .cover[data-medium="show"]::before, .cover[data-medium="show"]::after {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit;
@@ -122,6 +124,12 @@
   background:
     radial-gradient(circle, var(--kraft) 0 13%, color-mix(in srgb, var(--kraft-ink) 85%, var(--ui-bg)) 14% 15%, transparent 16%),
     repeating-radial-gradient(circle, color-mix(in srgb, var(--kraft-ink) 70%, var(--ui-bg)) 0 2px, color-mix(in srgb, var(--kraft-ink) 58%, var(--ui-bg)) 2px 3px);
+}
+/* With artwork, the record is pressed in a dark shade of its colour, the label in the colour itself. */
+.cover:is([data-medium="album"], [data-medium="recording"])[data-accent]::before {
+  background:
+    radial-gradient(circle, var(--cover-accent) 0 13%, color-mix(in oklab, var(--cover-accent) 30%, black) 14% 15%, transparent 16%),
+    repeating-radial-gradient(circle, color-mix(in oklab, var(--cover-accent) 34%, black) 0 2px, color-mix(in oklab, var(--cover-accent) 46%, black) 2px 3px);
 }
 /* A single's record rises out of the top of its sleeve. */
 .cover[data-medium="recording"]::before { right: auto; left: 50%; width: 58%; translate: -50% -86%; }
@@ -373,7 +381,7 @@
   flex-direction: column;
   padding: 12px 14px 0;
   border: 1px solid var(--ui-line);
-  border-radius: var(--ui-radius);
+  border-radius: var(--ui-radius-card);
   background: var(--ui-panel);
 }
 .compactHighlights .passageList > .annotation { padding: 10px 14px 0; }
@@ -386,7 +394,7 @@
   padding: 7px 14px;
   /* A faint wash of the quote's highlight colour, so it reads while scrolling. */
   border-top: 1px solid color-mix(in srgb, var(--passage-colour) 22%, var(--ui-line));
-  border-radius: 0 0 calc(var(--ui-radius) - 1px) calc(var(--ui-radius) - 1px);
+  border-radius: 0 0 calc(var(--ui-radius-card) - 1px) calc(var(--ui-radius-card) - 1px);
   background: color-mix(in srgb, var(--passage-colour) 10%, color-mix(in srgb, var(--muted) 45%, transparent));
 }
 .passageMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 4px; color: var(--muted-foreground); font-size: var(--text-xs); }

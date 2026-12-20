@@ -2,7 +2,7 @@
 .page { --work-tint: var(--tint, var(--ui-mark)); position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 16px; }
 
 /* The title starts level with the top of the cover, however long it runs. */
-.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr) minmax(240px, 320px); gap: 32px; align-items: start; padding: 16px 0 8px; }
+.hero { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 32px; align-items: start; padding: 16px 0 8px; }
 .heroCover { filter: drop-shadow(0 24px 36px rgb(0 0 0 / 0.45)); }
 .heroCover > * { max-width: none; }
 /* A shelf keeps every medium in the same 2:3 box so a row lines up; a page's
@@ -23,8 +23,8 @@
 .byline b { color: var(--ui-text); font-weight: 500; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
-/* Where the pinned quote sits: beside the title, under it on narrow windows. */
-.pull { min-width: 0; margin-bottom: 4px; overflow-wrap: anywhere; }
+/* The pinned quote heads the side column, above the details. */
+.pull { min-width: 0; overflow-wrap: anywhere; }
 
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .main, .side { display: grid; gap: 16px; min-width: 0; }
@@ -117,14 +117,13 @@
 @container workspace (max-width: 1000px) {
   .hero { grid-template-columns: 148px minmax(0, 1fr); gap: 20px 24px; align-items: start; }
   .title { font-size: clamp(36px, 5.5cqi, 56px); }
-  .hero > .pull { grid-column: 1 / -1; }
 }
 @container workspace (max-width: 880px) {
   .body { grid-template-columns: minmax(0, 1fr); }
   /* One column: the details (status and facts) come before the quotes so they don't scroll away
      below a long list; credits and related works stay after them. */
   .side { display: contents; }
-  .side > [data-details] { order: -1; }
+  .side > :is(.pull, [data-details]) { order: -1; }
 }
 @container workspace (max-width: 640px) {
   /* On a phone the cover leads as a centred poster, and everything about the work is centred under it. */

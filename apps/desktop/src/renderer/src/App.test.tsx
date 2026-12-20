@@ -1673,7 +1673,7 @@ describe("library", () => {
     await render(`#/library/${firstBookId}`);
     const hero = document.querySelector("section[aria-label='About this book']");
     expect(hero?.querySelector("h1")?.textContent).toBe("Piranesi");
-    expect(hero?.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
+    expect(document.querySelector("figure[aria-label='Pinned quote']")).toBeNull();
     // Rankings and charts are there when wanted, not in the way.
     expect(hero?.textContent).not.toContain("Avg length");
     const stats = document.querySelector<HTMLDetailsElement>("details[aria-label='Reading stats']");
@@ -1695,7 +1695,6 @@ describe("library", () => {
     // The finish date lives in Details, the quote count in the tabs, the author in the byline.
     expect(hero?.querySelector("[data-eyebrow]")?.textContent).toBe("Finished");
     expect(hero?.querySelector("[aria-label='Counts']")).toBeNull();
-    expect(hero?.querySelector("figure[aria-label='Pinned quote'] figcaption")).toBeNull();
     // The tabs say what's below; no heading repeats it.
     const writing = document.querySelector("section[aria-label='Book highlights']");
     expect(writing?.querySelector("[role='tablist']")?.previousElementSibling).toBeNull();
