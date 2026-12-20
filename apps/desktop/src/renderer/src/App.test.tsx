@@ -722,6 +722,27 @@ describe("settings", () => {
     expect(background).toHaveBeenLastCalledWith({ openAtLogin: true });
   });
 
+  it("moves a background switch at once, and back when the change can't be saved", async () => {
+    let finish: (value: { keepRunning: boolean }) => void = () => undefined;
+    const background = vi.fn((change?: { keepRunning?: boolean }) => change
+      ? new Promise<{ keepRunning: boolean }>((resolve) => { finish = resolve; })
+      : Promise.resolve({ keepRunning: false }));
+    override({ windows: { restoration: vi.fn().mockResolvedValue(false), background } as never });
+    await render("#/settings");
+    const keep = document.querySelector<HTMLInputElement>("[data-setting='keep-running']")!;
+    await click(keep);
+    // Still saving: the switch already shows the change.
+    expect(keep.checked).toBe(true);
+    await act(async () => { finish({ keepRunning: true }); await tick(); });
+    expect(keep.checked).toBe(true);
+
+    background.mockImplementationOnce(() => Promise.reject(new Error("disk full")));
+    await click(keep);
+    await act(async () => { await tick(); await tick(); });
+    expect(keep.checked).toBe(true);
+    expect(document.body.textContent).toContain("This setting could not be saved.");
+  });
+
   it("leaves out opening at login where this copy can't", async () => {
     override({ windows: { restoration: vi.fn().mockResolvedValue(false), background: vi.fn().mockResolvedValue({ keepRunning: false }) } as never });
     await render("#/settings");
