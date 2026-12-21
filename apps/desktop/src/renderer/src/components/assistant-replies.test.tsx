@@ -55,7 +55,7 @@ async function shown(reply: string, cards: readonly NamedCard[], quotes: readonl
 }
 
 describe("replies models wrote", () => {
-  // Sonnet 5.5, 20 Dec: "Can you list things I have been consuming across media". It gave each
+  // A real reply, 20 Dec: "Can you list things I have been consuming across media". It gave each
   // work its author as a reason, which drew picks with the author twice.
   const sonnetAcrossMedia = [
     "Your library covers books, a show, a game and a lot of music. I found no films. The overall list is longer than the first page I read, so some songs may be missing.",
