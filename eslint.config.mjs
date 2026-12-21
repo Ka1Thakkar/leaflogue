@@ -57,7 +57,7 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
-    files: ["scripts/**/*.{js,mjs}", "apps/docs/*.mjs", "apps/desktop/src/{main,preload}/**/*.ts", "apps/server/{src,scripts}/**/*.{ts,mjs}"],
+    files: ["scripts/**/*.{js,mjs}", "tests/marketing/*.mjs", "apps/docs/*.mjs", "apps/desktop/src/{main,preload}/**/*.ts", "apps/server/{src,scripts}/**/*.{ts,mjs}"],
     languageOptions: { globals: globals.node },
   },
   {

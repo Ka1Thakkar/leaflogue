@@ -1,6 +1,6 @@
 {
   "name": "@leaflogue/desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
@@ -36,6 +36,7 @@
     "@leaflogue/contracts": "0.0.0",
     "@leaflogue/domain": "0.0.0",
     "@leaflogue/importers": "0.0.0",
+    "@leaflogue/library-tools": "0.0.0",
     "@leaflogue/remote": "0.0.0",
     "@leaflogue/storage": "0.0.0",
     "@leaflogue/ui": "0.0.0",

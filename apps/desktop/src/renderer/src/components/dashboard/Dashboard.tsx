@@ -1,15 +1,15 @@
 import { Select, SelectItem } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
-import { customWidgetSlot, DASHBOARD_WIDGET_IDS, isCustomWidgetSlot, type CustomWidget, type DashboardItemId, type DashboardLayouts, type DashboardWidth, type LibraryStatistics, type StatisticsMedium, type StatisticsPeriod, type StatisticsScope } from "@leaflogue/contracts";
+import { customWidgetSlot, DASHBOARD_WIDGET_IDS, isCustomWidgetSlot, type CustomWidget, type DashboardChart, type DashboardItemId, type DashboardLayouts, type DashboardWidth, type LibraryStatistics, type StatisticsMedium, type StatisticsPeriod, type StatisticsScope } from "@leaflogue/contracts";
 import { Icon, Panel, StatTile } from "@leaflogue/ui";
 import { useCustomWidgets } from "../../host";
 import { useConfirm } from "../Confirm";
 import { InlineError } from "../shared";
 import { CustomWidgetView, describeWidget, useWidgetResults } from "./custom";
-import { add, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, sameLayout, showsOn, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout, type Placement } from "./layout";
+import { add, chartOf, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, sameLayout, showsOn, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout, type Placement } from "./layout";
 import { tabLabel } from "./media";
 import { WidgetBuilder } from "./WidgetBuilder";
-import { WIDGETS } from "./widgets";
+import { CHART_LABELS, WIDGETS } from "./widgets";
 import { keepEscapeInside } from "./helpers";
 import styles from "./dashboard.module.css";
 import { ipcErrorMessage } from "../../ipc-error";
@@ -275,11 +275,13 @@ export function Dashboard({ state, statistics, scope, period }: {
     const tile = isTile(widget, custom);
     const width = widthOf(placement);
     const tall = !tile && !!placement.tall;
+    const charts = definition ? undefined : WIDGETS[widget as DashboardWidgetIdOnly].charts;
+    const chart = charts?.includes(chartOf(placement)) ? chartOf(placement) : charts?.[0] ?? "columns";
     const counts = definition ? CUSTOM_COUNTS : WIDGETS[widget as DashboardWidgetIdOnly].counts;
     const shows = showsOn(counts, scope, present);
     const content = !shows ? null : definition
       ? <CustomWidgetView widget={definition} result={results.get(definition.id) ?? "loading"} tall={tall} />
-      : WIDGETS[widget as DashboardWidgetIdOnly].render({ statistics, media: statistics.media, scope, period, slice, width, tall });
+      : WIDGETS[widget as DashboardWidgetIdOnly].render({ statistics, media: statistics.media, scope, period, slice, width, tall, chart });
     if (content === null && !editing) return null;
     return (
       <div
@@ -302,6 +304,11 @@ export function Dashboard({ state, statistics, scope, period }: {
                 <button type="button" className={styles.toggle} aria-label={`Make ${title} two rows tall`} title="Two rows tall, so shorter panels stack beside it" aria-pressed={tall} onClick={() => state.change((current) => update(current, widget, { tall: !tall }, custom))}>
                   Tall
                 </button>
+                {charts && charts.length > 1 && (
+                  <Select className={styles.width} aria-label={`${title} chart`} value={chart} onValueChange={(value) => state.change((current) => update(current, widget, { chart: value as DashboardChart }, custom))}>
+                    {charts.map((option) => <SelectItem key={option} value={option}>{CHART_LABELS[option]}</SelectItem>)}
+                  </Select>
+                )}
               </>
             )}
             {definition && customWidgets && (

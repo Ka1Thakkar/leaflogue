@@ -7,6 +7,12 @@ describe("dashboard layouts", () => {
       .toEqual([{ widget: "recent", width: "two-thirds", tall: true }, { widget: "quotes" }, { widget: "shelf" }]);
   });
 
+  it("keeps a chart style other than the default, and refuses one it does not know", () => {
+    expect(parseDashboardLayout([{ widget: "months", chart: "area" }, { widget: "activity", chart: "columns" }]))
+      .toEqual([{ widget: "months", chart: "area" }, { widget: "activity" }]);
+    expect(() => parseDashboardLayout([{ widget: "months", chart: "pie" }])).toThrow("invalid chart");
+  });
+
   it("reads layouts saved before Statistics counted every medium with the widgets' new names", () => {
     expect(parseDashboardLayout([
       { widget: "passages" }, { widget: "notes" }, { widget: "books" }, { widget: "top-books", width: "half" },

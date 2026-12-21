@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { createProfile, launch, removeProfile } from "./harness";
+import { createProfile, launch, launchesInBackground, removeProfile } from "./harness";
 
 test("three independent windows share data and restore after closing in different orders", async () => {
   // The background launcher keeps windows off screen on a workstation; CI shows them under a virtual display.
-  const shown = process.env.LEAFLOGUE_E2E_BACKGROUND !== "1";
+  const shown = !launchesInBackground;
   const profile = createProfile();
   try {
     let session = await launch(profile);

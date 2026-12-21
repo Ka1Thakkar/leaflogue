@@ -5,7 +5,7 @@ import {
 } from "@leaflogue/ai";
 import { boundedThought, MAX_ASSISTANT_STEPS, type AiChatRequest, type AssistantAccess, type AssistantStep, type PassageExplanation } from "@leaflogue/contracts";
 import { createAssistantSession } from "./assistant-session";
-import { allowedTools, describeToolCall, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "./library-tools";
+import { allowedTools, citeQuotes, describeToolCall, linkCards, proposalCollector, type LibraryTool, type ToolPermissions, type ToolReader } from "@leaflogue/library-tools";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -92,12 +92,13 @@ export async function answerWithAssistant(deps: {
       if (!tool) return JSON.stringify({ error: `There is no tool called ${name}.` });
       const parsed = z.object(tool.input).safeParse(args);
       if (!parsed.success) return JSON.stringify({ error: "Those arguments do not fit this tool.", issues: parsed.error.issues.slice(0, 5).map((issue) => issue.message) });
-      trail.tool(name, describeToolCall(deps.library, name, parsed.data));
-      try { return JSON.stringify(tool.run(deps.library, parsed.data, collector)); }
+      trail.tool(name, await describeToolCall(deps.library, name, parsed.data));
+      try { return JSON.stringify(await tool.run(deps.library, parsed.data, collector)); }
       catch (error) { return JSON.stringify({ error: error instanceof Error ? error.message : "The tool could not run." }); }
     }, deps.fetch);
     const steps = trail.report();
-    return { providerId: answer.provider, model: answer.model, explanation: parseCompanionAnswer(answer.text), saveable: false, proposals: collector.cards(), lookups: answer.toolCalls, ...(steps.length ? { steps } : {}) };
+    // A quote the reply wrote without its link is cited from the quotes the look-ups returned.
+    return { providerId: answer.provider, model: answer.model, explanation: linkCards(citeQuotes(parseCompanionAnswer(answer.text), collector.quotes()), collector.named()), saveable: false, proposals: collector.cards(), lookups: answer.toolCalls, ...(steps.length ? { steps } : {}) };
   }
 
   if (runtime.id === CUSTOM_AGENT_PROVIDER_ID) {
@@ -114,7 +115,7 @@ export async function answerWithAssistant(deps: {
   try {
     const response = await deps.generate(runtime, { system: prompt.system, prompt: prompt.prompt, signal, mcp: session.mcp, onThought: trail.thought });
     const steps = trail.report();
-    return { providerId: response.provider, model: response.model, explanation: parseCompanionAnswer(response.text), saveable: false, proposals: session.proposals(), ...(steps.length ? { steps } : {}) };
+    return { providerId: response.provider, model: response.model, explanation: linkCards(citeQuotes(parseCompanionAnswer(response.text), session.quotes()), session.cards()), saveable: false, proposals: session.proposals(), ...(steps.length ? { steps } : {}) };
   } finally {
     if (watch) clearInterval(watch);
     session.dispose();

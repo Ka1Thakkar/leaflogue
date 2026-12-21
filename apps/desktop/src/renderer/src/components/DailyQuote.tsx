@@ -3,10 +3,11 @@ import { WORK_MEDIA, type DailyHighlight, type HighlightListEntry, type QuoteLoc
 import { dailyWorkPick, describeQuoteLocation, getWorkAdapter } from "@leaflogue/domain";
 import { canEditWork, useEditsEveryMedium } from "../host";
 import { href } from "../router";
-import { artStyle, Cover, creatorsLabel, Dialog, Loading } from "./shared";
+import { Icon } from "@leaflogue/ui";
+import { artStyle, Cover, creatorsLabel, Dialog, Loading, MEDIUM_ICON } from "./shared";
 import { AddHighlight } from "./Highlights";
 import { HighlightThreads } from "./PassageActions";
-import { Network } from "./icons";
+import { AddToThread } from "./icons";
 import { useScrollFade } from "./scroll-fade";
 import styles from "./daily-quote.module.css";
 import { DailyQuoteSkeleton } from "./skeletons";
@@ -88,28 +89,31 @@ export function DailyQuote({ works, version }: { readonly works: readonly Work[]
   const label = getWorkAdapter(work.medium).label;
   // Where this medium only reads (the web app, for now), the quote opens but takes no new writing.
   const editable = canEditWork(everyMedium, work);
+  // The day it was picked for, as the mock's chip has it: "20 Dec".
+  const day = lead?.selection.localDay ? new Date(`${lead.selection.localDay}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : undefined;
   return (
     <section className={styles.spot} aria-label="Today's quote" style={artStyle(art)}>
       <a className={styles.cover} href={open} aria-label={`Open this quote in ${work.title}`} tabIndex={-1}><Cover book={work} onArt={setArt} /></a>
       <div className={styles.body}>
-        <p className={styles.eyebrow}>
-          <span className={styles.chip}>Today's quote</span>
-          <span>{work.title} · {label}</span>
-        </p>
-        <figure className={styles.figure}>
-          <blockquote ref={quoteRef} className={`font-reader ${styles.quote}`} {...quoteScroll}>{quote.text}</blockquote>
+        <p className={styles.label}>Today's quote{day && <> · {day}</>}</p>
+        <blockquote ref={quoteRef} className={`font-reader ${styles.quote}`} {...quoteScroll}>{quote.text}</blockquote>
+      </div>
+      {/* The source strip, as on every quote card: where it is from, then what to do with it. */}
+      <div className={styles.strip}>
+        <a className={styles.source} href={open}>
+          <Icon name={MEDIUM_ICON[work.medium]} size={15} />
           {/* Where the line comes from when it was marked; who made the work otherwise. */}
-          {(quote.location || creatorsLabel(work)) && <figcaption className={styles.cite}>{quote.location ? describeQuoteLocation(quote.location) : creatorsLabel(work)}</figcaption>}
-        </figure>
-        <div className={styles.actions} data-spot-actions>
-          <a className="ll-button" href={open}>Open {label.toLocaleLowerCase()}</a>
+          <span><b>{work.title}</b>{(quote.location || creatorsLabel(work)) && <> · <cite>{quote.location ? describeQuoteLocation(quote.location) : creatorsLabel(work)}</cite></>}</span>
+        </a>
+        <span className={styles.actions} data-spot-actions>
+          <a className="ll-icon-button" href={open} aria-label={`Open ${label.toLocaleLowerCase()}`} title="Open"><Icon name="open" size={16} /></a>
           {editable && <>
-            <AddHighlight bookId={work.id} medium={work.medium} iconOnly onSaved={() => undefined} />
-            <Dialog label="Add to thread" title="Thematic threads" icon={Network} triggerClassName="ll-button-secondary ll-button-square" iconOnly>
+            <AddHighlight bookId={work.id} medium={work.medium} iconOnly quiet onSaved={() => undefined} />
+            <Dialog label="Add to thread" title="Thematic threads" icon={AddToThread} iconOnly>
               {() => current.entry ? <HighlightThreads highlight={current.entry} /> : <LeadThreads bookId={work.id} highlightId={quote.id} />}
             </Dialog>
           </>}
-        </div>
+        </span>
       </div>
       {picks.length > 1 && (
         <div className={styles.recent} role="group" aria-label="Quote of the day by medium">

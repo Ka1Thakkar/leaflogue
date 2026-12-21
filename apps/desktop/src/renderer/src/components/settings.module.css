@@ -106,7 +106,7 @@
 .swatch > span { display: grid; align-content: start; gap: 5px; padding: 9px 10px; }
 .swatch i { display: block; height: 4px; border-radius: 2px; }
 .swatch b { display: block; height: 12px; margin-top: 3px; border: 1px solid; border-radius: 3px; }
-.skipped { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; margin: 12px 14px; padding: 10px 12px; border: 1px solid var(--ui-line-strong); border-left: 3px solid var(--ui-mark); border-radius: var(--ui-radius); }
+.skipped { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: start; margin: 12px 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--ui-mark) 45%, var(--ui-line-strong)); border-radius: var(--ui-radius); }
 .skipped ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .skipped p { grid-column: 2; margin: 0; }
 
@@ -145,7 +145,7 @@
 .status:empty { display: none; }
 .panel .status { margin-top: 0.75rem; }
 /* Sync and AI are panels that open to their forms. */
-.section { border: 1px solid var(--ui-line); border-radius: var(--ui-radius); background: var(--ui-panel); }
+.section { border-radius: var(--ui-radius-card); background: var(--ui-card); }
 .sectionHeading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.75rem; align-items: start; padding: 12px 14px; }
 .sectionHeading { cursor: pointer; list-style: none; }
 .sectionHeading::-webkit-details-marker { display: none; }
@@ -189,7 +189,7 @@
 .record > div { display: grid; grid-template-columns: minmax(7rem, 0.4fr) minmax(0, 1fr); gap: 1rem; padding: 8px 12px; border-radius: var(--ui-radius-sm); background: var(--muted); }
 .record dt { color: var(--muted-foreground); }
 .record dd { font-weight: 600; overflow-wrap: anywhere; }
-.workflow { max-width: 52rem; padding: 10px 12px; border-left: 3px solid var(--pen); border-radius: 0 var(--ui-radius-sm) var(--ui-radius-sm) 0; background: var(--muted); }
+.workflow { max-width: 52rem; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--ui-radius-sm); background: var(--muted); }
 .workflow h3 { font-size: var(--text-base); }
 .workflow ol { margin: 0.6rem 0; padding-left: 1.25rem; list-style: decimal; line-height: 1.55; }
 .workflow p { font-size: var(--text-sm); }

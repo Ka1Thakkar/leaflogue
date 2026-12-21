@@ -328,6 +328,9 @@ textarea.ll-field {
 
 /* Every page's filters follow one pattern: search and sort up front, the rest behind a toggle. */
 .ll-filter-toggle { align-self: end; }
+/* As a square icon button, its count rides on the corner. */
+.ll-filter-toggle.ll-button-square { position: relative; }
+.ll-filter-toggle.ll-button-square .ll-filter-count { position: absolute; top: -6px; right: -6px; }
 .ll-filter-count {
   display: inline-grid;
   place-items: center;
@@ -396,6 +399,19 @@ textarea.ll-field {
 /* Artwork setting: how strongly a work's art washes the surfaces behind it. */
 :root { --art-strength: 0.3; }
 :root[data-artwork="immersive"] { --art-strength: 0.6; }
+/* A work's card: its art, blurred and faint, behind the top edge. The card
+   sets --art (artWashStyle) and data-art once a cover has loaded; several
+   works' covers sit side by side and the blur blends them. */
+.ll-art-wash { position: relative; isolation: isolate; overflow: hidden; }
+.ll-art-wash[data-art]::before {
+  content: ""; position: absolute; inset: -30px -30px auto; height: 170px; z-index: -1; pointer-events: none;
+  background-image: var(--art); background-repeat: no-repeat;
+  background-size: var(--art-size, cover); background-position: var(--art-position, center);
+  filter: blur(28px) saturate(1.3); transform: scale(1.1);
+  opacity: var(--art-strength, 0.3);
+  mask: linear-gradient(#000 10%, transparent 85%);
+}
+:root[data-artwork="off"] .ll-art-wash[data-art]::before { display: none; }
 
 .ll-book-cover {
   aspect-ratio: 2 / 3;
@@ -590,7 +606,7 @@ textarea.ll-field {
 .ll-conflict-version { display: grid; align-content: start; gap: 0.75rem; min-width: 0; }
 .ll-conflict-version h3 { font-family: var(--font-sans); font-size: var(--text-sm); font-weight: 500; font-variation-settings: normal; letter-spacing: normal; }
 .ll-conflict-version blockquote { font-family: var(--font-reader); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ll-conflict-version > div { padding-left: 1rem; border-left: 2px solid var(--accent); }
+.ll-conflict-version > div { padding: 0.75rem 1rem; border: 1px solid var(--ui-line); border-radius: var(--ui-radius); }
 .ll-conflict-version > div p:first-child { margin-bottom: 0.5rem; font-size: var(--text-xs); }
 .ll-conflict-version > div p:last-child { font-size: var(--text-sm); line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ll-conflict-note { font-size: var(--text-sm); }

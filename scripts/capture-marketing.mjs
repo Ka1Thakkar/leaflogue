@@ -3,34 +3,22 @@
    No Convex connection is made. Covers and passages are checked-in sources. */
 import { chromium } from "@playwright/test";
 import { build } from "esbuild";
-import { readFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
+import { COVER_ORIGIN, coverName, marketingLibrary } from "../tests/marketing/library.mjs";
 
 const root = resolve(import.meta.dirname, "..");
+const coverFile = (url) => join(root, "tests/marketing/covers", coverName(url));
 const host = resolve(process.argv[2] ?? join(root, "../libredex"));
-const corpus = JSON.parse(readFileSync(join(root, "tests/marketing/books.json"), "utf8"));
 const built = join(tmpdir(), "leaflogue-marketing-statistics.mjs");
 await build({ entryPoints: [join(root, "packages/domain/src/library-statistics.ts")], bundle: true, platform: "node", format: "esm", outfile: built });
 const { libraryStatistics } = await import(pathToFileURL(built).href);
 const now = Date.UTC(2026, 10, 9, 12);
-const id = (index) => `cc000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-const books = corpus.map((entry, index) => ({
-  id: entry.id, title: entry.title, authors: entry.authors, status: entry.status,
-  coverUrl: `https://showcase.leaflogue.test/${entry.gutenbergId}.jpg`,
-  archived: false, createdAt: now - (300 - index * 31) * 86400000, updatedAt: now - index * 86400000,
-  revision: 1, highlightCount: entry.passages.length, collectionIds: [], tagIds: [], language: "en",
-  ...(entry.status === "finished" ? { completedOn: `2026-0${index + 1}-18` } : {}),
-}));
-const highlights = corpus.flatMap((entry, bookIndex) => entry.passages.map((text, index) => {
-  const highlightId = id(bookIndex * 100 + index);
-  const at = now - (Math.floor(index / 3) * 9 + bookIndex * 28 + (index % 3 === 2 ? 1 : 0) + 1) * 86400000 - ((index * 7) % 21) * 3600000;
-  return { id: highlightId, bookId: entry.id, text, sourceLocation: `Chapter ${Math.floor(index / 2) + 1}`, sourceCreatedAt: at, createdAt: at, updatedAt: at, revision: 1, notes: index === 2 || (index === 7 && bookIndex % 2 === 0) ? [{ id: id(9000 + bookIndex), bookId: entry.id, highlightId, markdown: ["First impressions are doing so much work here. Read this alongside Elizabeth's change of mind.", "The need to be understood comes before the anger. Worth returning to this when the narration changes.", "A useful distinction: choosing a simpler life is not the same as refusing the world.", "He notices the detail everyone else has decided is ordinary. That is the whole method.", "Beauty becomes a way of looking away. The portrait keeps the account.", "The distance between the life he describes and the life he wants is already there."][bookIndex], origin: "reader", createdAt: at, updatedAt: at, revision: 1 }] : [] };
-}));
+const { id, books, highlights, document } = marketingLibrary(JSON.parse(readFileSync(join(root, "tests/marketing/books.json"), "utf8")), now);
 const entries = highlights.map(highlight => { const book = books.find(book => book.id === highlight.bookId); return { ...highlight, bookTitle: book.title, authors: book.authors, bookAuthors: book.authors, imported: true, importedVersion: null, tagIds: [], tags: [] }; });
-const document = { format: "leaflogue-library", formatVersion: 5, exportedAt: new Date(now).toISOString(), books: books.map(book => ({ book, highlights: highlights.filter(highlight => highlight.bookId === book.id), standaloneNotes: [] })), works: [], workLinks: [], noteMemberships: [], dailyMedia: { media: ["book"] }, collections: [], tags: [], organizations: [], readingStatusEvents: [], threads: [], threadHighlightMemberships: [], dailySelections: [] };
 const statistics = libraryStatistics(document, new Date(now));
 const dailyHighlight = entries.find(entry => entry.bookId === books[2].id && entry.text.includes("deliberately")) ?? entries.find(entry => entry.bookId === books[2].id);
 const daily = { selection: { id: id(20000), localDay: "2026-11-09", timezone: "UTC", highlightId: dailyHighlight.id, candidateDigest: "0".repeat(64), recentHighlightIds: [], selectedAt: now, updatedAt: now, revision: 1 }, passage: { highlightId: dailyHighlight.id, bookId: dailyHighlight.bookId, bookTitle: dailyHighlight.bookTitle, authors: dailyHighlight.authors, text: dailyHighlight.text, notes: dailyHighlight.notes }, hasAlternatives: true };
@@ -40,7 +28,7 @@ const output = join(root, "apps/docs/public/images");
 const webOutput = join(host, "public/images");
 mkdirSync(output, { recursive: true }); mkdirSync(webOutput, { recursive: true });
 async function assets(page) {
-  await page.route("https://showcase.leaflogue.test/**", route => route.fulfill({ path: join(root, "tests/marketing/covers", new URL(route.request().url()).pathname.slice(1)), contentType: "image/jpeg" }));
+  await page.route(`${COVER_ORIGIN}/**`, route => route.fulfill({ path: coverFile(route.request().url()), contentType: "image/jpeg" }));
 }
 async function capture(page, destination) {
   await page.evaluate(() => globalThis.document.fonts.ready);

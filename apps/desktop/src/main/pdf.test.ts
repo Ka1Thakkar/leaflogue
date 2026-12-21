@@ -22,6 +22,29 @@ describe("local PDF reading", () => {
     ]);
     expect((await parsePdf(readerPdf())).toc).toBeUndefined();
   });
+  it("places imported passages by page in the linked file, once per passage, and forgets them on unlink", async () => {
+    const root = await mkdtemp(join(tmpdir(), "leaflogue-pdf-")); const id = "12345678-1234-4234-8234-123456789abc";
+    try {
+      const file = join(root, "original.pdf"); await writeFile(file, readerPdf());
+      let parses = 0;
+      const store = new ReaderStore(root, undefined, (bytes) => { parses += 1; return parsePdf(bytes); });
+      await store.attach(id, file);
+      const passages = [
+        { id: "aaaaaaaa-1234-4234-8234-123456789abc", text: "We read deliberately.", sourceLocation: "span#kobo\\.3\\.1" },
+        { id: "bbbbbbbb-1234-4234-8234-123456789abc", text: "Words this file never had in it." },
+      ];
+      expect(await store.places(id, passages)).toEqual({ [passages[0]!.id]: "Page 1" });
+      // A fresh store reads the saved places back instead of searching the book again.
+      parses = 0;
+      expect(await new ReaderStore(root, undefined, (bytes) => { parses += 1; return parsePdf(bytes); }).places(id, passages)).toEqual({ [passages[0]!.id]: "Page 1" });
+      expect(parses).toBe(1);
+      const saved = JSON.parse(await readFile(join(root, `${id}.places.json`), "utf8")) as { places: Record<string, [string, string | null]> };
+      expect(saved.places[passages[1]!.id]?.[1]).toBeNull();
+      await store.unlink(id);
+      await expect(readFile(join(root, `${id}.places.json`))).rejects.toThrow();
+      expect(await store.places(id, passages)).toEqual({});
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
   it("keeps one linked file, verifies bytes, persists PDF positions and retains originals", async () => {
     const root = await mkdtemp(join(tmpdir(), "leaflogue-pdf-")); const id = "12345678-1234-4234-8234-123456789abc";
     try {

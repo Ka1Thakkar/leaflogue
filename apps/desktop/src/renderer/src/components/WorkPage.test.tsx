@@ -68,7 +68,7 @@ afterEach(() => {
 describe("a film's page", () => {
   it("offers writing, editing and linking in the desktop app", async () => {
     await render({ kind: "desktop" });
-    expect(labels()).toEqual(expect.arrayContaining(["Add quote", "Write reflection", "Edit details", "Change medium", "Link a work", "More film actions", "Edit quote"]));
+    expect(labels()).toEqual(expect.arrayContaining(["Add quote", "Write reflection", "Edit details", "Change medium", "Link a work", "More film actions", "More passage actions"]));
     expect(container.querySelector("[aria-label='Status']")).not.toBeNull();
     expect(works.listLinks).toHaveBeenCalled();
   });
@@ -87,7 +87,7 @@ describe("a film's page", () => {
     expect(page).toContain("On routine.");
     expect(page).toContain("Watched");
     expect(page).toContain("Routines");
-    for (const action of ["Add quote", "Write reflection", "Edit details", "Change medium", "Link a work", "Edit quote", "Pin to the top of this page", "More film actions"]) {
+    for (const action of ["Add quote", "Write reflection", "Edit details", "Change medium", "Link a work", "More passage actions", "Add to thematic thread", "More film actions"]) {
       expect(labels()).not.toContain(action);
     }
     expect(container.querySelector("[aria-label='Status']")).toBeNull();

@@ -2,12 +2,13 @@ import { useLibraryRefresh, useLibraryVersion } from "../library-changes";
 import { useContextActions } from "./ContextPanel";
 
 
-import { Select, SelectItem, DatePicker } from "@leaflogue/ui";
+import { Icon, Select, SelectItem, DatePicker } from "@leaflogue/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { GitMerge, Pencil, RotateCcw, Shapes, StickyNote } from "../components/icons";
 import type { Book, BookContents, BookId, BookMetadataSource, BookOrganization, Collection, Highlight, HighlightId, LibraryBookStatistics, NoteId, LibraryStatistics, ReadingStatus, ReadingStatusEvent, ResolvedCoverImage, Tag, Work } from "@leaflogue/contracts";
 import { Bars, StatTile } from "@leaflogue/ui";
 import { bookDescriptionText } from "../book-description";
+import { MarkdownText } from "./MarkdownText";
 import { useEditsEveryMedium } from "../host";
 import { href, navigate } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -16,7 +17,7 @@ import { NoteCard, NoteForm } from "./PassageForms";
 import { PinnedQuote, QuotePinsProvider, useWorkPins } from "./quote-pins";
 import { useConfirm } from "./Confirm";
 import { changeMembership, OrganizationPickers, ShelfMenu, useShelfActions } from "./work-shelf";
-import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, statusLabel, useCrumb } from "./shared";
+import { ArtStage, artStyle, authorsLabel, Cover, Dialog, Empty, ImportTrigger, InlineError, STATUS_ICON, statusLabel, useCrumb } from "./shared";
 import { bookPositions, bookTimeline } from "./book-charts";
 import { formatDay } from "./local-days";
 import styles from "./knowledge.module.css";
@@ -316,6 +317,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
   const readOnly = book.archived;
   const applyBook = (updated: Book) => setContents((current) => current ? { ...current, book: updated } : current);
   const standaloneNotes = contents.standaloneNotes;
+  const statusIcon = STATUS_ICON[book.status];
   const series = book.series ? `${book.series}${book.seriesNumber ? ` ${book.seriesNumber}` : ""}` : undefined;
   return (
     <QuotePinsProvider value={worksEditable ? pins : undefined}>
@@ -329,12 +331,20 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
       <section className={layout.hero} aria-label="About this book">
         <div className={layout.heroCover}><Cover book={book} onArt={showArt} /></div>
         <div className={layout.heroText}>
+          {/* The status alone above the title, in plain words: a chip is only for something to click. */}
           <p className={layout.eyebrow} data-eyebrow>
-            <span className={layout.chip}>{book.archived ? "Archived" : statusLabel(book.status)}</span>
-            {series && <span>{series}</span>}
+            <b className={layout.status}>
+              {!book.archived && statusIcon && <Icon name={statusIcon} size={14} />}
+              {book.archived ? "Archived" : statusLabel(book.status)}
+            </b>
           </p>
           <h1 className={`font-reader ${layout.title}`}>{book.title}</h1>
-          {book.authors.length > 0 && <p className={layout.byline}><span>by <b>{authorsLabel(book.authors)}</b></span></p>}
+          {/* One citation line: who, what, and where it sits in a series. */}
+          <p className={layout.byline}>
+            {book.authors.length > 0 && <span>by <b>{authorsLabel(book.authors)}</b></span>}
+            <span>Book</span>
+            {series && <span>{series}</span>}
+          </p>
           <div className={layout.actions}>
             {!readOnly && (
               <>
@@ -350,7 +360,6 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
             <ShelfMenu archived={book.archived} actions={shelf} />
           </div>
         </div>
-        {pins && <PinnedQuote className={layout.pull} pins={pins} />}
       </section>
 
       {refreshFailed && (
@@ -361,7 +370,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
       )}
 
       <div className={layout.body}>
-        <section aria-label="Book highlights" className={`ui-panel ${layout.panel} ${sheet.passages}`}>
+        <section aria-label="Book highlights" className={`${layout.writing} ${sheet.passages}`}>
           {readOnly && (
             <p className={styles.archivedNotice}>This book is archived. Restore it from the book actions to add or edit its quotes and reflections.</p>
           )}
@@ -374,8 +383,10 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
                 {standaloneNotes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly} onSaved={() => undefined} focused={note.id === focusNoteId} />)}
               </section>
             )}
-            quotes={(
+            quotes={({ head, before }) => (
               <HighlightBrowser
+                head={head}
+                before={before}
                 bookId={book.id}
                 focusHighlightId={focusHighlightId}
                 readOnly={readOnly}
@@ -391,6 +402,7 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           />
         </section>
         <div className={layout.side} data-side>
+        {pins && <PinnedQuote className={layout.pull} pins={pins} />}
         <aside className={`ui-panel ${sheet.details}`} aria-label="Book details" data-details>
           <div className="ui-panel-head">
             <h2 className="ui-label">Details</h2>
@@ -468,7 +480,8 @@ export function BookPage({ bookId, focusHighlightId, focusNoteId, mergeWith }: {
           {book.description && (
             <details className={`ll-disclosure ${styles.descriptionDetails}`}>
               <summary>Book description</summary>
-              <p className={styles.description}>{bookDescriptionText(book.description)}</p>
+              {/* Any HTML from a catalogue becomes text first; the rest reads as Markdown, raw HTML dropped. */}
+              <MarkdownText className={styles.description} text={bookDescriptionText(book.description)} />
             </details>
           )}
           <InlineError>{error}</InlineError>

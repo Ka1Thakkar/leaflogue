@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AssistantProposal, AssistantProposalCard } from "@leaflogue/contracts";
-import type { ToolSession } from "./library-tools";
+import type { ToolSession } from "@leaflogue/library-tools";
 import { MAX_PROPOSAL_BYTES, parseProposalCard } from "./proposal-cards";
 
 /** At most this many suggestions from outside agents wait for the reader at once. */

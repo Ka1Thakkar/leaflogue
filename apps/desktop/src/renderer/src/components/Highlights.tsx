@@ -1,17 +1,18 @@
 import { useLibraryVersion } from "../library-changes";
-import { HighlightColourPicker } from "./HighlightColourPicker";
-import { PinQuoteButton } from "./quote-pins";
+import { HighlightColourDot, HighlightColourItems, useHighlightColourChoice } from "./HighlightColourPicker";
+import { useQuotePin } from "./quote-pins";
 import { useHighlightPalette, highlightColour } from "./highlight-colours";
 import { useContextActions } from "./ContextPanel";
 
-import { Menu, MenuItem } from "@leaflogue/ui";
+import { Icon, Menu, MenuItem, MenuSeparator, MenuSub } from "@leaflogue/ui";
 
 import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, Network, Pencil, Plus, Rows3, Search, Sparkles, StickyNote, Tags, Trash2 } from "../components/icons";
+import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, AddToThread, Palette, Pencil, Pin, Plus, Rows3, Search, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
 import { TitleRow } from "@leaflogue/ui";
-import { describeQuoteLocation, findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
+import { useQuotePlace } from "./quote-place";
+import { findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
 import { useRestoredScroll, useSessionState } from "./session-state";
 import { useSearchMarks } from "./search-marks";
@@ -21,7 +22,7 @@ import { aiAvailable } from "../palette/actions";
 import { useCommands } from "../palette/commands";
 import { scheduleDelete } from "./undo";
 import { DatePicker } from "./DatePicker";
-import { Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, PassageText } from "./shared";
+import { Cover, Dialog, Empty, FilterToggle, ImportTrigger, InlineError, Loading, MEDIUM_ICON, PassageText } from "./shared";
 import styles from "./knowledge.module.css";
 import { CardsSkeleton, TabsSkeleton } from "./skeletons";
 import sheet from "./highlights.module.css";
@@ -32,9 +33,11 @@ import { announceAnnotationsChanged } from "./annotations-changed";
 
 const PAGE_SIZE = 20;
 
-/** A click on a Writing card opens it, unless it selected text or hit a control inside the card. */
-function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
+/** A click on a Writing or thread card opens it, unless it selected text or hit a control inside the card. */
+export function opensFromCard(event: ReactMouseEvent<HTMLElement>): boolean {
   if (event.defaultPrevented || event.button !== 0 || !window.getSelection()?.isCollapsed) return false;
+  // A dialog or menu the card opened sits in a portal; React still bubbles its clicks here.
+  if (!event.currentTarget.contains(event.target as Node)) return false;
   return !(event.target as Element).closest("a, button, input, select, textarea, summary, [role='button'], [role='menuitem']");
 }
 
@@ -77,6 +80,17 @@ async function openLinkedBook(passage: HighlightListEntry, workspace: ReturnType
  * list would make every listener (the book page, the reader) refresh twice.
  */
 // Memoised: focusing one card, or loading the next page, leaves the others as they are.
+/** A strip's date, short: the year only when it isn't this one. The full date is its tooltip. */
+export function StripDate({ at }: { readonly at: number }) {
+  const date = new Date(at);
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  return (
+    <time dateTime={date.toISOString()} title={date.toLocaleDateString(undefined, { dateStyle: "long" })}>
+      {date.toLocaleDateString(undefined, thisYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" })}
+    </time>
+  );
+}
+
 const Annotation = memo(function Annotation({ highlight, showBook, place, work, focused = false, active = false, refreshList }: {
   readonly highlight: HighlightListEntry;
   /** The passage the reader last focused or a link opened: the palette's "this passage". */
@@ -96,15 +110,21 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
   const [art, setArt] = useState<ResolvedCoverImage>();
   const { tags, reload, readOnly, aiEnabled, setActiveId } = useContext(PassageContext);
   const publishing = window.leaflogue.publishing;
+  const pin = useQuotePin(highlight);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [deleted, setDeleted] = useState(false);
-  const explainTrigger = useRef<HTMLButtonElement>(null);
+  // The ⋯ menu's rows open dialogs whose own buttons stay out of sight; closing one returns to ⋯.
+  const more = useRef<HTMLButtonElement>(null);
+  const tagsTrigger = useRef<HTMLButtonElement>(null);
   const noteTrigger = useRef<HTMLButtonElement>(null);
+  const publishTrigger = useRef<HTMLButtonElement>(null);
+  const originalTrigger = useRef<HTMLButtonElement>(null);
+  const explain = () => contextWorkspace?.showAssistant({ highlight, reload, readOnly });
   const excerpt = highlight.text.length > 70 ? `${highlight.text.slice(0, 70).trimEnd()}…` : highlight.text;
   // The passage in hand offers its actions in the palette.
   useCommands(active && !readOnly && !deleted && !editing ? [
-    ...(aiEnabled ? [{ id: "passage.explain", title: "Explain this passage", subtitle: excerpt, icon: "explain" as const, keywords: "ai companion reading", ai: true, run: () => explainTrigger.current?.click() }] : []),
+    ...(aiEnabled ? [{ id: "passage.explain", title: "Explain this passage", subtitle: excerpt, icon: "explain" as const, keywords: "ai companion reading", ai: true, run: explain }] : []),
     { id: "passage.add-note", title: "Add a reflection to this passage", subtitle: excerpt, icon: "note-paper" as const, run: () => noteTrigger.current?.click() },
     { id: "passage.edit", title: "Edit this passage", subtitle: excerpt, icon: "edit" as const, run: () => setEditing(true) },
   ] : []);
@@ -135,7 +155,11 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
     }
   };
   const inContext = inContextLabel(highlight, contextWorkspace);
-  // On Writing a card is a way in, not a place to edit: it opens the work's page at the quote.
+  const quotePlace = useQuotePlace(highlight);
+  // The dot and the ⋯ menu both change the colour; one choice keeps them in step.
+  const colour = useHighlightColourChoice(highlight, refreshList, setError);
+  const editable = !readOnly;
+  // On Writing a click on the card opens the work's page at the quote; its strip keeps the same actions as there.
   const page = href.page({ id: highlight.bookId, medium: highlight.medium ?? "book" }, { highlightId: highlight.id });
   const openFromWriting = () => {
     navigate(page);
@@ -155,15 +179,45 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
       // The passage a link opened, e.g. from Today's highlight: marked so the eye lands on it.
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
     >
+      {/* The source strip: the colour it was kept in, where it came from, and when. */}
       <div className={styles.passageMeta} data-meta="">
+        <HighlightColourDot highlight={highlight} {...(showBook || readOnly ? {} : { colour })} />
         {showBook && work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         {showBook && <a href={page} onClick={(event) => { event.preventDefault(); openFromWriting(); }}>{highlight.bookTitle}</a>}
         {!showBook && place && <a href={page} data-contained-place="">{place}</a>}
-        <time style={{ color: highlightInk }} dateTime={new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toISOString()}>
-          {new Date(highlight.sourceCreatedAt ?? highlight.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
-        </time>
-        {highlight.location && <span>{describeQuoteLocation(highlight.location)}</span>}
-        <span data-length="">{highlight.text.length.toLocaleString()} chars</span>
+        {quotePlace && <span>{quotePlace}</span>}
+        <StripDate at={highlight.sourceCreatedAt ?? highlight.createdAt} />
+        {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
+        {/* The way in (its work's page on Writing, its context on the work's page), a thread, and the rest under ⋯. */}
+        {(showBook || inContext || editable || aiEnabled) && (
+          <span className={styles.stripActions}>
+            {showBook && <a className="ll-icon-button" href={page} aria-label={`Open ${highlight.bookTitle} at this quote`} title="Open"
+              onClick={(event) => { event.preventDefault(); openFromWriting(); }}><Icon name="open" size={16} /></a>}
+            {!showBook && inContext && (
+              <button type="button" className="ll-icon-button" aria-label={inContext} title={inContext} onClick={() => contextWorkspace?.showPassage(highlight)}>
+                <Icon name="open" size={16} />
+              </button>
+            )}
+            {aiEnabled && <button type="button" className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" onClick={explain}><Icon name="ask" size={16} /></button>}
+            {editable && <>
+              <Dialog label="Add to thematic thread" title="Thematic threads" icon={AddToThread} iconOnly>
+                {() => <HighlightThreads highlight={highlight} />}
+              </Dialog>
+              <Menu label="Passage actions" trigger={<button ref={more} type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={17} aria-hidden="true" /></button>}>
+                {showBook && inContext && <MenuItem asChild onSelect={() => contextWorkspace?.showPassage(highlight)}><button type="button"><BookOpen size={16} aria-hidden="true" />{inContext}</button></MenuItem>}
+                <MenuSub label={<><Palette size={16} aria-hidden="true" />Highlight colour</>}><HighlightColourItems colour={colour} /></MenuSub>
+                {pin && <MenuItem asChild disabled={pin.pending} onSelect={() => void pin.toggle()}><button type="button"><Pin size={16} aria-hidden="true" />{pin.label}</button></MenuItem>}
+                <MenuItem asChild onSelect={() => noteTrigger.current?.click()}><button type="button"><StickyNote size={16} aria-hidden="true" />Add a reflection</button></MenuItem>
+                <MenuItem asChild onSelect={() => tagsTrigger.current?.click()}><button type="button"><Tags size={16} aria-hidden="true" />Manage tags</button></MenuItem>
+                <MenuItem asChild onSelect={() => setEditing(true)}><button type="button"><Pencil size={16} aria-hidden="true" />Edit quote</button></MenuItem>
+                {publishing && <MenuItem asChild onSelect={() => publishTrigger.current?.click()}><button type="button"><Globe size={16} aria-hidden="true" />Publish passage</button></MenuItem>}
+                {highlight.imported && <MenuItem asChild onSelect={() => originalTrigger.current?.click()}><button type="button"><History size={16} aria-hidden="true" />View imported original</button></MenuItem>}
+                <MenuSeparator />
+                <MenuItem asChild onSelect={remove}><button type="button" className={styles.danger}><Trash2 size={16} aria-hidden="true" />Delete highlight</button></MenuItem>
+              </Menu>
+            </>}
+          </span>
+        )}
       </div>
       {deleted && !error && <p role="status" className="ll-muted">{highlight.medium ? "Quote" : "Highlight"} deleted.</p>}
       {editing ? (
@@ -175,57 +229,27 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
               <PassageText text={highlight.text} />
             </blockquote>
             {highlight.notes.map((note) => <NoteCard key={note.id} note={note} readOnly={readOnly || showBook} onSaved={refreshList} />)}
-            {tagNames.length > 0 && <ul className={styles.tagChips} aria-label="Tags">{tagNames.map((tag) => <li key={tag.id}>{tag.name}</li>)}</ul>}
           </div>
-          {!showBook && (inContext || (!readOnly && !deleted)) && (
-            <div className={styles.actions}>
-              {inContext && (
-                <button type="button" className="ll-icon-button" aria-label={inContext} title={inContext} onClick={() => contextWorkspace?.showPassage(highlight)}>
-                  <BookOpen size={18} aria-hidden="true" />
-                </button>
-              )}
-              {!readOnly && !deleted && <>
-              <PinQuoteButton quote={highlight} />
-              <HighlightColourPicker highlight={highlight} onSaved={refreshList} />
-              {aiEnabled && (
-                <button className="ll-icon-button" aria-label="Explain this passage" title="Explain this passage" ref={explainTrigger} onClick={() => contextWorkspace?.showAssistant({ highlight, reload, readOnly })}><Sparkles size={18} aria-hidden="true" /></button>
-              )}
-              <Dialog label="Add to thematic thread" title="Thematic threads" icon={Network} iconOnly>
-                {() => <HighlightThreads highlight={highlight} />}
-              </Dialog>
-              <Dialog label="Manage tags" title="Tags for this highlight" icon={Tags} iconOnly>
-                {() => <HighlightTags highlight={highlight} />}
-              </Dialog>
-              <Dialog label="Add a reflection" title="Add a reflection" icon={StickyNote} iconOnly triggerRef={noteTrigger}>
-                {(close) => <NoteForm bookId={highlight.bookId} highlightId={highlight.id} onClose={close} onSaved={refreshList} />}
-              </Dialog>
-              <button className="ll-icon-button" aria-label="Edit quote" title="Edit quote" onClick={() => setEditing(true)}>
-                <Pencil size={18} aria-hidden="true" />
-              </button>
-              {publishing && (
-                <Dialog label="Publish passage" title="Publish this passage" icon={Globe} iconOnly>
-                  {(close) => <PublishPassage publishing={publishing} highlight={highlight} onClose={close} />}
-                </Dialog>
-              )}
-                  {highlight.imported && (
-                    <Dialog label="View imported original" title="Imported original" icon={History} iconOnly>
-                      {(close) => <ImportedOriginal highlight={highlight} onClose={close} />}
-                    </Dialog>
-                  )}
-              <Menu trigger={<button type="button" className="ll-icon-button" aria-label="More passage actions" title="More passage actions"><MoreHorizontal size={18} aria-hidden="true" /></button>}>
-
-
-
-                  <MenuItem asChild onSelect={remove}><button type="button" className={styles.danger}>
-                    <Trash2 size={16} aria-hidden="true" />Delete highlight
-                  </button></MenuItem>
-
-              </Menu>
-              </>}
-            </div>
-          )}
         </div>
       )}
+      {editable && <>
+        <Dialog label="Manage tags" title="Tags for this highlight" triggerClassName={styles.menuDialogTrigger} triggerRef={tagsTrigger} returnFocusTo={more}>
+          {() => <HighlightTags highlight={highlight} />}
+        </Dialog>
+        <Dialog label="Add a reflection" title="Add a reflection" triggerClassName={styles.menuDialogTrigger} triggerRef={noteTrigger} returnFocusTo={more}>
+          {(close) => <NoteForm bookId={highlight.bookId} highlightId={highlight.id} onClose={close} onSaved={refreshList} />}
+        </Dialog>
+        {publishing && (
+          <Dialog label="Publish passage" title="Publish this passage" triggerClassName={styles.menuDialogTrigger} triggerRef={publishTrigger} returnFocusTo={more}>
+            {(close) => <PublishPassage publishing={publishing} highlight={highlight} onClose={close} />}
+          </Dialog>
+        )}
+        {highlight.imported && (
+          <Dialog label="View imported original" title="Imported original" triggerClassName={styles.menuDialogTrigger} triggerRef={originalTrigger} returnFocusTo={more}>
+            {(close) => <ImportedOriginal highlight={highlight} onClose={close} />}
+          </Dialog>
+        )}
+      </>}
       <InlineError>{error}</InlineError>
     </article>
   );
@@ -288,9 +312,8 @@ function ReflectionCard({ reflection, work, onSaved }: {
       <div className={styles.passageMeta} data-meta="">
         {work && <span className={styles.metaCover} data-thumb="" aria-hidden="true"><Cover book={work} onArt={setArt} /></span>}
         <a href={page}>{reflection.bookTitle}</a>
-        <time dateTime={new Date(reflection.createdAt).toISOString()}>
-          {new Date(reflection.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
-        </time>
+        <StripDate at={reflection.createdAt} />
+        <a className={styles.stripOpen} href={page} aria-label={`Open ${reflection.bookTitle} at this reflection`} title="Open"><Icon name="open" size={16} /></a>
       </div>
       {/* Edited on its work's page, where it opens. */}
       <NoteCard note={reflection} readOnly onSaved={onSaved} />
@@ -526,7 +549,7 @@ export function HighlightList({
               </Empty>
             )}
             {items.length > 0 && (
-              <div className={`ui-panel ${styles.passageList}`} data-passages="">
+              <div className={styles.passageList} data-passages="">
                 {items.map((item) => item.kind === "quote"
                   ? <Annotation key={item.quote.id} highlight={item.quote} showBook={!bookId}
                     {...(bookId && item.quote.bookId !== bookId ? { place: contained?.get(item.quote.bookId) ?? item.quote.bookTitle } : {})} {...(works?.get(item.quote.bookId) ? { work: works.get(item.quote.bookId)! } : {})} focused={item.quote.id === focusHighlightId} active={item.quote.id === activeId} refreshList={refreshList} />
@@ -557,7 +580,13 @@ export function HighlightBrowser({
   initialBookId,
   empty,
   contained,
+  head,
+  before,
 }: {
+  /** With a head (a work page's tabs), the tabs and toolbar sit together in one card above the cards. */
+  readonly head?: ReactNode;
+  /** Shown between the toolbar and the quotes, such as a work's reflections. */
+  readonly before?: ReactNode;
   /** What an unfiltered empty list shows instead of the book invitation. */
   readonly empty?: ReactNode;
   /**
@@ -622,25 +651,20 @@ export function HighlightBrowser({
         <div className="ui-tabs" role="tablist" aria-label="Medium">
           {([["any", "All", total], ...mediumCounts.map(([medium, count]) => [medium, getWorkAdapter(medium).plural, count] as const)] as const).map(([value, label, count]) => (
             <button key={value} type="button" role="tab" className="ui-tab" aria-selected={(filters.medium ?? "any") === value}
-              onClick={() => setFilters((current) => ({ ...current, medium: value, bookId: undefined }))}>{label} {count.toLocaleString()}</button>
+              onClick={() => setFilters((current) => ({ ...current, medium: value, bookId: undefined }))}>
+              <Icon name={value === "any" ? "passages" : MEDIUM_ICON[value]} size={14} />{label} {count.toLocaleString()}
+            </button>
           ))}
         </div>
       )}
+      <HeadCard head={head}>
       <div className={styles.toolbar}>
         <label className={styles.iconField}>
           <Search size={18} aria-hidden="true" />
           <span className={styles.srOnly}>{fixedBookId ? "Search quotes and reflections on this page" : "Search quotes and reflections"}</span>
           <input data-page-search className="ll-field" type="search" maxLength={200} placeholder="Find a word you kept…" value={filters.search} onChange={(event) => change("search", event.target.value)} />
         </label>
-        <label className={styles.iconField}>
-          <Rows3 size={16} aria-hidden="true" />
-          <span className={styles.srOnly}>Reading density</span>
-          <Select className="ll-field" value={filters.density} onValueChange={(value) => change("density", value as HighlightFilters["density"])}>
-            <SelectItem value="comfortable">Comfortable</SelectItem>
-            <SelectItem value="compact">Compact</SelectItem>
-          </Select>
-        </label>
-        <label className={styles.iconField}>
+        <label className={`${styles.iconField} ${styles.sortField}`}>
           <ArrowDownWideNarrow size={16} aria-hidden="true" />
           <span className={styles.srOnly}>Sort by</span>
           <Select className="ll-field" value={filters.sort} onValueChange={(value) => change("sort", value as HighlightFilters["sort"])}>
@@ -649,7 +673,13 @@ export function HighlightBrowser({
             <SelectItem value="updated">Recently updated</SelectItem>
           </Select>
         </label>
-        <FilterToggle open={filtersOpen} count={activeFilters} controls={panelId} onToggle={() => setFiltersOpen((open) => !open)} />
+        {/* Words stay in the search field; density and filters are icons beside the sort. */}
+        <button type="button" className="ll-button-secondary ll-button-square" aria-label="Compact cards" aria-pressed={filters.density === "compact"}
+          title={filters.density === "compact" ? "Compact cards: on" : "Compact cards: off"}
+          onClick={() => change("density", filters.density === "compact" ? "comfortable" : "compact")}>
+          <Rows3 size={16} aria-hidden="true" />
+        </button>
+        <FilterToggle iconOnly open={filtersOpen} count={activeFilters} controls={panelId} onToggle={() => setFiltersOpen((open) => !open)} />
         {changed && (
           <button type="button" className="ll-text-button" title="Clear the search and filters" onClick={() => setFilters((current) => ({ ...defaults, medium: current.medium ?? defaults.medium }))}>
             Clear all
@@ -704,6 +734,8 @@ export function HighlightBrowser({
           <DatePicker label="Filter date" value={filters.date} onChange={(value) => change("date", value)} />
         </div>
       </div>
+      </HeadCard>
+      {before}
       {!fixedBookId && filters.bookId && books === undefined ? (
         <Loading>Loading your library…</Loading>
       ) : (
@@ -728,6 +760,11 @@ export function HighlightBrowser({
   return <div className={sheet.writing} data-writing="">{browser}</div>;
 }
 
+/** A work page's tabs and the toolbar, together in one card; elsewhere the toolbar stands alone. */
+function HeadCard({ head, children }: { readonly head?: ReactNode; readonly children: ReactNode }) {
+  return head ? <div className={`ui-panel ${styles.browserHead}`} data-browser-head="">{head}{children}</div> : <>{children}</>;
+}
+
 /** Writing: every quote you kept, from every medium, to read and return to. Numbers live on Statistics. */
 export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: { readonly initialSearch?: string; readonly initialTagId?: TagId; readonly initialBookId?: BookId } = {}) {
   // A change from another window or a sync re-reads the list without losing the filters.
@@ -740,9 +777,10 @@ export function HighlightsPage({ initialSearch, initialTagId, initialBookId }: {
   );
 }
 
-export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef, secondary = false, iconOnly = false }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null>; readonly secondary?: boolean; readonly iconOnly?: boolean }) {
+/** `quiet` with `iconOnly` gives a plain icon button, as in a card's strip, rather than a boxed one. */
+export function AddHighlight({ bookId, medium = "book", onSaved, triggerRef, secondary = false, iconOnly = false, quiet = false }: { readonly bookId: BookId; readonly medium?: WorkMedium; readonly onSaved: () => Promise<void> | void; readonly triggerRef?: RefObject<HTMLButtonElement | null>; readonly secondary?: boolean; readonly iconOnly?: boolean; readonly quiet?: boolean }) {
   return (
-    <Dialog label="Add quote" title="Keep a quote" icon={Plus} secondary={secondary} {...(iconOnly ? { iconOnly, triggerClassName: "ll-button-secondary ll-button-square" } : {})} {...(triggerRef ? { triggerRef } : {})}>
+    <Dialog label="Add quote" title="Keep a quote" icon={Plus} secondary={secondary} {...(iconOnly ? { iconOnly, ...(quiet ? {} : { triggerClassName: "ll-button-secondary ll-button-square" }) } : {})} {...(triggerRef ? { triggerRef } : {})}>
       {(close) => <HighlightForm bookId={bookId} medium={medium} onClose={close} onSaved={onSaved} />}
     </Dialog>
   );

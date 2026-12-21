@@ -5,11 +5,11 @@ describe("Convex runtime status adapter", () => {
   it("checks only the public Leaflogue metadata query without credentials", async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({
       status: "success",
-      value: { product: "leaflogue", schemaVersion: 19, mutationContractVersion: 26 },
+      value: { product: "leaflogue", schemaVersion: 20, mutationContractVersion: 27 },
     }), { status: 200, headers: { "content-type": "application/json" } }));
 
     await expect(checkConvex("https://quiet-otter-123.convex.cloud", { fetch: request }))
-      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 19, mutationContractVersion: 26 });
+      .resolves.toEqual({ reachable: true, initialized: true, schemaVersion: 20, mutationContractVersion: 27 });
     expect(request).toHaveBeenCalledOnce();
     const [url, init] = request.mock.calls[0] ?? [];
     expect(url).toBe("https://quiet-otter-123.convex.cloud/api/query");
@@ -21,12 +21,12 @@ describe("Convex runtime status adapter", () => {
 
   it("rejects incompatible schema and mutation contract versions", async () => {
     for (const [metadata, problem] of [
-      // The contract-25 deployment earlier multimedia desktops synced with.
-      [{ product: "leaflogue", schemaVersion: 18, mutationContractVersion: 25 }, /supports Convex schema 19.*schema 18/],
-      [{ product: "leaflogue", schemaVersion: 19, mutationContractVersion: 25 }, /supports Convex mutation contract 26.*contract 25/],
-      [{ product: "leaflogue", schemaVersion: 19, mutationContractVersion: 24 }, /supports Convex mutation contract 26.*contract 24/],
-      [{ product: "leaflogue", schemaVersion: 20, mutationContractVersion: 26 }, /supports Convex schema 19.*schema 20/],
-      [{ product: "leaflogue", schemaVersion: 19, mutationContractVersion: 27 }, /supports Convex mutation contract 26.*contract 27/],
+      // The contract-26 deployment that 1.0.0 desktops sync with.
+      [{ product: "leaflogue", schemaVersion: 19, mutationContractVersion: 26 }, /supports Convex schema 20.*schema 19/],
+      [{ product: "leaflogue", schemaVersion: 20, mutationContractVersion: 26 }, /supports Convex mutation contract 27.*contract 26/],
+      [{ product: "leaflogue", schemaVersion: 20, mutationContractVersion: 25 }, /supports Convex mutation contract 27.*contract 25/],
+      [{ product: "leaflogue", schemaVersion: 21, mutationContractVersion: 27 }, /supports Convex schema 20.*schema 21/],
+      [{ product: "leaflogue", schemaVersion: 20, mutationContractVersion: 28 }, /supports Convex mutation contract 27.*contract 28/],
     ] as const) {
       const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ status: "success", value: metadata }), { status: 200 }));
       await expect(checkConvex("https://example.test", { fetch: request }))
@@ -39,7 +39,7 @@ describe("Convex runtime status adapter", () => {
     const request = vi.fn<typeof fetch>().mockImplementation(async (input) => {
       paths.push(String(input));
       return new Response(JSON.stringify({ status: "success", value: {
-        product: "leaflogue", schemaVersion: 19, mutationContractVersion: 20,
+        product: "leaflogue", schemaVersion: 20, mutationContractVersion: 20,
       } }), { status: 200 });
     });
     await expect(assertCompatibleConvexDeployment("https://example.test", { fetch: request }))
@@ -47,9 +47,9 @@ describe("Convex runtime status adapter", () => {
     expect(paths).toEqual(["https://example.test/api/query"]);
     expect(JSON.stringify(request.mock.calls)).not.toContain("syncKey");
 
-    for (const mutationContractVersion of [26]) {
+    for (const mutationContractVersion of [27]) {
       const compatible = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ status: "success", value: {
-        product: "leaflogue", schemaVersion: 19, mutationContractVersion,
+        product: "leaflogue", schemaVersion: 20, mutationContractVersion,
       } }), { status: 200 }));
       await expect(assertCompatibleConvexDeployment("https://example.test", { fetch: compatible }))
         .resolves.toEqual({ mutationContractVersion });

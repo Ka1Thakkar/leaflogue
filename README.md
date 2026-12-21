@@ -22,7 +22,7 @@ account. Sync and AI are optional.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/app/library-red-dark.webp">
   <source media="(prefers-color-scheme: light)" srcset="apps/docs/public/salon/app/library-red-light.webp">
-  <img src="apps/docs/public/salon/app/library-red-light.webp" alt="The library: today's quote across the top, tabs for books, shows, albums and games, and a grid of covers including Brooklyn Nine-Nine, Dungeon Crawler Carl and East of Eden" width="1440">
+  <img src="apps/docs/public/salon/app/library-red-light.webp" alt="The library: today's quote from The Great Gatsby across the top, above a shelf of six classics from Frankenstein to Walden" width="1440">
 </picture>
 
 ## Make more of what you read
@@ -55,13 +55,13 @@ account. Sync and AI are optional.
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/app/work-red-dark.webp">
-        <img src="apps/docs/public/salon/app/work-red-light.webp" alt="The page for Piranesi by Susanna Clarke, its cover's blue across the top, above the book's quotes and details" width="720">
+        <img src="apps/docs/public/salon/app/work-red-light.webp" alt="The page for The Great Gatsby by F. Scott Fitzgerald, its cover's blue across the top, above the book's quotes and details" width="720">
       </picture>
     </td>
     <td valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/salon/app/note-red-dark.webp">
-        <img src="apps/docs/public/salon/app/note-red-light.webp" alt="A line from The Hitchhiker's Guide to the Galaxy about the planning department in Alpha Centauri, with the reader's reflection beneath it" width="720">
+        <img src="apps/docs/public/salon/app/note-red-light.webp" alt="A line from Walden about living simply and wisely, found by search, with the reader's reflection beneath it" width="720">
       </picture>
     </td>
   </tr>
@@ -72,10 +72,10 @@ the [website](https://leaflogue.ka1thakkar.com/) has them in every accent.
 
 ## Get Leaflogue
 
-**[Leaflogue 1.0.0 is in beta](https://github.com/Ka1Thakkar/leaflogue/releases).**
-Betas publish as `1.0.0-beta.N`; the newest is at the top of GitHub Releases.
-Once installed, choose **Beta** under Settings → Backups and your data → Updates to get each new beta
-in the app. Automated checks and signed update feeds pass, and VoiceOver on Mac
+**[Leaflogue 1.0.0 is out](https://github.com/Ka1Thakkar/leaflogue/releases).**
+The next release is in beta as `1.0.1-beta.N`; the newest is at the top of
+GitHub Releases. Once installed, choose **Beta** under Settings → Backups and
+your data → Updates to get each new beta in the app. Automated checks and signed update feeds pass, and VoiceOver on Mac
 has been checked by hand. Clean-machine installation, Orca on Linux, and any
 hands-on Windows testing are still pending.
 Back up your library before testing; keep another copy of irreplaceable data.

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type MouseEvent } from "react";
 import type { Highlight, HighlightId, Work } from "@leaflogue/contracts";
+import { useQuotePlace } from "./quote-place";
 import { ChevronDown, Pin } from "./icons";
 import { navigate } from "../router";
 import { InlineError } from "./shared";
@@ -19,22 +20,21 @@ export interface QuotePins {
 const QuotePinsContext = createContext<QuotePins | undefined>(undefined);
 export const QuotePinsProvider = QuotePinsContext.Provider;
 
-/** Pin or unpin one quote; renders nothing outside a page that pins. */
-export function PinQuoteButton({ quote }: { readonly quote: Highlight }) {
+/** Pinning one quote to its page, or nothing outside a page that pins. */
+export function useQuotePin(quote: Highlight): { readonly label: string; readonly pinned: boolean; readonly pending: boolean; readonly toggle: () => Promise<void> } | undefined {
   const pins = useContext(QuotePinsContext);
   const [pending, setPending] = useState(false);
-  if (!pins) return null;
+  if (!pins) return undefined;
   const pinned = pins.pinnedId === quote.id;
-  const label = pinned ? "Unpin from the top of this page" : "Pin to the top of this page";
-  const toggle = async () => {
-    setPending(true);
-    try { await pins.pin(pinned ? null : quote); } finally { setPending(false); }
+  return {
+    label: pinned ? "Unpin from the top of this page" : "Pin to the top of this page",
+    pinned,
+    pending,
+    toggle: async () => {
+      setPending(true);
+      try { await pins.pin(pinned ? null : quote); } finally { setPending(false); }
+    },
   };
-  return (
-    <button type="button" className="ll-icon-button" aria-label={label} title={label} aria-pressed={pinned} disabled={pending} onClick={() => void toggle()}>
-      <Pin size={18} aria-hidden="true" />
-    </button>
-  );
 }
 
 /** A page's pins, with the pinned quote itself and the last failure to show beside it. */
@@ -100,6 +100,7 @@ export function PinnedQuote({ pins, className }: {
 }) {
   const { quote } = pins;
   const [quoteRef, quoteScroll] = useScrollFade<HTMLQuoteElement>(quote?.text);
+  const place = useQuotePlace(quote);
   // Nothing pinned, nothing shown: the pin on each quote says how.
   if (!quote && !pins.error) return null;
   const classes = [styles.pull, className].filter(Boolean).join(" ");
@@ -109,10 +110,16 @@ export function PinnedQuote({ pins, className }: {
     <figure className={classes} aria-label="Pinned quote" {...(quote ? { "data-opens": "", onClick: (event: MouseEvent<HTMLElement>) => { if (!(event.target as Element).closest("button")) reveal(); } } : { "data-empty": "" })}>
       {quote ? (
         <>
-          <button type="button" className={`ll-icon-button ${styles.reveal}`} aria-label="Show this quote in the list" title="Show this quote in the list" onClick={reveal}>
-            <ChevronDown size={14} aria-hidden="true" />
-          </button>
-          <blockquote ref={quoteRef} className="font-reader" {...quoteScroll}>{quote.text}</blockquote>        </>
+          <blockquote ref={quoteRef} className="font-reader" {...quoteScroll}>{quote.text}</blockquote>
+          {/* The source strip, as on every quote card: where it was pinned from, and the way to it in the list. */}
+          <figcaption className={styles.strip}>
+            <Pin size={14} aria-hidden="true" />
+            <span>Pinned{place && <> · <cite>{place}</cite></>}</span>
+            <button type="button" className="ll-icon-button" aria-label="Show this quote in the list" title="Show this quote in the list" onClick={reveal}>
+              <ChevronDown size={15} aria-hidden="true" />
+            </button>
+          </figcaption>
+        </>
       ) : null}
       <InlineError>{pins.error}</InlineError>
     </figure>

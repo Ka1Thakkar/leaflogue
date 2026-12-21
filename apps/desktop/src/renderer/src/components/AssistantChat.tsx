@@ -10,6 +10,7 @@ import { href } from "../router";
 import { useDesktop } from "../host";
 import { currentAppState } from "../app-state";
 import { ProposalCards } from "./ProposalCards";
+import cards from "./assistant-cards.module.css";
 import styles from "./knowledge.module.css";
 
 /**
@@ -40,7 +41,17 @@ export function AssistantChat({ summary, choice, onChoice }: { readonly summary?
     return { text: answer.explanation, saveable: false, ...(by ? { by } : {}), ...(answer.proposals ? { proposals: answer.proposals } : {}), ...(answer.steps ? { steps: answer.steps } : {}) };
   });
 
-  const empty = <div><h2>What stayed with you?</h2><p className="ll-muted">Ask a question, or choose Explain on a quote to talk it through here.</p></div>;
+  // Switched off, the library stays closed to it: said once, before the first message, with where to change it.
+  const closed = ready && !summary?.assistant.library && (!summary?.assistantUnasked || accessChosen);
+  const empty = <div>
+    <h2>What stayed with you?</h2>
+    <p className="ll-muted">Ask a question, or choose Explain on a quote to talk it through here.</p>
+    {closed && <p className={cards.notice}>
+      <Icon name="library" size={15} aria-hidden="true" />
+      <span className={cards.grow}>The Assistant can't look in your library, so it answers without your works, quotes or threads.</span>
+      <a className={cards.go} href={href.settings()} aria-label="Change in Settings" title="Change in Settings"><Icon name="settings" size={15} aria-hidden="true" /></a>
+    </p>}
+  </div>;
   // Here only Explain talks, so the intro says so instead of offering a question box.
   if (!desktop) return <ChatFrame revision="web" controls={null}><div><h2>What stayed with you?</h2><p className="ll-muted">Choose Explain on a quote to talk it through here. General chat is in the desktop app.</p></div></ChatFrame>;
 

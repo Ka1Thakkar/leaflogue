@@ -23,16 +23,17 @@ import { CalibreLibrary } from "./calibre";
 import { CALIBRE_DESCRIBE_CHANNEL, CALIBRE_CHOOSE_CHANNEL, CALIBRE_SEARCH_CHANNEL, CALIBRE_LINK_CHANNEL, READER_UNLINK_CHANNEL } from "@leaflogue/contracts";
 import { downloadOpenSubtitles, fetchLrclibLyrics, fetchMusicBrainzTracks, fetchTvmazeEpisodes, findMusicBrainzReleases, findTvmazeShows, searchCatalog, searchOpenSubtitles, searchWorkCatalog } from "@leaflogue/catalog";
 import { UNKEPT_SOURCE_REVISION, type SaveWorkSource, type SubtitleSettingsInput, type WorkSource } from "@leaflogue/contracts";
-import { isTimedSource, textSourceKind } from "@leaflogue/domain";
+import { isTimedSource, readablePlace, textSourceKind } from "@leaflogue/domain";
 import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_LYRICS_CHANNEL, CATALOG_FIND_SUBTITLES_CHANNEL, CATALOG_SAVE_SUBTITLES_CHANNEL, SUBTITLES_DESCRIBE_CHANNEL, SUBTITLES_SAVE_SETTINGS_CHANNEL } from "@leaflogue/contracts";
 import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
-import { PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
+import { MAX_READER_PLACES_BOOKS, PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_PLACES_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
 import { readerFileAttached, ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
 import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
 import { serveLocalMcp } from "./mcp-server";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
+import { localToolReader } from "./local-tool-reader";
 import { assistantSessionsRoot } from "./assistant-session";
 import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
@@ -267,6 +268,7 @@ import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRol
 import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
+import { ACCENT_SAMPLE_SIZE, accentFromBitmap } from "./cover-accent";
 import { CoverCache } from "./cover-cache";
 import { fetchPublicResource } from "./public-resource-fetch";
 import { AiDisclosureLedger } from "./ai-disclosures";
@@ -441,31 +443,7 @@ const developmentRendererUrl = app.isPackaged
 function dominantCoverAccent(bytes: Uint8Array): string | undefined {
   const image = nativeImage.createFromBuffer(Buffer.from(bytes));
   if (image.isEmpty()) throw new Error("Cover image could not be decoded");
-  const bitmap = image.resize({ width: 32, height: 32, quality: "good" }).toBitmap();
-  let red = 0;
-  let green = 0;
-  let blue = 0;
-  let weight = 0;
-  for (let index = 0; index + 3 < bitmap.length; index += 4) {
-    const b = bitmap[index] ?? 0;
-    const g = bitmap[index + 1] ?? 0;
-    const r = bitmap[index + 2] ?? 0;
-    const alpha = bitmap[index + 3] ?? 0;
-    const maximum = Math.max(r, g, b);
-    const minimum = Math.min(r, g, b);
-    const lightness = (maximum + minimum) / 510;
-    const saturation = maximum === 0 ? 0 : (maximum - minimum) / maximum;
-    if (alpha < 128 || saturation < 0.16 || lightness < 0.12 || lightness > 0.88) continue;
-    const pixelWeight = saturation * (0.8 + Math.abs(lightness - 0.5));
-    red += r * pixelWeight;
-    green += g * pixelWeight;
-    blue += b * pixelWeight;
-    weight += pixelWeight;
-  }
-  // Nothing colourful enough to borrow: the active theme's placeholder-cover
-  // colour stays in charge rather than a colour from one particular palette.
-  if (weight === 0) return undefined;
-  return `rgb(${Math.round(red / weight)} ${Math.round(green / weight)} ${Math.round(blue / weight)})`;
+  return accentFromBitmap(image.resize({ width: ACCENT_SAMPLE_SIZE, height: ACCENT_SAMPLE_SIZE, quality: "good" }).toBitmap());
 }
 
 function updateHealthEnvironment() {
@@ -852,6 +830,19 @@ void app.whenReady().then(async () => {
     return result;
   });
   handle(PDF_BYTES_CHANNEL, (id: unknown, hash: unknown) => readerStore().readPdf(readerBook(id), hash));
+  handle(READER_PLACES_CHANNEL, async (ids: unknown) => {
+    if (!Array.isArray(ids) || ids.length > MAX_READER_PLACES_BOOKS || !ids.every((id) => typeof id === "string" && isUuid(id))) throw new Error("Book request is invalid");
+    const places: Record<string, string> = {};
+    for (const id of new Set(ids as string[])) {
+      if (!library || !libraryPath || !readerFileAttached(libraryPath, id)) continue;
+      // Only passages whose reader stored a machine anchor need the book searched.
+      const passages = (library.getBookContents(id as BookId)?.highlights ?? []).filter((highlight) => !highlight.location && !readablePlace(highlight.sourceLocation));
+      if (passages.length === 0) continue;
+      // A book file that moved or can't be read just leaves its passages without a place.
+      Object.assign(places, await readerStore().places(id, passages).catch(() => ({})));
+    }
+    return places;
+  });
   handle(READER_ANCHOR_CHANNEL, (id: unknown, hash: unknown, highlightId: unknown, location: unknown) => readerStore().saveAnchor(readerBook(id), hash, highlightId, location));
   handle(READER_BOOKMARKS_CHANNEL, (id: unknown, hash: unknown, bookmarks: unknown) => readerStore().saveBookmarks(readerBook(id), hash, bookmarks));
   handle(READER_POSITION_CHANNEL, (id: unknown, hash: unknown, chapter: unknown, paragraph: unknown, offset: unknown, observedAt: unknown) => { const bookId = readerBook(id); return resumeWrites.run(bookId, observedAt ?? Date.now(), () => readerStore().savePosition(bookId, hash, chapter, paragraph, offset)); });
@@ -1418,7 +1409,8 @@ void app.whenReady().then(async () => {
     return runExclusiveFileOperation(exportLibrary);
   });
   // Statistics count by the calendar, so a new day counts afresh even when nothing changed.
-  handle(LIBRARY_STATISTICS_CHANNEL, () => snapshotView(`statistics:${new Date().toDateString()}`, (document) => libraryStatistics(document)));
+  const statistics = () => snapshotView(`statistics:${new Date().toDateString()}`, (document) => libraryStatistics(document));
+  handle(LIBRARY_STATISTICS_CHANNEL, statistics);
   handle(LIBRARY_DUPLICATES_CHANNEL, () => snapshotView("duplicates", findLibraryDuplicates));
   handle(LIBRARY_EXPORT_MARKDOWN_CHANNEL, async (options: unknown) => {
     if (typeof options !== "object" || options === null || Array.isArray(options) ||
@@ -1590,7 +1582,8 @@ void app.whenReady().then(async () => {
     const request = validateAiChatRequest(input);
     const provider = loadAiRuntime({ defaultConfigPath: remoteConfigPath() }, request.choice);
     if (!library) throw new Error("Local library unavailable");
-    const reader = library;
+    // The Assistant counts from the same figures the Statistics page shows.
+    const reader = localToolReader(library, () => statistics().media);
     // What the Assistant may do is the reader's call, from their settings, read fresh for every answer.
     return withAiRequest(request.requestId, async signal => answerWithAssistant({
       runtime: provider, access: describeAi().assistant, request, signal, library: reader,

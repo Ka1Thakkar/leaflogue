@@ -27,7 +27,6 @@
 .field { gap: 6px; }
 .disclosure { padding: 18px 0 5px; border-top: 1px solid var(--ui-line); }
 .dailyCover { aspect-ratio: 2 / 3; }
-.indent { padding-left: 21px; }
 
 .poster { display: grid; gap: 8px; align-content: start; }
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }

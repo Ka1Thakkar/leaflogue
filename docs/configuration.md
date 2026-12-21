@@ -223,11 +223,13 @@ The library overview and the Statistics page are each an ordered list of
 widgets stored under `dashboards.library` and `dashboards.statistics`. Each
 entry is `{ "widget": <id> }` with, for panels only, an optional `width`
 (`third` by default, `half`, `two-thirds`, `full`) and `tall: true` (two grid
-rows). Widget IDs are defined once in `@leaflogue/contracts`
+rows). A chart widget that offers a choice (today, `months`) also takes
+`chart`: `columns` (the default, with a dashed line at the average) or `area`
+(a filled line over the period, with the same average line). Widget IDs are defined once in `@leaflogue/contracts`
 (`DASHBOARD_WIDGET_IDS`) and any widget may appear on either page. A missing
 page uses the built-in default, and saving a layout equal to that default
 removes the entry so later default changes still arrive. Unknown fields,
-unknown or repeated widgets, and invalid widths are rejected on save; a
+unknown or repeated widgets, and invalid widths or charts are rejected on save; a
 hand-edited section that fails the same checks is reported and both pages fall
 back to their defaults. Saving one page replaces only that page's list and
 leaves every other setting untouched.
@@ -668,10 +670,11 @@ choose **Save connection**. Unsent changes stay queued until then.
 After updating the desktop, download and verify that release's Convex bundle,
 extract it, and run its `deploy.sh` again (`--production` for production). The
 new extracted directory asks you to select the existing project; it never needs
-the desktop sync key to deploy. This desktop requires Convex schema 19 and
-mutation contract 26 (work credits and pins, work links, reflection membership,
-the daily-media setting, replicated medium changes, and quote marks whose
-parts are all optional, including a show's episode). Install the current
+the desktop sync key to deploy. This desktop requires Convex schema 20 and
+mutation contract 27 (work credits and pins, work links, reflection membership,
+the daily-media setting, replicated medium changes, quote marks whose parts
+are all optional, including a show's episode, and a chart style on Statistics
+panels). Install the current
 desktop and deploy its matching bundle
 before syncing. **Check connection** names the exact release archive and deploy
 command on a version mismatch; no data is exchanged with a mismatched backend.

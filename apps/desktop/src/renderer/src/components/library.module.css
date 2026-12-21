@@ -40,6 +40,9 @@
 .book dl > div { display: grid; gap: 4px; }
 .book dd { margin: 0; }
 .status { margin: 6px 0 0; color: var(--ui-dim); font-size: var(--ui-text-xs); }
+/* A cover tile's facts as a row of small marks, so they never wrap into a paragraph. */
+.facts { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--ui-dim); font-size: var(--ui-text-xs); font-variant-numeric: tabular-nums; }
+.facts > span { display: inline-flex; align-items: center; gap: 4px; }
 
 /* Covers: the art leads, the words sit underneath. */
 .posters { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 24px 20px; padding-top: 4px; }
@@ -66,14 +69,19 @@
 
 @media (prefers-reduced-motion: reduce) { .poster > div:first-child { transition: none; } }
 
-@media (max-width: 640px) {
-  /* Six media and three statuses: tighter tabs fit more before the row scrolls. */
-  .tabsRow :global(.ui-tab) { padding: 0 9px; }
-  /* The tabs get the whole width; the status menu and layout sit on the next line. */
+/* Where six media tabs and the shelf controls can't share a row, the tabs get the whole
+   width and the archive, status menu and layout sit on the next line, so no medium hides. */
+@container workspace (max-width: 1180px) {
   .tabsRow { flex-wrap: wrap; gap: 6px 12px; }
   .tabsRow > :global(.ui-tabs) { flex: 1 0 100%; }
   .tabsRow .statusSelect { margin-bottom: 8px; }
-  .tabsRow .statusSelect + .layout { margin-left: auto; }
+  .tabsRow .archivedToggle { align-self: center; height: 30px; margin-bottom: 8px; }
+}
+@media (max-width: 640px) {
+  /* Six media and three statuses: tighter tabs fit more before the row scrolls. */
+  .tabsRow :global(.ui-tab) { padding: 0 9px; }
+  /* Archive, status, select and layout share one line under the tabs. */
+  .tabsRow .statusSelect { min-width: 0; }
   .books { grid-template-columns: 1fr; }
   .posters { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 20px 14px; }
 }

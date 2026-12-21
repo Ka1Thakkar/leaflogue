@@ -1,10 +1,18 @@
-import type { AssistantProposal, ThreadQuoteSuggestion } from "@leaflogue/contracts";
+import type { AssistantProposal, BookId, ReadingStatus, ThreadQuoteSuggestion } from "@leaflogue/contracts";
 import { getWorkAdapter, statusLabelFor } from "@leaflogue/domain";
 import { href, navigate } from "./router";
 import { announceAnnotationsChanged } from "./components/annotations-changed";
 
 /** Pages showing what changed refresh, as they do after a change made by hand. */
 const changed = () => announceAnnotationsChanged();
+
+/** Put a work's status back, as an Undo after a confirmed suggestion changed it. */
+export async function restoreStatus(workId: BookId, status: ReadingStatus): Promise<void> {
+  const work = await window.leaflogue.works.get(workId);
+  if (!work) throw new Error("That work is no longer in your library.");
+  await window.leaflogue.works.setStatus({ id: workId, status, expectedRevision: work.revision });
+  changed();
+}
 
 /** Every quote a thread suggestion would add, the first one included. */
 function threadQuotes(proposal: Extract<AssistantProposal, { kind: "add_to_thread" }>): readonly ThreadQuoteSuggestion[] {

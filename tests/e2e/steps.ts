@@ -79,7 +79,8 @@ export async function openBook(page: Page, title: string, highlightCount?: numbe
   const links = page.getByRole("link", { name: `Open ${title}`, exact: true });
   const link = highlightCount === undefined
     ? links.first()
-    : links.filter({ hasText: new RegExp(`(?<!\\d)${highlightCount} quotes?\\b`, "u") });
+    // The tile's quote fact is a hidden "2 quotes" beside the number shown, so no word boundary follows it.
+    : links.filter({ hasText: new RegExp(`(?<!\\d)${highlightCount} quotes?(?!\\p{L})`, "u") });
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }

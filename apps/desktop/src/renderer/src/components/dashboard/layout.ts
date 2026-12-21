@@ -1,4 +1,4 @@
-import { customWidgetSlot, DASHBOARD_TILE_IDS, DASHBOARD_WIDGET_IDS, DASHBOARD_WIDTHS, isCustomWidgetSlot, type CustomWidget, type CustomWidgetSlot, type DashboardId, type DashboardItemId, type DashboardPlacement, type DashboardSlotId, type DashboardWidth, type StatisticsMedium, type StatisticsScope } from "@leaflogue/contracts";
+import { customWidgetSlot, DASHBOARD_TILE_IDS, DASHBOARD_WIDGET_IDS, DASHBOARD_WIDTHS, isCustomWidgetSlot, type CustomWidget, type CustomWidgetSlot, type DashboardChart, type DashboardId, type DashboardItemId, type DashboardPlacement, type DashboardSlotId, type DashboardWidth, type StatisticsMedium, type StatisticsScope } from "@leaflogue/contracts";
 import { currentWidgetId, scopeMedia } from "@leaflogue/domain";
 
 /** A placement on a page: always a widget, never the old library's "shelf" slot. */
@@ -89,13 +89,19 @@ export function move(layout: Layout, widget: DashboardItemId, to: number): Layou
   return next;
 }
 
-export function update(layout: Layout, widget: DashboardItemId, change: { readonly width?: DashboardWidth; readonly tall?: boolean }, custom: CustomWidgets = NO_CUSTOM_WIDGETS): Layout {
+export function update(layout: Layout, widget: DashboardItemId, change: { readonly width?: DashboardWidth; readonly tall?: boolean; readonly chart?: DashboardChart }, custom: CustomWidgets = NO_CUSTOM_WIDGETS): Layout {
   return layout.map((entry) => {
     if (entry.widget !== widget || isTile(widget, custom)) return entry;
     const width = change.width ?? entry.width;
     const tall = change.tall ?? entry.tall;
-    return { widget, ...(width && width !== "third" ? { width } : {}), ...(tall ? { tall: true } : {}) };
+    const chart = change.chart ?? entry.chart;
+    return { widget, ...(width && width !== "third" ? { width } : {}), ...(tall ? { tall: true } : {}), ...(chart && chart !== "columns" ? { chart } : {}) };
   });
+}
+
+/** How a placement's chart draws: columns unless it chose otherwise. */
+export function chartOf(placement: DashboardPlacement): DashboardChart {
+  return placement.chart ?? "columns";
 }
 
 export function remove(layout: Layout, widget: DashboardItemId): Layout {
@@ -117,7 +123,7 @@ export function add(layout: Layout, widget: DashboardItemId, custom: CustomWidge
 export function sameLayout(a: Layout, b: Layout): boolean {
   return a.length === b.length && a.every((entry, index) => {
     const other = b[index]!;
-    return entry.widget === other.widget && widthOf(entry) === widthOf(other) && !!entry.tall === !!other.tall;
+    return entry.widget === other.widget && widthOf(entry) === widthOf(other) && !!entry.tall === !!other.tall && chartOf(entry) === chartOf(other);
   });
 }
 

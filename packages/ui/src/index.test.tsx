@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { AppHeader, Bars, NavRail, Ranked } from "./index";
+import { AppHeader, AreaChart, Bars, NavRail, Ranked } from "./index";
 
 describe("shared interface", () => {
   it("marks the current page in the breadcrumb and the rail", () => {
@@ -34,5 +34,22 @@ describe("shared interface", () => {
     const ranked = renderToStaticMarkup(<Ranked entries={[{ key: "a", label: "Dinniman", value: 1070 }, { key: "b", label: "Clarke", value: 292 }]} />);
     expect(ranked).toContain("1,070");
     expect(ranked).toMatch(/width:27\.\d+%/);
+  });
+
+  it("draws the average on columns and areas, names only the area's peak, and splits a meter into parts", () => {
+    const bars = [{ label: "Jul", value: 2 }, { label: "Aug", value: 8 }, { label: "Sep", value: 5 }];
+    // The average of 2, 8 and 5 is 5, five eighths of the way up.
+    expect(renderToStaticMarkup(<Bars title="Quotes" bars={bars} average />)).toContain('bottom:62.5%"><span>average 5</span>');
+    expect(renderToStaticMarkup(<Bars title="Quotes" bars={bars} />)).not.toContain("average");
+
+    const area = renderToStaticMarkup(<AreaChart title="Quotes by month" bars={bars} average />);
+    expect(area).toContain("average 5");
+    expect(area.match(/<b /gu)).toHaveLength(1);
+    expect(area).toContain(">8</b>");
+    expect(area).toContain("<th scope=\"row\">Aug</th><td>8</td>");
+
+    const split = renderToStaticMarkup(<Ranked entries={[{ key: "a", label: "Piranesi", value: 10, parts: [{ value: 8, color: "red" }, { value: 2, color: "gold" }] }]} />);
+    expect(split).toContain("width:80%;background:red");
+    expect(split).toContain("width:20%;background:gold");
   });
 });

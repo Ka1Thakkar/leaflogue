@@ -20,7 +20,7 @@ const query = queryGeneric as QueryBuilder<DataModel, "public">;
 const mutation = mutationGeneric as MutationBuilder<DataModel, "public">;
 
 const dashboardValidator = v.union(...DASHBOARD_IDS.map((id) => v.literal(id)));
-const placementValidator = v.object({ widget: v.string(), width: v.optional(v.string()), tall: v.optional(v.boolean()) });
+const placementValidator = v.object({ widget: v.string(), width: v.optional(v.string()), tall: v.optional(v.boolean()), chart: v.optional(v.string()) });
 const layoutsValidator = v.object({
   library: v.optional(v.array(placementValidator)),
   statistics: v.optional(v.array(placementValidator)),
