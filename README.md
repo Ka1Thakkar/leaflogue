@@ -72,10 +72,10 @@ the [website](https://leaflogue.ka1thakkar.com/) has them in every accent.
 
 ## Get Leaflogue
 
-**[Leaflogue 1.0.0 is in beta](https://github.com/Ka1Thakkar/leaflogue/releases).**
-Betas publish as `1.0.0-beta.N`; the newest is at the top of GitHub Releases.
-Once installed, choose **Beta** under Settings → Backups and your data → Updates to get each new beta
-in the app. Automated checks and signed update feeds pass, and VoiceOver on Mac
+**[Leaflogue 1.0.0 is out](https://github.com/Ka1Thakkar/leaflogue/releases).**
+The next release is in beta as `1.0.1-beta.N`; the newest is at the top of
+GitHub Releases. Once installed, choose **Beta** under Settings → Backups and
+your data → Updates to get each new beta in the app. Automated checks and signed update feeds pass, and VoiceOver on Mac
 has been checked by hand. Clean-machine installation, Orca on Linux, and any
 hands-on Windows testing are still pending.
 Back up your library before testing; keep another copy of irreplaceable data.

@@ -7,10 +7,11 @@ You don't need an account, a sync database or an AI key to use Leaflogue.
 Downloads are on the
 [Releases page](https://github.com/Ka1Thakkar/leaflogue/releases).
 
-:::caution[This is a beta]
-Leaflogue 1.0.0 is in beta (`1.0.0-beta.N`). Back up your library before you
-try it. The Mac app isn't notarized by Apple and the Windows app isn't signed,
-so your system may warn you before it opens. Nobody has tested the Windows
+:::caution[Before you install]
+Leaflogue 1.0.0 is the latest stable release, and 1.0.1 is in beta
+(`1.0.1-beta.N`). Back up your library before you try a beta. The Mac app
+isn't notarized by Apple and the Windows app isn't signed, so your system may
+warn you before it opens. Nobody has tested the Windows
 build by hand yet; if you try it, please
 [say how it went](https://github.com/Ka1Thakkar/leaflogue/issues/new/choose).
 :::
