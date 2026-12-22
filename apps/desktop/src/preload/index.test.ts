@@ -76,6 +76,7 @@ import {
   AI_EXPLAIN_CHANNEL,
   AI_CANCEL_CHANNEL,
   AI_LOCAL_CLAUDE_CHANNEL,
+  AI_LIST_MODELS_CHANNEL,
   AI_SAVE_CONNECTION_CHANNEL,
   AI_REMOVE_CONNECTION_CHANNEL,
   APPEARANCE_DESCRIBE_CHANNEL,
@@ -140,7 +141,7 @@ describe("preload IPC bridge", () => {
     expect(Object.keys(bridge.dashboards).sort()).toEqual(["describe", "save"]);
     expect(Object.isFrozen(bridge.widgets)).toBe(true);
     expect(Object.keys(bridge.widgets).sort()).toEqual(["delete", "evaluate", "export", "import", "save"]);
-    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "chat", "describe", "describeExplainTask", "explainPassage", "localClaude", "onChatProgress", "removeConnection", "save", "saveAssistantAccess", "saveConnection"]);
+    expect(Object.keys(bridge.ai).sort()).toEqual(["acceptTerms", "cancel", "chat", "describe", "describeExplainTask", "explainPassage", "listModels", "localClaude", "onChatProgress", "removeConnection", "save", "saveAssistantAccess", "saveConnection"]);
     expect(Object.keys(bridge.appearance).sort()).toEqual(["describe", "exportTheme", "importTheme", "onChanged", "openThemesFolder", "save"]);
     expect(Object.isFrozen(bridge.reader)).toBe(true);
     expect(Object.keys(bridge.reader!)).toEqual(["unlink", "attach", "open", "readPdf", "saveAnchor", "saveBookmarks", "savePosition", "relocate", "places"]);
@@ -273,6 +274,7 @@ describe("preload IPC bridge", () => {
     await bridge.ai.acceptTerms("gemini");
     await bridge.ai.describeExplainTask(bookId, highlightId, true, { connectionId: "claude-local", model: "opus" });
     await bridge.ai.localClaude("claude-local");
+    await bridge.ai.listModels!("codex-local", true);
     await bridge.ai.explainPassage({ requestId, disclosureId: highlightId });
     await bridge.ai.cancel(requestId);
     await bridge.appearance.describe();
@@ -359,6 +361,7 @@ describe("preload IPC bridge", () => {
       [AI_ACCEPT_TERMS_CHANNEL, "gemini"],
       [AI_DESCRIBE_TASK_CHANNEL, bookId, highlightId, true, { connectionId: "claude-local", model: "opus" }],
       [AI_LOCAL_CLAUDE_CHANNEL, "claude-local"],
+      [AI_LIST_MODELS_CHANNEL, "codex-local", true],
       [AI_EXPLAIN_CHANNEL, { requestId, disclosureId: highlightId }],
       [AI_CANCEL_CHANNEL, requestId],
       [APPEARANCE_DESCRIBE_CHANNEL],

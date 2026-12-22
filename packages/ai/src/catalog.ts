@@ -55,17 +55,18 @@ const AI_PROVIDERS: readonly AiProviderDescriptor[] = Object.freeze([
   { id: "deepseek", name: "DeepSeek", kind: "api", fields: API_FIELDS, brand: "deepseek", keyVariable: "DEEPSEEK_API_KEY" },
   { id: "openai-compatible", name: "OpenAI-compatible", kind: "api", fields: ["apiKey", "models", "endpoint"], keyVariable: "LEAFLOGUE_AI_OPENAI_COMPATIBLE_KEY" },
   // The reader's own signed-in Claude Code on this computer, desktop only: no key, no endpoint, and servers never offer it.
-  // Its models are Claude Code's aliases; "default" leaves the choice to Claude Code.
+  // "default" leaves the choice to the CLI. A subscription's models here are only the fallback for when its CLI
+  // does not list its own; review them when releasing.
   { id: LOCAL_CLAUDE_PROVIDER_ID, name: "Claude subscription", kind: "subscription", fields: CLI_FIELDS, brand: "claude",
     cli: { program: "Claude Code", account: "Claude", folder: "~/.claude", commandKey: "claudeCommand", directoryKey: "claudeConfigDirectory" },
-    models: [DEFAULT_MODEL, { id: "claude-opus-5-5", label: "Opus 5.5" }, { id: "claude-sonnet-5-5", label: "Sonnet 5.5" }, { id: "claude-haiku-5-5", label: "Haiku 5.5" },
-      { id: "claude-opus-5", label: "Opus 5" }, { id: "claude-sonnet-5", label: "Sonnet 5" }, { id: "claude-sonnet-4-6", label: "Sonnet 4.6" },
-      { id: "claude-haiku-4-5-20251001", label: "Haiku 4.5" }, { id: "sonnet", label: "Sonnet (CLI alias)" }, { id: "opus", label: "Opus (CLI alias)" }, { id: "haiku", label: "Haiku (CLI alias)" }],
+    models: [DEFAULT_MODEL, { id: "claude-opus-5-6" }, { id: "claude-sonnet-5-6" }, { id: "claude-fable-5-2" }, { id: "claude-haiku-5-5" },
+      { id: "claude-opus-5-5" }, { id: "claude-sonnet-5-5" }, { id: "claude-opus-5" }, { id: "claude-sonnet-5" }, { id: "claude-haiku-4-5-20251001" },
+      { id: "opus", label: "Opus" }, { id: "sonnet", label: "Sonnet" }, { id: "fable", label: "Fable" }, { id: "haiku", label: "Haiku" }],
     defaultModel: "default", capabilities: ["chat"] },
   { id: LOCAL_CODEX_PROVIDER_ID, name: "Codex subscription", kind: "subscription", fields: CLI_FIELDS, brand: "openai",
     cli: { program: "Codex", account: "Codex", folder: "~/.codex", commandKey: "codexCommand", directoryKey: "codexConfigDirectory" },
-    models: [DEFAULT_MODEL, { id: "gpt-6.2-sol", label: "GPT-6.2 Sol" }, { id: "gpt-6.2-astra", label: "GPT-6.2 Astra" }, { id: "gpt-6.1-sol", label: "GPT-6.1 Sol" },
-      { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" }, { id: "gpt-6-sol", label: "GPT-6 Sol" }, { id: "gpt-6-astra", label: "GPT-6 Astra" }, { id: "gpt-6-luna", label: "GPT-6 Luna" }],
+    models: [DEFAULT_MODEL, { id: "gpt-6.3-astra" }, { id: "gpt-6.2-sol" }, { id: "gpt-6.2-astra" }, { id: "gpt-6.1-sol" },
+      { id: "gpt-6.1-terra" }, { id: "gpt-6-sol" }, { id: "gpt-6-astra" }, { id: "gpt-6-luna" }],
     defaultModel: "default", capabilities: ["chat"] },
   { id: CUSTOM_AGENT_PROVIDER_ID, name: "Custom local agent", kind: "agent", fields: ["models", "agentCommand", "agentArgs"], models: [{ id: "default" }], defaultModel: "default", capabilities: ["chat"] },
 ] satisfies readonly AiProviderDescriptor[]);
@@ -93,6 +94,15 @@ export function isAiProviderId(value: unknown): value is AiProviderId {
 /** A model ID as providers spell them: letters, digits, dots, dashes, underscores, slashes, colons. */
 export function isAiModelId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/u.test(value);
+}
+
+/**
+ * Whether a connection may use a model. An API connection uses only the models
+ * listed for it. A subscription's CLI decides what it runs, and its models come
+ * and go, so any well-formed ID is passed on and the CLI has the last word.
+ */
+export function acceptsAiModel(provider: string, listed: readonly string[], model: unknown): model is string {
+  return BY_ID.get(provider)?.kind === "subscription" ? isAiModelId(model) : typeof model === "string" && listed.includes(model);
 }
 
 /** An API provider's ready-made catalog, so a free Google AI Studio key works with no model typed in. */
@@ -143,9 +153,16 @@ export function isLocalAiProvider(provider: string): boolean {
 
 export function aiProviderName(id: string): string { return BY_ID.get(id)?.name ?? id; }
 
-/** Explicit version labels never claim that a floating CLI alias is pinned; from the providers' own lists, plus a pinned alias. */
-const MODEL_NAMES: ReadonlyMap<string, string> = new Map([
-  ...AI_PROVIDERS.flatMap((provider) => (provider.models ?? []).flatMap((model) => model.label ? [[model.id, model.label] as const] : [])),
-  ["claude-haiku-4-5", "Haiku 4.5"],
-]);
-export function aiModelName(id: string): string { return MODEL_NAMES.get(id) ?? id; }
+/** Names the providers' own lists spell out. A CLI's alias has no version in its name, since it follows the CLI. */
+const MODEL_NAMES: ReadonlyMap<string, string> = new Map(AI_PROVIDERS.flatMap((provider) =>
+  (provider.models ?? []).flatMap((model) => model.label ? [[model.id, model.label] as const] : [])));
+const titled = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+/** A model's name, read from its ID when it follows its family's pattern, so a model newer than this release still reads well. */
+export function aiModelName(id: string): string {
+  const known = MODEL_NAMES.get(id);
+  if (known) return known;
+  const claude = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$/u.exec(id);
+  if (claude) return `${titled(claude[1]!)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  const gpt = /^gpt-(\d+(?:\.\d+)?)((?:-[a-z]+)*)$/u.exec(id);
+  return gpt ? `GPT-${gpt[1]}${gpt[2]!.split("-").map(titled).join(" ")}` : id;
+}

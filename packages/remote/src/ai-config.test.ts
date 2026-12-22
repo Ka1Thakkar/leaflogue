@@ -24,7 +24,7 @@ const LOCAL_CLAUDE = {
   id: "claude-local",
   provider: "claude-local",
   label: "Claude subscription",
-  models: ["default", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5-20251001", "sonnet", "opus", "haiku"],
+  models: ["default", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2", "claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001", "opus", "sonnet", "fable", "haiku"],
   defaultModel: "default",
   selectedModel: "default",
   capabilities: ["chat"],
@@ -33,7 +33,7 @@ const LOCAL_CLAUDE = {
   removable: false,
 } as const;
 
-const LOCAL_CODEX = { id: "codex-local", provider: "codex-local", label: "Codex subscription", models: ["default", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-astra", "gpt-6-luna"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local", consented: false, removable: false } as const;
+const LOCAL_CODEX = { id: "codex-local", provider: "codex-local", label: "Codex subscription", models: ["default", "gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-astra", "gpt-6-luna"], defaultModel: "default", selectedModel: "default", capabilities: ["chat"], credential: "local", consented: false, removable: false } as const;
 
 const OPTIONS = [
   { id: "gemini", models: GEMINI.models, defaultModel: GEMINI.defaultModel },
@@ -117,6 +117,20 @@ describe("desktop AI connections", () => {
       writeAiSettings(path, { enabled: true, selectedConnection: connectionId }, {});
       acceptAiConnectionTerms(path, connectionId, {}, 1);
       expect(runtime(path)).toEqual({ id: provider, model });
+    });
+  });
+
+  it.each(["claude-local", "codex-local"])("keeps a %s model the built-in list does not have, saved, reopened and picked for one request", (provider) => {
+    withConfig({ version: 1 }, path => {
+      const { connectionId } = saveAiConnection(path, { provider, label: "Personal", model: "newer-model-9" }, {});
+      writeAiSettings(path, { enabled: true, selectedConnection: connectionId }, {});
+      acceptAiConnectionTerms(path, connectionId, {}, 1);
+      expect(summary(path).connections.find(({ id }) => id === connectionId)).toMatchObject({ selectedModel: "newer-model-9" });
+      expect(runtime(path)).toEqual({ id: provider, model: "newer-model-9" });
+      expect(runtime(path, {}, { connectionId, model: "newer-model-10" })).toEqual({ id: provider, model: "newer-model-10" });
+      // Passed to the CLI as an argument, so it may never look like an option.
+      expect(() => saveAiConnection(path, { provider, label: "Personal", model: "--dangerous" }, {})).toThrow(/model is unavailable/);
+      expect(() => runtime(path, {}, { connectionId, model: "--dangerous" })).toThrow(/model is unavailable/);
     });
   });
 
@@ -264,7 +278,7 @@ describe("desktop AI connections", () => {
       expect(() => runtime(path, {}, { connectionId: "claude-local", model: "default" })).toThrow(/has not been accepted yet/);
       acceptAiConnectionTerms(path, "claude-local", {}, 2);
       expect(runtime(path, {}, { connectionId: "claude-local", model: "haiku" })).toEqual({ id: "claude-local", model: "haiku" });
-      expect(() => runtime(path, {}, { connectionId: personal.connectionId, model: "gpt-9" })).toThrow(/model is unavailable/);
+      expect(() => runtime(path, {}, { connectionId: personal.connectionId, model: "not a model" })).toThrow(/model is unavailable/);
       expect(summary(path).selectedConnection).toBe(personal.connectionId);
     });
   });

@@ -132,6 +132,35 @@ export async function runLocalClaude(claude: LocalClaude, request: LocalCliReque
   return String(result.result);
 }
 
+/**
+ * The models Claude Code offers this account, from the reply to the handshake
+ * its SDK opens with. No prompt is sent, so nothing is asked of a model. An
+ * alias is listed as the version it stands for now, and again under its own
+ * name at the end for a reader who wants to follow it.
+ */
+export async function listLocalClaudeModels(claude: Omit<LocalClaude, "model">): Promise<string[]> {
+  const { stdout } = await runLocalCliProcess(claude.command, [
+    "--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+    "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands", "--tools", "",
+  ], {
+    input: `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`,
+    timeoutMs: MODELS_TIMEOUT_MS, providerName: "Claude subscription", environment: claudeEnvironment({ ...claude, model: "default" }),
+  });
+  const reply = stdout.split("\n").map((line) => parseObject(line.trim())).find((event) => event?.type === "control_response");
+  const models = (reply?.response as { response?: { models?: unknown } } | undefined)?.response?.models;
+  if (!Array.isArray(models)) return [];
+  const versions: string[] = [];
+  const aliases: string[] = [];
+  for (const model of models as ({ value?: unknown; resolvedModel?: unknown } | null)[]) {
+    if (typeof model?.value !== "string" || model.value === "default") continue;
+    const version = typeof model.resolvedModel === "string" ? model.resolvedModel : model.value;
+    versions.push(version);
+    if (version !== model.value) aliases.push(model.value);
+  }
+  return [...versions, ...aliases];
+}
+
+const MODELS_TIMEOUT_MS = 15_000;
 const AUTH_TIMEOUT_MS = 15_000;
 
 export const locateLocalClaude = (command: string | undefined, where?: { home: string; path: string }) => locateLocalCli("claude", command, where);

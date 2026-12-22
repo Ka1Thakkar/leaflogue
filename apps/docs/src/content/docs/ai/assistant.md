@@ -24,7 +24,9 @@ computer, choose **Claude subscription** or **Codex subscription** instead of
 a key. Leaflogue runs your own copy and never sees your sign-in. It can only
 use the Leaflogue lookups you allow; it can't touch your files or run
 commands. If you're signed out, run `claude` (or `codex`) in a terminal and
-sign in.
+sign in. The models you can choose are the ones your plan offers. If a new one
+is missing, update Claude Code or Codex, then choose the refresh button in the
+model list.
 
 ## Explain a passage
 

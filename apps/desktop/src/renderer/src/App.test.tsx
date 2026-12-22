@@ -3095,6 +3095,31 @@ describe("explaining a passage with AI", () => {
     expect(aiPicker()?.textContent).toContain("Haiku 4.5");
   });
 
+  it("offers the models the subscription's CLI reports, and keeps a saved one it no longer has", async () => {
+    const connection = { ...enabledAi.connections[0]!, id: "codex-local", provider: "codex-local", label: "Codex subscription", credential: "local" as const, models: ["default", "gpt-6-luna"], selectedModel: "gpt-6-luna", consented: true };
+    const listModels = vi.fn().mockResolvedValue(["default", "gpt-7-sol"]);
+    const ai = { ...statefulAi({ ...enabledAi, selectedConnection: connection.id, connections: [connection] } as AiConfigurationSummary), listModels };
+    override({ ai });
+    await render("#/highlights"); await click(button("Open context panel")); await selectSidebar("assistant");
+    expect(listModels).not.toHaveBeenCalled();
+    await openAiPicker();
+    await act(async () => { await tick(); });
+    expect(listModels).toHaveBeenCalledWith("codex-local", false);
+    expect((await aiModels()).map(({ text }) => text)).toEqual(["Account default", "GPT-7 Sol", "GPT-6 LunaCodex doesn’t offer this now"]);
+    // Nothing is switched for the reader.
+    expect(ai.saveConnection).not.toHaveBeenCalled();
+
+    listModels.mockResolvedValueOnce(null);
+    await click(button("Ask Codex for its models again"));
+    await act(async () => { await tick(); });
+    expect(listModels).toHaveBeenLastCalledWith("codex-local", true);
+    expect(document.body.textContent).toContain("Codex didn’t list its models. These are from the last time it did.");
+    await chooseAi("gpt-7-sol");
+    await act(async () => { await tick(); });
+    expect(ai.saveConnection).toHaveBeenCalledWith(expect.objectContaining({ id: "codex-local", model: "gpt-7-sol" }));
+    expect(aiPicker()?.textContent).toContain("GPT-7 Sol");
+  });
+
   it("starts an empty chat, switches models with one connection, and retries a failed reply", async () => {
     const connection = { ...enabledAi.connections[0]!, models: ["model-a", "model-b"], selectedModel: "model-a", consented: true };
     const chat = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ explanation: "An answer", providerId: "gemini", model: "model-b" });

@@ -2667,6 +2667,7 @@ export const AI_CHAT_CHANNEL = "ai:chat";
 export const AI_EXPLAIN_CHANNEL = "ai:explain-passage";
 export const AI_CANCEL_CHANNEL = "ai:cancel";
 export const AI_LOCAL_CLAUDE_CHANNEL = "ai:local-claude";
+export const AI_LIST_MODELS_CHANNEL = "ai:list-models";
 export const APPEARANCE_DESCRIBE_CHANNEL = "appearance:describe";
 export const APPEARANCE_SAVE_CHANNEL = "appearance:save";
 export const APPEARANCE_CHANGED_CHANNEL = "appearance:changed";
@@ -3136,6 +3137,11 @@ export interface LeaflogueBridge {
     cancel(requestId: string): Promise<void>;
     /** Whether the reader's own Claude Code for this connection is installed and signed in (desktop only). */
     localClaude(connectionId: string): Promise<LocalClaudeStatus>;
+    /**
+     * The models a subscription's own CLI offers this account, or null when it does not say (not installed, or too old).
+     * Answers are remembered for a day; `refresh` asks again. Absent where no CLI can run (the web).
+     */
+    listModels?(connectionId: string, refresh?: boolean): Promise<readonly string[] | null>;
   };
   readonly appearance: {
     describe(): Promise<AppearanceConfiguration>;
@@ -3235,7 +3241,7 @@ export const BRIDGE_CHANNELS = {
   },
   ai: {
     describe: AI_DESCRIBE_CHANNEL, save: AI_SAVE_CHANNEL, saveAssistantAccess: AI_SAVE_ASSISTANT_ACCESS_CHANNEL, acceptTerms: AI_ACCEPT_TERMS_CHANNEL, describeExplainTask: AI_DESCRIBE_TASK_CHANNEL,
-    chat: AI_CHAT_CHANNEL, explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL,
+    chat: AI_CHAT_CHANNEL, explainPassage: AI_EXPLAIN_CHANNEL, cancel: AI_CANCEL_CHANNEL, localClaude: AI_LOCAL_CLAUDE_CHANNEL, listModels: AI_LIST_MODELS_CHANNEL,
     saveConnection: AI_SAVE_CONNECTION_CHANNEL, removeConnection: AI_REMOVE_CONNECTION_CHANNEL,
   },
   appearance: {
