@@ -24,6 +24,9 @@ your library before trying a beta.
   you've read this year, suggest what to pick up next from your shelf, and
   show suggested changes as cards you confirm or undo. See
   [The Assistant](/ai/assistant/).
+- **The models your plan offers.** With a Claude or Codex subscription, the
+  model list comes from your own plan, so new models appear without a
+  Leaflogue update.
 - **Statistics charts** show the months as columns or an area, with their
   average.
 - **Medium colours** stay distinct for red- and green-blind readers.

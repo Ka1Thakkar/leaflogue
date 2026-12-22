@@ -355,7 +355,7 @@ changed but not removed: `gemini`, `claude-local` and `codex-local`.
 
 `claude-local` (**Claude subscription**, desktop only) runs the reader's own,
 unmodified Claude Code in print mode so their Claude plan pays. It takes no key;
-it accepts only `label`, `model` (an offered explicit version or a CLI alias), `claudeCommand` (an executable path accepting `~/`, when Claude Code is not in a
+it accepts only `label`, `model` (an explicit version or a CLI alias; see [Model names in chat](#model-names-in-chat)), `claudeCommand` (an executable path accepting `~/`, when Claude Code is not in a
 usual place) and `claudeConfigDirectory` (a folder path accepting `~/`, passed as
 `CLAUDE_CONFIG_DIR`). Leaflogue never handles the Claude sign-in. Each call runs
 with no tools, no settings files (so none of the reader's plugins or hooks), no
@@ -366,7 +366,7 @@ keys, and with the prompt on standard input. It does not use Claude Code's safe
 mode, which turns off every MCP server, Leaflogue's own included.
 
 `codex-local` (**Codex subscription**, desktop only) uses the installed Codex CLI
-signed in with ChatGPT. It accepts `label`, an offered `model`, `codexCommand` (optional executable path accepting `~/`), and
+signed in with ChatGPT. It accepts `label`, `model`, `codexCommand` (optional executable path accepting `~/`), and
 `codexConfigDirectory` (optional path accepting `~/`, passed as `CODEX_HOME`). Leave the
 folder blank to use the OS user's `~/.codex`, or add separate named connections
 for personal and work folders. Sign in to the chosen folder with
@@ -914,16 +914,28 @@ deployment configuration.
 The compact chat control uses a provider icon. Its tooltip and menu retain the
 full connection name so Personal and Work accounts remain distinguishable.
 Versioned choices such as **Opus 5.5** send their full model ID unchanged.
-**Account default** and entries labelled **CLI alias** follow the CLI/account
-configuration; they do not promise a particular version.
+**Account default** and names without a version, such as **Opus**, follow the
+CLI/account configuration; they do not promise a particular version.
 
-Claude subscription choices include Opus/Sonnet/Haiku 5.5, older Opus 5, Sonnet 5,
-Sonnet 4.6 and Haiku 4.5. Codex choices include the 6.2 models, 6.1 Sol/Terra,
-6 Sol/Astra and 6 Luna. Available access depends on the account and installed
-CLI. Existing API-provider model allowlists remain unchanged. Older models are
-not necessarily cheaper: choose a supported efficient model for lower usage.
+A subscription's models come from its own CLI. When you open its model list, or
+search across accounts you've accepted, Leaflogue asks that connection's program
+and account which models it offers:
+`codex debug models` for Codex, and the handshake Claude Code's SDK opens with
+for Claude Code. No prompt is sent and nothing from the library is included.
+The answer is remembered for a day while the app is open; the refresh button
+beside the account's name asks again. An older CLI only knows older models, so
+update it to see newer ones.
 
-Catalog reviewed 2 December 2026 against the
-[Claude model catalog](https://platform.claude.com/docs/en/models/overview),
-[Claude Code model configuration](https://code.claude.com/docs/en/model-config)
-and [Codex model guidance](https://learn.chatgpt.com/docs/models?surface=app).
+If the CLI doesn't answer, the picker shows a built-in list
+(`packages/ai/src/catalog.ts`). A saved model the CLI no longer offers stays
+selected and is marked; Leaflogue never changes it. Because the CLI decides what
+it can run, a `claude-local` or `codex-local` connection's `model` may be any
+well-formed model ID. API connections still use only the models listed for them.
+Older models are not necessarily cheaper: choose a supported efficient model for
+lower usage.
+
+Review the built-in list before each release. Last reviewed 22 December 2026
+against the model catalogue in the latest
+[Codex CLI release](https://github.com/openai/codex/releases/latest), the
+[Claude model catalog](https://platform.claude.com/docs/en/about-claude/models/overview)
+and [Claude Code model configuration](https://code.claude.com/docs/en/model-config).

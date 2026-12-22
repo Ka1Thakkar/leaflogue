@@ -3,9 +3,12 @@ import { AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, aiModelName, aiProvider, ai
 
 it("distinguishes pinned versions from CLI aliases and leaves custom IDs intact", () => {
   expect(aiModelName("claude-opus-5-5")).toBe("Opus 5.5");
-  expect(aiModelName("opus")).toBe("Opus (CLI alias)");
+  expect(aiModelName("opus")).toBe("Opus");
   expect(aiModelName("default")).toBe("Account default");
   expect(aiModelName("private-custom-model")).toBe("private-custom-model");
+  // A model newer than this release is named from its ID; an unfamiliar pattern is left alone.
+  expect(["claude-opus-7", "claude-fable-6-1", "claude-opus-4-1-20250805", "claude-haiku-4-5", "gpt-7.1-sol", "gpt-5-mini", "claude-sonnet-latest", "gpt-4o"].map(aiModelName))
+    .toEqual(["Opus 7", "Fable 6.1", "Opus 4.1", "Haiku 4.5", "GPT-7.1 Sol", "GPT-5 Mini", "claude-sonnet-latest", "gpt-4o"]);
   expect(LOCAL_CLAUDE_MODELS).toContain("claude-haiku-4-5-20251001");
   expect(LOCAL_CODEX_MODELS).toContain("gpt-6-luna");
   expect(LOCAL_CODEX_MODELS).not.toContain("gpt-5.5");

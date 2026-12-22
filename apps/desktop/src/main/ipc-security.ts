@@ -53,7 +53,7 @@ export const NOT_LIBRARY_WRITES: ChannelGroups = {
   remote: ["describe", "save", "check", "initialize", "google"],
   works: ["list", "get", "getContents", "listAll", "getMany", "listContainsLinks", "previewMediumChange", "listLinks", "listContained", "getDailyMedia"],
   sources: ["get", "listReferences"],
-  ai: ["describe", "save", "saveAssistantAccess", "acceptTerms", "describeExplainTask", "chat", "explainPassage", "cancel", "localClaude", "saveConnection", "removeConnection"],
+  ai: ["describe", "save", "saveAssistantAccess", "acceptTerms", "describeExplainTask", "chat", "explainPassage", "cancel", "localClaude", "listModels", "saveConnection", "removeConnection"],
   appearance: ["describe", "save", "exportTheme", "importTheme", "openThemesFolder"],
 };
 const channelsOf = (groups: ChannelGroups) => Object.entries(groups).flatMap(([group, methods]) =>

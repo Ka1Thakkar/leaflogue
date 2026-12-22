@@ -819,6 +819,7 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
           return previewAiConfig;
         },
         localClaude: async () => ({ state: "ready" as const, command: "/Users/reader/.local/bin/claude", plan: "pro" }),
+        listModels: async (connectionId: string) => previewAiConfig.connections.find(({ id }) => id === connectionId)?.models ?? null,
       }),
       appearance: Object.freeze({
         describe: async () => previewAppearance,

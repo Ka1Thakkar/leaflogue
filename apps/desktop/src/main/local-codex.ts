@@ -34,12 +34,29 @@ export function codexThought(line: string): string | undefined {
   } catch { return undefined; }
 }
 
+function codexEnvironment(configDirectory: string | undefined): NodeJS.ProcessEnv {
+  const environment = baseCliEnvironment();
+  if (configDirectory) environment.CODEX_HOME = configDirectory;
+  return environment;
+}
+
+/** The models Codex offers the signed-in account, from its own catalogue; the ones it hides stay hidden. */
+export async function listLocalCodexModels(codex: { readonly command: string; readonly configDirectory?: string }): Promise<string[]> {
+  const { stdout, exitCode } = await runLocalCliProcess(codex.command, ["-c", "mcp_servers={}", "debug", "models"], {
+    timeoutMs: 15_000, providerName: "Codex subscription", environment: codexEnvironment(codex.configDirectory),
+  });
+  if (exitCode !== 0) return [];
+  const { models } = JSON.parse(stdout) as { models?: unknown };
+  if (!Array.isArray(models)) return [];
+  return (models as ({ slug?: unknown; visibility?: unknown } | null)[])
+    .flatMap((model) => typeof model?.slug === "string" && model.visibility === "list" ? [model.slug] : []);
+}
+
 /** Reuse the bounded, cancellable CLI process with a Codex-specific wire adapter. */
 export async function runLocalCodex(runtime: LocalCodexRuntime, request: LocalCliRequest): Promise<string> {
   const command = locateLocalCli("codex", runtime.command);
   if (!command) throw new AiFailure("not-found", "Codex was not found. Choose its executable in AI connections.");
-  const environment = baseCliEnvironment();
-  if (runtime.configDirectory) environment.CODEX_HOME = runtime.configDirectory;
+  const environment = codexEnvironment(runtime.configDirectory);
   // Code mode, the model writing code, stays off. Its host stays on: Codex runs every tool through it, MCP included.
   const args = [
     "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--json",
