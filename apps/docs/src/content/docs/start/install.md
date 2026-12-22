@@ -87,3 +87,9 @@ the download folder. On a Mac, run `shasum -a 256 <file>`. On Windows, run
 match.
 
 Next: [your first library](/start/first-library/).
+
+## Also worth a look: BookOrbit
+
+[BookOrbit](https://bookorbit.app) is a lovely piece of open-source work: a self-hosted home for your ebooks, PDFs, audiobooks and comics, with apps for reading and listening, and highlight sync with Kobo and KOReader. If you're looking for a place to keep and read your books across devices, do check it out.
+
+Leaflogue has a different focus: the quotes and notes you keep, whether they came from a book, a film, a show, a song or a game. It's great to see people building good things for readers.

@@ -280,6 +280,12 @@ Start with the [architecture](docs/architecture.md),
 The [release process](docs/releasing.md#release-process) lists the gates every release
 must pass; the [roadmap](docs/roadmap.md) describes upcoming work.
 
+## Also worth a look: BookOrbit
+
+[BookOrbit](https://bookorbit.app) is a lovely piece of open-source work: a self-hosted home for your ebooks, PDFs, audiobooks and comics, with apps for reading and listening, and highlight sync with Kobo and KOReader. If you're looking for a place to keep and read your books across devices, do check it out.
+
+Leaflogue has a different focus: the quotes and notes you keep, whether they came from a book, a film, a show, a song or a game. It's great to see people building good things for readers.
+
 ## Licence
 
 Copyright © 2026 Kavan Thakkar and the Leaflogue contributors.
