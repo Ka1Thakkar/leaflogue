@@ -45,7 +45,12 @@ export function reportedModels(connection: AiConnectionSummary, refresh = false,
   if (kept && !refresh && now - kept.at < REMEMBERED_MS) return kept.models;
   const entry = { at: now, models: ask(target) };
   remembered.set(key, entry);
-  // No answer is not worth remembering: the reader may install or update the CLI next.
-  void entry.models.then((models) => { if (!models && remembered.get(key) === entry) remembered.delete(key); });
+  // No answer is not worth remembering: the reader may install or update the CLI next. An earlier answer still is.
+  void entry.models.then(async (models) => {
+    if (models) return;
+    const earlier = await kept?.models;
+    if (remembered.get(key) !== entry) return;
+    if (kept && earlier) remembered.set(key, kept); else remembered.delete(key);
+  });
   return entry.models;
 }

@@ -52,22 +52,24 @@ function ConnectionMark({ connection, badge }: { readonly connection: AiConnecti
 const modelLister = (connection: AiConnectionSummary | undefined) =>
   connection && window.leaflogue.ai.listModels ? aiProvider(connection.provider)?.cli : undefined;
 
-/** What each subscription's CLI said when asked for its models: the list, or that it did not answer. */
+/** What a subscription's CLI has said: its last list, whether it stayed silent since, and whether it is being asked now. */
+interface Report { readonly models?: readonly string[]; readonly silent?: boolean; readonly asking?: boolean }
+
+/** The program and account a connection stands for, so what one account said is never shown for another. */
+const accountKey = (connection: AiConnectionSummary) => JSON.stringify([connection.id,
+  connection.claudeCommand, connection.claudeConfigDirectory, connection.codexCommand, connection.codexConfigDirectory]);
+
 function useReportedModels() {
-  const [reported, setReported] = useState<Readonly<Record<string, readonly string[]>>>({});
-  const [silent, setSilent] = useState<Readonly<Record<string, boolean>>>({});
-  const [asking, setAsking] = useState<string>();
+  const [reports, setReports] = useState<Readonly<Record<string, Report>>>({});
   function ask(connection: AiConnectionSummary | undefined, refresh = false) {
     if (!connection || !modelLister(connection)) return;
-    const { id } = connection;
-    setAsking(id);
-    void window.leaflogue.ai.listModels!(id, refresh).catch(() => null).then((models) => {
-      setAsking((current) => current === id ? undefined : current);
-      setSilent((before) => ({ ...before, [id]: !models }));
-      if (models) setReported((before) => ({ ...before, [id]: models }));
-    });
+    const key = accountKey(connection);
+    const note = (change: Report) => setReports((before) => ({ ...before, [key]: { ...before[key], ...change } }));
+    note({ asking: true });
+    void window.leaflogue.ai.listModels!(connection.id, refresh).catch(() => null)
+      .then((models) => note({ asking: false, silent: !models, ...(models ? { models } : {}) }));
   }
-  return { reported, silent, asking, ask };
+  return { report: (connection: AiConnectionSummary): Report => reports[accountKey(connection)] ?? {}, ask };
 }
 
 /**
@@ -78,7 +80,8 @@ function useReportedModels() {
  * across every account's models, and ⌘1–⌘9 for the first nine.
  *
  * A subscription's models come from its own CLI, asked when its list is
- * opened; the built-in list shows until it answers, and when it does not.
+ * opened, or when a search starts for each one the reader has accepted; the
+ * built-in list shows until it answers, and when it does not.
  *
  * The composer leaves out connections without a key; Settings lists them all,
  * since a key can be added after choosing.
@@ -99,9 +102,9 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
   const [open, setOpen] = useState(false);
   const [railId, setRailId] = useState(value.connectionId);
   const [query, setQuery] = useState("");
-  // The highlighted row once the reader moves; until then, the model in use.
-  const [moved, setActive] = useState<number>();
-  const { reported, silent, asking, ask } = useReportedModels();
+  // The row the reader moved to, by what it is: a list arriving late must not change what Enter picks.
+  const [highlighted, setHighlighted] = useState<Row>();
+  const { report, ask } = useReportedModels();
   const list = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -118,22 +121,31 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
   const inUse = (connection: AiConnectionSummary) => connection.id === value.connectionId ? value.model : connection.selectedModel;
   // The model in use stays listed when the CLI no longer offers it: the reader replaces it, never Leaflogue.
   const rowsOf = (connection: AiConnectionSummary): Row[] => {
-    const models = reported[connection.id] ?? connection.models;
+    const models = report(connection).models ?? connection.models;
     const kept = inUse(connection);
     return (models.includes(kept) ? models : [...models, kept]).map((model) => ({ connection, model }));
   };
-  const withdrawn = ({ connection, model }: Row) => reported[connection.id]?.includes(model) === false;
+  const withdrawn = ({ connection, model }: Row) => report(connection).models?.includes(model) === false;
   const rows: Row[] = search
     // Models by name or ID; the accounts are on the rail.
     ? usable.flatMap(rowsOf).filter(({ model }) => `${aiModelName(model)} ${model}`.toLocaleLowerCase().includes(search))
     : railed ? rowsOf(railed) : [];
-  const active = moved ?? Math.max(0, rows.findIndex(({ connection, model }) => model === inUse(connection)));
+  // Until the reader moves: the first match of a search, or the model in use.
+  const moved = highlighted ? rows.findIndex(({ connection, model }) => connection.id === highlighted.connection.id && model === highlighted.model) : -1;
+  const active = moved >= 0 ? moved : search ? 0 : Math.max(0, rows.findIndex(({ connection, model }) => model === inUse(connection)));
 
   function browse(connection: AiConnectionSummary | undefined) {
     setRailId(connection?.id ?? "");
     setQuery("");
-    setActive(undefined);
+    setHighlighted(undefined);
     ask(connection);
+  }
+
+  function find(text: string) {
+    // A search covers every account, so each accepted one is asked as it starts; answers already given are remembered.
+    if (!search && text.trim()) for (const connection of usable) if (connection.consented) ask(connection);
+    setQuery(text);
+    setHighlighted(undefined);
   }
 
   function show(next: boolean) {
@@ -156,7 +168,7 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
 
   function move(to: number) {
     const next = Math.min(Math.max(to, 0), rows.length - 1);
-    setActive(next);
+    setHighlighted(rows[next]);
     list.current?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
@@ -170,6 +182,7 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
   }
 
   const cli = modelLister(railed);
+  const heard = railed ? report(railed) : {};
   const name = current ? `${aiConnectionName(current)}, ${aiModelName(value.model)}${effort ? `, ${EFFORT_NAMES[effort]} effort` : ""}` : "Choose a model";
   const trigger = <button type="button" {...connectionProps} className={`${styles.trigger} ${compact ? styles.compact : ""}`} disabled={disabled || usable.length === 0}
     aria-label={`${label}: ${name}`} title={name} data-ai-choice="">
@@ -195,21 +208,23 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
       <div className={styles.main}>
         <input ref={searchBox} className={styles.search} type="text" role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
           aria-activedescendant={rows[active] ? `${listId}-${active}` : undefined} aria-label="Search models" placeholder="Search models…"
-          value={query} onChange={(event) => { setQuery(event.target.value); setActive(0); }} />
+          value={query} onChange={(event) => find(event.target.value)} />
         {!search && railed && <div className={styles.heading}>
           <p>{aiConnectionName(railed)}{railed.credential === "missing" && <span className={styles.warning}> · no key yet</span>}</p>
           {cli && <button type="button" className={styles.refresh} aria-label={`Ask ${cli.program} for its models again`} title={`Ask ${cli.program} for its models again`}
-            aria-busy={asking === railed.id} disabled={asking === railed.id} onClick={() => ask(railed, true)}><Icon name="sync" size={13} aria-hidden="true" /></button>}
+            // Not `disabled`, which would drop keyboard focus out of the picker.
+            aria-disabled={heard.asking === true} onClick={() => { if (!heard.asking) ask(railed, true); }}><Icon name="sync" size={13} aria-hidden="true" /></button>}
         </div>}
-        {!search && railed && cli && silent[railed.id] && <p className={styles.note} role="status">
-          {cli.program} didn’t list its models. {reported[railed.id] ? "These are from the last time it did." : "These are the usual ones."}
+        {/* Always there for a subscription, so a screen reader hears the words arrive. */}
+        {!search && cli && <p className={styles.note} role="status">
+          {heard.silent ? `${cli.program} didn’t list its models. ${heard.models ? "These are from the last time it did." : "These are the usual ones."}` : ""}
         </p>}
         <div ref={list} id={listId} className={styles.list} role="listbox" aria-label="Models" tabIndex={-1}>
           {rows.map((row, index) => {
             const chosen = row.connection.id === value.connectionId && row.model === value.model;
             return <div key={`${row.connection.id}\u0000${row.model}`} id={`${listId}-${index}`} role="option" aria-selected={chosen}
               data-index={index} data-connection={row.connection.id} data-value={row.model} data-active={index === active ? "" : undefined}
-              className={styles.option} title={row.model} onMouseMove={() => { if (active !== index) setActive(index); }} onClick={() => pick(row)}>
+              className={styles.option} title={row.model} onMouseMove={() => { if (moved !== index) setHighlighted(row); }} onClick={() => pick(row)}>
               {search && <ConnectionMark connection={row.connection} badge={shared(row.connection)} />}
               <span className={styles.optionText}>
                 <span>{aiModelName(row.model)}</span>

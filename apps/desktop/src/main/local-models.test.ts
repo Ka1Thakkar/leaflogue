@@ -46,11 +46,12 @@ describe.skipIf(process.platform === "win32")("asking a subscription's CLI for i
 
   it("lists Claude Code's versions, then its aliases, from the handshake alone", async () => {
     const cli = await fakeCli(`${print({ type: "system" })}${print({ type: "control_response", response: { subtype: "success", response: { models: [
-      { value: "default", resolvedModel: "claude-opus-9" }, { value: "opus", resolvedModel: "claude-opus-9" }, { value: "sonnet[1m]", resolvedModel: "claude-sonnet-9" },
+      { value: "default", resolvedModel: "claude-fable-9" }, { value: "opus", resolvedModel: "claude-opus-9" }, { value: "sonnet[1m]", resolvedModel: "claude-sonnet-9" },
       { value: "claude-opus-8", resolvedModel: "claude-opus-8" }, { value: "claude-haiku-8" }, {},
     ] } } })}`);
     await expect(reportedModels(connection("claude-local", { claudeCommand: cli.command, claudeConfigDirectory: "/work/.claude" })))
-      .resolves.toEqual(["default", "claude-opus-9", "claude-sonnet-9", "claude-opus-8", "claude-haiku-8", "opus"]);
+      // The account default's own version is offered even when no alias stands for it.
+      .resolves.toEqual(["default", "claude-fable-9", "claude-opus-9", "claude-sonnet-9", "claude-opus-8", "claude-haiku-8", "opus"]);
     const [run] = await cli.runs();
     expect(run!.claudeHome).toBe("/work/.claude");
     // Only the handshake: a prompt here would spend the reader's plan.
@@ -68,6 +69,25 @@ describe.skipIf(process.platform === "win32")("asking a subscription's CLI for i
     await expect(reportedModels(codex, true, 60_000)).resolves.toEqual(["default", "second"]);
     await reportedModels(codex, false, 60_000 + 24 * 60 * 60 * 1_000);
     expect(await cli.runs()).toHaveLength(3);
+  });
+
+  it("keeps the earlier answer when a refresh gets none", async () => {
+    const cli = await fakeCli(print({ models: [{ slug: "first", visibility: "list" }] }));
+    const codex = connection("codex-local", { codexCommand: cli.command });
+    await reportedModels(codex, false, 0);
+    await cli.answer("process.exit(1);");
+    await expect(reportedModels(codex, true, 1)).resolves.toBeNull();
+    await expect(reportedModels(codex, false, 2)).resolves.toEqual(["default", "first"]);
+    expect(await cli.runs()).toHaveLength(2);
+  });
+
+  it("never gives one account or program another's answer", async () => {
+    const byAccount = await fakeCli(`process.stdout.write(JSON.stringify({ models: [{ slug: (process.env.CODEX_HOME || "none").slice(1), visibility: "list" }] }));`);
+    const other = await fakeCli(print({ models: [{ slug: "other-program", visibility: "list" }] }));
+    const ask = (more: Partial<AiConnectionSummary>) => reportedModels(connection("codex-local", more));
+    await expect(ask({ codexCommand: byAccount.command, codexConfigDirectory: "/work" })).resolves.toEqual(["default", "work"]);
+    await expect(ask({ codexCommand: byAccount.command, codexConfigDirectory: "/home" })).resolves.toEqual(["default", "home"]);
+    await expect(ask({ codexCommand: other.command, codexConfigDirectory: "/work" })).resolves.toEqual(["default", "other-program"]);
   });
 
   it.each(["process.exit(2);", 'process.stdout.write("not json");', print({ models: [] }), print({ models: "none" }), print({})])("says nothing when the CLI does not answer (%s), and asks next time", async (script) => {

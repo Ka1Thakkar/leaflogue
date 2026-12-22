@@ -917,8 +917,9 @@ Versioned choices such as **Opus 5.5** send their full model ID unchanged.
 **Account default** and names without a version, such as **Opus**, follow the
 CLI/account configuration; they do not promise a particular version.
 
-A subscription's models come from its own CLI. When you open the model list,
-Leaflogue asks that connection's program and account which models it offers:
+A subscription's models come from its own CLI. When you open its model list, or
+search across accounts you've accepted, Leaflogue asks that connection's program
+and account which models it offers:
 `codex debug models` for Codex, and the handshake Claude Code's SDK opens with
 for Claude Code. No prompt is sent and nothing from the library is included.
 The answer is remembered for a day while the app is open; the refresh button

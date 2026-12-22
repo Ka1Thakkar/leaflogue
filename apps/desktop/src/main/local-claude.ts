@@ -152,10 +152,10 @@ export async function listLocalClaudeModels(claude: Omit<LocalClaude, "model">):
   const versions: string[] = [];
   const aliases: string[] = [];
   for (const model of models as ({ value?: unknown; resolvedModel?: unknown } | null)[]) {
-    if (typeof model?.value !== "string" || model.value === "default") continue;
+    if (typeof model?.value !== "string") continue;
     const version = typeof model.resolvedModel === "string" ? model.resolvedModel : model.value;
     versions.push(version);
-    if (version !== model.value) aliases.push(model.value);
+    if (version !== model.value && model.value !== "default") aliases.push(model.value);
   }
   return [...versions, ...aliases];
 }
