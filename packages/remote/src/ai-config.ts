@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { userInfo } from "node:os";
 import { statSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
-import { aiProvider, aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, effectiveAiEffort, isAiEffort, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
+import { acceptsAiModel, aiProvider, aiProviderName, AI_PROVIDER_IDS, AI_PROVIDER_KEY_VARIABLES, CUSTOM_AGENT_PROVIDER_ID, DEFAULT_AI_PROVIDERS, effectiveAiEffort, isAiEffort, isAiModelId, isAiProviderId, isLocalAiProvider, LOCAL_CODEX_MODELS, LOCAL_CODEX_PROVIDER_ID, LOCAL_CLAUDE_MODELS, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField, type AiProviderDefaults, type AiRuntime, type AiRuntimeProvider } from "@leaflogue/ai";
 import { DEFAULT_ASSISTANT_ACCESS, type AiChoice, type AiEffort, type AiConfigurationSummary, type AiConnectionInput, type AiConnectionSaved, type AiConnectionSummary, type AiProviderOption, type AiSettingsInput, type AssistantAccess } from "@leaflogue/contracts";
 import { activeConfigPath, ENVIRONMENT_NAME, readConfigDocument, writeConfigDocument, type ConfigFile } from "./config-file";
 
@@ -214,7 +214,7 @@ function parseConnection(id: string, raw: RawConnection): Connection {
   if (!CONNECTION_ID.test(id) || typeof raw.provider !== "string") throw new Error("AI connection configuration is invalid");
   const parse = LOCAL_PARSERS[raw.provider];
   const parsed = parse ? parse(raw) : parseApiProvider(raw.provider, raw);
-  if (raw.model !== undefined && (typeof raw.model !== "string" || !parsed.models.includes(raw.model))) throw new Error("Selected AI model is unavailable");
+  if (raw.model !== undefined && !acceptsAiModel(raw.provider, parsed.models, raw.model)) throw new Error("Selected AI model is unavailable");
   if (raw.effort !== undefined && !isAiEffort(raw.effort)) throw new Error("AI effort is invalid");
   return { ...parsed, label: label(raw.label, raw.provider), ...(typeof raw.model === "string" ? { model: raw.model } : {}), ...(isAiEffort(raw.effort) ? { effort: raw.effort } : {}) };
 }
@@ -405,7 +405,7 @@ export function saveAiConnection(path: string, input: AiConnectionInput, environ
     const template = existing ?? [...ai.connections.values()].find(({ provider }) => provider === input.provider)
       ?? (descriptor && { models: (descriptor.models ?? []).map(({ id }) => id), defaultModel: descriptor.defaultModel ?? "", capabilities: [...(descriptor.capabilities ?? ["chat"])] });
     if (!template || !descriptor) throw new Error("Selected AI provider is unavailable");
-    if (!(input.models ?? template.models).includes(input.model)) throw new Error("Selected AI model is unavailable");
+    if (!acceptsAiModel(input.provider, input.models ?? template.models, input.model)) throw new Error("Selected AI model is unavailable");
     connectionId = input.id ?? newConnectionId(input.provider);
     const local = isLocalAiProvider(input.provider);
     // A connection accepts only what its provider's catalog entry lists.
@@ -492,7 +492,7 @@ export function loadAiRuntime(options: ConfigLocation, choice?: AiChoice): AiRun
   // The choice's effort, else the connection's; a model without the setting gets none.
   const chosenEffort = effectiveAiEffort(connection.provider, model, choice?.effort, connection.effort);
   const effort = chosenEffort ? { effort: chosenEffort } : {};
-  if (!connection.models.includes(model)) throw new Error("Selected AI model is unavailable");
+  if (!acceptsAiModel(connection.provider, connection.models, model)) throw new Error("Selected AI model is unavailable");
   if (!connection.capabilities.includes("chat")) throw new Error("That AI connection does not enable text generation");
   // Defence in depth: nothing leaves this process through a connection whose
   // terms the reader has not explicitly accepted.

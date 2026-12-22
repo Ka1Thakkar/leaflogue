@@ -91,6 +91,8 @@ checks on Windows runners). Install, SmartScreen, update, uninstall and
 Narrator checks are not performed, and the release notes and install guide say
 so. Record them here if a tester reports them; until then this is a known gap,
 not a gate.
+- [ ] Review the built-in subscription models against the current CLIs
+  ([Model names in chat](configuration.md#model-names-in-chat)).
 - [ ] Review final tagged CI, release notes and checksums, then publish.
 
 ### Update feeds

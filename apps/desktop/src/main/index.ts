@@ -5,7 +5,8 @@ import { ResumeWrites } from "./resume-writes";
 import { sheetsCredentials } from "./sheets-auth";
 import { runCustomAgent } from "./custom-agent";
 import { runLocalCodex } from "./local-codex";
-import { AiFailure, aiProviderName, effectiveAiEffort, aiTrainsOnFreeTier, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type AiEffort, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
+import { reportedModels } from "./local-models";
+import { acceptsAiModel, AiFailure, aiProviderName, effectiveAiEffort, aiTrainsOnFreeTier, companionInScope, companionNeedsScopeCheck, companionOutOfScope, companionRequest, companionScopeRequest, explainPassageDisclosure, explainPassageRequest, generateAiText, isLocalAiProvider, CUSTOM_AGENT_PROVIDER_ID, LOCAL_CLAUDE_PROVIDER_ID, LOCAL_CODEX_PROVIDER_ID, markAiFailure, parseCompanionAnswer, parseExplanation, validateCompanionInput, type AiRuntime, type AiRuntimeProvider, type AiTextRequest, type AiTextResponse, type AiEffort, type CompanionInput, type ExplainPassageDisclosure } from "@leaflogue/ai";
 import { findLocalClaude, locateLocalClaude, runLocalClaude } from "./local-claude";
 import { sourceFromText, validateNewWorkReference, validateRemoveWorkReference, validateRemoveWorkSource, validateSaveWorkSourceText, validateSourceRevision, validateSourceWorkId } from "./source-ipc";
 import { SOURCES_ADD_REFERENCE_CHANNEL, SOURCES_GET_CHANNEL, SOURCES_IMPORT_FILE_CHANNEL, SOURCES_LIST_REFERENCES_CHANNEL, SOURCES_REMOVE_CHANNEL, SOURCES_REMOVE_REFERENCE_CHANNEL, SOURCES_SAVE_TEXT_CHANNEL, SOURCE_LIMITS } from "@leaflogue/contracts";
@@ -155,6 +156,7 @@ import {
   AI_EXPLAIN_CHANNEL, AI_CHAT_CHANNEL, AI_CHAT_PROGRESS_CHANNEL, AI_SAVE_ASSISTANT_ACCESS_CHANNEL,
   AI_CANCEL_CHANNEL,
   AI_LOCAL_CLAUDE_CHANNEL,
+  AI_LIST_MODELS_CHANNEL,
   AI_SAVE_CONNECTION_CHANNEL,
   AI_REMOVE_CONNECTION_CHANNEL,
   APPEARANCE_DESCRIBE_CHANNEL,
@@ -1611,6 +1613,12 @@ void app.whenReady().then(async () => {
       ...(local.claudeConfigDirectory ? { configDirectory: local.claudeConfigDirectory } : {}),
     });
   });
+  handle(AI_LIST_MODELS_CHANNEL, (connectionId: unknown, refresh: unknown) => {
+    const id = validateAiConnectionId(connectionId);
+    const connection = describeAi().connections.find((candidate) => candidate.id === id);
+    if (!connection) throw new Error("That AI connection is unavailable");
+    return reportedModels(connection, refresh === true);
+  });
   handle(APPEARANCE_DESCRIBE_CHANNEL, () => {
     return describeAppearance();
   });
@@ -2630,7 +2638,7 @@ function describeExplainTask(request: ExplainTarget, choice?: AiChoice): AiTaskD
   const connection = chosenAiConnection(summary, choice?.connectionId);
   if (!connection) throw new Error("An AI connection has not been set up");
   const model = choice?.model ?? connection.selectedModel;
-  if (!connection.models.includes(model)) throw new Error("Selected AI model is unavailable");
+  if (!acceptsAiModel(connection.provider, connection.models, model)) throw new Error("Selected AI model is unavailable");
   if (connection.credential === "missing") throw new Error("That AI connection has no key yet");
   const disclosure = explainMaterial(request);
   const disclosureId = aiDisclosures.issue({ connectionId: connection.id, model, material: disclosure });
