@@ -92,4 +92,4 @@ Next: [your first library](/start/first-library/).
 
 [BookOrbit](https://bookorbit.app) is a lovely piece of open-source work: a self-hosted home for your ebooks, PDFs, audiobooks and comics, with apps for reading and listening, and highlight sync with Kobo and KOReader. If you're looking for a place to keep and read your books across devices, do check it out.
 
-Leaflogue has a different focus: the quotes and notes you keep, whether they came from a book, a film, a show, a song or a game. It's great to see people building good things for readers.
+Leaflogue has a different focus: the quotes and notes you keep, whether they came from a book, a film, a show, a song or a game. It's also meant for people who'd rather not tinker: you bring your highlights over from your e-reader as it is, and start reading through them. It's great to see people building good things for readers.
