@@ -6,11 +6,11 @@ import { useCustomWidgets } from "../../host";
 import { useConfirm } from "../Confirm";
 import { InlineError } from "../shared";
 import { CustomWidgetView, describeWidget, useWidgetResults } from "./custom";
-import { add, booksTitle, chartOf, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, rowSpans, sameLayout, showsOn, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout } from "./layout";
-import { CUSTOM_COUNTS, showsWhere } from "./hidden-notice";
+import { add, booksTitle, chartOf, CUSTOM_COUNTS, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, rowSpans, sameLayout, showsOn, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout } from "./layout";
+import { showsWhere } from "./hidden-notice";
 import { mediumColor } from "./media";
 import { WidgetBuilder } from "./WidgetBuilder";
-import { CHART_LABELS, WIDGETS } from "./widgets";
+import { CHART_LABELS, WIDGETS, widgetTitle } from "./widgets";
 import { keepEscapeInside } from "./helpers";
 import styles from "./dashboard.module.css";
 import { ipcErrorMessage } from "../../ipc-error";
@@ -227,7 +227,6 @@ export function Dashboard({ state, statistics, scope, period }: {
     ...DASHBOARD_WIDGET_IDS.filter((widget) => !layout.some((entry) => entry.widget === widget)),
     ...[...custom.keys()].filter((widget) => !layout.some((entry) => entry.widget === widget)),
   ];
-  const titleOf = (widget: DashboardItemId) => (isCustomWidgetSlot(widget) ? custom.get(widget)?.title ?? "Widget" : WIDGETS[widget].title);
   const descriptionOf = (widget: DashboardItemId) => {
     if (!isCustomWidgetSlot(widget)) return WIDGETS[widget].description;
     const definition = custom.get(widget);
@@ -290,15 +289,15 @@ export function Dashboard({ state, statistics, scope, period }: {
   });
   // While customising, every widget shows at the width chosen for it.
   const sizes = placements.map(({ tile, width, tall }) => ({ width: tile ? "tile" as const : width, tall }));
-  const spans = editing ? undefined : { wide: rowSpans(sizes, "wide"), middle: rowSpans(sizes, "middle") };
+  const spans = { wide: rowSpans(sizes, "wide", !editing), middle: rowSpans(sizes, "middle", !editing) };
 
   const slot = ({ widget, index, definition, tile, width, tall, charts, chart, content }: (typeof placements)[number], position: number) => {
-    const title = titleOf(widget);
+    const title = widgetTitle(widget, custom);
     return (
       <div
         key={widget}
         className={styles.slot}
-        style={spans && { "--span-wide": spans.wide[position], "--span-middle": spans.middle[position] } as CSSProperties}
+        style={{"--span-wide": spans.wide[position], "--span-middle": spans.middle[position] } as CSSProperties}
         data-width={tile ? "tile" : width}
         data-tall={tall ? "" : undefined}
         data-dragging={dragging === widget ? "" : undefined}
@@ -374,7 +373,7 @@ export function Dashboard({ state, statistics, scope, period }: {
             {missing.map((widget) => (
               <li key={widget}>
                 <button type="button" className={styles.addButton} data-custom={isCustomWidgetSlot(widget) ? "" : undefined} title={descriptionOf(widget)} onClick={() => state.change((current) => add(current, widget, custom))}>
-                  <Icon name="plus" size={14} />{titleOf(widget)}
+                  <Icon name="plus" size={14} />{widgetTitle(widget, custom)}
                   {/* The media a widget is about, when not all of them; its description names them in words. */}
                   {!isCustomWidgetSlot(widget) && WIDGETS[widget].counts?.map((medium) => <Dot key={medium} color={mediumColor(medium)} />)}
                 </button>

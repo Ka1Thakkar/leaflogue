@@ -26,14 +26,10 @@ export function libraryStatistics(document: LibraryExportDocument, now = new Dat
     total + standaloneNotes.length + list.reduce((sum, highlight) => sum + highlight.notes.length, 0), 0);
 
   const years = new Map<number, number>();
-  let finishedDated = 0;
   for (const book of books) {
     if (book.status !== "finished") continue;
     const year = knownFinishedYear(document.readingStatusEvents, book.id, book.completedOn);
-    if (year !== undefined && Number.isInteger(year)) {
-      years.set(year, (years.get(year) ?? 0) + 1);
-      finishedDated += 1;
-    }
+    if (year !== undefined && Number.isInteger(year)) years.set(year, (years.get(year) ?? 0) + 1);
   }
   const currentYear = now.getUTCFullYear();
   const firstYear = Math.min(currentYear, ...years.keys());
@@ -73,19 +69,11 @@ export function libraryStatistics(document: LibraryExportDocument, now = new Dat
     .sort((a, b) => b.highlights - a.highlights || a.name.localeCompare(b.name))
     .slice(0, TOP);
 
-  const days = new Map<string, number>();
-  const lengths: [number, number, number, number] = [0, 0, 0, 0];
-  let highlightsDated = 0;
   let totalLength = 0;
   let longestLength = 0;
   for (const highlight of highlights) {
     totalLength += highlight.text.length;
     longestLength = Math.max(longestLength, highlight.text.length);
-    if (highlight.sourceCreatedAt !== undefined) highlightsDated += 1;
-    const key = dayKey(highlight.sourceCreatedAt ?? highlight.createdAt);
-    days.set(key, (days.get(key) ?? 0) + 1);
-    const length = highlight.text.length;
-    lengths[length <= 100 ? 0 : length <= 300 ? 1 : length <= 600 ? 2 : 3] += 1;
   }
 
   const bookStatistics: LibraryBookStatistics[] = [];
@@ -121,20 +109,13 @@ export function libraryStatistics(document: LibraryExportDocument, now = new Dat
   }
 
   return {
-    days: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, count]) => ({ day, highlights: count })),
     books: bookStatistics,
     series: [...seriesMap]
       .map(([name, entry]) => ({ name, ...entry }))
       .sort((a, b) => b.highlights - a.highlights || a.name.localeCompare(b.name)),
-    lengths,
     averageLength: highlights.length ? Math.round(totalLength / highlights.length) : 0,
     highlightsWithNotes: highlights.filter((highlight) => highlight.notes.length > 0).length,
     longestLength,
-    coverage: {
-      highlightsDated,
-      booksWithSeries: shelf.filter((book) => book.series?.trim()).length,
-      finishedDated,
-    },
     totals: {
       books: shelf.length,
       reading: shelf.filter((book) => book.status === "reading").length,

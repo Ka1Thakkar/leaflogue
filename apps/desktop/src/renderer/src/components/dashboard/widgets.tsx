@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { DashboardChart, DashboardWidgetId, DashboardWidth, LibraryStatistics, StatisticsInProgress, StatisticsMedium, StatisticsPeriod, StatisticsQuote, StatisticsScope } from "@leaflogue/contracts";
+import { isCustomWidgetSlot, type DashboardChart, type DashboardItemId, type DashboardWidgetId, type DashboardWidth, type LibraryStatistics, type StatisticsInProgress, type StatisticsMedium, type StatisticsPeriod, type StatisticsQuote, type StatisticsScope } from "@leaflogue/contracts";
 import { statisticsMediumOf, statisticsPolicy, statusLabelFor } from "@leaflogue/domain";
 import { Bars, Dot, FillHeatmap, Panel, Ranked, StatTile } from "@leaflogue/ui";
 import { href } from "../../router";
@@ -7,8 +7,8 @@ import { DailyHighlight } from "../DailyHighlight";
 import { countOf } from "../shared";
 import { formatDay, parseDay } from "../local-days";
 import { sub, hourName } from "./helpers";
-import { showsOn } from "./layout";
-import { mediumColor, scopeChart, tabLabel, worksIn } from "./media";
+import { showsOn, type CustomWidgets } from "./layout";
+import { mediumColor, scopeChart, statisticsTabs, tabLabel, worksIn } from "./media";
 import { Characters, CoverageList, Decades, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, Formats, People, progressGap, ProgressList, progressTitle, reflectionColor, scopedMedia, Standing, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
 import styles from "./dashboard.module.css";
 
@@ -512,15 +512,16 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   },
 };
 
-/**
- * The tabs a built-in widget has something to show on in one period, in tab
- * order. A library of one medium has no tabs, only that medium's own page.
- */
+/** Any widget's title, built in or the reader's own. */
+export function widgetTitle(widget: DashboardItemId, custom: CustomWidgets): string {
+  return isCustomWidgetSlot(widget) ? custom.get(widget)?.title ?? "Widget" : WIDGETS[widget].title;
+}
+
+/** The tabs a built-in widget has something to show on in one period, in tab order. */
 export function tabsShowing(widget: DashboardWidgetId, statistics: LibraryStatistics, period: StatisticsPeriod): StatisticsScope[] {
   const { media, scopes } = statistics.media;
-  const tabs: readonly StatisticsScope[] = media.length === 1 ? media : ["all", ...media];
   const { counts, render } = WIDGETS[widget];
-  return tabs.filter((scope) => {
+  return statisticsTabs(media).filter((scope) => {
     const slice = scopes[scope]?.[period];
     return slice && showsOn(counts, scope, media)
       && render({ statistics, media: statistics.media, scope, period, slice, width: "third", tall: false, chart: "columns" }) !== null;

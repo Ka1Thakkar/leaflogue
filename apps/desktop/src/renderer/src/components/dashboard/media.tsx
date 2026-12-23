@@ -25,6 +25,16 @@ export function tabLabel(medium: StatisticsMedium): string {
   return statisticsPolicy(medium).label;
 }
 
+/** Any tab's name, "All media" included. */
+export function tabName(scope: StatisticsScope): string {
+  return scope === "all" ? "All media" : tabLabel(scope);
+}
+
+/** The tabs for the media a library has. One of a single medium has no tabs, only that medium's own page. */
+export function statisticsTabs(media: readonly StatisticsMedium[]): readonly StatisticsScope[] {
+  return media.length === 1 ? media : ["all", ...media];
+}
+
 /** The colour key for a chart's media, in tab order. */
 export function legendFor(media: readonly StatisticsMedium[]): { label: string; color: string }[] {
   return media.map((medium) => ({ label: tabLabel(medium), color: mediumColor(medium) }));

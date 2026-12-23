@@ -842,22 +842,14 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
             .map((month, index) => ({ month, highlights: [2, 0, 5, 3, 1, 0, 4, 8, 2, 6, 3, 1][index]! })),
           topBooks: [{ bookId: previewBook.id, title: previewBook.title, highlights: 9 }],
           topAuthors: [{ name: "Susanna Clarke", highlights: 478, books: 2 }],
-          // A plausible three months of reading, so the overview has something to draw.
-          days: Array.from({ length: 68 }, (_, index) => {
-            const date = new Date(2026, 6, 20 + index);
-            const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-            return { day, highlights: (index * 37 + 11) % 9 === 0 ? 0 : ((index * 53) % 41) + 1 };
-          }).filter(({ highlights }) => highlights > 0),
           books: [
             { bookId: previewBook.id, title: previewBook.title, authors: previewBook.authors, status: previewBook.status, highlights: 292, notes: 17, activeDays: 4, averageLength: 403, firstDay: "2026-08-31", lastDay: "2026-09-03" },
             { bookId: targetBook.id, title: targetBook.title, authors: targetBook.authors, status: targetBook.status, highlights: 186, notes: 5, activeDays: 10, averageLength: 260, firstDay: "2026-07-20", lastDay: "2026-08-02" },
           ],
           series: [{ name: "The Heroes of Olympus", books: 4, finished: 4, highlights: 178 }],
-          lengths: [199, 730, 587, 334] as const,
           averageLength: 403,
           highlightsWithNotes: 6,
           longestLength: 5193,
-          coverage: { highlightsDated: 14, booksWithSeries: 1, finishedDated: 1 },
           media: fullStatistics ? previewFullStatistics() : previewMediaStatistics([previewBook, targetBook], previewWorks),
         }),
       }),

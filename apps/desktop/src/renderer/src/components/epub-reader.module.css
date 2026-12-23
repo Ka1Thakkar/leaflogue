@@ -68,7 +68,7 @@
 
 .preferenceTabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--ui-line); }
 .preferenceTabs button { flex: 1; margin-block: 3px; padding: 7px 6px; border: 0; border-radius: var(--ui-radius-sm); background: transparent; color: var(--ui-dim); cursor: pointer; font: inherit; font-size: 13px; }
-.preferenceTabs button[aria-selected="true"] { background: var(--ui-selected); color: var(--ui-text); }
+.preferenceTabs button[aria-selected="true"] { color: var(--ui-text); }
 .preferenceTabs button:focus-visible { outline: var(--ui-focus-ring); outline-offset: -2px; }
 .preferencePanel { display: grid; gap: 18px; min-width: 0; }
 .preferenceRow { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }

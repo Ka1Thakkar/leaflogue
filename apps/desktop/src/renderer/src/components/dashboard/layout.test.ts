@@ -44,6 +44,8 @@ describe("dashboard layout", () => {
     expect(rowSpans(slots("tile", "tile", "full"), "wide")).toEqual([2, 2, 12]);
     expect(rowSpans(slots("full", "third"), "wide")).toEqual([12, 4]);
     expect(rowSpans([{ width: "third", tall: true }, { width: "full", tall: false }], "wide")).toEqual([4, 12]);
+    // While customising, each keeps the width chosen for it.
+    expect(rowSpans(slots("third", "third", "full"), "wide", false)).toEqual([4, 4, 12]);
   });
 
   it("drops repeated and unknown widgets", () => {

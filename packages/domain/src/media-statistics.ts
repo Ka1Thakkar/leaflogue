@@ -386,11 +386,12 @@ function voices(written: readonly { row: Row; entry: Entry }[]): StatisticsVoice
   return [...people.values()]
     .sort((a, b) => b.quotes - a.quotes || a.name.localeCompare(b.name))
     .slice(0, TOP)
-    .map(({ name, roles, media, quotes: count }) => ({
-      name, roles, quotes: count,
-      media: [...media].sort(([a, x], [b, y]) => y - x || STATISTICS_MEDIA.indexOf(a) - STATISTICS_MEDIA.indexOf(b)).map(([medium]) => medium),
-    }));
+    .map(({ name, roles, media, quotes: count }) => ({ name, roles, quotes: count, media: mostFirst(media) }));
 }
+
+/** Media by their counts, most first, then in tab order. */
+const mostFirst = (tally: ReadonlyMap<StatisticsMedium, number>) =>
+  [...tally].sort(([a, x], [b, y]) => y - x || STATISTICS_MEDIA.indexOf(a) - STATISTICS_MEDIA.indexOf(b)).map(([medium]) => medium);
 
 /**
  * How far through each book series, show and album the library goes: books
@@ -464,21 +465,18 @@ function finishedByYear(finishable: readonly Row[], media: readonly StatisticsMe
 
 /** One of the tab's quotes for today, the same all day: spread by day and tab over every quote, oldest first. */
 function todaysQuote(scoped: readonly Row[], scope: StatisticsScope, context: Context): ScopeStatistics["today"] {
-  const quotes = scoped.flatMap((row) => row.entries.filter(({ kind }) => kind === "quote").map((item) => ({ row, item })))
-    .sort((a, b) => a.item.at - b.item.at || a.item.id.localeCompare(b.item.id));
+  const quotes = quotesIn(scoped).sort((a, b) => a.entry.at - b.entry.at || a.entry.id.localeCompare(b.entry.id));
   const pick = quotes[dailyIndex(`${context.today}:${scope}`, quotes.length)];
-  if (!pick) return undefined;
-  return { highlightId: pick.item.id as HighlightId, bookId: pick.row.id, title: pick.row.title, text: excerpt(pick.item.text ?? ""), day: pick.item.day, medium: pick.row.medium };
+  return pick && quoteOf(pick);
 }
 
 /** How much of the tab carries the data each panel relies on, over all time. */
 function coverage(scoped: readonly Row[], media: readonly StatisticsMedium[], context: Context): StatisticsCoverage[] {
   const live = scoped.filter(({ archived }) => !archived);
-  const quotes = scoped.flatMap(({ medium, entries }) => entries.filter(({ kind }) => kind === "quote").map((item) => ({ medium, item })));
+  const quotes = quotesIn(scoped);
   const finished = scoped.filter((row) => finishes(row) && row.status === "finished");
   const rows: StatisticsCoverage[] = [
-    // A book's quote may come from a device that did not say when; everything else was saved in Leaflogue.
-    { key: "dates", have: quotes.filter(({ medium, item }) => medium !== "book" || item.deviceDated).length, of: quotes.length },
+    { key: "dates", have: quotes.filter(timed).length, of: quotes.length },
   ];
   if (media.some((medium) => statisticsPolicy(medium).finished)) {
     rows.push({ key: "finish-dates", have: finished.filter(({ finishedYear: year }) => year !== undefined).length, of: finished.length });
@@ -499,6 +497,9 @@ function coverage(scoped: readonly Row[], media: readonly StatisticsMedium[], co
 // --- What the optional panels draw ---------------------------------------
 
 type Written = readonly { readonly row: Row; readonly entry: Entry }[];
+
+/** Every quote in these works, each with its work. */
+const quotesIn = (works: readonly Row[]) => works.flatMap((row) => row.entries.filter(({ kind }) => kind === "quote").map((item) => ({ row, entry: item })));
 
 /** Whether a quote's time is when it was kept: a book's device may not have said, and an import's own time is when the file was read. */
 const timed = ({ row, entry: item }: Written[number]) => row.medium !== "book" || item.deviceDated === true;
@@ -666,7 +667,7 @@ function people(live: readonly Row[], context: Context, picks: (role: string, ro
     .map(({ name, roles, works }) => {
       const media = new Map<StatisticsMedium, number>();
       for (const medium of works.values()) add(media, medium);
-      return { name, roles, works: works.size, media: [...media].sort(([a, x], [b, y]) => y - x || STATISTICS_MEDIA.indexOf(a) - STATISTICS_MEDIA.indexOf(b)).map(([medium]) => medium) };
+      return { name, roles, works: works.size, media: mostFirst(media) };
     });
 }
 

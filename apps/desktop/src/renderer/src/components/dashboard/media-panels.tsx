@@ -107,20 +107,20 @@ export function TopWorks({ context, tall }: { readonly context: ScopeContext; re
   );
 }
 
-/** Creators and credited people, with their roles; on All media their media are named too, not left to colour. */
+/** Someone with their roles; on All media their media are named too, not left to colour. */
+function personEntry({ name, roles, media }: Pick<StatisticsPerson, "name" | "roles" | "media">, value: number, all: boolean) {
+  const color = mediumColor(media[0]!);
+  return {
+    key: name, label: name, value, color,
+    // One medium's tab is already all in its colour.
+    ...(all ? { dot: color } : {}),
+    sub: [roles.join(" · "), all ? media.map(tabLabel).join(", ") : ""].filter(Boolean).join(" · "),
+  };
+}
+
+/** Creators and credited people, by quotes kept from their works. */
 export function Voices({ context, tall }: { readonly context: ScopeContext; readonly tall: boolean }) {
-  const all = context.scope === "all";
-  return (
-    <Ranked entries={context.slice.voices.slice(0, tall ? 10 : 5).map((voice) => ({
-      key: voice.name,
-      label: voice.name,
-      // One medium's tab is already all in its colour.
-      ...(all ? { dot: mediumColor(voice.media[0]!) } : {}),
-      sub: [voice.roles.join(" · "), all ? voice.media.map(tabLabel).join(", ") : ""].filter(Boolean).join(" · "),
-      value: voice.quotes,
-      color: mediumColor(voice.media[0]!),
-    }))} />
-  );
+  return <Ranked entries={context.slice.voices.slice(0, tall ? 10 : 5).map((voice) => personEntry(voice, voice.quotes, context.scope === "all"))} />;
 }
 
 /** "1 of 4 books finished": the unit follows the total. */
@@ -229,7 +229,7 @@ export function Standing({ context }: { readonly context: ScopeContext }) {
     );
   }
   return (
-    <ul className={styles.standing}>
+    <ul className={styles.series}>
       {standing.map(({ medium, counts }) => {
         const total = counts.reduce((sum, { count }) => sum + count, 0);
         const held = [...counts].sort((a, b) => STANDING_SHADE[b.status] - STANDING_SHADE[a.status]);
@@ -275,14 +275,7 @@ export function Characters({ context, tall }: { readonly context: ScopeContext; 
 
 /** Cast or crew, by how many works they are credited in. */
 export function People({ people, context, tall }: { readonly people: readonly StatisticsPerson[]; readonly context: ScopeContext; readonly tall: boolean }) {
-  const all = context.scope === "all";
-  return (
-    <Ranked entries={people.slice(0, tall ? 10 : 5).map((person) => ({
-      key: person.name, label: person.name, value: person.works, color: mediumColor(person.media[0]!),
-      ...(all ? { dot: mediumColor(person.media[0]!) } : {}),
-      sub: [person.roles.join(" · "), all ? person.media.map(tabLabel).join(", ") : ""].filter(Boolean).join(" · "),
-    }))} />
-  );
+  return <Ranked entries={people.slice(0, tall ? 10 : 5).map((person) => personEntry(person, person.works, context.scope === "all"))} />;
 }
 
 /** Anime beside the reader's other shows, by quotes kept. */

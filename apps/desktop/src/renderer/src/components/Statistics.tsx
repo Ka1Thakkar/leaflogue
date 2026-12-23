@@ -7,7 +7,7 @@ import { href } from "../router";
 import { Empty, InlineError } from "./shared";
 import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
 import { hiddenNotice } from "./dashboard/hidden-notice";
-import { mediumColor, tabLabel } from "./dashboard/media";
+import { mediumColor, statisticsTabs, tabName } from "./dashboard/media";
 import { showToast, type ToastHandle } from "./toasts";
 import styles from "./statistics.module.css";
 import { ALL_MEDIA_TITLE, StatisticsSkeleton } from "./skeletons";
@@ -44,10 +44,10 @@ function MediumTabs({ media, scope, period, onChoose }: {
   return (
     <div className={`ui-tabs ${styles.tabs}`} role="tablist" aria-label="Medium">
       <SlideMarker />
-      {(["all", ...media.media] as const).map((tab) => (
+      {statisticsTabs(media.media).map((tab) => (
         <button key={tab} type="button" role="tab" className="ui-tab" aria-selected={scope === tab} onClick={() => onChoose(tab)}>
           {tab !== "all" && <Dot color={mediumColor(tab)} />}
-          {tab === "all" ? "All media" : tabLabel(tab)}
+          {tabName(tab)}
           <span className={styles.count}>{writingIn(media, tab, period).toLocaleString()}</span>
         </button>
       ))}

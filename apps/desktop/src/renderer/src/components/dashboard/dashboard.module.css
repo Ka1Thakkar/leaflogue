@@ -3,16 +3,12 @@
  * row); panels take a third, half, two thirds, or the full row. A tall panel
  * spans two rows so two shorter panels can stack beside it. Panels in a row end
  * together, and the columns follow the page's own width, not the window's, so
- * an open side panel never squeezes them. `--span-*`, set once the page knows
- * what it shows, widens panels to fill a row that would leave a hole.
+ * an open side panel never squeezes them. `--span-*` holds each slot's columns,
+ * from `rowSpans`, which also widens panels to fill a row that would leave a hole.
  */
 .board { container-type: inline-size; }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
-.slot { --wide: 4; --middle: 6; grid-column: span var(--span-wide, var(--wide)); min-width: 0; display: flex; flex-direction: column; }
-.slot[data-width="tile"] { --wide: 2; --middle: 4; }
-.slot[data-width="half"] { --wide: 6; }
-.slot[data-width="two-thirds"] { --wide: 8; --middle: 12; }
-.slot[data-width="full"] { --wide: 12; --middle: 12; }
+.slot { grid-column: span var(--span-wide); min-width: 0; display: flex; flex-direction: column; }
 .slot[data-tall] { grid-row: span 2; }
 .content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .content > * { flex: 1; }
@@ -81,7 +77,7 @@
 
 /* Widget contents */
 /* One shrinkable column each, so a long title is cut rather than pushing the figure beside it off the card. */
-.series, .series li, .standing, .standing > li, .passages, .passages li, .progress, .progress li { grid-template-columns: minmax(0, 1fr); }
+.series, .series li, .passages, .passages li, .progress, .progress li { grid-template-columns: minmax(0, 1fr); }
 .coverageList { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .coverage { display: grid; gap: 6px; }
 .coverage > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -89,6 +85,7 @@
 .note { margin: 10px 0 0; }
 /* What a custom widget is about, in the reader's own words, across the panel rather than beside its title. */
 .about { margin: 0 0 10px; }
+/* A name and its figure over a meter: series, shows and albums, and where works stand. */
 .series { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .series li { display: grid; gap: 6px; min-width: 0; }
 .series li > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -98,7 +95,7 @@
 .series li[data-tone="good"] .seriesBooks i[data-finished] { background: var(--ui-accent); }
 
 @container (max-width: 940px) {
-  .slot { grid-column: span var(--span-middle, var(--middle)); }
+  .slot { grid-column: span var(--span-middle); }
 }
 @container (max-width: 620px) {
   .slot { grid-column: 1 / -1; }
@@ -122,10 +119,6 @@
 .progress li > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .progress li > div > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ui-text); }
 .passages a, .progress a { color: inherit; }
-/* Where works stand, one line of statuses per medium. */
-.standing { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
-.standing > li { display: grid; gap: 6px; min-width: 0; }
-.standing > li > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 
 /* Statistics across media */
 .units { display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }

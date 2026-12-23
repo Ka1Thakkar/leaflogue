@@ -62,11 +62,12 @@ const SPANS = {
  * because a panel has nothing to show on this tab or two thirds became a
  * whole row, shares what is left among its panels rather than leaving a hole;
  * tiles keep their size, and so does the last row. A tall panel reaches into
- * the row below, so a page with one keeps its chosen widths.
+ * the row below, so a page with one keeps its chosen widths; so does a page
+ * being customised, which passes `fill` as false.
  */
-export function rowSpans(slots: readonly { readonly width: DashboardWidth | "tile"; readonly tall: boolean }[], page: keyof typeof SPANS): readonly number[] {
+export function rowSpans(slots: readonly { readonly width: DashboardWidth | "tile"; readonly tall: boolean }[], page: keyof typeof SPANS, fill = true): readonly number[] {
   const spans = slots.map(({ width }): number => SPANS[page][width]);
-  if (slots.some(({ tall }) => tall)) return spans;
+  if (!fill || slots.some(({ tall }) => tall)) return spans;
   let start = 0;
   let used = 0;
   for (let index = 0; index < slots.length; index += 1) {
@@ -108,6 +109,9 @@ export function normalize(layout: readonly DashboardPlacement[], custom: CustomW
 export function showsOn(counts: readonly StatisticsMedium[] | undefined, scope: StatisticsScope, present: readonly StatisticsMedium[]): boolean {
   return !counts || scopeMedia(scope, present).some((medium) => counts.includes(medium));
 }
+
+/** Custom widgets count books: their recipes group by author, series and publisher. */
+export const CUSTOM_COUNTS: readonly StatisticsMedium[] = ["book"];
 
 /** A custom widget's title, which says so on a tab that holds other media too. */
 export function booksTitle(title: string, scope: StatisticsScope, present: readonly StatisticsMedium[]): string {

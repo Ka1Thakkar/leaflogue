@@ -56,9 +56,7 @@ describe("library statistics", () => {
 
   it("counts finished books per year from completion dates or the reader's own finished mark, filling empty years", () => {
     // "Marked Finished" was only marked by a Kobo import, which says when the file was read, not when the book was finished.
-    expect(stats.finishedByYear).toEqual([{ year: 2024, books: 1 }, { year: 2025, books: 0 }, { year: 2026, books: 1 }]);
-    expect(stats.coverage.finishedDated).toBe(2);
-  });
+    expect(stats.finishedByYear).toEqual([{ year: 2024, books: 1 }, { year: 2025, books: 0 }, { year: 2026, books: 1 }]);  });
 
   it("counts highlights over the last twelve months, oldest first", () => {
     expect(stats.highlightsByMonth).toHaveLength(12);
@@ -79,14 +77,10 @@ describe("library statistics", () => {
     expect(empty.finishedByYear).toEqual([{ year: 2026, books: 0 }]);
     expect(empty.topBooks).toEqual([]);
   });
-  it("counts passages per local day, per book, by length, and what data each chart can rely on", () => {
-    expect(stats.days.map(({ highlights }) => highlights)).toEqual([1, 1, 1, 1, 1]);
-    expect(stats.days.map(({ day }) => day)).toEqual([...stats.days.map(({ day }) => day)].sort());
+  it("counts passages per book and series, and their lengths", () => {
     expect(stats.books.map(({ title }) => title)).toEqual(["The Glass Orchard", "Harbour of Small Lights"]);
     expect(stats.books[0]).toMatchObject({ highlights: 3, notes: 3, activeDays: 3, status: "finished" });
-    expect(stats.lengths).toEqual([5, 0, 0, 0]);
     expect(stats.series).toEqual([]);
-    expect(stats.coverage).toEqual({ highlightsDated: 0, booksWithSeries: 0, finishedDated: 2 });
     expect(stats).toMatchObject({ averageLength: 1, longestLength: 1, highlightsWithNotes: 5 });
   });
 });

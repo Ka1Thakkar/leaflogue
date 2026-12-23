@@ -1911,12 +1911,6 @@ export interface LibraryStatistics {
   readonly highlightsByMonth: readonly { readonly month: string; readonly highlights: number }[];
   readonly topBooks: readonly { readonly bookId: BookId; readonly title: string; readonly highlights: number }[];
   readonly topAuthors: readonly { readonly name: string; readonly highlights: number; readonly books: number }[];
-  /**
-   * Passages per local calendar day (`YYYY-MM-DD`), oldest first, counting a
-   * passage on the day the reader highlighted it when the device said so, or
-   * else the day it was added. Days without passages are left out.
-   */
-  readonly days: readonly { readonly day: string; readonly highlights: number }[];
   /** Every active book with passages or notes, with what can be counted about it. */
   readonly books: readonly LibraryBookStatistics[];
   /** Series on the shelf, largest first. */
@@ -1926,20 +1920,10 @@ export interface LibraryStatistics {
     readonly finished: number;
     readonly highlights: number;
   }[];
-  /** Passages by length in characters: up to 100, 101–300, 301–600, over 600. */
-  readonly lengths: readonly [number, number, number, number];
   readonly averageLength: number;
   /** Passages with at least one note. */
   readonly highlightsWithNotes: number;
   readonly longestLength: number;
-  /** How much of the library carries each kind of data, so a chart can say what it leaves out. */
-  readonly coverage: {
-    /** Passages whose device recorded when they were highlighted. */
-    readonly highlightsDated: number;
-    readonly booksWithSeries: number;
-    /** Finished books counted in `finishedByYear`. */
-    readonly finishedDated: number;
-  };
   /** Every medium's statistics, by tab and period. The fields above count books only. */
   readonly media: MediaStatistics;
 }
