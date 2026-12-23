@@ -1,7 +1,7 @@
-import type { Book, Highlight, LibraryBookStatistics, LibraryExportDocument, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics } from "@leaflogue/contracts";
+import type { LibraryBookStatistics, LibraryExportDocument, LibraryStatistics } from "@leaflogue/contracts";
 import { knownFinishedYear } from "./widgets";
 import { mediaStatistics, type MediaStatisticsOptions } from "./media-statistics";
-import { dayKey, excerpt } from "./text";
+import { dayKey } from "./text";
 
 /**
  * Reading statistics (roadmap: reader features), computed from the same
@@ -14,26 +14,8 @@ import { dayKey, excerpt } from "./text";
 
 const TOP = 10;
 const MONTHS = 12;
-/** Passages listed by "on this day" and "recently kept". */
-const PASSAGES = 8;
 function monthKey(timestamp: number): string {
   return new Date(timestamp).toISOString().slice(0, 7);
-}
-
-
-function passage(book: Book, highlight: Highlight): LibraryPassageStatistic {
-  return {
-    highlightId: highlight.id,
-    bookId: book.id,
-    title: book.title,
-    text: excerpt(highlight.text),
-    day: dayKey(highlight.sourceCreatedAt ?? highlight.createdAt),
-  };
-}
-
-/** When a passage was kept: highlighted, when the device said so, else added. */
-function keptAt(highlight: Highlight): number {
-  return highlight.sourceCreatedAt ?? highlight.createdAt;
 }
 
 export function libraryStatistics(document: LibraryExportDocument, now = new Date(), options: MediaStatisticsOptions = {}): LibraryStatistics {
@@ -138,44 +120,7 @@ export function libraryStatistics(document: LibraryExportDocument, now = new Dat
     seriesMap.set(name, entry);
   }
 
-  const hours = Array.from({ length: 24 }, () => 0);
-  const today = { month: now.getMonth(), date: now.getDate(), year: now.getFullYear() };
-  const onThisDay: { at: number; passage: LibraryPassageStatistic }[] = [];
-  const kept: { at: number; book: Book; highlight: Highlight }[] = [];
-  const inProgress: LibraryProgressStatistic[] = [];
-  for (const { book, highlights: list } of document.books) {
-    if (book.archived) continue;
-    let latest: Highlight | undefined;
-    for (const highlight of list) {
-      const at = keptAt(highlight);
-      if (!latest || at > keptAt(latest)) latest = highlight;
-      kept.push({ at, book, highlight });
-      if (highlight.sourceCreatedAt === undefined) continue;
-      const when = new Date(highlight.sourceCreatedAt);
-      hours[when.getHours()]! += 1;
-      if (when.getMonth() === today.month && when.getDate() === today.date && when.getFullYear() < today.year) {
-        onThisDay.push({ at: highlight.sourceCreatedAt, passage: passage(book, highlight) });
-      }
-    }
-    if (book.status === "reading" || book.status === "paused") {
-      inProgress.push({
-        bookId: book.id,
-        title: book.title,
-        authors: book.authors,
-        status: book.status,
-        highlights: list.length,
-        ...(latest ? { lastDay: dayKey(keptAt(latest)), latest: passage(book, latest) } : {}),
-      });
-    }
-  }
-  const newestFirst = (a: { at: number }, b: { at: number }) => b.at - a.at;
-  inProgress.sort((a, b) => (b.lastDay ?? "").localeCompare(a.lastDay ?? "") || a.title.localeCompare(b.title));
-
   return {
-    hours,
-    onThisDay: onThisDay.sort(newestFirst).slice(0, PASSAGES).map((entry) => entry.passage),
-    recent: kept.sort(newestFirst).slice(0, PASSAGES).map(({ book, highlight }) => passage(book, highlight)),
-    inProgress,
     days: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, count]) => ({ day, highlights: count })),
     books: bookStatistics,
     series: [...seriesMap]

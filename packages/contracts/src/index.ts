@@ -1626,8 +1626,8 @@ export type DashboardId = (typeof DASHBOARD_IDS)[number];
  * Every widget either dashboard can show. Tiles are the small numbered cards;
  * the rest are panels. Any widget can go on either dashboard.
  */
-export const DASHBOARD_TILE_IDS = ["quotes", "reflections", "works", "finished", "active-days", "longest-run", "busiest-day"] as const;
-export const DASHBOARD_PANEL_IDS = ["activity", "top-works", "voices", "months", "weekdays", "coverage", "lengths", "finished-years", "progress", "threads", "daily", "on-this-day", "reading-now", "hours", "recent", "pick-up"] as const;
+export const DASHBOARD_TILE_IDS = ["quotes", "reflections", "works", "finished", "active-days", "longest-run", "busiest-day", "screen-time"] as const;
+export const DASHBOARD_PANEL_IDS = ["activity", "top-works", "voices", "months", "weekdays", "coverage", "lengths", "finished-years", "progress", "threads", "daily", "on-this-day", "reading-now", "hours", "recent", "pick-up", "standing", "decades", "characters", "cast", "crew", "anime", "platforms"] as const;
 export const DASHBOARD_WIDGET_IDS = [...DASHBOARD_TILE_IDS, ...DASHBOARD_PANEL_IDS] as const;
 export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
 
@@ -1940,18 +1940,6 @@ export interface LibraryStatistics {
     /** Finished books counted in `finishedByYear`. */
     readonly finishedDated: number;
   };
-  /**
-   * Passages by the local hour (0–23) the reader highlighted them. Only
-   * passages whose device recorded a time count: an import's own time is when
-   * the file was read.
-   */
-  readonly hours: readonly number[];
-  /** Dated passages highlighted on today's date in earlier years, newest year first. */
-  readonly onThisDay: readonly LibraryPassageStatistic[];
-  /** The passages kept most recently, newest first. */
-  readonly recent: readonly LibraryPassageStatistic[];
-  /** Books on the shelf being read or set aside, most recently highlighted first. */
-  readonly inProgress: readonly LibraryProgressStatistic[];
   /** Every medium's statistics, by tab and period. The fields above count books only. */
   readonly media: MediaStatistics;
 }
@@ -2019,9 +2007,75 @@ export interface ScopeStatistics {
   /** Dated finishes per year, each medium in its own unit. */
   readonly finishedByYear: readonly { readonly year: number; readonly counts: readonly MediumCount[] }[];
   /** A quote for today from this tab, the same all day. */
-  readonly today?: LibraryPassageStatistic & { readonly medium: import("./works").WorkMedium };
+  readonly today?: StatisticsQuote;
   /** How much of this tab carries the data each panel relies on. */
   readonly coverage: readonly StatisticsCoverage[];
+  /** Quotes per weekday, Monday first. */
+  readonly weekdays: readonly number[];
+  /**
+   * Quotes by the local hour (0–23) they were kept. A book's quote whose
+   * device recorded no time is left out: its own time is when the file was read.
+   */
+  readonly hours: readonly number[];
+  /** Quotes by length in characters: up to 100, 101–300, 301–600, longer. */
+  readonly lengths: readonly [number, number, number, number];
+  readonly averageLength: number;
+  /** Dated quotes kept on today's date in earlier years, newest first. Always over all time. */
+  readonly onThisDay: readonly StatisticsQuote[];
+  /** The quotes kept most recently, newest first. Always over all time. */
+  readonly recent: readonly StatisticsQuote[];
+  /** Works under way now, most recently quoted first: how many, and the first few. */
+  readonly underWay: { readonly count: number; readonly works: readonly StatisticsInProgress[] };
+  /** Works set aside, or under way without a quote for a month, longest waiting first: how many, and the first few. */
+  readonly waiting: { readonly count: number; readonly works: readonly StatisticsInProgress[] };
+  /** Live works by status for each medium with statuses, as they stand now. Episodes and songs are left to their parents. */
+  readonly standing: readonly { readonly medium: import("./works").WorkMedium; readonly counts: readonly { readonly status: ReadingStatus; readonly count: number }[] }[];
+  /** Live works per decade of release, without gaps. Books keep no release year. */
+  readonly decades: readonly { readonly decade: number; readonly counts: readonly MediumCount[] }[];
+  /** Who says the quotes kept, by the character or speaker named on each, most quoted first. */
+  readonly characters: readonly StatisticsCharacter[];
+  /** People credited in the cast of two or more live works, most works first. */
+  readonly cast: readonly StatisticsPerson[];
+  /** People and companies credited behind two or more live works, in roles that are neither cast nor voices. */
+  readonly crew: readonly StatisticsPerson[];
+  /** Games by platform, most first. A game on two platforms counts under both. */
+  readonly platforms: readonly { readonly name: string; readonly works: number }[];
+  /** Running time of the films and episodes watched, and how many of them have one. */
+  readonly watched: { readonly seconds: number; readonly timed: number; readonly of: number };
+  /** Shows split into anime and the rest; empty without any anime. */
+  readonly formats: readonly { readonly format: "anime" | "other"; readonly shows: number; readonly episodes: number; readonly quotes: number }[];
+}
+
+/** One quote as a panel lists it, with the medium its link needs. */
+export type StatisticsQuote = LibraryPassageStatistic & { readonly medium: import("./works").WorkMedium };
+
+export interface StatisticsInProgress {
+  readonly workId: BookId;
+  readonly medium: import("./works").WorkMedium;
+  readonly title: string;
+  readonly creators: readonly string[];
+  readonly status: "reading" | "paused";
+  /** Quotes from it, its episodes or its songs. */
+  readonly quotes: number;
+  readonly lastDay?: string;
+  readonly latest?: StatisticsQuote;
+}
+
+export interface StatisticsCharacter {
+  readonly name: string;
+  /** The film, show or game they are in; the same name elsewhere is someone else. */
+  readonly workId: BookId;
+  readonly medium: import("./works").WorkMedium;
+  readonly title: string;
+  readonly quotes: number;
+}
+
+export interface StatisticsPerson {
+  readonly name: string;
+  readonly roles: readonly string[];
+  /** Their media, most works first. */
+  readonly media: readonly import("./works").StatisticsMedium[];
+  readonly works: number;
 }
 
 export interface StatisticsWork {
@@ -2087,16 +2141,6 @@ export interface LibraryPassageStatistic {
   readonly text: string;
   /** The local day it was highlighted, or added when the device did not say. */
   readonly day: string;
-}
-
-export interface LibraryProgressStatistic {
-  readonly bookId: BookId;
-  readonly title: string;
-  readonly authors: readonly string[];
-  readonly status: "reading" | "paused";
-  readonly highlights: number;
-  readonly lastDay?: string;
-  readonly latest?: LibraryPassageStatistic;
 }
 
 export interface LibraryBookStatistics {

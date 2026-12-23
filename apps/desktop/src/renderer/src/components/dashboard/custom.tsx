@@ -143,7 +143,8 @@ export function CustomWidgetView({ widget, result, tall = false }: {
   }
   const filters = widget.where ?? [];
   return (
-    <Panel title={widget.title} actions={sub(widget.description ?? headline(widget))} padded>
+    <Panel title={widget.title} actions={widget.description ? undefined : sub(headline(widget))} padded>
+      {widget.description && <p className={`ui-sub ${styles.about}`}>{widget.description}</p>}
       {body}
       {note}
       {filters.length > 0 && <p className={`ui-sub ${styles.note}`}>Only where {filters.map(describeFilter).join(", and ")}.</p>}

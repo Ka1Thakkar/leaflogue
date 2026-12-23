@@ -1,6 +1,6 @@
-import { customWidgetSlot, type BookId, type CustomWidget, type DashboardLayouts, type HighlightId, type LeaflogueBridge, type NoteId, type ReadingStatus } from "@leaflogue/contracts";
+import { customWidgetSlot, DASHBOARD_WIDGET_IDS, type BookId, type CustomWidget, type DashboardLayouts, type HighlightId, type LeaflogueBridge, type NoteId, type ReadingStatus } from "@leaflogue/contracts";
 import { customWidgetIdFor, evaluateWidget, parseCustomWidget, type WidgetDataset } from "@leaflogue/domain";
-import { DEFAULT_LAYOUTS } from "./components/dashboard/layout";
+import { add, DEFAULT_LAYOUTS } from "./components/dashboard/layout";
 
 /*
  * Custom widgets for the browser preview: a fixed, made-up library to count,
@@ -56,6 +56,9 @@ export const PREVIEW_WIDGETS: readonly CustomWidget[] = [
 ];
 
 export function previewDashboards(query: URLSearchParams): DashboardLayouts {
+  if (query.get("statistics") === "full") {
+    return { statistics: DASHBOARD_WIDGET_IDS.reduce((layout, widget) => add(layout, widget), DEFAULT_LAYOUTS.statistics) };
+  }
   if (!query.has("custom-widgets")) return {};
   return {
     widgets: PREVIEW_WIDGETS,

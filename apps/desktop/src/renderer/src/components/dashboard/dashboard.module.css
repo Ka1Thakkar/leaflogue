@@ -1,24 +1,26 @@
 /*
  * One twelve-column grid for every widget. A tile takes two columns (six to a
  * row); panels take a third, half, two thirds, or the full row. A tall panel
- * spans two rows so two shorter panels can stack beside it.
+ * spans two rows so two shorter panels can stack beside it. Panels in a row end
+ * together, and the columns follow the page's own width, not the window's, so
+ * an open side panel never squeezes them. `--span-*`, set once the page knows
+ * what it shows, widens panels to fill a row that would leave a hole.
  */
+.board { container-type: inline-size; }
 .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
-.slot { grid-column: span 4; min-width: 0; display: flex; flex-direction: column; }
-.slot[data-width="tile"] { grid-column: span 2; }
-.slot[data-width="half"] { grid-column: span 6; }
-.slot[data-width="two-thirds"] { grid-column: span 8; }
-.slot[data-width="full"] { grid-column: 1 / -1; }
+.slot { --wide: 4; --middle: 6; grid-column: span var(--span-wide, var(--wide)); min-width: 0; display: flex; flex-direction: column; }
+.slot[data-width="tile"] { --wide: 2; --middle: 4; }
+.slot[data-width="half"] { --wide: 6; }
+.slot[data-width="two-thirds"] { --wide: 8; --middle: 12; }
+.slot[data-width="full"] { --wide: 12; --middle: 12; }
 .slot[data-tall] { grid-row: span 2; }
-/* Each such panel keeps its own height: a short quote is not stretched to a long list. */
-.slot[data-natural] { align-self: start; }
 .content { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .content > * { flex: 1; }
-/* A chart grows into the height its row gives the panel, never below its own height. */
+/* A chart grows into the height its row gives the panel, never below its own height nor into a tower. */
 .content > :global(.ui-panel) { display: flex; flex-direction: column; }
 .content > :global(.ui-panel) > :global(.ui-panel-body) { flex: 1; display: flex; flex-direction: column; }
 .content :global(.ui-panel-body) > :global(:is(.ui-bars, .ui-area)) { flex: 1; display: flex; flex-direction: column; }
-.content :global(.ui-panel-body) > :global(:is(.ui-bars, .ui-area)) > :global(:is(.ui-bars-plot, .ui-area-plot)) { flex: 1; height: auto; min-height: var(--ui-bars-height, 120px); }
+.content :global(.ui-panel-body) > :global(:is(.ui-bars, .ui-area)) > :global(:is(.ui-bars-plot, .ui-area-plot)) { flex: 1; height: auto; min-height: var(--ui-bars-height, 120px); max-height: max(260px, var(--ui-bars-height, 120px)); }
 .empty { grid-column: 1 / -1; margin: 0; }
 
 /* Customising */
@@ -78,26 +80,29 @@
 .itemTitle { font-weight: 600; color: var(--ui-text); }
 
 /* Widget contents */
+/* One shrinkable column each, so a long title is cut rather than pushing the figure beside it off the card. */
+.series, .series li, .standing, .standing > li, .passages, .passages li, .progress, .progress li { grid-template-columns: minmax(0, 1fr); }
 .coverageList { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .coverage { display: grid; gap: 6px; }
-.coverage > div:first-child { display: flex; justify-content: space-between; gap: 10px; }
+.coverage > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.coverage :global(.ui-number) { flex: none; white-space: nowrap; }
 .note { margin: 10px 0 0; }
+/* What a custom widget is about, in the reader's own words, across the panel rather than beside its title. */
+.about { margin: 0 0 10px; }
 .series { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
-.series li { display: grid; gap: 6px; }
-.series li > div:first-child { display: flex; justify-content: space-between; gap: 10px; }
+.series li { display: grid; gap: 6px; min-width: 0; }
+.series li > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .seriesBooks { display: flex; gap: 4px; }
 .seriesBooks i { flex: 1; height: 4px; border-radius: 2px; background: var(--ui-raised); }
 .seriesBooks i[data-finished] { background: var(--ui-chart); }
 .series li[data-tone="good"] .seriesBooks i[data-finished] { background: var(--ui-accent); }
 
-@media (max-width: 1180px) {
-  .slot[data-width="tile"] { grid-column: span 4; }
-  .slot, .slot[data-width="half"] { grid-column: span 6; }
-  .slot[data-width="two-thirds"] { grid-column: 1 / -1; }
+@container (max-width: 940px) {
+  .slot { grid-column: span var(--span-middle, var(--middle)); }
 }
-@media (max-width: 760px) {
+@container (max-width: 620px) {
+  .slot { grid-column: 1 / -1; }
   .slot[data-width="tile"] { grid-column: span 6; }
-  .slot, .slot[data-width="half"], .slot[data-width="two-thirds"] { grid-column: 1 / -1; }
   .slot[data-tall] { grid-row: auto; }
 }
 
@@ -117,16 +122,10 @@
 .progress li > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .progress li > div > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ui-text); }
 .passages a, .progress a { color: inherit; }
-.badge {
-  flex: none;
-  padding: 1px 6px;
-  border: 1px solid var(--ui-line-strong);
-  border-radius: 999px;
-  font: 600 10.5px/1.4 var(--ui-font-condensed);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ui-dim);
-}
+/* Where works stand, one line of statuses per medium. */
+.standing { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.standing > li { display: grid; gap: 6px; min-width: 0; }
+.standing > li > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 
 /* Statistics across media */
 .units { display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
@@ -135,14 +134,20 @@
 .thumb { display: block; width: 26px; }
 .thumb :global(.ll-book-cover) { box-shadow: none; border: 1px solid var(--ui-line-strong); }
 .thumb :global(.ll-book-placeholder) > * { display: none; }
-.threads { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.threads > li { display: grid; gap: 4px; min-width: 0; }
+.threads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
+/* One shrinkable column, so a long title is cut inside its chip rather than pushing past the panel. */
+.threads > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; }
 .threads > li > a { font-weight: 600; color: var(--ui-text); }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 2px; }
-.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--ui-line-strong); border-radius: 999px; font-size: 12px; color: var(--ui-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Each opens its work. */
+.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--ui-line-strong); border-radius: 999px; font-size: 12px; color: var(--ui-text); text-decoration: none; white-space: nowrap; }
+.chip > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chip:hover { background: var(--ui-raised); }
 .chip[data-outside] { color: var(--ui-dim); }
 .today { margin: 0 0 10px; font: 400 19px/1.4 var(--ui-font-reading); color: var(--ui-text); text-wrap: pretty; }
-.coverageList[data-columns] { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 24px; }
+.coverageList[data-columns] { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 24px; margin-bottom: -8px; }
+/* Name, meter and note sit on the row's shared lines, so meters line up however long a note runs. */
+.coverageList[data-columns] > .coverage { grid-row: span 3; grid-template-rows: subgrid; align-content: start; padding-bottom: 8px; }
 /* The full-width calendar with its headlines beside it; they drop below it when the row is narrow. */
 .activity { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 28px; }
 .activity > :first-child { flex: 1 1 480px; min-width: 0; }
@@ -150,5 +155,5 @@
 .readout > div { display: grid; gap: 2px; }
 .readout dt { color: var(--ui-dim); font-size: 12px; }
 .readout dd { order: -1; margin: 0; font: 600 22px/1 var(--ui-font-condensed); font-variant-numeric: tabular-nums; color: var(--ui-text); }
-@media (max-width: 900px) { .readout { grid-auto-flow: column; justify-content: start; gap: 24px; } }
+@container (max-width: 760px) { .readout { grid-auto-flow: column; justify-content: start; gap: 24px; } }
 .series li > div:first-child > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-text); }

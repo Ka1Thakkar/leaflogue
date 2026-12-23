@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DASHBOARD_WIDGET_IDS } from "@leaflogue/contracts";
-import { add, customWidgetsBySlot, DEFAULT_LAYOUTS, move, normalize, remove, sameLayout, showsOn, update } from "./layout";
+import { add, customWidgetsBySlot, DEFAULT_LAYOUTS, move, normalize, remove, rowSpans, sameLayout, showsOn, update } from "./layout";
 
 describe("dashboard layout", () => {
   const layout = [{ widget: "quotes" }, { widget: "reflections" }, { widget: "activity", width: "half" }, { widget: "progress" }] as const;
@@ -32,6 +32,18 @@ describe("dashboard layout", () => {
   it("reads a layout saved before Statistics counted every medium under the widgets' new names", () => {
     expect(normalize([{ widget: "passages" as "quotes" }, { widget: "top-books" as "quotes", width: "half" }, { widget: "top-authors" as "quotes", tall: true }, { widget: "series" as "quotes" }, { widget: "books" as "quotes" }, { widget: "notes" as "quotes" }]))
       .toEqual([{ widget: "quotes" }, { widget: "top-works", width: "half" }, { widget: "voices", tall: true }, { widget: "progress" }, { widget: "works" }, { widget: "reflections" }]);
+  });
+
+  it("fills a row left short among its panels, but not tiles, the last row, or a page with a tall panel", () => {
+    const slots = (...widths: Parameters<typeof rowSpans>[0][number]["width"][]) => widths.map((width) => ({ width, tall: false }));
+    // Two thirds with the third hidden; then a full row.
+    expect(rowSpans(slots("third", "third", "full"), "wide")).toEqual([6, 6, 12]);
+    expect(rowSpans(slots("tile", "third", "third", "half"), "wide")).toEqual([2, 5, 5, 6]);
+    // Three thirds take two to a row on a middling page.
+    expect(rowSpans(slots("third", "third", "third", "full"), "middle")).toEqual([6, 6, 12, 12]);
+    expect(rowSpans(slots("tile", "tile", "full"), "wide")).toEqual([2, 2, 12]);
+    expect(rowSpans(slots("full", "third"), "wide")).toEqual([12, 4]);
+    expect(rowSpans([{ width: "third", tall: true }, { width: "full", tall: false }], "wide")).toEqual([4, 12]);
   });
 
   it("drops repeated and unknown widgets", () => {
@@ -78,10 +90,11 @@ describe("widgets on a medium tab", () => {
     expect(showsOn(undefined, "film", ["book", "film"])).toBe(true);
   });
 
-  it("shows book-only widgets under Books, and under All media only while the library holds nothing else", () => {
+  it("shows book-only widgets under Books and All media, wherever the library holds a book", () => {
     expect(showsOn(["book"], "book", ["book", "film"])).toBe(true);
     expect(showsOn(["book"], "film", ["book", "film"])).toBe(false);
-    expect(showsOn(["book"], "all", ["book", "film"])).toBe(false);
+    expect(showsOn(["book"], "all", ["book", "film"])).toBe(true);
     expect(showsOn(["book"], "all", ["book"])).toBe(true);
+    expect(showsOn(["book"], "all", ["film"])).toBe(false);
   });
 });

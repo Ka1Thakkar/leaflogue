@@ -9,11 +9,15 @@ import {
   type ReadingStatus,
   type ReadingStatusEvent,
   type ScopeStatistics,
+  type StatisticsCharacter,
   type StatisticsCoverage,
   type StatisticsGap,
+  type StatisticsInProgress,
   type StatisticsMedium,
   type StatisticsPeriod,
+  type StatisticsPerson,
   type StatisticsProgress,
+  type StatisticsQuote,
   type StatisticsScope,
   type StatisticsThread,
   type StatisticsVoice,
@@ -37,6 +41,10 @@ import { dayKey, excerpt } from "./text";
 const TOP = 10;
 const PROGRESS = 8;
 const THREADS = 6;
+/** Quotes listed by "on this day" and "recently kept". */
+const QUOTES = 8;
+/** How long a work has gone without a quote before it waits to be picked back up. */
+const QUIET_DAYS = 30;
 /** The activity calendar shows at most 53 weeks. */
 const CALENDAR_DAYS = 53 * 7;
 const DAY = 86_400_000;
@@ -104,11 +112,16 @@ interface Entry {
   readonly at: number;
   readonly day: string;
   readonly year: number;
+  /** 0 for Monday, and the local hour, read once here rather than for every tab. */
+  readonly weekday: number;
+  readonly hour: number;
   /** Quotes only: whether a reflection is attached. */
   readonly reflected?: boolean;
   /** Quotes only: the device recorded when it was highlighted. */
   readonly deviceDated?: boolean;
   readonly text?: string;
+  /** Quotes only: the character or speaker named on it. */
+  readonly speaker?: string;
 }
 
 interface Row {
@@ -124,11 +137,19 @@ interface Row {
   readonly finishedYear?: number;
   readonly archived: boolean;
   readonly series?: string;
+  readonly releaseYear?: number;
+  /** Films, episodes and songs: the running time. */
+  readonly seconds?: number;
+  /** Games: the platforms it is kept on. */
+  readonly platforms: readonly string[];
+  /** Shows marked as anime. */
+  readonly anime: boolean;
   readonly entries: readonly Entry[];
 }
 
 function entry(kind: Entry["kind"], id: string, at: number, extra: Partial<Entry> = {}): Entry {
-  return { kind, id, at, day: dayKey(at), year: new Date(at).getFullYear(), ...extra };
+  const when = new Date(at);
+  return { kind, id, at, day: dayKey(when), year: when.getFullYear(), weekday: (when.getDay() + 6) % 7, hour: when.getHours(), ...extra };
 }
 
 /**
@@ -140,7 +161,9 @@ function writing(highlights: LibraryExportDocument["books"][number]["highlights"
   const entries: Entry[] = [];
   for (const highlight of highlights) {
     const at = highlight.sourceCreatedAt ?? highlight.createdAt;
-    entries.push(entry("quote", highlight.id, at, { reflected: highlight.notes.length > 0, deviceDated: highlight.sourceCreatedAt !== undefined, text: highlight.text }));
+    const { location } = highlight;
+    const speaker = (location?.kind === "time" ? location.speaker : location?.kind === "scene" ? location.character : undefined)?.trim();
+    entries.push(entry("quote", highlight.id, at, { reflected: highlight.notes.length > 0, deviceDated: highlight.sourceCreatedAt !== undefined, text: highlight.text, ...(speaker ? { speaker } : {}) }));
     for (const note of highlight.notes) entries.push(entry("reflection", note.id, note.origin === "import" ? at : note.createdAt));
   }
   for (const note of standaloneNotes) entries.push(entry("reflection", note.id, note.createdAt));
@@ -169,17 +192,20 @@ function rows(document: LibraryExportDocument): Row[] {
       ...(book.coverUrl ? { coverUrl: book.coverUrl } : {}),
       status: book.status, ...(year !== undefined ? { finishedYear: year } : {}), archived: book.archived,
       ...(book.series?.trim() ? { series: book.series.trim() } : {}),
+      platforms: [], anime: false,
       entries: writing(highlights, standaloneNotes),
     };
   });
   const works = document.works.map(({ work, highlights, standaloneNotes }): Row => {
     const status = "status" in work ? work.status : undefined;
     const year = finishedYear(work.id, status, "completedOn" in work ? work.completedOn : undefined);
-    const details = work.details as { readonly credits?: readonly WorkCredit[] };
+    const details = work.details as { readonly credits?: readonly WorkCredit[]; readonly durationSeconds?: number; readonly platforms?: readonly string[]; readonly format?: string };
     return {
       id: work.id, medium: work.medium, tab: statisticsMediumOf(work.medium), title: work.title, creators: work.authors, credits: details.credits ?? [],
       ...(work.coverUrl ? { coverUrl: work.coverUrl } : {}),
       ...(status ? { status } : {}), ...(year !== undefined ? { finishedYear: year } : {}), archived: work.archived,
+      ...(work.releaseYear !== undefined ? { releaseYear: work.releaseYear } : {}), ...(details.durationSeconds ? { seconds: details.durationSeconds } : {}),
+      platforms: details.platforms ?? [], anime: details.format === "anime",
       entries: writing(highlights, standaloneNotes),
     };
   });
@@ -199,8 +225,11 @@ export function finishedMediumOf(tab: StatisticsMedium): WorkMedium | undefined 
 
 /** Whether a work's finish counts: it is of the unit its tab counts, so a show counts its episodes, not itself. */
 function finishes(row: Row): boolean {
-  return finishedMediumOf(row.tab) === row.medium;
+  if (!finishingUnits.has(row.tab)) finishingUnits.set(row.tab, finishedMediumOf(row.tab));
+  return finishingUnits.get(row.tab) === row.medium;
 }
+/** Each tab's finishing medium, looked up once: the adapters never change, and every work asks on every tab. */
+const finishingUnits = new Map<StatisticsMedium, WorkMedium | undefined>();
 
 // --- One tab in one period ----------------------------------------------
 
@@ -212,6 +241,8 @@ interface Context {
   readonly gaps: readonly StatisticsGap[];
   /** Each show or album's live children, by parent. */
   readonly children: ReadonlyMap<BookId, readonly Row[]>;
+  /** The show or album each episode or song sits in, by child. */
+  readonly parents: ReadonlyMap<BookId, Row>;
   readonly threads: LibraryExportDocument["threads"];
   /** Each thread's works, from its quotes and reflections. */
   readonly threadWorks: ReadonlyMap<string, ReadonlySet<BookId>>;
@@ -465,10 +496,229 @@ function coverage(scoped: readonly Row[], media: readonly StatisticsMedium[], co
   return rows;
 }
 
-/** One tab in one period: every figure, chart and list the stat sheet draws. */
-function scopeStatistics(all: readonly Row[], scope: StatisticsScope, period: StatisticsPeriod, context: Context): ScopeStatistics {
+// --- What the optional panels draw ---------------------------------------
+
+type Written = readonly { readonly row: Row; readonly entry: Entry }[];
+
+/** Whether a quote's time is when it was kept: a book's device may not have said, and an import's own time is when the file was read. */
+const timed = ({ row, entry: item }: Written[number]) => row.medium !== "book" || item.deviceDated === true;
+
+/** Quotes by weekday, hour and length. */
+function habits(quotes: Written): Pick<ScopeStatistics, "weekdays" | "hours" | "lengths" | "averageLength"> {
+  const weekdays = Array.from({ length: 7 }, () => 0);
+  const hours = Array.from({ length: 24 }, () => 0);
+  const lengths: [number, number, number, number] = [0, 0, 0, 0];
+  let characters = 0;
+  for (const quote of quotes) {
+    weekdays[quote.entry.weekday]! += 1;
+    if (timed(quote)) hours[quote.entry.hour]! += 1;
+    const length = quote.entry.text?.length ?? 0;
+    characters += length;
+    lengths[length <= 100 ? 0 : length <= 300 ? 1 : length <= 600 ? 2 : 3] += 1;
+  }
+  return { weekdays, hours, lengths, averageLength: quotes.length ? Math.round(characters / quotes.length) : 0 };
+}
+
+const quoteOf = ({ row, entry: item }: Written[number]): StatisticsQuote => ({
+  highlightId: item.id as HighlightId, bookId: row.id, title: row.title, text: excerpt(item.text ?? ""), day: item.day, medium: row.medium,
+});
+const newestFirst = (a: Written[number], b: Written[number]) => b.entry.at - a.entry.at || a.entry.id.localeCompare(b.entry.id);
+
+/** Put a quote in its place among the newest few, so a library's thousands are never sorted for eight. */
+function keepNewest(newest: Written[number][], quote: Written[number], limit: number): void {
+  if (newest.length === limit && newestFirst(quote, newest[limit - 1]!) >= 0) return;
+  const at = newest.findIndex((other) => newestFirst(quote, other) < 0);
+  newest.splice(at < 0 ? newest.length : at, 0, quote);
+  if (newest.length > limit) newest.pop();
+}
+
+/** The last quotes kept, and those kept on today's date in earlier years, from works on the shelf. */
+function lookingBack(live: readonly Row[], context: Context): Pick<ScopeStatistics, "recent" | "onThisDay"> {
+  const monthDay = context.today.slice(5);
+  const recent: Written[number][] = [];
+  const onThisDay: Written[number][] = [];
+  for (const row of live) {
+    for (const item of row.entries) {
+      if (item.kind !== "quote") continue;
+      const quote = { row, entry: item };
+      keepNewest(recent, quote, QUOTES);
+      if (item.year < context.year && item.day.endsWith(monthDay) && timed(quote)) keepNewest(onThisDay, quote, QUOTES);
+    }
+  }
+  return { recent: recent.map(quoteOf), onThisDay: onThisDay.map(quoteOf) };
+}
+
+/**
+ * Works under way, latest quote first, and those waiting to be picked back up,
+ * longest first: set aside, or without a quote for a while. Each counts all of
+ * them and lists only what a panel can show. A show's quotes are its episodes' too.
+ */
+function inProgress(live: readonly Row[], context: Context): Pick<ScopeStatistics, "underWay" | "waiting"> {
+  const works: { row: Row; status: "reading" | "paused"; quotes: number; latest: Written[number] | undefined }[] = [];
+  for (const row of live) {
+    if (row.status !== "reading" && row.status !== "paused") continue;
+    const newest: Written[number][] = [];
+    let quotes = 0;
+    for (const source of [row, ...context.children.get(row.id) ?? []]) {
+      for (const item of source.entries) {
+        if (item.kind !== "quote") continue;
+        quotes += 1;
+        keepNewest(newest, { row: source, entry: item }, 1);
+      }
+    }
+    works.push({ row, status: row.status, quotes, latest: newest[0] });
+  }
+  const byLatest = (a: typeof works[number], b: typeof works[number]) => (b.latest?.entry.day ?? "").localeCompare(a.latest?.entry.day ?? "") || a.row.title.localeCompare(b.row.title);
+  const list = (found: typeof works) => ({
+    count: found.length,
+    works: found.slice(0, QUOTES).map(({ row, status, quotes, latest }): StatisticsInProgress => ({
+      workId: row.id, medium: row.medium, title: row.title, creators: row.creators, status, quotes,
+      ...(latest ? { lastDay: latest.entry.day, latest: quoteOf(latest) } : {}),
+    })),
+  });
+  return {
+    underWay: list(works.filter(({ status }) => status === "reading").sort(byLatest)),
+    waiting: list(works.filter(({ status, latest }) => status === "paused" || !latest || daysBetween(latest.entry.day, context.today) > QUIET_DAYS).sort((a, b) => byLatest(b, a))),
+  };
+}
+
+/** Whether a work stands on its own on the shelf, rather than inside a show or album. */
+const ownsTab = (row: Row) => getWorkAdapter(row.medium).statistics !== undefined;
+
+/** How many works sit at each status, in the order the medium lists its statuses. */
+function standing(live: readonly Row[]): ScopeStatistics["standing"] {
+  return WORK_MEDIA.flatMap((medium) => {
+    const works = live.filter((row) => row.medium === medium && ownsTab(row));
+    if (works.length === 0) return [];
+    return [{ medium, counts: getWorkAdapter(medium).statuses.map(({ value }) => ({ status: value, count: works.filter(({ status }) => status === value).length })) }];
+  });
+}
+
+/** Works by the decade they came out, with quiet decades between kept. */
+function decades(live: readonly Row[], media: readonly StatisticsMedium[]): ScopeStatistics["decades"] {
+  const tallies = new Map<number, Map<StatisticsMedium, number>>();
+  for (const row of live) {
+    if (!ownsTab(row) || row.releaseYear === undefined) continue;
+    const decade = Math.floor(row.releaseYear / 10) * 10;
+    const tally = tallies.get(decade) ?? new Map<StatisticsMedium, number>();
+    add(tally, row.tab);
+    tallies.set(decade, tally);
+  }
+  if (tallies.size === 0) return [];
+  const [first, last] = [Math.min(...tallies.keys()), Math.max(...tallies.keys())];
+  return Array.from({ length: (last - first) / 10 + 1 }, (_, index) => first + index * 10)
+    .map((decade) => ({ decade, counts: counts(media, tallies.get(decade) ?? new Map()) }));
+}
+
+/** Who says the quotes, each within their own film, show or game: an episode's speaker belongs to its show. */
+function characters(quotes: Written, context: Context): StatisticsCharacter[] {
+  const found = new Map<string, { name: string; work: Row; quotes: number }>();
+  for (const { row, entry: { speaker } } of quotes) {
+    // A song's speaker is its singer, already counted among the voices.
+    if (!speaker || row.tab === "music") continue;
+    const work = context.parents.get(row.id) ?? row;
+    const key = `${work.id}:${speaker.toLocaleLowerCase()}`;
+    const current = found.get(key) ?? { name: speaker, work, quotes: 0 };
+    current.quotes += 1;
+    found.set(key, current);
+  }
+  return [...found.values()]
+    .sort((a, b) => b.quotes - a.quotes || a.name.localeCompare(b.name))
+    .slice(0, TOP)
+    .map(({ name, work, quotes: count }) => ({ name, workId: work.id, medium: work.medium, title: work.title, quotes: count }));
+}
+
+const CAST_ROLES: ReadonlySet<string> = new Set(["Cast", "Voice cast", "Guest cast"]);
+
+/**
+ * People credited in two or more works, in the roles chosen by `picks`. A show's
+ * episodes count as the one show, an album's songs as the one album.
+ */
+function people(live: readonly Row[], context: Context, picks: (role: string, row: Row) => boolean): StatisticsPerson[] {
+  const found = new Map<string, { name: string; roles: string[]; works: Map<BookId, StatisticsMedium> }>();
+  for (const row of live) {
+    const work = context.parents.get(row.id) ?? row;
+    for (const { name, role } of row.credits) {
+      const key = name.trim().toLocaleLowerCase();
+      if (!key || !picks(role, row)) continue;
+      const person = found.get(key) ?? { name: name.trim(), roles: [], works: new Map<BookId, StatisticsMedium>() };
+      if (!person.roles.includes(role)) person.roles.push(role);
+      person.works.set(work.id, work.tab);
+      found.set(key, person);
+    }
+  }
+  return [...found.values()]
+    .filter(({ works }) => works.size > 1)
+    .sort((a, b) => b.works.size - a.works.size || a.name.localeCompare(b.name))
+    .slice(0, TOP)
+    .map(({ name, roles, works }) => {
+      const media = new Map<StatisticsMedium, number>();
+      for (const medium of works.values()) add(media, medium);
+      return { name, roles, works: works.size, media: [...media].sort(([a, x], [b, y]) => y - x || STATISTICS_MEDIA.indexOf(a) - STATISTICS_MEDIA.indexOf(b)).map(([medium]) => medium) };
+    });
+}
+
+function platforms(live: readonly Row[]): ScopeStatistics["platforms"] {
+  const tally = new Map<string, { name: string; works: number }>();
+  for (const row of live) {
+    for (const [key, name] of new Map(row.platforms.map((platform) => [platform.trim().toLocaleLowerCase(), platform.trim()]))) {
+      if (!key) continue;
+      const current = tally.get(key) ?? { name, works: 0 };
+      current.works += 1;
+      tally.set(key, current);
+    }
+  }
+  return [...tally.values()].sort((a, b) => b.works - a.works || a.name.localeCompare(b.name)).slice(0, TOP);
+}
+
+/** The running time of what was watched, never guessed for a film or episode without one. */
+function watched(finishedInPeriod: readonly Row[]): ScopeStatistics["watched"] {
+  const seen = finishedInPeriod.filter(({ medium }) => medium === "film" || medium === "episode");
+  return { seconds: seen.reduce((sum, { seconds }) => sum + (seconds ?? 0), 0), timed: seen.filter(({ seconds }) => seconds).length, of: seen.length };
+}
+
+/** Anime beside every other show: shows on the shelf, episodes watched, and quotes, in the period. */
+function formats(live: readonly Row[], finishedInPeriod: readonly Row[], quotes: Written, context: Context): ScopeStatistics["formats"] {
+  const shows = live.filter(({ medium }) => medium === "show");
+  if (!shows.some(({ anime }) => anime)) return [];
+  const isAnime = (row: Row) => (context.parents.get(row.id) ?? row).anime;
+  return ([["anime", true], ["other", false]] as const).map(([format, wanted]) => ({
+    format,
+    shows: shows.filter(({ anime }) => anime === wanted).length,
+    episodes: finishedInPeriod.filter((row) => row.medium === "episode" && isAnime(row) === wanted).length,
+    quotes: quotes.filter(({ row }) => row.tab === "show" && isAnime(row) === wanted).length,
+  }));
+}
+
+/** What a tab holds whatever the period, worked out once and shared by both. */
+function standingStatistics(scoped: readonly Row[], live: readonly Row[], scope: StatisticsScope, media: readonly StatisticsMedium[], context: Context) {
+  const today = todaysQuote(scoped, scope, context);
+  return {
+    ...(today ? { today } : {}),
+    threads: threads(media, context),
+    coverage: coverage(scoped, media, context),
+    ...lookingBack(live, context),
+    ...inProgress(live, context),
+    standing: standing(live),
+    decades: decades(live, media),
+    cast: people(live, context, (role) => CAST_ROLES.has(role)),
+    crew: people(live, context, (role, row) => !CAST_ROLES.has(role) && !getWorkAdapter(row.medium).voiceRoles.includes(role)),
+    platforms: platforms(live),
+  } satisfies Partial<ScopeStatistics>;
+}
+
+/** One tab in both periods: every figure, chart and list the stat sheet draws. */
+function scopeStatistics(all: readonly Row[], scope: StatisticsScope, context: Context): { readonly [P in StatisticsPeriod]: ScopeStatistics } {
   const media = scopeMedia(scope, context.present);
   const scoped = all.filter(({ tab }) => media.includes(tab));
+  const live = scoped.filter(({ archived }) => !archived);
+  const always = standingStatistics(scoped, live, scope, media, context);
+  const during = (period: StatisticsPeriod) => ({ ...always, ...periodStatistics(scoped, live, media, period, context) });
+  return { year: during("year"), all: during("all") };
+}
+
+/** The part of a tab's statistics that follows the period. */
+function periodStatistics(scoped: readonly Row[], live: readonly Row[], media: readonly StatisticsMedium[], period: StatisticsPeriod, context: Context): Omit<ScopeStatistics, keyof ReturnType<typeof standingStatistics>> {
   const inPeriod = (item: Entry) => period === "all" || item.year === context.year;
   const written = scoped.flatMap((row) => row.entries.filter(inPeriod).map((item) => ({ row, entry: item })));
   const quotes = written.filter(({ entry: item }) => item.kind === "quote");
@@ -478,11 +728,11 @@ function scopeStatistics(all: readonly Row[], scope: StatisticsScope, period: St
   const worksByMedium = new Map<WorkMedium, number>();
   for (const id of periodWriting.keys()) add(worksByMedium, context.byId.get(id)!.medium);
   const finishable = scoped.filter((row) => finishes(row) && row.status === "finished");
+  const finishedInPeriod = finishable.filter((row) => period === "all" || row.finishedYear === context.year);
   const finished = new Map<StatisticsMedium, number>();
-  for (const row of finishable) if (period === "all" || row.finishedYear === context.year) add(finished, row.tab);
+  for (const row of finishedInPeriod) add(finished, row.tab);
   const finishingMedia = media.filter((medium) => statisticsPolicy(medium).finished);
 
-  const today = todaysQuote(scoped, scope, context);
   return {
     quotes: quotes.length,
     reflections: written.length - quotes.length,
@@ -495,10 +745,11 @@ function scopeStatistics(all: readonly Row[], scope: StatisticsScope, period: St
     topWorks: topWorks(written),
     voices: voices(written),
     progress: progress(scoped, periodWriting, context),
-    threads: threads(media, context),
     finishedByYear: finishingMedia.length ? finishedByYear(finishable, finishingMedia, context, period) : [],
-    ...(today ? { today } : {}),
-    coverage: coverage(scoped, media, context),
+    ...habits(quotes),
+    characters: characters(quotes, context),
+    watched: watched(finishedInPeriod),
+    formats: formats(live, finishedInPeriod, quotes, context),
   };
 }
 
@@ -545,13 +796,12 @@ export function mediaStatistics(document: LibraryExportDocument, now = new Date(
   const byId = new Map(all.map((row) => [row.id, row]));
   const present = STATISTICS_MEDIA.filter((medium) => all.some(({ tab }) => tab === medium));
   const gaps = options.gaps ?? [];
+  const children = childrenOf(document, byId);
   const context: Context = {
     now, today: dayKey(now.getTime()), year: now.getFullYear(), present, gaps,
-    children: childrenOf(document, byId), threads: document.threads, threadWorks: threadWorks(document, all), byId,
+    children, parents: new Map([...children].flatMap(([id, inside]) => { const parent = byId.get(id); return parent ? inside.map((child) => [child.id, parent] as const) : []; })), threads: document.threads, threadWorks: threadWorks(document, all), byId,
   };
   const scopes: { -readonly [S in StatisticsScope]?: { readonly [P in StatisticsPeriod]: ScopeStatistics } } = {};
-  for (const scope of ["all", ...present] as const) {
-    scopes[scope] = { year: scopeStatistics(all, scope, "year", context), all: scopeStatistics(all, scope, "all", context) };
-  }
+  for (const scope of ["all", ...present] as const) scopes[scope] = scopeStatistics(all, scope, context);
   return { media: present, gaps, scopes };
 }

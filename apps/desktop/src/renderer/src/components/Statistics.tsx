@@ -2,11 +2,13 @@ import { useLibraryVersion } from "../library-changes";
 import { useEffect, useState } from "react";
 import type { LibraryStatistics, MediaStatistics, StatisticsPeriod, StatisticsScope } from "@leaflogue/contracts";
 import { statisticsPolicy } from "@leaflogue/domain";
-import { Dot, Select, SelectItem, TitleRow } from "@leaflogue/ui";
+import { Dot, Select, SelectItem, SlideMarker, TitleRow } from "@leaflogue/ui";
 import { href } from "../router";
 import { Empty, InlineError } from "./shared";
 import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
+import { hiddenNotice } from "./dashboard/hidden-notice";
 import { mediumColor, tabLabel } from "./dashboard/media";
+import { showToast } from "./toasts";
 import styles from "./statistics.module.css";
 import { ALL_MEDIA_TITLE, StatisticsSkeleton } from "./skeletons";
 import { useCommands } from "../palette/commands";
@@ -41,6 +43,7 @@ function MediumTabs({ media, scope, period, onChoose }: {
 }) {
   return (
     <div className={`ui-tabs ${styles.tabs}`} role="tablist" aria-label="Medium">
+      <SlideMarker />
       {(["all", ...media.media] as const).map((tab) => (
         <button key={tab} type="button" role="tab" className="ui-tab" aria-selected={scope === tab} onClick={() => onChoose(tab)}>
           {tab !== "all" && <Dot color={mediumColor(tab)} />}
@@ -80,7 +83,10 @@ export function StatisticsPage() {
       <Select className="ll-field" aria-label="Period" value={period} onValueChange={(value) => setPeriod(value as StatisticsPeriod)}>
         {PERIODS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
       </Select>
-      <DashboardControls state={dashboard} />
+      <DashboardControls state={dashboard} onSaved={(added) => {
+        const notice = hiddenNotice(added, { statistics, custom: dashboard.custom, scope, period, onScope: setChosen });
+        if (notice) showToast(notice);
+      }} />
     </span>
   ) : undefined;
   // The same page while its code arrives, so the numbers land where their placeholders were.

@@ -238,6 +238,114 @@ describe("coverage", () => {
   });
 });
 
+describe("the optional panels", () => {
+  type Extras = { releaseYear?: number; details?: object; status?: ReadingStatus; completedOn?: string; archived?: boolean; speakers?: string[] };
+  /** A work with the details, release year and named speakers these panels read. */
+  function detailed(medium: WorkMedium, title: string, { releaseYear, details = {}, archived = false, speakers = [], ...rest }: Extras = {}): WorkContents {
+    const made = work(medium, title, { ...rest, days: speakers.map((_, index) => `2026-04-0${index + 1}`) });
+    return {
+      ...made,
+      work: { ...made.work, archived, details, ...(releaseYear ? { releaseYear } : {}) } as WorkContents["work"],
+      highlights: made.highlights.map((quote, index) => ({
+        ...quote,
+        location: medium === "film" || medium === "episode"
+          ? { version: 1 as const, kind: "time" as const, speaker: speakers[index]! }
+          : { version: 1 as const, kind: "scene" as const, character: speakers[index]! },
+      })),
+    };
+  }
+  const cast = (name: string, role = "Cast") => ({ role, name });
+  const dune = detailed("film", "Dune", { releaseYear: 2021, status: "finished", completedOn: "2026-01-02", details: { durationSeconds: 9300, credits: [cast("Zendaya"), cast("Hans Zimmer", "Music"), cast("Jon Spaihts", "Writer")] }, speakers: ["Paul", "paul", "Chani"] });
+  const heat = detailed("film", "Heat", { releaseYear: 1995, status: "finished", completedOn: "2025-01-02", details: { credits: [cast("Hans Zimmer", "Music")] } });
+  const euphoria = detailed("show", "Euphoria", { releaseYear: 2019, status: "reading", details: { credits: [] } });
+  const pilot = detailed("episode", "Pilot", { releaseYear: 2019, status: "finished", completedOn: "2026-02-01", details: { durationSeconds: 3300, credits: [cast("Zendaya", "Guest cast")] }, speakers: ["Rue"] });
+  const frieren = detailed("show", "Frieren", { releaseYear: 2023, status: "paused", details: { format: "anime" } });
+  const journey = detailed("episode", "The Journey's End", { status: "finished", completedOn: "2026-02-02", speakers: ["Frieren", "Frieren"] });
+  const wilds = detailed("game", "Outer Wilds", { releaseYear: 2019, status: "unread", details: { platforms: ["PC", "Switch"] } });
+  const hades = detailed("game", "Hades", { releaseYear: 2020, status: "reading", details: { platforms: ["pc"] }, speakers: ["Paul"] });
+  const gone = detailed("game", "Given Away", { releaseYear: 1981, archived: true, details: { platforms: ["PC"] } });
+  const song = detailed("recording", "Nights", { speakers: ["Frank Ocean"] });
+  const novel = book("Novel", { days: ["2024-11-09", "2026-11-08"], device: true });
+  const imported = book("Imported", { days: ["2023-11-09"] });
+  const panels = mediaStatistics({
+    ...document, books: [novel, imported], works: [dune, heat, euphoria, pilot, frieren, journey, wilds, hades, gone, song],
+    workLinks: [link(euphoria, pilot), link(frieren, journey)], threads: [], threadHighlightMemberships: [],
+  }, now);
+  const all = panels.scopes.all!.all;
+
+  it("counts quotes by weekday, hour and length on each tab and period", () => {
+    // 1 to 3 April 2026 are a Wednesday to a Friday.
+    expect(panels.scopes.film!.year.weekdays).toEqual([0, 0, 1, 1, 1, 0, 0]);
+    expect(panels.scopes.film!.year.hours[12]).toBe(3);
+    // The import that gave no time keeps its weekday but not an hour.
+    expect(panels.scopes.book!.all.weekdays.reduce((sum, value) => sum + value, 0)).toBe(3);
+    expect(panels.scopes.book!.all.hours.reduce((sum, value) => sum + value, 0)).toBe(2);
+    expect(panels.scopes.book!.year.weekdays.reduce((sum, value) => sum + value, 0)).toBe(1);
+    expect(panels.scopes.film!.year.lengths).toEqual([3, 0, 0, 0]);
+    expect(panels.scopes.film!.year.averageLength).toBe("2026-04-01 quote".length);
+  });
+
+  it("looks back over every medium: the latest quotes, and this date in earlier years", () => {
+    expect(all.recent[0]).toMatchObject({ title: "Novel", medium: "book", day: "2026-11-08" });
+    expect(all.recent.map(({ medium }) => medium)).toContain("film");
+    expect(panels.scopes.game!.year.recent.map(({ title }) => title)).toEqual(["Hades"]);
+    // Kept today in 2024 by a device that said so; the 2023 import only says when it was read.
+    expect(all.onThisDay.map(({ title, day }) => [title, day])).toEqual([["Novel", "2024-11-09"]]);
+  });
+
+  it("lists what is under way in every medium, a show with its episodes' quotes", () => {
+    const listed = ({ works }: ScopeStatistics["underWay"]) => works.map(({ title, status, quotes: count, latest }) => [title, status, count, latest?.title]);
+    expect(listed(panels.scopes.show!.year.underWay)).toEqual([["Euphoria", "reading", 1, "Pilot"]]);
+    // On hold, or quiet since April; the longest without a quote comes first.
+    expect(listed(panels.scopes.show!.year.waiting)).toEqual([["Euphoria", "reading", 1, "Pilot"], ["Frieren", "paused", 2, "The Journey's End"]]);
+    expect(all.underWay.works.map(({ title }) => title)).toEqual(["Novel", "Euphoria", "Hades", "Imported"]);
+    // Novel had a quote yesterday, so it is not waiting.
+    expect(all.waiting.works.map(({ title }) => title)).toEqual(["Imported", "Hades", "Euphoria", "Frieren"]);
+  });
+
+  it("counts everything in progress but lists only the few a panel shows", () => {
+    const reading = Array.from({ length: 30 }, (_, index) => book(`Book ${index}`));
+    const { underWay } = mediaStatistics({ ...document, books: reading, works: [], workLinks: [], threads: [], threadHighlightMemberships: [] }, now).scopes.book!.year;
+    expect([underWay.count, underWay.works.length]).toEqual([30, 8]);
+  });
+
+  it("says where works stand, leaving episodes, songs and archived works out", () => {
+    expect(all.standing.map(({ medium }) => medium)).toEqual(["book", "film", "show", "game"]);
+    expect(panels.scopes.game!.year.standing[0]!.counts).toEqual([{ status: "unread", count: 1 }, { status: "reading", count: 1 }, { status: "finished", count: 0 }, { status: "paused", count: 0 }]);
+  });
+
+  it("counts works by decade, keeping the quiet ones between", () => {
+    const films = panels.scopes.film!.year.decades;
+    expect(films.map(({ decade, counts }) => [decade, counts[0]!.count])).toEqual([[1990, 1], [2000, 0], [2010, 0], [2020, 1]]);
+    expect(all.decades[0]!.decade).toBe(1990);
+    expect(panels.scopes.book!.all.decades).toEqual([]);
+  });
+
+  it("names who says the quotes, each within their own work, and never a song's singer", () => {
+    expect(all.characters.map(({ name, title, quotes: count }) => [name, title, count])).toEqual([
+      ["Frieren", "Frieren", 2], ["Paul", "Dune", 2], ["Chani", "Dune", 1], ["Paul", "Hades", 1], ["Rue", "Euphoria", 1],
+    ]);
+  });
+
+  it("finds cast and crew behind two or more works", () => {
+    expect(all.cast).toEqual([{ name: "Zendaya", roles: ["Cast", "Guest cast"], works: 2, media: ["film", "show"] }]);
+    expect(panels.scopes.film!.all.cast).toEqual([]);
+    expect(panels.scopes.film!.all.crew).toEqual([{ name: "Hans Zimmer", roles: ["Music"], works: 2, media: ["film"] }]);
+  });
+
+  it("counts platforms whatever their case, and the running time of what was watched", () => {
+    expect(panels.scopes.game!.year.platforms).toEqual([{ name: "PC", works: 2 }, { name: "Switch", works: 1 }]);
+    expect(panels.scopes.film!.year.watched).toEqual({ seconds: 9300, timed: 1, of: 1 });
+    expect(panels.scopes.film!.all.watched).toEqual({ seconds: 9300, timed: 1, of: 2 });
+    expect(all.watched).toEqual({ seconds: 12600, timed: 2, of: 4 });
+  });
+
+  it("splits shows into anime and the rest, only where there is anime", () => {
+    expect(panels.scopes.show!.year.formats).toEqual([{ format: "anime", shows: 1, episodes: 1, quotes: 2 }, { format: "other", shows: 1, episodes: 1, quotes: 1 }]);
+    expect(scope("show").formats).toEqual([]);
+  });
+});
+
 describe("today's quote", () => {
   it("picks one of the tab's quotes, the same all day", () => {
     expect(dailyIndex("2026-11-09:film", 5)).toBe(dailyIndex("2026-11-09:film", 5));
