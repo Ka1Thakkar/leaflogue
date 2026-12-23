@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { aiEffortLevels, aiModelName, aiProvider, aiProviderName } from "@leaflogue/ai";
 import type { AiChoice, AiConfigurationSummary, AiConnectionSummary, AiEffort } from "@leaflogue/contracts";
-import { Icon, PickerPopover } from "@leaflogue/ui";
+import { Icon, PickerPopover, SlideMarker } from "@leaflogue/ui";
 import { ProviderIcon } from "./ProviderIcon";
 import styles from "./ai-choice-picker.module.css";
 
@@ -198,6 +198,7 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
     onOpenAutoFocus={(event) => { event.preventDefault(); searchBox.current?.focus(); }}>
     <div className={styles.panel} onKeyDown={onKeyDown}>
       {usable.length > 1 && <div className={styles.rail} role="group" aria-label="Accounts">
+        <SlideMarker />
         {usable.map((connection) => <button type="button" key={connection.id} className={styles.railItem}
           aria-pressed={!search && connection.id === railed?.id} data-current={connection.id === value.connectionId ? "" : undefined}
           aria-label={aiConnectionName(connection)} title={`${aiConnectionName(connection)}${connection.credential === "missing" ? " (no key yet)" : ""}`}
@@ -238,6 +239,7 @@ export function AiChoicePicker({ connections, value, onChange, disabled, compact
           {!rows.length && <p className={styles.empty}>No models match “{query.trim()}”.</p>}
         </div>
         {efforts.length > 0 && current && <div className={styles.effort} role="radiogroup" aria-label={`Effort for ${aiModelName(value.model)}`}>
+          <SlideMarker />
           <span className={styles.effortLabel} aria-hidden="true">Effort</span>
           {([undefined, ...efforts] as const).map((level) => <button type="button" key={level ?? "auto"} role="radio" aria-checked={effort === level}
             className={styles.effortOption} title={level ? `${EFFORT_NAMES[level]} effort` : "The model's own default"}
