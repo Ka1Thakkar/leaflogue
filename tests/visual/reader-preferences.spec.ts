@@ -28,7 +28,7 @@ test("reader typography, layout, presets and quiet information work without Elec
   await expect(frame.getByText("A centered dedication")).toHaveCSS("text-align", "center");
   await expect(frame.locator('p[data-paragraph="0"]')).toHaveCSS("text-align", "justify");
   for (const [name, value] of [["Line spacing", "1.8"], ["Paragraph spacing", "0.5"], ["Paragraph indentation", "1"]]) {
-    await dialog.getByRole("checkbox", { name: `Use publisher ${name!.toLowerCase()}`, exact: true }).uncheck();
+    await dialog.getByRole("checkbox", { name: `${name} as published`, exact: true }).uncheck();
     await dialog.getByRole("spinbutton", { name: `${name} value`, exact: true }).fill(value!);
   }
   await expect(frame.locator('p[data-paragraph="0"]')).toHaveCSS("line-height", "41.4px");

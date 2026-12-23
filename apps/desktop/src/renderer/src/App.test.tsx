@@ -3803,6 +3803,18 @@ describe("statistics across media", () => {
     expect(document.body.textContent).toContain("Currently reading");
   });
 
+  it("takes that notice away with the page, as its button only works there", async () => {
+    const { save } = await renderMixed();
+    save.mockImplementation(async (dashboard: string, layout: unknown) => (layout ? { [dashboard]: layout } : {}));
+    await click(tab("Films"));
+    await click(button("Customise"));
+    await click(button("In progress"));
+    await click(button("Done"));
+    expect(document.querySelector("[data-toast]")).not.toBeNull();
+    await visit("#/library");
+    expect(document.querySelector("[data-toast]")).toBeNull();
+  });
+
   it("says so when the library has nothing for an added widget yet, once for several", async () => {
     const { save } = await renderMixed();
     save.mockImplementation(async (dashboard: string, layout: unknown) => (layout ? { [dashboard]: layout } : {}));

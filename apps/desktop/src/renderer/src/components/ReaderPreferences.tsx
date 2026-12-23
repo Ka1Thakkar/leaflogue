@@ -29,7 +29,7 @@ export function ReaderPreferenceControls({ tab, pdf, preferences: p, onChange, o
   </div>;
   // The book's own spacing until switched off, which brings out the slider.
   const publisherSlider = (key: "line" | "paragraph" | "indent", title: string, min: number, max: number, initial: number, unit: string) => <div className={styles.preferenceRow}>
-    <label className={styles.preferenceToggle}><span>{title}</span><small>As published</small><span className={settings.rowSwitch}><input type="checkbox" aria-label={`Use publisher ${title.toLowerCase()}`} checked={p[key] === defaults[key]} onChange={(e) => change(key, e.target.checked ? defaults[key] : initial)} /></span></label>
+    <label className={styles.preferenceToggle}><span>{title}</span><small>As published</small><span className={settings.rowSwitch}><input type="checkbox" aria-label={`${title} as published`} checked={p[key] === defaults[key]} onChange={(e) => change(key, e.target.checked ? defaults[key] : initial)} /></span></label>
     {p[key] !== defaults[key] && track(key, title, min, max, 0.1, unit)}
   </div>;
   const choice = (key: keyof ReaderPreferences, title: string, values: [string, string][], disabled = false) => <fieldset className={styles.preferenceRow} disabled={disabled}><legend>{title}</legend><div className={styles.choices}><SlideMarker />{values.map(([value, label]) => <button key={value} type="button" aria-pressed={p[key] === value} onClick={() => change(key, value)}>{label}</button>)}</div></fieldset>;

@@ -273,4 +273,10 @@ describe("the library snapshot", () => {
     expect(snapshot.noteMemberships).toEqual([{ workId: FILM, noteId: "n1", revision: 2, tagIds: ["t1"], threadIds: ["th1"] }]);
     expect(snapshot.dailyMedia).toEqual({ media: ["film"] });
   });
+
+  it("says statistics lack links only on the backend that has none", async () => {
+    transport.on("browse:exportPage", () => ({ records: [], isDone: true, continueCursor: "" }));
+    expect((await convex().statistics.get()).media.gaps).toEqual([]);
+    expect((await server().statistics.get()).media.gaps).toEqual(["work-links"]);
+  });
 });

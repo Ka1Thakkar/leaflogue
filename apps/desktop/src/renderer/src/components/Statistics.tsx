@@ -1,5 +1,5 @@
 import { useLibraryVersion } from "../library-changes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LibraryStatistics, MediaStatistics, StatisticsPeriod, StatisticsScope } from "@leaflogue/contracts";
 import { statisticsPolicy } from "@leaflogue/domain";
 import { Dot, Select, SelectItem, SlideMarker, TitleRow } from "@leaflogue/ui";
@@ -8,7 +8,7 @@ import { Empty, InlineError } from "./shared";
 import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
 import { hiddenNotice } from "./dashboard/hidden-notice";
 import { mediumColor, tabLabel } from "./dashboard/media";
-import { showToast } from "./toasts";
+import { showToast, type ToastHandle } from "./toasts";
 import styles from "./statistics.module.css";
 import { ALL_MEDIA_TITLE, StatisticsSkeleton } from "./skeletons";
 import { useCommands } from "../palette/commands";
@@ -76,6 +76,10 @@ export function StatisticsPage() {
     return () => { active = false; };
   }, [version]);
 
+  // It speaks of this page and its button changes the tab, so it leaves with the page.
+  const hiddenToast = useRef<ToastHandle>(undefined);
+  useEffect(() => () => hiddenToast.current?.dismiss(), []);
+
   const scope = media ? shownScope(chosen, media) : "all";
   const title = scope === "all" ? ALL_MEDIA_TITLE : statisticsPolicy(scope).title;
   const controls = statistics && !empty ? (
@@ -85,7 +89,8 @@ export function StatisticsPage() {
       </Select>
       <DashboardControls state={dashboard} onSaved={(added) => {
         const notice = hiddenNotice(added, { statistics, custom: dashboard.custom, scope, period, onScope: setChosen });
-        if (notice) showToast(notice);
+        hiddenToast.current?.dismiss();
+        hiddenToast.current = notice && showToast(notice);
       }} />
     </span>
   ) : undefined;

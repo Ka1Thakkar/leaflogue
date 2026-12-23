@@ -96,7 +96,9 @@ function Quotes({ quotes, label }: { readonly quotes: readonly StatisticsQuote[]
 }
 
 /** Works under way or set aside, with when each last had a quote. */
-function InProgress({ works, quote }: { readonly works: readonly StatisticsInProgress[]; readonly quote: boolean }) {
+function InProgress({ works, quote, context }: { readonly works: readonly StatisticsInProgress[]; readonly quote: boolean; readonly context: ScopeContext }) {
+  // Without links, a show's quotes may sit on episodes that can't be matched to it, so it is not said to have none.
+  const unsure = ({ medium }: StatisticsInProgress) => context.media.gaps.includes("work-links") && (medium === "show" || medium === "album");
   return (
     <ul className={styles.progress}>
       {works.map((work) => (
@@ -108,7 +110,7 @@ function InProgress({ works, quote }: { readonly works: readonly StatisticsInPro
             {[
               work.creators.join(", "),
               work.status === "paused" ? statusLabelFor(work.medium, "paused")?.toLowerCase() : "",
-              work.lastDay ? `last quote ${ago(work.lastDay)}` : "no quotes yet",
+              work.lastDay ? `last quote ${ago(work.lastDay)}` : unsure(work) ? "" : "no quotes yet",
               work.quotes > 0 ? countOf(work.quotes, "quote") : "",
             ].filter(Boolean).join(" · ")}
           </span>
@@ -382,7 +384,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
       if (underWay.count === 0) return null;
       return (
         <TabPanel context={context} title={IN_PROGRESS_TITLES[scope]} actions={sub(countOf(underWay.count, workNoun(scope)))}>
-          <InProgress works={underWay.works.slice(0, tall ? 8 : 4)} quote={tall || width === "full" || width === "two-thirds"} />
+          <InProgress works={underWay.works.slice(0, tall ? 8 : 4)} quote={tall || width === "full" || width === "two-thirds"} context={context} />
         </TabPanel>
       );
     },
@@ -425,7 +427,7 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
         <TabPanel context={context} title="Pick back up" actions={waiting.count > 0 ? sub(countOf(waiting.count, workNoun(context.scope))) : undefined}>
           {waiting.count === 0
             ? <p className="ui-sub">Nothing waiting: everything in progress has a quote from the last month.</p>
-            : <InProgress works={waiting.works.slice(0, context.tall ? 8 : 4)} quote={false} />}
+            : <InProgress works={waiting.works.slice(0, context.tall ? 8 : 4)} quote={false} context={context} />}
         </TabPanel>
       );
     },

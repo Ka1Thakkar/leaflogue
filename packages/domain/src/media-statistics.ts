@@ -551,7 +551,8 @@ function lookingBack(live: readonly Row[], context: Context): Pick<ScopeStatisti
 /**
  * Works under way, latest quote first, and those waiting to be picked back up,
  * longest first: set aside, or without a quote for a while. Each counts all of
- * them and lists only what a panel can show. A show's quotes are its episodes' too.
+ * them and lists only what a panel can show. A show's quotes are its episodes'
+ * too, so without links a show or album is never called quiet.
  */
 function inProgress(live: readonly Row[], context: Context): Pick<ScopeStatistics, "underWay" | "waiting"> {
   const works: { row: Row; status: "reading" | "paused"; quotes: number; latest: Written[number] | undefined }[] = [];
@@ -568,7 +569,10 @@ function inProgress(live: readonly Row[], context: Context): Pick<ScopeStatistic
     }
     works.push({ row, status: row.status, quotes, latest: newest[0] });
   }
-  const byLatest = (a: typeof works[number], b: typeof works[number]) => (b.latest?.entry.day ?? "").localeCompare(a.latest?.entry.day ?? "") || a.row.title.localeCompare(b.row.title);
+  const day = ({ latest }: typeof works[number]) => latest?.entry.day ?? "";
+  const byTitle = (a: typeof works[number], b: typeof works[number]) => a.row.title.localeCompare(b.row.title);
+  const byLatest = (a: typeof works[number], b: typeof works[number]) => day(b).localeCompare(day(a)) || byTitle(a, b);
+  const byLongestQuiet = (a: typeof works[number], b: typeof works[number]) => day(a).localeCompare(day(b)) || byTitle(a, b);
   const list = (found: typeof works) => ({
     count: found.length,
     works: found.slice(0, QUOTES).map(({ row, status, quotes, latest }): StatisticsInProgress => ({
@@ -576,9 +580,13 @@ function inProgress(live: readonly Row[], context: Context): Pick<ScopeStatistic
       ...(latest ? { lastDay: latest.entry.day, latest: quoteOf(latest) } : {}),
     })),
   });
+  const quiet = ({ row, latest }: typeof works[number]) => {
+    if (context.gaps.includes("work-links") && (row.medium === "show" || row.medium === "album")) return false;
+    return !latest || daysBetween(latest.entry.day, context.today) > QUIET_DAYS;
+  };
   return {
     underWay: list(works.filter(({ status }) => status === "reading").sort(byLatest)),
-    waiting: list(works.filter(({ status, latest }) => status === "paused" || !latest || daysBetween(latest.entry.day, context.today) > QUIET_DAYS).sort((a, b) => byLatest(b, a))),
+    waiting: list(works.filter((item) => item.status === "paused" || quiet(item)).sort(byLongestQuiet)),
   };
 }
 
@@ -632,12 +640,16 @@ const CAST_ROLES: ReadonlySet<string> = new Set(["Cast", "Voice cast", "Guest ca
 
 /**
  * People credited in two or more works, in the roles chosen by `picks`. A show's
- * episodes count as the one show, an album's songs as the one album.
+ * episodes count as the one show, an album's songs as the one album; where
+ * the host has no links to say which, they are left out. So are those of a
+ * show or album the reader archived.
  */
 function people(live: readonly Row[], context: Context, picks: (role: string, row: Row) => boolean): StatisticsPerson[] {
   const found = new Map<string, { name: string; roles: string[]; works: Map<BookId, StatisticsMedium> }>();
   for (const row of live) {
+    if (context.gaps.includes("work-links") && !ownsTab(row)) continue;
     const work = context.parents.get(row.id) ?? row;
+    if (work.archived) continue;
     for (const { name, role } of row.credits) {
       const key = name.trim().toLocaleLowerCase();
       if (!key || !picks(role, row)) continue;
@@ -677,10 +689,13 @@ function watched(finishedInPeriod: readonly Row[]): ScopeStatistics["watched"] {
   return { seconds: seen.reduce((sum, { seconds }) => sum + (seconds ?? 0), 0), timed: seen.filter(({ seconds }) => seconds).length, of: seen.length };
 }
 
-/** Anime beside every other show: shows on the shelf, episodes watched, and quotes, in the period. */
+/**
+ * Anime beside every other show: shows on the shelf, episodes watched, and
+ * quotes, in the period. Empty without links, which say whose episodes are whose.
+ */
 function formats(live: readonly Row[], finishedInPeriod: readonly Row[], quotes: Written, context: Context): ScopeStatistics["formats"] {
   const shows = live.filter(({ medium }) => medium === "show");
-  if (!shows.some(({ anime }) => anime)) return [];
+  if (context.gaps.includes("work-links") || !shows.some(({ anime }) => anime)) return [];
   const isAnime = (row: Row) => (context.parents.get(row.id) ?? row).anime;
   return ([["anime", true], ["other", false]] as const).map(([format, wanted]) => ({
     format,

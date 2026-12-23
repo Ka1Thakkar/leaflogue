@@ -299,8 +299,8 @@ describe("the optional panels", () => {
     // On hold, or quiet since April; the longest without a quote comes first.
     expect(listed(panels.scopes.show!.year.waiting)).toEqual([["Euphoria", "reading", 1, "Pilot"], ["Frieren", "paused", 2, "The Journey's End"]]);
     expect(all.underWay.works.map(({ title }) => title)).toEqual(["Novel", "Euphoria", "Hades", "Imported"]);
-    // Novel had a quote yesterday, so it is not waiting.
-    expect(all.waiting.works.map(({ title }) => title)).toEqual(["Imported", "Hades", "Euphoria", "Frieren"]);
+    // Novel had a quote yesterday, so it is not waiting. Euphoria and Hades had theirs on the same day.
+    expect(all.waiting.works.map(({ title }) => title)).toEqual(["Imported", "Euphoria", "Hades", "Frieren"]);
   });
 
   it("counts everything in progress but lists only the few a panel shows", () => {
@@ -343,6 +343,31 @@ describe("the optional panels", () => {
   it("splits shows into anime and the rest, only where there is anime", () => {
     expect(panels.scopes.show!.year.formats).toEqual([{ format: "anime", shows: 1, episodes: 1, quotes: 2 }, { format: "other", shows: 1, episodes: 1, quotes: 1 }]);
     expect(scope("show").formats).toEqual([]);
+  });
+
+  it("puts works quiet for equally long in title order", () => {
+    const reading = ["Cedar", "Alder", "Birch"].map((title) => book(title));
+    const { waiting } = mediaStatistics({ ...document, books: reading, works: [], workLinks: [], threads: [], threadHighlightMemberships: [] }, now).scopes.book!.year;
+    expect(waiting.works.map(({ title }) => title)).toEqual(["Alder", "Birch", "Cedar"]);
+  });
+
+  it("leaves an archived show's episodes out of who is behind the works on the shelf", () => {
+    const shelved = { ...euphoria, work: { ...euphoria.work, archived: true } } as WorkContents;
+    const archived = mediaStatistics({ ...document, books: [], works: [dune, shelved, pilot], workLinks: [link(shelved, pilot)], threads: [], threadHighlightMemberships: [] }, now);
+    expect(archived.scopes.all!.all.cast).toEqual([]);
+  });
+
+  it("claims nothing about whose episodes are whose where the host has no links", () => {
+    const second = detailed("episode", "Second", { details: { credits: [cast("Zendaya", "Guest cast")] } });
+    const web = mediaStatistics({
+      ...document, books: [], works: [euphoria, pilot, second, frieren, journey, hades], workLinks: [], threads: [], threadHighlightMemberships: [],
+    }, now, { gaps: ["work-links"] }).scopes.all!.all;
+    // Two episodes of one show are not two works.
+    expect(web.cast).toEqual([]);
+    expect(web.formats).toEqual([]);
+    // Euphoria's quotes can't be seen, so it is not called quiet; Frieren was set aside by the reader.
+    expect(web.waiting.works.map(({ title }) => title)).toEqual(["Frieren", "Hades"]);
+    expect(web.underWay.works.map(({ title }) => title)).toEqual(["Hades", "Euphoria"]);
   });
 });
 

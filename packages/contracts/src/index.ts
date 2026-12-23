@@ -1944,7 +1944,7 @@ export interface LibraryStatistics {
   readonly media: MediaStatistics;
 }
 
-/** What a host cannot provide for statistics: the web app has no links between works yet. */
+/** What a host cannot provide for statistics: apps/server has no links between works yet. */
 export type StatisticsGap = "work-links";
 
 /**
