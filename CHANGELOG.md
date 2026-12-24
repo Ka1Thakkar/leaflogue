@@ -24,6 +24,12 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
 - Subscription connections offer the models their own CLI reports for the
   account, with a refresh button, instead of a fixed list. A saved model that
   is no longer offered stays selected and is marked.
+- Statistics panels for every medium: time watched, where things stand, works
+  by decade, characters, cast, crew, anime and platforms. Panels follow the
+  tab in view and fill their row, and one added where it has nothing to show
+  says where it does.
+- Pickers and tabs hold still, with one marker that slides to the choice, and
+  cards cut long titles short instead of crushing what sits beside them.
 - Statistics charts as columns or an area with their average; medium colours
   that stay distinct for red- and green-blind readers; one style of notice for
   confirmations, Undo, errors and progress.
