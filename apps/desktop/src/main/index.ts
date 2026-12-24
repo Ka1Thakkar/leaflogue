@@ -32,6 +32,7 @@ import { readerFileAttached, ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
 import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
 import { serveLocalMcp } from "./mcp-server";
+import { openBesideMcp } from "./open-beside-mcp";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
 import { localToolReader } from "./local-tool-reader";
@@ -42,6 +43,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { lookupWord } from "./dictionary";
 import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
 import {
   app,
   BrowserWindow,
@@ -618,6 +620,12 @@ app.on("session-created", (createdSession) => {
 void app.whenReady().then(async () => {
   if (mcpMode) {
     app.dock?.hide();
+    if (process.platform === "darwin" && app.isPackaged) {
+      const opening = openBesideMcp(process.execPath, process.argv.slice(1));
+      if (opening) app.on("activate", () => {
+        spawn(opening.command, opening.args, { stdio: "ignore" }).on("error", () => console.error("Leaflogue could not be opened.")).unref();
+      });
+    }
     try {
       await serveLocalMcp(desktopPaths.libraryFile, mcpAccessFile(desktopPaths.configDirectory), app.getVersion(), () => app.quit(), assistantSession);
     } catch {

@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
-import { isolatedProfileEnvironment, type Profile } from "./harness";
+import { isolatedProfileEnvironment, launchesInBackground, type Profile } from "./harness";
 
 /** Shared lifecycle for opt-in packaged Electron checks. */
 export async function unusedLoopbackPort(): Promise<number> {
@@ -62,6 +62,14 @@ export interface PackagedApp {
 }
 
 /**
+ * The isolated environment for a packaged app, which hides its own windows when
+ * asked: the harness's test-only launcher cannot wrap a packaged executable.
+ */
+export function packagedEnvironment(profile: Profile): Record<string, string> {
+  return { ...isolatedProfileEnvironment(profile), ...(launchesInBackground ? { LEAFLOGUE_E2E_BACKGROUND: "1" } : {}) };
+}
+
+/**
  * Start a packaged executable against an isolated profile and attach to its
  * renderer over Chromium's local debugging port. Production fuses block Node
  * inspection and Playwright's Electron driver, but not this renderer channel.
@@ -77,7 +85,7 @@ export async function launchPackagedApp(executable: string, profile: Profile): P
     ...(process.env.LEAFLOGUE_E2E_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
   ], {
     cwd: profile.root,
-    env: isolatedProfileEnvironment(profile),
+    env: packagedEnvironment(profile),
     detached: process.platform !== "win32",
     stdio: ["ignore", "ignore", "pipe"],
   });
