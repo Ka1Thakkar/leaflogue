@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useShortcut, useShortcutKeys } from "../shortcuts/ShortcutProvider";
 import type { Work, WorkId } from "@leaflogue/contracts";
 import { workLabel } from "@leaflogue/domain";
-import { Select, SelectItem } from "@leaflogue/ui";
+import { Select, SelectItem, SlideMarker } from "@leaflogue/ui";
 import { canEditWork, useEditsEveryMedium } from "../host";
 import { parseRoute, useHash } from "../router";
 import { Feather } from "./icons";
@@ -36,7 +36,7 @@ export function CaptureButton() {
   useShortcut("capture.reflection", openId ? () => open("reflection") : undefined);
   const keys = useShortcutKeys("capture.quote");
   return (
-    <Dialog label="Capture" title="Capture" icon={Feather} iconOnly triggerRef={trigger} tooltip={keys ? `Capture a quote or reflection (${keys.label})` : "Capture a quote or reflection"} {...(keys ? { shortcut: keys.label } : {})}>
+    <Dialog label="Capture" title="Capture" icon={Feather} iconOnly pinned triggerRef={trigger} tooltip={keys ? `Capture a quote or reflection (${keys.label})` : "Capture a quote or reflection"} {...(keys ? { shortcut: keys.label } : {})}>
       {(close) => <CaptureForm initialKind={kind} onClose={close} onGone={resetKind} />}
     </Dialog>
   );
@@ -67,6 +67,7 @@ function CaptureForm({ initialKind, onClose, onGone }: { readonly initialKind: K
   return (
     <div className={styles.capture}>
       <div className={styles.kinds} role="group" aria-label="Kind">
+        <SlideMarker />
         {(["quote", "reflection"] as const).map((option) => (
           <button key={option} type="button" aria-pressed={kind === option} onClick={() => setKind(option)}>
             {option === "quote" ? "Quote" : "Reflection"}

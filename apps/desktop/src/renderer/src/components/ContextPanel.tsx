@@ -2,7 +2,7 @@ import { AssistantChat } from "./AssistantChat";
 import { saveAiChoice } from "./AiChoicePicker";
 import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { DictionaryPanel, type DictionaryTarget } from "./DictionaryPanel";
-import { Icon, KeyHint, type IconName } from "@leaflogue/ui";
+import { Icon, KeyHint, SlideMarker, type IconName } from "@leaflogue/ui";
 import { aiAvailable } from "../palette/actions";
 import { href, navigate, parseRoute, useHash } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -276,6 +276,7 @@ export function ContextPanel({ sidebarToggle }: { readonly sidebarToggle?: React
         event.preventDefault();
         context.selectTab(tabs[next]!.id);
       }}>
+        <SlideMarker />
         {tabs.map((item) => (
           <button key={item.id} role="tab" id={`context-${item.id}-tab`} aria-label={item.label} title={item.label} aria-controls={`context-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1}
             onClick={(event) => {

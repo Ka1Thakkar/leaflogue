@@ -222,6 +222,7 @@
   max-height: calc(100dvh - 3rem);
   overflow: auto;
 }
+.dialog[data-pinned]:not(:global(.ui-companion)) { --top: max(1.5rem, 11dvh); margin-top: var(--top); max-height: calc(100dvh - var(--top) - 1.5rem); }
 .dialogHeading {
   display: flex;
   justify-content: space-between;
@@ -525,7 +526,8 @@
 }
 .note > :not(.noteLabel) { grid-column: 2; }
 .noteLabel {
-  grid-row: 1 / span 2;
+  /* Beside the words only: reaching into the row below opened an empty one under a short reflection. */
+  grid-row: 1;
   display: flex;
   padding-top: 3px;
   color: var(--pen);

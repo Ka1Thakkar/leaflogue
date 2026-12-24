@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } f
 import type { BookId, Highlight, HighlightId, Note, NoteId, ReadingStatus, ReflectionListEntry, ResolvedCoverImage, Work, WorkContents, WorkId, WorkLink, WorkLinkKind } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
 import { containedPlace, getWorkAdapter, statusLabelFor, workLabel } from "@leaflogue/domain";
-import { Icon, Select, SelectItem } from "@leaflogue/ui";
+import { Icon, Select, SelectItem, SlideMarker } from "@leaflogue/ui";
 import { useWorkEditable } from "../host";
 import { href } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -305,6 +305,7 @@ export function WritingPanel({ quoteCount, noteCount, quotes, notes, empty }: {
   const head = (
     <div className={sheet.panelHead}>
       <div className="ui-tabs" role="tablist" aria-label="Show">
+        <SlideMarker />
         {tabs.map(([value, name, count]) => (
           <button key={value} type="button" role="tab" className="ui-tab" aria-selected={tab === value} onClick={() => setTab(value)}>{name} {count}</button>
         ))}

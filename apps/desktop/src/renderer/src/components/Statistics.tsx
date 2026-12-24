@@ -1,12 +1,14 @@
 import { useLibraryVersion } from "../library-changes";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LibraryStatistics, MediaStatistics, StatisticsPeriod, StatisticsScope } from "@leaflogue/contracts";
 import { statisticsPolicy } from "@leaflogue/domain";
-import { Dot, Select, SelectItem, TitleRow } from "@leaflogue/ui";
+import { Dot, Select, SelectItem, SlideMarker, TitleRow } from "@leaflogue/ui";
 import { href } from "../router";
 import { Empty, InlineError } from "./shared";
 import { Dashboard, DashboardControls, useDashboard } from "./dashboard/Dashboard";
-import { mediumColor, tabLabel } from "./dashboard/media";
+import { hiddenNotice } from "./dashboard/hidden-notice";
+import { mediumColor, statisticsTabs, tabName } from "./dashboard/media";
+import { showToast, type ToastHandle } from "./toasts";
 import styles from "./statistics.module.css";
 import { ALL_MEDIA_TITLE, StatisticsSkeleton } from "./skeletons";
 import { useCommands } from "../palette/commands";
@@ -41,10 +43,11 @@ function MediumTabs({ media, scope, period, onChoose }: {
 }) {
   return (
     <div className={`ui-tabs ${styles.tabs}`} role="tablist" aria-label="Medium">
-      {(["all", ...media.media] as const).map((tab) => (
+      <SlideMarker />
+      {statisticsTabs(media.media).map((tab) => (
         <button key={tab} type="button" role="tab" className="ui-tab" aria-selected={scope === tab} onClick={() => onChoose(tab)}>
           {tab !== "all" && <Dot color={mediumColor(tab)} />}
-          {tab === "all" ? "All media" : tabLabel(tab)}
+          {tabName(tab)}
           <span className={styles.count}>{writingIn(media, tab, period).toLocaleString()}</span>
         </button>
       ))}
@@ -73,6 +76,10 @@ export function StatisticsPage() {
     return () => { active = false; };
   }, [version]);
 
+  // It speaks of this page and its button changes the tab, so it leaves with the page.
+  const hiddenToast = useRef<ToastHandle>(undefined);
+  useEffect(() => () => hiddenToast.current?.dismiss(), []);
+
   const scope = media ? shownScope(chosen, media) : "all";
   const title = scope === "all" ? ALL_MEDIA_TITLE : statisticsPolicy(scope).title;
   const controls = statistics && !empty ? (
@@ -80,7 +87,11 @@ export function StatisticsPage() {
       <Select className="ll-field" aria-label="Period" value={period} onValueChange={(value) => setPeriod(value as StatisticsPeriod)}>
         {PERIODS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
       </Select>
-      <DashboardControls state={dashboard} />
+      <DashboardControls state={dashboard} onSaved={(added) => {
+        const notice = hiddenNotice(added, { statistics, custom: dashboard.custom, scope, period, onScope: setChosen });
+        hiddenToast.current?.dismiss();
+        hiddenToast.current = notice && showToast(notice);
+      }} />
     </span>
   ) : undefined;
   // The same page while its code arrives, so the numbers land where their placeholders were.

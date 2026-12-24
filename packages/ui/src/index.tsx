@@ -387,7 +387,7 @@ function counted(value: number, unit: string | undefined, format: (value: number
  */
 export function Bars({ bars, title, height = 120, gap = 4, showValues = true, format = (value) => value.toLocaleString(), unit, share = false, average = false }: {
   readonly bars: readonly Bar[];
-  /** Draws the average of the bars as a dashed line, named at its left end. */
+  /** Draws the average of the bars as a dashed line; name it beside the chart, where no bar's figure can sit under it. */
   readonly average?: boolean;
   /** What each value counts, singular, for the hover card: "passage". */
   readonly unit?: string;
@@ -408,8 +408,8 @@ export function Bars({ bars, title, height = 120, gap = 4, showValues = true, fo
   const mean = bars.length > 0 ? total / bars.length : 0;
   return (
     <figure className="ui-bars" style={{ "--ui-bars-height": `${height}px`, "--ui-bars-gap": `${gap}px` } as CSSProperties}>
-      <div className="ui-bars-plot" aria-hidden="true" {...handlers}>
-        {average && mean > 0 && <span className="ui-bars-average" style={{ bottom: `${(mean / max) * 100}%` }}><span>average {format(Math.round(mean))}</span></span>}
+      <div className="ui-bars-plot" data-values={showValues ? "" : undefined} aria-hidden="true" {...handlers}>
+        {average && mean > 0 && <span className="ui-bars-average" style={{ bottom: `${(mean / max) * 100}%` }} />}
         {bars.map((bar, index) => (
           <div
             key={`${index}:${bar.label}`}
@@ -474,7 +474,7 @@ function smoothPath(points: readonly (readonly [number, number])[]): string {
  */
 export function AreaChart({ bars, title, height = 130, format = (value) => value.toLocaleString(), unit, average = false }: {
   readonly bars: readonly Bar[];
-  /** Draws the average of the points as a dashed line, named at its left end. */
+  /** Draws the average of the points as a dashed line; name it beside the chart. */
   readonly average?: boolean;
   readonly title: string;
   readonly height?: number;
@@ -523,7 +523,7 @@ export function AreaChart({ bars, title, height = 130, format = (value) => value
             </>
           )}
         </svg>
-        {average && mean > 0 && <span className="ui-bars-average" style={{ bottom: `${(mean / max) * 100}%` }}><span>average {format(Math.round(mean))}</span></span>}
+        {average && mean > 0 && <span className="ui-bars-average" style={{ bottom: `${(mean / max) * 100}%` }} />}
         <div className="ui-area-points">
           {bars.map((bar, index) => (
             <span
@@ -572,8 +572,10 @@ export interface RankedEntry {
   readonly label: ReactNode;
   readonly value: number;
   readonly href?: string;
-  /** Shown before the name, such as a small cover. */
+  /** Shown beside the whole row, such as a small cover. All of a list's entries have one, or none do; not with `numbered`. */
   readonly lead?: ReactNode;
+  /** The colour of a dot before the name, such as the entry's medium in a list that mixes them. */
+  readonly dot?: string;
   /** A quieter line under the name: who made it, in what role. */
   readonly sub?: ReactNode;
   /** The figure as shown, when it says more than the value: "12 · 3". */
@@ -592,13 +594,15 @@ export function Ranked({ entries, format = (value) => value.toLocaleString(), nu
   readonly numbered?: boolean;
 }) {
   const max = Math.max(1, ...entries.map(({ value }) => value));
+  const leads = entries.some(({ lead }) => lead !== undefined);
   return (
-    <ol className="ui-rank" data-numbered={numbered ? "" : undefined}>
+    <ol className="ui-rank" data-numbered={numbered ? "" : undefined} data-lead={leads ? "" : undefined}>
       {entries.map((entry, index) => (
-        <li key={entry.key} className="ui-rank-row" data-lead={entry.lead !== undefined ? "" : undefined}>
+        <li key={entry.key} className="ui-rank-row">
           {numbered && <span className="ui-rank-place" data-top={index < 3 ? "" : undefined} aria-hidden="true">{index + 1}</span>}
           {entry.lead !== undefined && <span className="ui-rank-lead">{entry.lead}</span>}
           <span className="ui-rank-label">
+            {entry.dot && <Dot color={entry.dot} />}
             {entry.href ? <a href={entry.href} {...externalLinkProps(entry.href)}>{entry.label}</a> : entry.label}
             {entry.sub !== undefined && <small className="ui-sub">{entry.sub}</small>}
           </span>
@@ -819,3 +823,4 @@ export type { SelectProps } from "./controls";
 export { ComboBox, DatePicker } from "./pickers";
 export { PickerPopover, MultiSelect } from "./pickers";
 export type { MultiSelectProps } from "./pickers";
+export { SlideMarker } from "./slide-marker";

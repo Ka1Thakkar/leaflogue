@@ -1,6 +1,6 @@
 import { useLibraryRefresh } from "../library-changes";
 
-import { ContextMenu, Icon, MenuItem, MenuSeparator, Select, SelectItem, type IconName } from "@leaflogue/ui";
+import { ContextMenu, Icon, MenuItem, MenuSeparator, Select, SelectItem, SlideMarker, type IconName } from "@leaflogue/ui";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ComponentPropsWithRef, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Archive, ArchiveRestore, ArrowDownWideNarrow, Folder, History, Library as LibraryIcon, Plus, Search, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type BookOrganization, type Collection, type CollectionId, type LibraryBookStatistics, type LibraryDuplicates, type LibraryStatistics, type ReadingStatus, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
@@ -391,6 +391,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           <><TabsSkeleton /><Bone w="9rem" h="30px" style={{ alignSelf: "center", marginBottom: 6 }} /></>
         ) : showMediumTabs ? (
           <div className="ui-tabs" role="tablist" aria-label="Medium">
+            <SlideMarker />
             {([["all", matching?.length ?? 0] as const, ...mediumCounts]).map(([medium, count]) => (
               <button key={medium} type="button" role="tab" className="ui-tab" aria-selected={mediumTab === medium} onClick={() => chooseMedium(medium)}>
                 <Icon name={medium === "all" ? "library" : MEDIUM_ICON[medium]} size={14} />
@@ -400,6 +401,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
           </div>
         ) : (
           <div className="ui-tabs" role="tablist" aria-label="Status">
+            <SlideMarker />
             {([["all", inMedium?.length ?? 0] as const, ...statusCounts]).map(([status, count]) => (
               <button key={status} type="button" role="tab" className="ui-tab" aria-selected={statusTab === status} onClick={() => setStatusTab(status)}>
                 {status === "all" ? "All" : statusWord(status, wordsFor)} {count}
@@ -424,6 +426,7 @@ export function LibraryPage({ initialCollectionId, initialTagId }: { readonly in
         <button type="button" className={sheet.selectToggle} aria-pressed={selecting} aria-label={selecting ? "Done" : "Select"} title={selecting ? "Done choosing" : "Select several"} disabled={!filtered?.length}
           onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}><Icon name={selecting ? "check" : "check-all"} size={15} /></button>
         <div className={sheet.layout} role="group" aria-label="Layout">
+          <SlideMarker />
           {(["covers", "cards"] as const).map((option) => (
             <button key={option} type="button" aria-pressed={layout === option} aria-label={option === "covers" ? "Covers" : "Cards"} title={option === "covers" ? "Covers" : "Cards"} onClick={() => setLayout(option)}>
               <Icon name={option === "covers" ? "category" : "rows"} size={15} />

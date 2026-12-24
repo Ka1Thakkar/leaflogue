@@ -62,10 +62,10 @@
 .poster .ui-sub, .poster :global(.ui-sub) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .poster .status { margin: 0; }
 
-.layout { display: flex; gap: 2px; align-self: center; margin-bottom: 6px; padding: 2px; border: 1px solid var(--ui-line); border-radius: 6px; }
+.layout { --slide-fill: var(--ui-raised); --slide-radius: 4px; display: flex; gap: 2px; align-self: center; margin-bottom: 6px; padding: 2px; border: 1px solid var(--ui-line); border-radius: 6px; }
 .layout button { display: inline-grid; place-items: center; padding: 3px 7px; border: 0; border-radius: 4px; background: none; color: var(--ui-dim); font: inherit; font-size: var(--ui-text-xs); cursor: pointer; }
 .layout button:hover { color: var(--ui-text); }
-.layout button[aria-pressed="true"] { background: var(--ui-raised); color: var(--ui-text); }
+.layout button[aria-pressed="true"] { color: var(--ui-text); }
 
 @media (prefers-reduced-motion: reduce) { .poster > div:first-child { transition: none; } }
 

@@ -106,7 +106,7 @@ export function DatePicker({ value, defaultValue = "", onValueChange, className 
     </Popover.Anchor>
     <Popover.Portal container={controlPortalRoot(input)}>
       <Popover.Content className="ui-popup ui-date-popup" sideOffset={5} collisionPadding={12} aria-label="Choose a date" onInteractOutside={() => { outside.current = true; }} onCloseAutoFocus={event => { event.preventDefault(); if (!outside.current) input?.focus(); }}>
-        <DayPicker className="ui-calendar" mode="single" selected={parseDate(chosen)} defaultMonth={parseDate(chosen)} autoFocus showOutsideDays onSelect={date => {
+        <DayPicker className="ui-calendar" mode="single" selected={parseDate(chosen)} defaultMonth={parseDate(chosen)} autoFocus showOutsideDays fixedWeeks onSelect={date => {
           commit(date ? formatDate(date) : "");
           setOpen(false);
         }} disabled={[...(min && parseDate(min) ? [{ before: parseDate(min)! }] : []), ...(max && parseDate(max) ? [{ after: parseDate(max)! }] : [])]} />
