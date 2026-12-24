@@ -33,6 +33,8 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
 - Statistics charts as columns or an area with their average; medium colours
   that stay distinct for red- and green-blind readers; one style of notice for
   confirmations, Undo, errors and progress.
+- Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
+  connected to it over MCP.
 - Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
   contract 27. Deploy the matching Convex bundle before syncing.
 
