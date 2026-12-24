@@ -36,6 +36,8 @@ your library before trying a beta.
 - **Statistics charts** show the months as columns or an area, with their
   average.
 - **Medium colours** stay distinct for red- and green-blind readers.
+- **Fixed on a Mac:** Leaflogue opens from the Dock or Finder while an AI
+  agent is connected to it. Reconnect your agents after updating.
 
 If you sync with Convex, update every computer to 1.0.1, then
 [upgrade your deployment](/sync/convex/#upgrading-an-existing-deployment).

@@ -239,8 +239,8 @@ These are implementation rules, not aspirational style guidance:
   and Chromium's net log must show no network activity at all. No product code
   carries a test-only seam. It stays out of `npm run check` because it needs the
   Electron binary and a display (`xvfb-run` on Linux CI). Off CI the app runs
-  off screen, with no window, focus or dock icon; set `LEAFLOGUE_E2E_SHOW=1` to
-  watch it.
+  off screen, with no window, focus or dock icon, and so does the packaged app in
+  the checks below; set `LEAFLOGUE_E2E_SHOW=1` to watch it.
 - **Packaged boundary acceptance:** `npm run test:e2e:packaged` launches the
   executable extracted from the verified x64 AppImage with its ASAR intact. It
   reads the executable's fuse wire and requires every configured production
