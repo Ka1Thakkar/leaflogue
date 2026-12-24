@@ -622,8 +622,8 @@ void app.whenReady().then(async () => {
     app.dock?.hide();
     if (process.platform === "darwin" && app.isPackaged) {
       const opening = openBesideMcp(process.execPath, process.argv.slice(1));
-      app.on("activate", () => {
-        if (opening) spawn(opening.command, opening.args, { stdio: "ignore", detached: true }).on("error", () => console.error("Leaflogue could not be opened.")).unref();
+      if (opening) app.on("activate", () => {
+        spawn(opening.command, opening.args, { stdio: "ignore" }).on("error", () => console.error("Leaflogue could not be opened.")).unref();
       });
     }
     try {
