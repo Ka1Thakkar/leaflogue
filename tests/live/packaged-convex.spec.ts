@@ -4,9 +4,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium, expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { createProfile, isolatedProfileEnvironment, removeProfile, type Profile } from "../e2e/harness";
+import { createProfile, removeProfile, type Profile } from "../e2e/harness";
 import { openBook, openRail, passage } from "../e2e/steps";
-import { stopPackagedProcess, unusedLoopbackPort } from "../e2e/packaged-process";
+import { packagedEnvironment, stopPackagedProcess, unusedLoopbackPort } from "../e2e/packaged-process";
 import { acceptNativeMessageBox } from "../e2e/native-file-dialog";
 
 const executable = process.env.LEAFLOGUE_PACKAGED_EXECUTABLE?.trim();
@@ -32,7 +32,7 @@ function requireDisposableDeployment(): void {
 
 async function launchPackaged(profile: Profile): Promise<PackagedSession> {
   const port = await unusedLoopbackPort();
-  const environment = isolatedProfileEnvironment(profile);
+  const environment = packagedEnvironment(profile);
   for (const key of Object.keys(environment)) if (key.startsWith("CONVEX_")) delete environment[key];
   const child = spawn(resolve(executable!), [
     "--remote-debugging-address=127.0.0.1",
