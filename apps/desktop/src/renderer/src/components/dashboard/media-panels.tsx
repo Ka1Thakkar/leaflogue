@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { STATISTICS_MEDIA, type DashboardChart, type MediaStatistics, type ScopeStatistics, type StatisticsCoverage, type StatisticsMedium, type StatisticsPeriod, type StatisticsProgress, type StatisticsScope } from "@leaflogue/contracts";
-import { getWorkAdapter, scopeMedia, statisticsMediumOf, statisticsPolicy } from "@leaflogue/domain";
+import { STATISTICS_MEDIA, type DashboardChart, type MediaStatistics, type ReadingStatus, type ScopeStatistics, type StatisticsCoverage, type StatisticsMedium, type StatisticsPeriod, type StatisticsPerson, type StatisticsProgress, type StatisticsScope, type WorkMedium } from "@leaflogue/contracts";
+import { getWorkAdapter, scopeMedia, statisticsMediumOf, statisticsPolicy, statusLabelFor } from "@leaflogue/domain";
 import { AreaChart, Bars, Dot, Legend, Meter, Ranked, type Bar } from "@leaflogue/ui";
 import { href } from "../../router";
 import { countOf } from "../shared";
@@ -58,10 +58,10 @@ function mediaWithWriting(rows: readonly { readonly counts: readonly { medium: S
 
 /**
  * Writing per month (this year) or per year (all time), stacked by medium on
- * All media and in the tab's colour otherwise, with the busiest named for the
- * panel's header.
+ * All media and in the tab's colour otherwise, with a line for the panel's
+ * header naming the busiest and the average its dashed line marks.
  */
-export function whereItCameFrom(context: ScopeContext, chart: DashboardChart = "columns"): { readonly busiest?: string; readonly body: ReactNode } {
+export function whereItCameFrom(context: ScopeContext, chart: DashboardChart = "columns"): { readonly summary?: string; readonly body: ReactNode } {
   const stack = context.scope === "all";
   const bars: Bar[] = context.slice.buckets.map(({ key, counts }) => ({ ...bucketLabel(key), ...stacked(counts, stack) }));
   const max = Math.max(0, ...bars.map(({ value }) => value));
@@ -70,7 +70,7 @@ export function whereItCameFrom(context: ScopeContext, chart: DashboardChart = "
   const busiest = top && (top.key.length === 4 ? top.key : new Date(`${top.key}-01T00:00:00Z`).toLocaleDateString(undefined, { month: "long", timeZone: "UTC" }));
   const shown = stack ? bars : bars.map((bar) => ({ ...bar, highlight: max > 0 && bar.value === max }));
   return {
-    ...(busiest ? { busiest } : {}),
+    ...(busiest ? { summary: `${busiest} was busiest · average ${Math.round(bars.reduce((sum, { value }) => sum + value, 0) / bars.length).toLocaleString()}` } : {}),
     body: (
       <>
         {chart === "area"
@@ -107,19 +107,20 @@ export function TopWorks({ context, tall }: { readonly context: ScopeContext; re
   );
 }
 
-/** Creators and credited people, with their roles; on All media their media are named too, not left to colour. */
+/** Someone with their roles; on All media their media are named too, not left to colour. */
+function personEntry({ name, roles, media }: Pick<StatisticsPerson, "name" | "roles" | "media">, value: number, all: boolean) {
+  const color = mediumColor(media[0]!);
+  return {
+    key: name, label: name, value, color,
+    // One medium's tab is already all in its colour.
+    ...(all ? { dot: color } : {}),
+    sub: [roles.join(" · "), all ? media.map(tabLabel).join(", ") : ""].filter(Boolean).join(" · "),
+  };
+}
+
+/** Creators and credited people, by quotes kept from their works. */
 export function Voices({ context, tall }: { readonly context: ScopeContext; readonly tall: boolean }) {
-  const all = context.scope === "all";
-  return (
-    <Ranked entries={context.slice.voices.slice(0, tall ? 10 : 5).map((voice) => ({
-      key: voice.name,
-      label: voice.name,
-      lead: <Dot color={mediumColor(voice.media[0]!)} />,
-      sub: [voice.roles.join(" · "), all ? voice.media.map(tabLabel).join(", ") : ""].filter(Boolean).join(" · "),
-      value: voice.quotes,
-      color: mediumColor(voice.media[0]!),
-    }))} />
-  );
+  return <Ranked entries={context.slice.voices.slice(0, tall ? 10 : 5).map((voice) => personEntry(voice, voice.quotes, context.scope === "all"))} />;
 }
 
 /** "1 of 4 books finished": the unit follows the total. */
@@ -171,9 +172,13 @@ export function ProgressList({ context, tall }: { readonly context: ScopeContext
   );
 }
 
-/** Threads whose writing spans media, each work a chip in its medium's colour; works outside the tab are dimmed. */
+/** Works named under each thread; the rest are counted, so one long thread never stretches its whole row. */
+const THREAD_WORKS = 4;
+
+/** Threads whose writing spans media, each work a chip in its medium's colour; the tab's own works come first and others are dimmed. */
 export function ThreadList({ context, tall }: { readonly context: ScopeContext; readonly tall: boolean }) {
   const media = scopedMedia(context);
+  const inTab = (work: { readonly medium: WorkMedium }) => media.includes(statisticsMediumOf(work.medium));
   return (
     <ul className={styles.threads}>
       {context.slice.threads.slice(0, tall ? 6 : 3).map((thread) => (
@@ -181,11 +186,12 @@ export function ThreadList({ context, tall }: { readonly context: ScopeContext; 
           <a href={href.thread(thread.threadId)}>{thread.name}</a>
           <span className="ui-sub">{thread.media.map(tabLabel).join(", ")}</span>
           <span className={styles.chips}>
-            {thread.works.map((work) => (
-              <span key={work.workId} className={styles.chip} data-outside={media.includes(statisticsMediumOf(work.medium)) ? undefined : ""}>
-                <MediumMark medium={work.medium} />{work.title}
-              </span>
+            {[...thread.works].sort((a, b) => Number(inTab(b)) - Number(inTab(a))).slice(0, THREAD_WORKS).map((work) => (
+              <a key={work.workId} href={href.page({ id: work.workId, medium: work.medium })} className={styles.chip} data-outside={inTab(work) ? undefined : ""}>
+                <MediumMark medium={work.medium} /><span>{work.title}</span>
+              </a>
             ))}
+            {thread.works.length > THREAD_WORKS && <a href={href.thread(thread.threadId)} className={styles.chip} data-outside="">{(thread.works.length - THREAD_WORKS).toLocaleString()} more</a>}
           </span>
         </li>
       ))}
@@ -205,6 +211,80 @@ export function FinishedYears({ context }: { readonly context: ScopeContext }) {
       <Bars title={finishedTitle(context) ?? "Finished each year"} height={90} bars={bars} />
       {stack && <Legend items={media.map((medium) => ({ label: finishedLegend(medium), color: mediumColor(medium) }))} />}
     </>
+  );
+}
+
+/** How filled each status reads: finished solid, then under way, set aside, and not started. */
+const STANDING_SHADE: Readonly<Record<ReadingStatus, number>> = { finished: 100, reading: 65, paused: 40, unread: 18 };
+
+/** Works by status: a list on one medium's tab, one line per medium across media. */
+export function Standing({ context }: { readonly context: ScopeContext }) {
+  // A status, or a medium, with nothing in it says nothing.
+  const standing = context.slice.standing.map(({ medium, counts }) => ({ medium, counts: counts.filter(({ count }) => count > 0) })).filter(({ counts }) => counts.length > 0);
+  if (context.scope !== "all") {
+    return (
+      <Ranked entries={standing.flatMap(({ medium, counts }) => counts.map(({ status, count }) => ({
+        key: `${medium}:${status}`, label: statusLabelFor(medium, status) ?? status, value: count,
+      })))} />
+    );
+  }
+  return (
+    <ul className={styles.series}>
+      {standing.map(({ medium, counts }) => {
+        const total = counts.reduce((sum, { count }) => sum + count, 0);
+        const held = [...counts].sort((a, b) => STANDING_SHADE[b.status] - STANDING_SHADE[a.status]);
+        const color = mediumColor(statisticsMediumOf(medium));
+        return (
+          <li key={medium}>
+            <div><span>{getWorkAdapter(medium).plural}</span><span className="ui-number">{total.toLocaleString()}</span></div>
+            <Meter value={total} max={total} parts={held.map(({ status, count }) => ({ value: count, color: `color-mix(in srgb, ${color} ${STANDING_SHADE[status]}%, transparent)` }))} />
+            <span className="ui-sub">{held.map(({ status, count }) => `${count.toLocaleString()} ${(statusLabelFor(medium, status) ?? status).toLowerCase()}`).join(" · ")}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Works by decade of release, stacked by medium on All media. */
+export function Decades({ context }: { readonly context: ScopeContext }) {
+  const stack = context.scope === "all";
+  const { decades } = context.slice;
+  const bars: Bar[] = decades.map(({ decade, counts }) => ({ label: `${decade}s`, detail: `From the ${decade}s`, ...stacked(counts, stack) }));
+  const max = Math.max(...bars.map(({ value }) => value));
+  return (
+    <>
+      <Bars title="Works by decade of release" height={110} unit="work" share bars={stack ? bars : bars.map((bar) => ({ ...bar, highlight: bar.value === max }))} />
+      {stack && <Legend items={legendFor(mediaWithWriting(decades))} />}
+    </>
+  );
+}
+
+/** Who says the quotes, each named with the work they are in. */
+export function Characters({ context, tall }: { readonly context: ScopeContext; readonly tall: boolean }) {
+  return (
+    <Ranked entries={context.slice.characters.slice(0, tall ? 10 : 5).map((character) => {
+      const color = mediumColor(statisticsMediumOf(character.medium));
+      return {
+        key: `${character.workId}:${character.name}`, label: character.name, sub: character.title, value: character.quotes, color,
+        href: href.page({ id: character.workId, medium: character.medium }), ...(context.scope === "all" ? { dot: color } : {}),
+      };
+    })} />
+  );
+}
+
+/** Cast or crew, by how many works they are credited in. */
+export function People({ people, context, tall }: { readonly people: readonly StatisticsPerson[]; readonly context: ScopeContext; readonly tall: boolean }) {
+  return <Ranked entries={people.slice(0, tall ? 10 : 5).map((person) => personEntry(person, person.works, context.scope === "all"))} />;
+}
+
+/** Anime beside the reader's other shows, by quotes kept. */
+export function Formats({ context }: { readonly context: ScopeContext }) {
+  return (
+    <Ranked entries={context.slice.formats.map(({ format, shows, episodes, quotes }) => ({
+      key: format, label: format === "anime" ? "Anime" : "Other shows", value: quotes, color: mediumColor("show"),
+      shown: countOf(quotes, "quote"), sub: `${countOf(shows, "show")} · ${countOf(episodes, "episode")} watched`,
+    }))} />
   );
 }
 

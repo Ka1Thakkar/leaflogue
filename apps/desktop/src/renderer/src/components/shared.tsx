@@ -153,6 +153,7 @@ export function Dialog({
   disabled = false,
   triggerClassName,
   presentation = "modal",
+  pinned = false,
   triggerRef,
   tooltip,
   shortcut,
@@ -169,6 +170,8 @@ export function Dialog({
   readonly triggerClassName?: string;
   /** A reading companion occupies the page edge; forms keep the compact modal. */
   readonly presentation?: "modal" | "sidebar";
+  /** Holds the top edge still, for contents that change height while open. */
+  readonly pinned?: boolean;
   /** Lets a palette command open this dialog as if its button were pressed. */
   readonly triggerRef?: RefObject<HTMLButtonElement | null>;
   /** The trigger's tooltip, when it should say more than its label. */
@@ -208,6 +211,7 @@ export function Dialog({
       <dialog
         {...modal}
         className={presentation === "sidebar" ? "ui-companion" : `ll-dialog ${styles.dialog}`}
+        data-pinned={pinned ? "" : undefined}
         aria-labelledby={id}
         onClose={(event) => {
           // A close event is delivered as its own task: on a slow machine the

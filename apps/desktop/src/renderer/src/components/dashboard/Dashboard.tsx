@@ -1,15 +1,16 @@
 import { Select, SelectItem } from "@leaflogue/ui";
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
-import { customWidgetSlot, DASHBOARD_WIDGET_IDS, isCustomWidgetSlot, type CustomWidget, type DashboardChart, type DashboardItemId, type DashboardLayouts, type DashboardWidth, type LibraryStatistics, type StatisticsMedium, type StatisticsPeriod, type StatisticsScope } from "@leaflogue/contracts";
-import { Icon, Panel, StatTile } from "@leaflogue/ui";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type DragEvent } from "react";
+import { customWidgetSlot, DASHBOARD_WIDGET_IDS, isCustomWidgetSlot, type CustomWidget, type DashboardChart, type DashboardItemId, type DashboardLayouts, type DashboardWidth, type LibraryStatistics, type StatisticsPeriod, type StatisticsScope } from "@leaflogue/contracts";
+import { Dot, Icon, Panel, StatTile } from "@leaflogue/ui";
 import { useCustomWidgets } from "../../host";
 import { useConfirm } from "../Confirm";
 import { InlineError } from "../shared";
 import { CustomWidgetView, describeWidget, useWidgetResults } from "./custom";
-import { add, chartOf, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, sameLayout, showsOn, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout, type Placement } from "./layout";
-import { tabLabel } from "./media";
+import { add, booksTitle, chartOf, CUSTOM_COUNTS, customWidgetsBySlot, DEFAULT_LAYOUTS, isTile, move, normalize, remove, rowSpans, sameLayout, showsOn, update, WIDTH_LABELS, WIDTHS, widthOf, type CustomWidgets, type DashboardPage, type Layout } from "./layout";
+import { showsWhere } from "./hidden-notice";
+import { mediumColor } from "./media";
 import { WidgetBuilder } from "./WidgetBuilder";
-import { CHART_LABELS, WIDGETS } from "./widgets";
+import { CHART_LABELS, WIDGETS, widgetTitle } from "./widgets";
 import { keepEscapeInside } from "./helpers";
 import styles from "./dashboard.module.css";
 import { ipcErrorMessage } from "../../ipc-error";
@@ -31,7 +32,8 @@ export interface DashboardState {
   readonly cancel: () => void;
   readonly change: (next: (layout: Layout) => Layout) => void;
   readonly reset: () => void;
-  readonly save: () => Promise<void>;
+  /** Keep the arrangement; answers with the widgets it adds, or none when it could not be saved. */
+  readonly save: () => Promise<readonly DashboardItemId[]>;
   /** Save a widget; a new one is also placed on this page. */
   readonly saveWidget: (widget: CustomWidget) => Promise<void>;
   readonly deleteWidget: (id: string) => Promise<void>;
@@ -96,7 +98,8 @@ export function useDashboard(id: DashboardPage): DashboardState {
     change: (next) => setDraft((current) => next(current ?? saved ?? DEFAULT_LAYOUTS[id])),
     reset: () => setDraft(DEFAULT_LAYOUTS[id]),
     save: async () => {
-      if (!draft) return;
+      if (!draft) return [];
+      const before = new Set((saved ?? DEFAULT_LAYOUTS[id]).map(({ widget }) => widget));
       setSaving(true);
       setError("");
       try {
@@ -104,8 +107,10 @@ export function useDashboard(id: DashboardPage): DashboardState {
         apply(await window.leaflogue.dashboards.save(id, sameLayout(draft, DEFAULT_LAYOUTS[id]) ? null : draft));
         setDraft(undefined);
         setNotice("");
+        return draft.map(({ widget }) => widget).filter((widget) => !before.has(widget));
       } catch {
         setError("Your layout could not be saved. The page still shows your changes; try Done again.");
+        return [];
       } finally {
         setSaving(false);
       }
@@ -155,7 +160,11 @@ export function useDashboard(id: DashboardPage): DashboardState {
 }
 
 /** Customise, or while customising: back to default, cancel, and done. */
-export function DashboardControls({ state }: { readonly state: DashboardState }) {
+export function DashboardControls({ state, onSaved }: {
+  readonly state: DashboardState;
+  /** Told which widgets the saved layout has that the last one did not. */
+  readonly onSaved: (added: readonly DashboardItemId[]) => void;
+}) {
   if (!state.layout) return null;
   if (!state.editing) {
     return (
@@ -170,25 +179,21 @@ export function DashboardControls({ state }: { readonly state: DashboardState })
         <Icon name="reset" size={15} />Default layout
       </button>
       <button type="button" className="ll-button-secondary" onClick={state.cancel}>Cancel</button>
-      <button type="button" className="ll-button" onClick={() => void state.save()} disabled={state.saving}>
+      <button type="button" className="ll-button" onClick={() => void state.save().then(onSaved)} disabled={state.saving}>
         <Icon name="check" size={15} />{state.saving ? "Saving…" : "Done"}
       </button>
     </>
   );
 }
 
-/** Custom widgets count books: their recipes group by author, series and publisher. */
-const CUSTOM_COUNTS: readonly StatisticsMedium[] = ["book"];
-
 /**
- * Stands in, while customising, for a widget with nothing to show: either
- * nothing in the library yet, or a tab it doesn't count (`only`).
+ * Stands in, while customising, for a widget with nothing to show on this
+ * tab, saying `where` it does show, if anywhere yet.
  */
-function Placeholder({ title, tile, only }: { readonly title: string; readonly tile: boolean; readonly only?: readonly StatisticsMedium[] }) {
-  const where = only ? `Shows on the ${only.map(tabLabel).join(" and ")} tab` : undefined;
+function Placeholder({ title, tile, where }: { readonly title: string; readonly tile: boolean; readonly where: string | undefined }) {
   return tile
     ? <StatTile label={title} value="–" sub={where ?? "nothing to count yet"} />
-    : <Panel title={title} padded><p className="ui-sub">{where ? `${where}, where it counts what it shows.` : "Nothing to show for your library yet. It appears here once there is."}</p></Panel>;
+    : <Panel title={title} padded><p className="ui-sub">{where ? `${where}.` :"Nothing to show for your library yet. It appears here once there is."}</p></Panel>;
 }
 
 type DashboardWidgetIdOnly = Exclude<DashboardItemId, `custom:${string}`>;
@@ -222,7 +227,6 @@ export function Dashboard({ state, statistics, scope, period }: {
     ...DASHBOARD_WIDGET_IDS.filter((widget) => !layout.some((entry) => entry.widget === widget)),
     ...[...custom.keys()].filter((widget) => !layout.some((entry) => entry.widget === widget)),
   ];
-  const titleOf = (widget: DashboardItemId) => (isCustomWidgetSlot(widget) ? custom.get(widget)?.title ?? "Widget" : WIDGETS[widget].title);
   const descriptionOf = (widget: DashboardItemId) => {
     if (!isCustomWidgetSlot(widget)) return WIDGETS[widget].description;
     const definition = custom.get(widget);
@@ -267,29 +271,35 @@ export function Dashboard({ state, statistics, scope, period }: {
     if (confirmed) await state.deleteWidget(definition.id);
   };
 
-  const slot = (placement: Placement, index: number) => {
+  /** What each placed widget draws on this tab; one with nothing to show keeps its place only while customising. */
+  const placements = layout.flatMap((placement, index) => {
     const { widget } = placement;
     const definition = isCustomWidgetSlot(widget) ? custom.get(widget) : undefined;
-    if (isCustomWidgetSlot(widget) && !definition) return null;
-    const title = titleOf(widget);
+    if (isCustomWidgetSlot(widget) && !definition) return [];
     const tile = isTile(widget, custom);
     const width = widthOf(placement);
     const tall = !tile && !!placement.tall;
     const charts = definition ? undefined : WIDGETS[widget as DashboardWidgetIdOnly].charts;
     const chart = charts?.includes(chartOf(placement)) ? chartOf(placement) : charts?.[0] ?? "columns";
     const counts = definition ? CUSTOM_COUNTS : WIDGETS[widget as DashboardWidgetIdOnly].counts;
-    const shows = showsOn(counts, scope, present);
-    const content = !shows ? null : definition
-      ? <CustomWidgetView widget={definition} result={results.get(definition.id) ?? "loading"} tall={tall} />
+    const content = !showsOn(counts, scope, present) ? null : definition
+      ? <CustomWidgetView widget={{ ...definition, title: booksTitle(definition.title, scope, present) }} result={results.get(definition.id) ?? "loading"} tall={tall} />
       : WIDGETS[widget as DashboardWidgetIdOnly].render({ statistics, media: statistics.media, scope, period, slice, width, tall, chart });
-    if (content === null && !editing) return null;
+    return content === null && !editing ? [] : [{ widget, index, definition, tile, width, tall, charts, chart, content }];
+  });
+  // While customising, every widget shows at the width chosen for it.
+  const sizes = placements.map(({ tile, width, tall }) => ({ width: tile ? "tile" as const : width, tall }));
+  const spans = { wide: rowSpans(sizes, "wide", !editing), middle: rowSpans(sizes, "middle", !editing) };
+
+  const slot = ({ widget, index, definition, tile, width, tall, charts, chart, content }: (typeof placements)[number], position: number) => {
+    const title = widgetTitle(widget, custom);
     return (
       <div
         key={widget}
         className={styles.slot}
+        style={{"--span-wide": spans.wide[position], "--span-middle": spans.middle[position] } as CSSProperties}
         data-width={tile ? "tile" : width}
         data-tall={tall ? "" : undefined}
-        data-natural={!definition && WIDGETS[widget as DashboardWidgetIdOnly].natural ? "" : undefined}
         data-dragging={dragging === widget ? "" : undefined}
         {...dragProps(widget)}
       >
@@ -330,13 +340,11 @@ export function Dashboard({ state, statistics, scope, period }: {
           </div>
         )}
         <div className={styles.content} inert={editing}>
-          {content ?? <Placeholder title={title} tile={tile} {...(shows ? {} : { only: counts })} />}
+          {content ?? <Placeholder title={title} tile={tile} where={showsWhere(widget, statistics, period)} />}
         </div>
       </div>
     );
   };
-
-  const slots = layout.map(slot).filter(Boolean);
 
   return (
     <>
@@ -365,7 +373,9 @@ export function Dashboard({ state, statistics, scope, period }: {
             {missing.map((widget) => (
               <li key={widget}>
                 <button type="button" className={styles.addButton} data-custom={isCustomWidgetSlot(widget) ? "" : undefined} title={descriptionOf(widget)} onClick={() => state.change((current) => add(current, widget, custom))}>
-                  <Icon name="plus" size={14} />{titleOf(widget)}
+                  <Icon name="plus" size={14} />{widgetTitle(widget, custom)}
+                  {/* The media a widget is about, when not all of them; its description names them in words. */}
+                  {!isCustomWidgetSlot(widget) && WIDGETS[widget].counts?.map((medium) => <Dot key={medium} color={mediumColor(medium)} />)}
                 </button>
               </li>
             ))}
@@ -376,11 +386,13 @@ export function Dashboard({ state, statistics, scope, period }: {
         </section>
       )}
       {editing ? (
-        <div className={styles.grid} data-editing="">
-          {layout.map(slot)}
-          {layout.length === 0 && <p className={`ui-sub ${styles.empty}`}>This page has no widgets. Add some above, or press Done to keep it empty.</p>}
+        <div className={styles.board}>
+          <div className={styles.grid} data-editing="">
+            {placements.map(slot)}
+            {layout.length === 0 && <p className={`ui-sub ${styles.empty}`}>This page has no widgets. Add some above, or press Done to keep it empty.</p>}
+          </div>
         </div>
-      ) : slots.length > 0 && <div className={styles.grid}>{slots}</div>}
+      ) : placements.length > 0 && <div className={styles.board}><div className={styles.grid}>{placements.map(slot)}</div></div>}
       {building !== undefined && customWidgets && (
         <WidgetBuilder
           {...(building ? { initial: building } : {})}

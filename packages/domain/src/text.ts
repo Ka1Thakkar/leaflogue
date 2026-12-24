@@ -9,11 +9,12 @@ export function excerpt(value: string): string {
   if (trimmed.length <= EXCERPT) return trimmed;
   const cut = trimmed.slice(0, EXCERPT);
   const space = cut.lastIndexOf(" ");
-  return `${(space > EXCERPT * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  // The ellipsis stands in for a stop or comma it lands on, so it never reads as "green.…".
+  return `${(space > EXCERPT * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:…]+$/u, "")}…`;
 }
 
 /** The reader's own calendar day, in this computer's time zone, as `YYYY-MM-DD`. */
-export function dayKey(at: number): string {
-  const date = new Date(at);
+export function dayKey(at: number | Date): string {
+  const date = typeof at === "number" ? new Date(at) : at;
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }

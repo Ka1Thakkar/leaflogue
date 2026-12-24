@@ -15,6 +15,8 @@
 .sources li[data-current] { background: color-mix(in srgb, var(--ui-text) 11%, var(--ui-bg)); }
 .sources strong { font-weight: 600; }
 .sources code { justify-self: start; padding: 2px 6px; border-radius: 4px; background: var(--ui-raised); font-family: inherit; font-size: var(--text-sm); font-weight: 500; overflow-wrap: anywhere; }
+/* Under a panel's heading, which has its own room below, as every other panel's contents sit. */
+:global(.ui-panel-head) + :is(.sources, .connected, .historyEmpty) { padding-top: 2px; }
 .choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 14px 14px; }
 
 .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }

@@ -310,7 +310,8 @@ textarea.ll-field {
 }
 .ll-datepicker-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
 .ll-datepicker-head strong { font: 600 var(--text-base) var(--font-condensed); }
-.ll-datepicker-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+/* Room for six weeks in every month, so the calendar never changes height. */
+.ll-datepicker-grid { display: grid; grid-template: auto repeat(6, 1fr) / repeat(7, 1fr); gap: 2px; }
 .ll-datepicker-weekday { padding-block: 0.3rem; text-align: center; color: var(--muted-foreground); font-size: var(--text-xs); }
 .ll-datepicker-grid button {
   aspect-ratio: 1;

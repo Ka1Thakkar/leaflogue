@@ -215,6 +215,6 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
     setBookCompletionDate: (input) => client.mutation<Book>("runtime:setBookCompletionDate", { ...input }),
     mergeBooks: (input) => client.mutation<MergeBooksReceipt>("runtime:mergeBooks", { ...input }),
   };
-  // The backend has no links between works yet, so shows' episodes and albums' songs can't be counted here.
-  return { library, statistics: { get: async () => libraryStatistics(await snapshot(), new Date(), { gaps: ["work-links"] }) } };
+  // apps/server has no links between works yet, so shows' episodes and albums' songs can't be counted there.
+  return { library, statistics: { get: async () => libraryStatistics(await snapshot(), new Date(), { gaps: everyMedium ? [] : ["work-links"] }) } };
 }

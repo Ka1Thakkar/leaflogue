@@ -10,7 +10,7 @@ import { Select, SelectItem } from "@leaflogue/ui";
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type RefObject, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowDownWideNarrow, BookOpen, CalendarDays, Filter, Globe, History, MoreHorizontal, AddToThread, Palette, Pencil, Pin, Plus, Rows3, Search, StickyNote, Tags, Trash2 } from "../components/icons";
 import { WORK_MEDIA, type BookId, type HighlightId, type HighlightListEntry, type HighlightQuery, type ReflectionListEntry, type ReflectionQuery, type ResolvedCoverImage, type Tag, type TagId, type Work, type WorkMedium } from "@leaflogue/contracts";
-import { TitleRow } from "@leaflogue/ui";
+import { SlideMarker, TitleRow } from "@leaflogue/ui";
 import { useQuotePlace } from "./quote-place";
 import { findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
@@ -649,6 +649,7 @@ export function HighlightBrowser({
       {!fixedBookId && books === undefined && <TabsSkeleton />}
       {!fixedBookId && mediumCounts.length > 1 && (
         <div className="ui-tabs" role="tablist" aria-label="Medium">
+          <SlideMarker />
           {([["any", "All", total], ...mediumCounts.map(([medium, count]) => [medium, getWorkAdapter(medium).plural, count] as const)] as const).map(([value, label, count]) => (
             <button key={value} type="button" role="tab" className="ui-tab" aria-selected={(filters.medium ?? "any") === value}
               onClick={() => setFilters((current) => ({ ...current, medium: value, bookId: undefined }))}>

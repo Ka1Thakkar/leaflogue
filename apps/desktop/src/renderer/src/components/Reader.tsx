@@ -17,8 +17,8 @@ import { useConfirm } from "./Confirm";
 import { applyReaderColors } from "./reader-colors";
 import { matchReaderHighlight, matchReaderLocation, parseReaderLocation, readerHighlightCandidates, readerLocationRange, type ReaderHighlightCandidate, type ReaderLocation, type ReaderRoot, normalizedQuote, readerSelection } from "./reader-annotations";
 import { createPageEstimate, measureChapter, pagesBefore, resetPageEstimate, totalPages } from "./reader-pages";
-import { Icon, revealScrollbarsOnHover, Select, SelectItem } from "@leaflogue/ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Icon, revealScrollbarsOnHover, Select, SelectItem, SlideMarker } from "@leaflogue/ui";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BookId, HighlightColour, HighlightId, ReaderDocument, ReaderTocEntry, ReaderFailureKind, BookContents, AppearanceConfiguration, Highlight as SavedHighlight } from "@leaflogue/contracts";
 import { InlineError } from "./shared";
 import styles from "./epub-reader.module.css";
@@ -301,6 +301,9 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
     return () => { paintedRanges.current = []; inner.CSS.highlights.delete("leaflogue-saved"); for (const colour of HIGHLIGHT_COLOURS) inner.CSS.highlights.delete(`leaflogue-colour-${colour}`); };
   }, [book, placed, loaded, annotationVersion, windowVersion]);
   const options = useRef<HTMLDivElement>(null);
+  const optionsPanel = useRef<HTMLDivElement>(null);
+  // The tabs share one scrolling panel; each opens at its top.
+  useLayoutEffect(() => { if (optionsPanel.current) optionsPanel.current.scrollTop = 0; }, [optionsTab]);
   const jump = useRef<(chapter: number) => void>(() => undefined);
   const findField = useRef<HTMLInputElement>(null);
   const findRequested = useRef(false);
@@ -888,8 +891,8 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
         </>}
         {addingNote && <button className="ll-button-secondary" disabled={savingHighlight} onClick={clearSelection}>Cancel</button>}
       </div>}
-      {optionsOpen && !calibreOpen && <div className={styles.overlay} onClick={(event) => { if (event.target === event.currentTarget) setOptionsOpen(false); }}>
-        <div ref={options} role="dialog" aria-label="Reader options" tabIndex={-1} className={styles.options} onKeyDown={(event) => {
+      {optionsOpen && !calibreOpen && <div className={`${styles.overlay} ${styles.docked}`} onClick={(event) => { if (event.target === event.currentTarget) setOptionsOpen(false); }}>
+        <div ref={options} role="dialog" aria-label="Reader options" tabIndex={-1} className={`${styles.options} ${styles.tabbed}`} onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOptionsOpen(false); frame.current?.focus(); }
           if (event.key === "Tab") {
             const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,summary,a[href],[tabindex="0"]')).filter((node) => node.getClientRects().length > 0);
@@ -897,13 +900,13 @@ export function Reader({ bookId, embedded = false, target, location, active = tr
             if (first && last && (event.target === event.currentTarget || (event.shiftKey ? event.target === first : event.target === last))) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
           }
         }}>
-          <div className={styles.optionHeading}><div><p className="ui-label">Reader</p><h2>{contents?.book.title ?? "Reading"}</h2></div><button className="ll-icon-button" aria-label="Close reader options" onClick={() => { setOptionsOpen(false); frame.current?.focus(); }}><Icon name="close" size={17} aria-hidden="true" /></button></div>
-          <div role="tablist" aria-label="Reader settings" className={styles.preferenceTabs}>{READER_TABS.map((tab) => <button key={tab} id={`reader-tab-${tab}`} role="tab" aria-selected={optionsTab === tab} aria-controls="reader-preferences-panel" tabIndex={optionsTab === tab ? 0 : -1} onClick={() => setOptionsTab(tab)} onKeyDown={(event) => {
+          <div className={styles.optionHeading}><h2>{contents?.book.title ?? "Reading"}</h2><button className="ll-icon-button" aria-label="Close reader options" onClick={() => { setOptionsOpen(false); frame.current?.focus(); }}><Icon name="close" size={17} aria-hidden="true" /></button></div>
+          <div role="tablist" aria-label="Reader settings" className={styles.preferenceTabs}><SlideMarker />{READER_TABS.map((tab) => <button key={tab} id={`reader-tab-${tab}`} role="tab" aria-selected={optionsTab === tab} aria-controls="reader-preferences-panel" tabIndex={optionsTab === tab ? 0 : -1} onClick={() => setOptionsTab(tab)} onKeyDown={(event) => {
             const index = READER_TABS.indexOf(tab);
             const next = event.key === "ArrowRight" ? (index + 1) % READER_TABS.length : event.key === "ArrowLeft" ? (index + READER_TABS.length - 1) % READER_TABS.length : event.key === "Home" ? 0 : event.key === "End" ? READER_TABS.length - 1 : -1;
             if (next < 0) return; event.preventDefault(); setOptionsTab(READER_TABS[next]!); document.getElementById(`reader-tab-${READER_TABS[next]}`)?.focus();
           }}>{tab}</button>)}</div>
-          <div role="tabpanel" id="reader-preferences-panel" aria-labelledby={`reader-tab-${optionsTab}`} className={styles.preferencePanel}>
+          <div ref={optionsPanel} role="tabpanel" id="reader-preferences-panel" aria-labelledby={`reader-tab-${optionsTab}`} className={styles.preferencePanel}>
           <ReaderPreferenceControls tab={optionsTab} pdf={book.format === "pdf"} preferences={preferences} onChange={updatePreferences} override={override} onOverride={setOverride} savedBookSettings={savedBookSettings} onForgetBookSettings={forgetBookSettings} presets={presets} onSavePreset={savePreset} onRemovePreset={removePreset} />
           <div hidden={optionsTab !== "Book"} className={styles.bookTab}>
           <section className={styles.whereabouts} aria-label="Where you are">

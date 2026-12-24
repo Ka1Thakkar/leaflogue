@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
-import type { DashboardChart, DashboardWidgetId, DashboardWidth, LibraryPassageStatistic, LibraryProgressStatistic, LibraryStatistics, StatisticsMedium } from "@leaflogue/contracts";
-import { statisticsMediumOf, statisticsPolicy } from "@leaflogue/domain";
-import { Bars, Dot, FillHeatmap, Panel, StatTile, type Bar } from "@leaflogue/ui";
+import { isCustomWidgetSlot, type DashboardChart, type DashboardItemId, type DashboardWidgetId, type DashboardWidth, type LibraryStatistics, type StatisticsInProgress, type StatisticsMedium, type StatisticsPeriod, type StatisticsQuote, type StatisticsScope } from "@leaflogue/contracts";
+import { statisticsMediumOf, statisticsPolicy, statusLabelFor } from "@leaflogue/domain";
+import { Bars, Dot, FillHeatmap, Panel, Ranked, StatTile } from "@leaflogue/ui";
 import { href } from "../../router";
 import { DailyHighlight } from "../DailyHighlight";
 import { countOf } from "../shared";
 import { formatDay, parseDay } from "../local-days";
 import { sub, hourName } from "./helpers";
-import { scopeChart, tabLabel, worksIn } from "./media";
-import { CoverageList, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, progressGap, ProgressList, progressTitle, reflectionColor, scopedMedia, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
+import { showsOn, type CustomWidgets } from "./layout";
+import { mediumColor, scopeChart, statisticsTabs, tabLabel, worksIn } from "./media";
+import { Characters, CoverageList, Decades, finishedNoun, finishedTitle, FinishedUnits, FinishedYears, Formats, People, progressGap, ProgressList, progressTitle, reflectionColor, scopedMedia, Standing, ThreadList, TopWorks, Voices, whereItCameFrom, type ScopeContext } from "./media-panels";
 import styles from "./dashboard.module.css";
 
 /** Everything a widget draws from: the library's statistics, and the tab and period chosen. */
@@ -26,11 +27,9 @@ export interface WidgetDefinition {
   readonly title: string;
   /** One line for the list of widgets to add. */
   readonly description: string;
-  /** Keep the panel's own height instead of matching its row, e.g. a quote beside a list. */
-  readonly natural?: boolean;
   /**
-   * The media it counts, when not every medium: the reading charts count
-   * books, so they show only where a tab holds nothing else.
+   * The media it counts, when not every medium: platforms belong to games, so
+   * they show on the Games tab and on All media, but not under Films.
    */
   readonly counts?: readonly StatisticsMedium[];
   /** The ways its chart can draw, offered while customising; the first is the default. */
@@ -49,16 +48,6 @@ function today(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-function weekdayBars(days: LibraryStatistics["days"]): Bar[] {
-  const totals = [0, 0, 0, 0, 0, 0, 0];
-  for (const { day, highlights } of days) totals[(parseDay(day).getDay() + 6) % 7]! += highlights;
-  const max = Math.max(...totals);
-  return totals.map((value, index) => ({ label: WEEKDAYS[index]!, detail: WEEKDAY_NAMES[index]!, value, highlight: max > 0 && value === max }));
-}
-
-/** How long a book has gone without a passage before it counts as set aside. */
-const QUIET_DAYS = 30;
-
 function daysSince(day: string): number {
   return Math.round((parseDay(today()).getTime() - parseDay(day).getTime()) / 86_400_000);
 }
@@ -72,53 +61,72 @@ function ago(day: string): string {
   return format.format(-Math.round(days / 365.25), "year");
 }
 
-function timeOfDay(hour: number): string {
-  if (hour < 5) return "late at night";
-  if (hour < 12) return "in the morning";
-  if (hour < 17) return "in the afternoon";
-  if (hour < 21) return "in the evening";
-  return "at night";
+/** The parts of a day, by the hour each ends before. */
+const DAY_PARTS: readonly (readonly [until: number, name: string])[] = [[5, "late at night"], [12, "in the morning"], [17, "in the afternoon"], [21, "in the evening"], [24, "at night"]];
+
+/** The part of the day with the most quotes: all its hours together, so one busy hour does not outweigh a whole evening. */
+function busiestPart(hours: readonly number[]): string {
+  const parts = DAY_PARTS.map(([until, name], index) => ({ name, count: hours.slice(DAY_PARTS[index - 1]?.[0] ?? 0, until).reduce((sum, value) => sum + value, 0) }));
+  return parts.reduce((best, part) => (part.count > best.count ? part : best)).name;
 }
 
-/** A short list of passages, each opening its place on the book's page. */
-function Passages({ passages, label }: { readonly passages: readonly LibraryPassageStatistic[]; readonly label: (passage: LibraryPassageStatistic) => string }) {
+/** "42h", "3h 20m" under ten hours, "45m" under one. */
+function runningTime(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  if (hours === 0) return `${minutes}m`;
+  return hours >= 10 || minutes % 60 === 0 ? `${Math.round(minutes / 60).toLocaleString()}h` : `${hours}h ${minutes % 60}m`;
+}
+
+/** Where a quote is kept: its place on its work's page. */
+const quoteHref = (quote: StatisticsQuote) => href.page({ id: quote.bookId, medium: quote.medium }, { highlightId: quote.highlightId });
+
+/** A short list of quotes, each opening its place on its work's page. */
+function Quotes({ quotes, label }: { readonly quotes: readonly StatisticsQuote[]; readonly label: (quote: StatisticsQuote) => string }) {
   return (
     <ul className={styles.passages}>
-      {passages.map((passage) => (
-        <li key={passage.highlightId}>
-          <blockquote>{passage.text}</blockquote>
-          <span className="ui-sub"><a href={href.book(passage.bookId, passage.highlightId)}>{passage.title}</a> · {label(passage)}</span>
+      {quotes.map((quote) => (
+        <li key={quote.highlightId}>
+          <blockquote>{quote.text}</blockquote>
+          <span className="ui-sub"><a href={quoteHref(quote)}>{quote.title}</a> · {label(quote)}</span>
         </li>
       ))}
     </ul>
   );
 }
 
-/** Books being read or set aside, with when each last had a passage. */
-function Progress({ books, quote }: { readonly books: readonly LibraryProgressStatistic[]; readonly quote: boolean }) {
+/** Works under way or set aside, with when each last had a quote. */
+function InProgress({ works, quote, context }: { readonly works: readonly StatisticsInProgress[]; readonly quote: boolean; readonly context: ScopeContext }) {
+  // Without links, a show's quotes may sit on episodes that can't be matched to it, so it is not said to have none.
+  const unsure = ({ medium }: StatisticsInProgress) => context.media.gaps.includes("work-links") && (medium === "show" || medium === "album");
   return (
     <ul className={styles.progress}>
-      {books.map((book) => (
-        <li key={book.bookId}>
+      {works.map((work) => (
+        <li key={work.workId}>
           <div>
-            <a href={book.latest ? href.book(book.bookId, book.latest.highlightId) : href.book(book.bookId)}>{book.title}</a>
-            {book.status === "paused" && <span className={styles.badge}>paused</span>}
+            <a href={work.latest?.bookId === work.workId ? quoteHref(work.latest) : href.page({ id: work.workId, medium: work.medium })}>{work.title}</a>
           </div>
           <span className="ui-sub">
-            {book.authors.length > 0 && <>{book.authors.join(", ")} · </>}
-            {book.lastDay ? `last passage ${ago(book.lastDay)}` : "no passages yet"}
-            {book.highlights > 0 && <> · {countOf(book.highlights, "passage")}</>}
+            {[
+              work.creators.join(", "),
+              work.status === "paused" ? statusLabelFor(work.medium, "paused")?.toLowerCase() : "",
+              work.lastDay ? `last quote ${ago(work.lastDay)}` : unsure(work) ? "" : "no quotes yet",
+              work.quotes > 0 ? countOf(work.quotes, "quote") : "",
+            ].filter(Boolean).join(" · ")}
           </span>
-          {quote && book.latest && <blockquote>{book.latest.text}</blockquote>}
+          {quote && work.latest && <blockquote>{work.latest.text}</blockquote>}
         </li>
       ))}
     </ul>
   );
 }
 
+const IN_PROGRESS_TITLES: Readonly<Record<StatisticsScope, string>> = {
+  all: "In progress", book: "Currently reading", film: "Watching now", show: "Watching now", music: "Listening now", game: "Playing now",
+};
 
-/** The reading charts count books only. */
-const BOOKS: readonly StatisticsMedium[] = ["book"];
+/** "book", "show", or "work" where a tab mixes kinds. */
+const workNoun = (scope: StatisticsScope) => scope === "all" || scope === "music" ? "work" : tabLabel(scope).toLowerCase().replace(/s$/u, "");
 
 /** "Books with writing"; "Works with writing" across media. */
 function worksTitle({ scope }: ScopeContext): string {
@@ -226,10 +234,10 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
     description: "Quotes and reflections each month this year, or each year, by medium",
     charts: ["columns", "area"],
     render: (context) => {
-      const { busiest, body } = whereItCameFrom(context, context.chart);
+      const { summary, body } = whereItCameFrom(context, context.chart);
       const by = context.period === "year" ? "month" : "year";
       return (
-        <TabPanel context={context} title={context.scope === "all" ? "Where it came from" : `Writing by ${by}`} actions={busiest ? sub(`${busiest} was busiest`) : undefined}>
+        <TabPanel context={context} title={context.scope === "all" ? "Where it came from" : `Writing by ${by}`} actions={summary ? sub(summary) : undefined}>
           {body}
         </TabPanel>
       );
@@ -260,13 +268,12 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   progress: {
     title: "Series, shows and albums",
     description: "Books finished in each series, episodes watched in each show, and songs quoted in each album",
-    natural: true,
     render: (context) => {
       const title = progressTitle(context);
       const gap = progressGap(context);
       if (!title || (context.slice.progress.length === 0 && !gap)) return null;
       return (
-        <TabPanel context={context} title={title}>
+        <TabPanel context={context} title={title} actions={sub("quotes and reflections")}>
           {context.slice.progress.length > 0 && <ProgressList context={context} tall={context.tall} />}
           {gap && <p className={`ui-sub ${styles.note}`}>Shows&apos; episodes and albums&apos; songs are counted in the desktop app.</p>}
         </TabPanel>
@@ -276,7 +283,6 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   threads: {
     title: "Across media",
     description: "Threads whose quotes come from more than one medium",
-    natural: true,
     render: (context) => context.slice.threads.length === 0 ? null : (
       <TabPanel context={context} title="Across media" actions={sub("threads")}>
         <ThreadList context={context} tall={context.tall} />
@@ -303,7 +309,6 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   daily: {
     title: "Today's quote",
     description: "One quote picked for you each day",
-    natural: true,
     render: (context) => {
       if (context.media.scopes.all?.all.quotes === 0) return null;
       // A tab with everything the library holds keeps the library's own daily pick; a medium's tab picks from its own quotes.
@@ -329,112 +334,196 @@ export const WIDGETS: Readonly<Record<DashboardWidgetId, WidgetDefinition>> = {
   },
   weekdays: {
     title: "By weekday",
-    description: "Which days of the week you read most",
-    counts: BOOKS,
-    render: ({ statistics }) => {
-      const weekdays = weekdayBars(statistics.days);
-      const leading = weekdays.findIndex(({ highlight }) => highlight);
+    description: "Which days of the week you keep the most quotes",
+    render: (context) => {
+      const { weekdays } = context.slice;
+      if (context.slice.quotes === 0) return null;
+      const max = Math.max(...weekdays);
       return (
-        <Panel title="By weekday" actions={leading >= 0 ? sub(`${WEEKDAY_NAMES[leading]} lead`) : undefined} padded>
-          <Bars title="Passages by weekday" bars={weekdays} height={130} unit="passage" share />
-        </Panel>
+        <TabPanel context={context} title="By weekday" actions={sub(`${WEEKDAY_NAMES[weekdays.indexOf(max)]!} lead`)}>
+          <Bars title="Quotes by weekday" height={130} unit="quote" share bars={weekdays.map((value, index) => ({ label: WEEKDAYS[index]!, detail: WEEKDAY_NAMES[index]!, value, highlight: value === max }))} />
+        </TabPanel>
       );
     },
   },
   lengths: {
-    title: "Passage length",
-    description: "How long the passages you keep are",
-    counts: BOOKS,
-    render: ({ statistics }) => {
-      const max = Math.max(...statistics.lengths);
+    title: "Quote length",
+    description: "How long the quotes you keep are",
+    render: (context) => {
+      const { lengths, averageLength, quotes } = context.slice;
+      if (quotes === 0) return null;
+      const max = Math.max(...lengths);
       return (
-        <Panel title="Passage length" actions={sub(`average ${statistics.averageLength.toLocaleString()} characters`)} padded>
-          <Bars title="Passages by length in characters" height={90} unit="passage" share bars={statistics.lengths.map((value, index) => ({ label: LENGTHS[index]!, detail: `${LENGTH_NAMES[index]!} characters`, value, highlight: value === max && value > 0 }))} />
-        </Panel>
+        <TabPanel context={context} title="Quote length" actions={sub(`average ${averageLength.toLocaleString()} characters`)}>
+          <Bars title="Quotes by length in characters" height={90} unit="quote" share bars={lengths.map((value, index) => ({ label: LENGTHS[index]!, detail: `${LENGTH_NAMES[index]!} characters`, value, highlight: value === max }))} />
+        </TabPanel>
       );
     },
   },
   "on-this-day": {
     title: "On this day",
-    description: "Passages you highlighted on this date in earlier years",
-    natural: true,
-    counts: BOOKS,
-    render: ({ statistics, tall }) => {
-      if (statistics.coverage.highlightsDated === 0) return null;
+    description: "Quotes you kept on this date in earlier years",
+    render: (context) => {
+      const { onThisDay, recent } = context.slice;
+      if (recent.length === 0) return null;
       const date = formatDay(today(), { month: "long", day: "numeric" });
       return (
-        <Panel title="On this day" actions={sub(date)} padded>
-          {statistics.onThisDay.length === 0
-            ? <p className="ui-sub">Nothing you highlighted on {date} in earlier years. Another day may bring something back.</p>
-            : <Passages passages={statistics.onThisDay.slice(0, tall ? 6 : 3)} label={({ day }) => `${day.slice(0, 4)}, ${ago(day)}`} />}
-        </Panel>
+        <TabPanel context={context} title="On this day" actions={sub(date)}>
+          {onThisDay.length === 0
+            ? <p className="ui-sub">Nothing you kept on {date} in earlier years. Another day may bring something back.</p>
+            : <Quotes quotes={onThisDay.slice(0, context.tall ? 6 : 3)} label={({ day }) => `${day.slice(0, 4)}, ${ago(day)}`} />}
+        </TabPanel>
       );
     },
   },
   "reading-now": {
-    title: "Currently reading",
-    description: "The books you are reading and their latest passage",
-    natural: true,
-    counts: BOOKS,
-    render: ({ statistics, tall, width }) => {
-      const reading = statistics.inProgress.filter(({ status }) => status === "reading");
-      if (reading.length === 0) return null;
-      const shown = reading.slice(0, tall ? 8 : 4);
+    title: "In progress",
+    description: "What you are reading, watching, playing or listening to, with the latest quote",
+    render: (context) => {
+      const { tall, width, scope, slice: { underWay } } = context;
+      if (underWay.count === 0) return null;
       return (
-        <Panel title="Currently reading" actions={sub(countOf(reading.length, "book"))} padded>
-          <Progress books={shown} quote={tall || width === "full" || width === "two-thirds"} />
-        </Panel>
+        <TabPanel context={context} title={IN_PROGRESS_TITLES[scope]} actions={sub(countOf(underWay.count, workNoun(scope)))}>
+          <InProgress works={underWay.works.slice(0, tall ? 8 : 4)} quote={tall || width === "full" || width === "two-thirds"} context={context} />
+        </TabPanel>
       );
     },
   },
   hours: {
     title: "Time of day",
-    description: "The hours you highlight in",
-    counts: BOOKS,
-    render: ({ statistics }) => {
-      const total = statistics.hours.reduce((sum, value) => sum + value, 0);
+    description: "The hours you keep quotes in",
+    render: (context) => {
+      const { hours, quotes } = context.slice;
+      const total = hours.reduce((sum, value) => sum + value, 0);
       if (total === 0) return null;
-      const max = Math.max(...statistics.hours);
-      const peak = statistics.hours.indexOf(max);
-      const bars = statistics.hours.map((value, hour) => ({ label: hour % 6 === 0 ? String(hour) : "", detail: hourName(hour), value, highlight: value === max }));
+      const max = Math.max(...hours);
+      const bars = hours.map((value, hour) => ({ label: hour % 6 === 0 ? String(hour) : "", detail: hourName(hour), value, highlight: value === max }));
       return (
-        <Panel title="Time of day" actions={sub(`mostly ${timeOfDay(peak)}`)} padded>
-          <Bars title="Passages by the hour you highlighted them" bars={bars} height={110} gap={2} showValues={false} unit="passage" share />
-          {total < statistics.totals.highlights && (
-            <p className={`ui-sub ${styles.note}`}>{total.toLocaleString()} of {countOf(statistics.totals.highlights, "passage")} have a highlight time.</p>
+        <TabPanel context={context} title="Time of day" actions={sub(`mostly ${busiestPart(hours)}`)}>
+          <Bars title="Quotes by the hour you kept them" bars={bars} height={110} gap={2} showValues={false} unit="quote" share />
+          {total < quotes && (
+            <p className={`ui-sub ${styles.note}`}>{total.toLocaleString()} of {countOf(quotes, "quote")} {total === 1 ? "has" : "have"} a time.</p>
           )}
-        </Panel>
+        </TabPanel>
       );
     },
   },
   recent: {
     title: "Recently kept",
-    description: "The last passages you highlighted",
-    natural: true,
-    counts: BOOKS,
-    render: ({ statistics, tall }) => statistics.recent.length === 0 ? null : (
-      <Panel title="Recently kept" actions={<a className="ui-sub" href={href.highlights()}>All highlights</a>} padded>
-        <Passages passages={statistics.recent.slice(0, tall ? 8 : 4)} label={({ day }) => ago(day)} />
-      </Panel>
+    description: "The last quotes you kept",
+    render: (context) => context.slice.recent.length === 0 ? null : (
+      <TabPanel context={context} title="Recently kept" actions={<a className="ui-sub" href={href.highlights()}>All highlights</a>}>
+        <Quotes quotes={context.slice.recent.slice(0, context.tall ? 8 : 4)} label={({ day }) => ago(day)} />
+      </TabPanel>
     ),
   },
   "pick-up": {
     title: "Pick back up",
-    description: "Paused books, and books you have not highlighted in a month",
-    natural: true,
-    counts: BOOKS,
-    render: ({ statistics, tall }) => {
-      if (statistics.inProgress.length === 0) return null;
-      const waiting = statistics.inProgress
-        .filter((book) => book.status === "paused" || !book.lastDay || daysSince(book.lastDay) >= QUIET_DAYS)
-        .sort((a, b) => (a.lastDay ?? "").localeCompare(b.lastDay ?? "") || a.title.localeCompare(b.title));
+    description: "What you set aside, or have not kept a quote from in a month",
+    render: (context) => {
+      const { underWay, waiting } = context.slice;
+      if (underWay.count === 0 && waiting.count === 0) return null;
       return (
-        <Panel title="Pick back up" actions={waiting.length > 0 ? sub(countOf(waiting.length, "book")) : undefined} padded>
-          {waiting.length === 0
-            ? <p className="ui-sub">Nothing waiting: every book you are reading has a passage from the last month.</p>
-            : <Progress books={waiting.slice(0, tall ? 8 : 4)} quote={false} />}
-        </Panel>
+        <TabPanel context={context} title="Pick back up" actions={waiting.count > 0 ? sub(countOf(waiting.count, workNoun(context.scope))) : undefined}>
+          {waiting.count === 0
+            ? <p className="ui-sub">Nothing waiting: everything in progress has a quote from the last month.</p>
+            : <InProgress works={waiting.works.slice(0, context.tall ? 8 : 4)} quote={false} context={context} />}
+        </TabPanel>
       );
     },
   },
+  standing: {
+    title: "Where things stand",
+    description: "How much is waiting, under way, on hold and finished, in each medium's own words",
+    render: (context) => context.slice.standing.length === 0 ? null : (
+      <TabPanel context={context} title="Where things stand" actions={sub("right now")}>
+        <Standing context={context} />
+      </TabPanel>
+    ),
+  },
+  "screen-time": {
+    title: "Time watched",
+    description: "The running time of the films and episodes you watched",
+    counts: ["film", "show"],
+    render: ({ slice: { watched }, period }) => watched.seconds === 0 ? null : (
+      <StatTile icon="film" label="Time watched" value={runningTime(watched.seconds)}
+        sub={watched.timed < watched.of ? `from ${watched.timed.toLocaleString()} of ${watched.of.toLocaleString()} watched` : period === "year" ? "this year" : "all time"} />
+    ),
+  },
+  decades: {
+    title: "By decade",
+    description: "When the films, shows, albums and games in your library came out",
+    counts: ["film", "show", "music", "game"],
+    render: (context) => context.slice.decades.length === 0 ? null : (
+      <TabPanel context={context} title="By decade" actions={sub("by release year")}>
+        <Decades context={context} />
+      </TabPanel>
+    ),
+  },
+  characters: {
+    title: "Characters you quote",
+    description: "Who says the quotes you kept from films, shows and games",
+    counts: ["film", "show", "game"],
+    render: (context) => context.slice.characters.length === 0 ? null : (
+      <TabPanel context={context} title="Characters you quote" actions={sub("by quotes")}>
+        <Characters context={context} tall={context.tall} />
+      </TabPanel>
+    ),
+  },
+  cast: {
+    title: "Familiar faces",
+    description: "Cast and voice cast in two or more of your films, shows and games",
+    counts: ["film", "show", "game"],
+    render: (context) => context.slice.cast.length === 0 ? null : (
+      <TabPanel context={context} title="Familiar faces" actions={sub("by works")}>
+        <People people={context.slice.cast} context={context} tall={context.tall} />
+      </TabPanel>
+    ),
+  },
+  crew: {
+    title: "Behind the scenes",
+    description: "Composers, producers, publishers and others credited on two or more of your works",
+    counts: ["film", "show", "music", "game"],
+    render: (context) => context.slice.crew.length === 0 ? null : (
+      <TabPanel context={context} title="Behind the scenes" actions={sub("by works")}>
+        <People people={context.slice.crew} context={context} tall={context.tall} />
+      </TabPanel>
+    ),
+  },
+  anime: {
+    title: "Anime and other shows",
+    description: "Your anime beside your other shows: episodes watched and quotes kept",
+    counts: ["show"],
+    render: (context) => context.slice.formats.length === 0 ? null : (
+      <TabPanel context={context} title="Anime and other shows">
+        <Formats context={context} />
+      </TabPanel>
+    ),
+  },
+  platforms: {
+    title: "Platforms",
+    description: "What you play your games on",
+    counts: ["game"],
+    render: (context) => context.slice.platforms.length === 0 ? null : (
+      <TabPanel context={context} title="Platforms" actions={sub("by games")}>
+        <Ranked entries={context.slice.platforms.slice(0, context.tall ? 10 : 5).map(({ name, works }) => ({ key: name, label: name, value: works, color: mediumColor("game") }))} />
+      </TabPanel>
+    ),
+  },
 };
+
+/** Any widget's title, built in or the reader's own. */
+export function widgetTitle(widget: DashboardItemId, custom: CustomWidgets): string {
+  return isCustomWidgetSlot(widget) ? custom.get(widget)?.title ?? "Widget" : WIDGETS[widget].title;
+}
+
+/** The tabs a built-in widget has something to show on in one period, in tab order. */
+export function tabsShowing(widget: DashboardWidgetId, statistics: LibraryStatistics, period: StatisticsPeriod): StatisticsScope[] {
+  const { media, scopes } = statistics.media;
+  const { counts, render } = WIDGETS[widget];
+  return statisticsTabs(media).filter((scope) => {
+    const slice = scopes[scope]?.[period];
+    return slice && showsOn(counts, scope, media)
+      && render({ statistics, media: statistics.media, scope, period, slice, width: "third", tall: false, chart: "columns" }) !== null;
+  });
+}

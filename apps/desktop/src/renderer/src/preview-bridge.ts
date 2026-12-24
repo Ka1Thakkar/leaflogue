@@ -5,7 +5,7 @@ import { chosenAiConnection } from "@leaflogue/contracts";
 import type { AiChoice, AiConfigurationSummary, AiConnectionInput, AssistantProgress, AssistantStep, AiConnectionSummary, AiSettingsInput, AppearanceConfiguration, AppearanceSettingsInput, Book, BookContents, BookOrganization, Collection, DailyHighlight, DashboardId, DashboardLayouts, DashboardPlacement, Highlight, HighlightListEntry, HighlightQuery, Note, ReadingStatusEvent, RemoteConfigurationSummary, SyncConflict, Tag, Thread, UpdateBookMetadata, UpdateChannelName, Work, WorkMedium } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { previewDashboards as previewCustomDashboards, previewWidgetsBridge } from "./preview-widgets";
-import { previewMediaStatistics } from "./preview-statistics";
+import { previewFullStatistics, previewMediaStatistics } from "./preview-statistics";
 
 /** Sample hosts the preview shows after a save. */
 const PREVIEW_REMOTE_HOSTS: Partial<Record<RemoteProviderId, string>> = { postgres: "saved.example.test", convex: "quiet-otter-123.convex.cloud" };
@@ -20,6 +20,8 @@ export function installPreviewBridge(): void {
   // `?edge=quote` makes only the pinned quote long, to test it on its own.
   const edgeQuote = new URLSearchParams(window.location.search).has("edge");
   const edge = edgeQuote && new URLSearchParams(window.location.search).get("edge") !== "quote";
+  // `?statistics=full`: a large library's figures, with every panel on the Statistics page.
+  const fullStatistics = new URLSearchParams(window.location.search).get("statistics") === "full";
   // `?covers`: every sample work wears a cover of its own colours, drawn here so nothing is fetched.
   const sampleCovers = new URLSearchParams(window.location.search).has("covers");
   const sampleCover = (from: string, to: string) => sampleCovers
@@ -840,35 +842,15 @@ const chatProgress = new Set<(progress: AssistantProgress) => void>();
             .map((month, index) => ({ month, highlights: [2, 0, 5, 3, 1, 0, 4, 8, 2, 6, 3, 1][index]! })),
           topBooks: [{ bookId: previewBook.id, title: previewBook.title, highlights: 9 }],
           topAuthors: [{ name: "Susanna Clarke", highlights: 478, books: 2 }],
-          // A plausible three months of reading, so the overview has something to draw.
-          days: Array.from({ length: 68 }, (_, index) => {
-            const date = new Date(2026, 6, 20 + index);
-            const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-            return { day, highlights: (index * 37 + 11) % 9 === 0 ? 0 : ((index * 53) % 41) + 1 };
-          }).filter(({ highlights }) => highlights > 0),
           books: [
             { bookId: previewBook.id, title: previewBook.title, authors: previewBook.authors, status: previewBook.status, highlights: 292, notes: 17, activeDays: 4, averageLength: 403, firstDay: "2026-08-31", lastDay: "2026-09-03" },
             { bookId: targetBook.id, title: targetBook.title, authors: targetBook.authors, status: targetBook.status, highlights: 186, notes: 5, activeDays: 10, averageLength: 260, firstDay: "2026-07-20", lastDay: "2026-08-02" },
           ],
           series: [{ name: "The Heroes of Olympus", books: 4, finished: 4, highlights: 178 }],
-          lengths: [199, 730, 587, 334] as const,
           averageLength: 403,
           highlightsWithNotes: 6,
           longestLength: 5193,
-          coverage: { highlightsDated: 14, booksWithSeries: 1, finishedDated: 1 },
-          hours: [0, 0, 0, 0, 0, 0, 1, 3, 2, 1, 0, 0, 1, 2, 0, 0, 1, 2, 3, 5, 8, 11, 9, 4],
-          onThisDay: [
-            { highlightId: "00000000-0000-4000-8000-0000000000a1" as never, bookId: previewBook.id, title: previewBook.title, text: "The quiet rooms held a different kind of weather.", day: `${new Date().getFullYear() - 1}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}` },
-          ],
-          recent: [
-            { highlightId: "00000000-0000-4000-8000-0000000000a2" as never, bookId: targetBook.id, title: targetBook.title, text: "I realised that the search for the Knowledge had encouraged us to think of the House as if it were a sort of riddle to be unravelled.", day: "2026-09-25" },
-            { highlightId: "00000000-0000-4000-8000-0000000000a3" as never, bookId: previewBook.id, title: previewBook.title, text: "I am the Beloved Child of the House.", day: "2026-09-24" },
-          ],
-          inProgress: [
-            { bookId: previewBook.id, title: previewBook.title, authors: previewBook.authors, status: "reading" as const, highlights: 292, lastDay: "2026-09-03", latest: { highlightId: "00000000-0000-4000-8000-0000000000a3" as never, bookId: previewBook.id, title: previewBook.title, text: "I am the Beloved Child of the House.", day: "2026-09-03" } },
-            { bookId: targetBook.id, title: targetBook.title, authors: targetBook.authors, status: "paused" as const, highlights: 186, lastDay: "2026-08-02" },
-          ],
-          media: previewMediaStatistics([previewBook, targetBook], previewWorks),
+          media: fullStatistics ? previewFullStatistics() : previewMediaStatistics([previewBook, targetBook], previewWorks),
         }),
       }),
       dashboards: Object.freeze({

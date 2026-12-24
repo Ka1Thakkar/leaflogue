@@ -27,6 +27,12 @@ your library before trying a beta.
 - **The models your plan offers.** With a Claude or Codex subscription, the
   model list comes from your own plan, so new models appear without a
   Leaflogue update.
+- **Statistics for everything you keep.** Eight more widgets: time watched,
+  where things stand, works by decade, characters you quote, cast, crew,
+  anime and game platforms. Panels follow the tab you're on. See
+  [Statistics](/library/statistics/).
+- **Steadier controls.** Pickers and tabs hold still when you choose, and long
+  titles no longer push things out of place.
 - **Statistics charts** show the months as columns or an area, with their
   average.
 - **Medium colours** stay distinct for red- and green-blind readers.

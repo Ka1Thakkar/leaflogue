@@ -18,10 +18,10 @@
 .writing [data-passages] blockquote { font-size: 1.15rem; line-height: 1.45; }
 /* A card reads as a quote, not a record: no character count. */
 .writing [data-passages] > article > [data-meta] > [data-thumb] { flex-basis: 16px; width: 16px; }
-/* One line, however long the title or place: they give way with an ellipsis, the date and actions keep their room. */
+/* One line, however long the title: it gives way first, since its cover and the way in name the work too.
+   Then the place and the tags, which are short; the date and actions always keep their room. */
 .writing [data-passages] > article > [data-meta] { flex-wrap: nowrap; }
 .writing [data-passages] > article > [data-meta] > * { flex: none; }
-.writing [data-passages] > article > [data-meta] > :is(a:not([class]), span:not([class])) { flex: 0 1 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.writing [data-passages] > article > [data-meta] > span:not([class]) { flex-shrink: 3; }
-/* Tags give way first, cut at the card's edge. */
-.writing [data-passages] > article > [data-meta] > ul { flex: 0 4 auto; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+.writing [data-passages] > article > [data-meta] > :is(a:not([class]), span:not([class], :has(time))) { flex: 0 1000 auto; min-width: 5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.writing [data-passages] > article > [data-meta] > span:not([class], :has(time)) { flex-shrink: 1; min-width: 2.5em; max-width: 45%; }
+.writing [data-passages] > article > [data-meta] > ul { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; max-width: 30%; overflow: hidden; }

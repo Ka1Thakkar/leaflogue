@@ -409,18 +409,11 @@ beforeEach(() => {
         highlightsByMonth: [{ month: "2026-10", highlights: 2 }],
         topBooks: [{ bookId: firstBookId, title: "Piranesi", highlights: 2 }],
         topAuthors: [{ name: "Susanna Clarke", highlights: 2, books: 1 }],
-        days: [],
         books: [{ bookId: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", highlights: 2, notes: 1, activeDays: 1, averageLength: 40 }],
         series: [],
-        lengths: [0, 2, 0, 0],
         averageLength: 120,
         highlightsWithNotes: 1,
         longestLength: 200,
-        coverage: { highlightsDated: 2, booksWithSeries: 0, finishedDated: 0 },
-        hours: Array.from({ length: 24 }, (_, hour) => (hour === 21 ? 2 : 0)),
-        onThisDay: [],
-        recent: [],
-        inProgress: [{ bookId: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", highlights: 2 }],
         media: piranesiMedia(),
       }),
     },
@@ -3698,16 +3691,17 @@ describe("statistics across media", () => {
   async function renderMixed(layout?: readonly { widget: string }[]) {
     const base = await bridge().statistics.get();
     const evaluate = vi.fn().mockResolvedValue([{ kind: "number", value: 7 }]);
+    const save = vi.fn();
     override({
       statistics: { get: vi.fn().mockResolvedValue({ ...base, media: counted(
         [{ book: piranesi, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc31", firstBookId, true), keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc32", firstBookId, false)], standaloneNotes: [] }],
         [{ work: arrival, highlights: [keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc41", arrivalId, false)], standaloneNotes: [] }],
       ) }) },
-      dashboards: { describe: vi.fn().mockResolvedValue(layout ? { widgets: [favourites], statistics: layout } : {}), save: vi.fn() },
+      dashboards: { describe: vi.fn().mockResolvedValue(layout ? { widgets: [favourites], statistics: layout } : {}), save },
       widgets: { evaluate },
     });
     await render("#/statistics");
-    return { evaluate };
+    return { evaluate, save };
   }
 
   const tabs = () => Array.from(document.querySelectorAll("[role='tablist'][aria-label='Medium'] [role='tab']"));
@@ -3751,17 +3745,99 @@ describe("statistics across media", () => {
     expect(document.body.textContent).toContain("all time");
   });
 
-  it("shows book-only widgets and custom widgets on the Books tab alone, saying so while customising", async () => {
-    const { evaluate } = await renderMixed([{ widget: "quotes" }, { widget: "weekdays" }, { widget: "custom:favourites" }]);
-    expect(document.body.textContent).not.toContain("By weekday");
-    expect(evaluate).not.toHaveBeenCalled();
-    await click(tab("Books"));
-    expect(document.body.textContent).toContain("By weekday");
-    expect(document.body.textContent).toContain("Favourite passages");
+  it("shows custom widgets under All media, named as books, and under Books, but on no other tab", async () => {
+    const { evaluate } = await renderMixed([{ widget: "quotes" }, { widget: "custom:favourites" }]);
+    expect(document.body.textContent).toContain("Favourite passages · books");
     expect(evaluate).toHaveBeenCalledWith([favourites]);
+    await click(tab("Books"));
+    expect(document.body.textContent).toContain("Favourite passages");
+    expect(document.body.textContent).not.toContain("· books");
+    await click(tab("Films"));
+    expect(document.body.textContent).not.toContain("Favourite passages");
+    await click(button("Customise"));
+    expect(document.body.textContent).toContain("Shows on the All media and Books tabs");
+  });
+
+  it("counts weekdays, lengths, hours and recent quotes for whichever tab is chosen", async () => {
+    await renderMixed([{ widget: "weekdays" }, { widget: "lengths" }, { widget: "hours" }, { widget: "recent" }]);
+    const total = (caption: string) => Array.from(Array.from(document.querySelectorAll("figure.ui-bars table")).find((table) => table.querySelector("caption")?.textContent === caption)?.querySelectorAll("tbody td") ?? [])
+      .reduce((sum, cell) => sum + Number(cell.textContent), 0);
+    expect(total("Quotes by weekday")).toBe(3);
+    expect(total("Quotes by length in characters")).toBe(3);
+    // The two book quotes came without a time from their device.
+    expect(document.body.textContent).toContain("1 of 3 quotes has a time.");
+    await click(tab("Films"));
+    expect(total("Quotes by weekday")).toBe(1);
+    expect(total("Quotes by the hour you kept them")).toBe(1);
+    expect(document.querySelector(`a[href*='#/works/${arrivalId}']`)?.textContent).toBe("Arrival");
+    expect(document.querySelector(`a[href*='#/library/${firstBookId}']`)).toBeNull();
+  });
+
+  it("names what is in progress in the tab's own words, and says where works stand", async () => {
+    await renderMixed([{ widget: "reading-now" }, { widget: "standing" }]);
+    expect(document.body.textContent).toContain("In progress");
+    expect(document.body.textContent).toContain("1 watched");
+    await click(tab("Books"));
+    expect(document.body.textContent).toContain("Currently reading");
+    await click(tab("Films"));
+    expect(document.body.textContent).toContain("Watched1");
+    // A status with nothing in it is left out.
+    expect(document.body.textContent).not.toContain("Want to watch0");
+  });
+
+  it("says where an added widget shows when the tab in view has nothing for it, and goes there", async () => {
+    const { save } = await renderMixed();
+    save.mockImplementation(async (dashboard: string, layout: unknown) => (layout ? { [dashboard]: layout } : {}));
     await click(tab("Films"));
     await click(button("Customise"));
-    expect(document.body.textContent).toContain("Shows on the Books tab");
+    await click(button("In progress"));
+    await click(button("Done"));
+    const toast = document.querySelector("[data-toast]");
+    expect(toast?.textContent).toContain("“In progress” is added, but has nothing to show here");
+    expect(toast?.textContent).toContain("Shows on the All media and Books tabs");
+    await click(button("Go to Books"));
+    expect(tab("Books").getAttribute("aria-selected")).toBe("true");
+    expect(document.body.textContent).toContain("Currently reading");
+  });
+
+  it("takes that notice away with the page, as its button only works there", async () => {
+    const { save } = await renderMixed();
+    save.mockImplementation(async (dashboard: string, layout: unknown) => (layout ? { [dashboard]: layout } : {}));
+    await click(tab("Films"));
+    await click(button("Customise"));
+    await click(button("In progress"));
+    await click(button("Done"));
+    expect(document.querySelector("[data-toast]")).not.toBeNull();
+    await visit("#/library");
+    expect(document.querySelector("[data-toast]")).toBeNull();
+  });
+
+  it("says so when the library has nothing for an added widget yet, once for several", async () => {
+    const { save } = await renderMixed();
+    save.mockImplementation(async (dashboard: string, layout: unknown) => (layout ? { [dashboard]: layout } : {}));
+    await click(button("Customise"));
+    await click(button("Platforms"));
+    await click(button("Done"));
+    expect(document.querySelector("[data-toast]")?.textContent).toContain("It appears once your library has something for it");
+    act(() => clearToasts());
+    await click(button("Customise"));
+    await click(button("Characters you quote"));
+    await click(button("Anime and other shows"));
+    await click(button("Done"));
+    // Platforms was there already, so only the two new ones are named.
+    expect(Array.from(document.querySelectorAll("[data-toast]")).map((toast) => toast.textContent)).toEqual(["2 widgets you added have nothing to show hereCharacters you quote, Anime and other shows"]);
+  });
+
+  it("keeps a widget on the page once it is added and Done is pressed", async () => {
+    const { save } = await renderMixed();
+    save.mockImplementation(async (dashboard: string, layout: unknown) => (layout ? { [dashboard]: layout } : {}));
+    await click(button("Customise"));
+    await click(button("By weekday"));
+    await click(button("Done"));
+    expect(button("Customise")).toBeDefined();
+    expect(document.body.textContent).toContain("By weekday");
+    // It is in plain sight, so there is nothing to explain.
+    expect(document.querySelector("[data-toast]")).toBeNull();
   });
 });
 
@@ -3788,7 +3864,7 @@ describe("customising a dashboard", () => {
     const save = vi.fn().mockResolvedValue({});
     override({ dashboards: { describe: vi.fn().mockResolvedValue({ statistics: [{ widget: "lengths" }] }), save } });
     await render("#/statistics");
-    expect(document.body.textContent).toContain("Passage length");
+    expect(document.body.textContent).toContain("Quote length");
     expect(document.body.textContent).not.toContain("Books with writing");
     await click(button("Customise"));
     await click(button("Default layout"));
@@ -3798,23 +3874,33 @@ describe("customising a dashboard", () => {
   });
 
   it("offers the passage and reading widgets only to add, and shows them once added", async () => {
-    override({ dashboards: { describe: vi.fn().mockResolvedValue({ statistics: [{ widget: "reading-now" }, { widget: "hours" }, { widget: "pick-up" }, { widget: "on-this-day" }] }), save: vi.fn() } });
+    const base = await bridge().statistics.get();
+    // One quote last year, timed by its device at nine in the evening.
+    const now = new Date();
+    const at = new Date(now.getFullYear() - 1, now.getMonth(), 1, 21).getTime();
+    const book: Book = { id: firstBookId, title: "Piranesi", authors: ["Susanna Clarke"], status: "reading", archived: false, createdAt: 0, updatedAt: 0, revision: 1, highlightCount: 1 };
+    override({
+      statistics: { get: vi.fn().mockResolvedValue({ ...base, media: counted([{ book, highlights: [{ ...keptQuote("98da45c8-a8ea-42fc-aaae-8d75ec12dc51", firstBookId, false), createdAt: at, sourceCreatedAt: at }], standaloneNotes: [] }]) }) },
+      dashboards: { describe: vi.fn().mockResolvedValue({ statistics: [{ widget: "reading-now" }, { widget: "hours" }, { widget: "pick-up" }, { widget: "on-this-day" }] }), save: vi.fn() },
+    });
     await render("#/statistics");
+    await choose(document.querySelector<HTMLButtonElement>("[role='combobox'][aria-label='Period']"), "all");
     expect(document.body.textContent).toContain("Currently reading");
     expect(document.querySelector<HTMLAnchorElement>("a[href*='#/library/']")?.textContent).toBe("Piranesi");
     expect(document.body.textContent).toContain("mostly at night");
-    // Piranesi has no passage date here, so it counts as waiting.
+    // Nothing kept from Piranesi for a year, so it counts as waiting.
     expect(document.body.textContent).toContain("Pick back up");
     expect(document.body.textContent).toContain("in earlier years");
   });
 
   it("leaves the new widgets off the default pages", async () => {
     await render("#/statistics");
-    for (const title of ["Currently reading", "Time of day", "Recently kept", "Pick back up", "On this day"]) {
+    const optional = ["In progress", "Time of day", "Recently kept", "Pick back up", "On this day", "Where things stand", "By decade", "Familiar faces", "Platforms"];
+    for (const title of [...optional, "Currently reading"]) {
       expect(document.body.textContent).not.toContain(title);
     }
     await click(button("Customise"));
-    for (const title of ["Currently reading", "Time of day", "Recently kept", "Pick back up", "On this day"]) {
+    for (const title of optional) {
       expect(button(title)).toBeDefined();
     }
   });

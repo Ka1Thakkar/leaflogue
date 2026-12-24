@@ -202,12 +202,8 @@ describe("library", () => {
     const statistics = await bridge().statistics.get();
     expect(statistics.totals).toMatchObject({ books: 1, finished: 1, highlights: 1 });
     expect(transport.called("browse:exportPage").filter(({ args }) => args.table === "highlights")).toHaveLength(2);
-    // The newer statistics come from the same snapshot: passages by hour, recent ones, books in progress.
-    expect(statistics.hours).toHaveLength(24);
-    expect(statistics.recent.map(({ text }) => text)).toEqual(["One"]);
-    expect(statistics.onThisDay).toEqual([]);
-    expect(statistics.inProgress).toEqual([]);
-    // Every medium's statistics too, saying what the backend can't provide yet.
+    expect(statistics.media.scopes.book?.all.recent.map(({ text }) => text)).toEqual(["One"]);
+    // Every medium's statistics come from the same snapshot, saying what the backend can't provide yet.
     expect(statistics.media.media).toEqual(["book"]);
     expect(statistics.media.gaps).toEqual(["work-links"]);
     expect(statistics.media.scopes.all?.all.quotes).toBe(1);

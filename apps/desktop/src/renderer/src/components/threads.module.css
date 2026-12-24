@@ -58,7 +58,7 @@
 .guide li > span { color: var(--muted-foreground); font: 600 var(--text-xs) var(--font-condensed); letter-spacing: 0.1em; }
 .guide strong { font-weight: 600; }
 
-@media (max-width: 1180px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
   .list { position: static; }
