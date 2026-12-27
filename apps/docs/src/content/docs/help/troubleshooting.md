@@ -33,6 +33,7 @@ beta isn't signed. See [Install and update](/start/install/).
 | Message | What to do |
 | --- | --- |
 | "That backup could not be restored. Your current library was kept." | The file is damaged or isn't a Leaflogue backup. Try another. |
+| "An agent or another app is still reading your library, so nothing was changed…" | Wait for your agent to finish its answer, or disconnect it, then restore again. |
 | "Leaflogue could not create that backup." | Choose a folder you can write to, with free space. |
 
 ## Sync

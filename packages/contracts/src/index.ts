@@ -1811,6 +1811,9 @@ export interface WidgetImportReceipt {
   readonly unchanged: number;
 }
 
+/** Why a restore stopped before changing anything; Settings shows it as it is. */
+export const LIBRARY_BEING_READ = "An agent or another app is still reading your library, so nothing was changed. Wait a moment, then try again.";
+
 export interface RestoreReceipt {
   readonly fileName: string;
   readonly booksRestored: number;
