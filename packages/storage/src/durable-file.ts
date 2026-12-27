@@ -33,6 +33,17 @@ function moveWithoutReplacing(from: string, to: string): void {
   }
 }
 
+/** Makes a file's contents survive a power cut, however they were written. */
+export function syncFile(path: string): void {
+  // Windows requires a writable handle for FlushFileBuffers/fsync.
+  const descriptor = openSync(path, "r+");
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 /** Makes files created, renamed or removed in a folder survive a power cut. */
 export function syncDirectory(path: string): void {
   let descriptor: number | undefined;

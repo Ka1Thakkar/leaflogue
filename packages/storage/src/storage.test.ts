@@ -1883,6 +1883,36 @@ describe("rollback-safe file replacement", () => {
       rmSync(directory, { recursive: true, force: true });
     }
   });
+
+  it("does not replay the replacement's log into the library it puts back", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-file-recover-"));
+    const targetPath = join(directory, "library.sqlite");
+    const recoveryPath = join(directory, "library.sqlite.previous");
+    const journalPath = join(directory, "library.sqlite.restore-state.json");
+    const crashed = join(directory, "crashed.sqlite");
+    try {
+      const previous = new LocalLibrary(recoveryPath);
+      const kept = previous.createBook({ title: "Kept" });
+      previous.close();
+      // The files a power cut leaves while the replacement is open: closing it would fold its log in.
+      const replacement = new LocalLibrary(targetPath);
+      replacement.createBook({ title: "From the backup" });
+      copyFileSync(targetPath, crashed);
+      copyFileSync(`${targetPath}-wal`, `${crashed}-wal`);
+      replacement.close();
+      copyFileSync(crashed, targetPath);
+      copyFileSync(`${crashed}-wal`, `${targetPath}-wal`);
+      writeFileSync(journalPath, JSON.stringify({ version: 1, hadOriginal: true }), { mode: 0o600 });
+
+      recoverInterruptedFileReplacement({ targetPath, stagedPath: `${targetPath}.restore`, recoveryPath, journalPath });
+      const recovered = new LocalLibrary(targetPath);
+      const books = recovered.listBooks();
+      recovered.close();
+      expect(books).toEqual([kept]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("highlight queries", () => {

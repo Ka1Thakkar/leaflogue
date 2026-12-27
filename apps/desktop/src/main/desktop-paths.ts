@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
-  constants,
-  copyFileSync,
   existsSync,
   linkSync,
   lstatSync,
@@ -12,7 +10,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, normalize } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
-import { validateLibraryBackup } from "@leaflogue/storage";
+import { createDurableFile, validateLibraryBackup } from "@leaflogue/storage";
 
 export interface DesktopPaths {
   readonly configDirectory: string;
@@ -129,19 +127,17 @@ function xdgRoot(value: string | undefined, fallback: string): string {
 function copyProtectedFileIfAbsent(source: string, destination: string): boolean {
   if (!isOwnedRegularFile(source) || existsSync(destination) || normalize(source) === normalize(destination)) return false;
   mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
-  const temporary = `${destination}.${randomUUID()}.migrating`;
-  try {
-    copyFileSync(source, temporary, constants.COPYFILE_EXCL);
-    chmodSync(temporary, 0o600);
-    return installPreparedFileIfAbsent(temporary, destination);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
+  const text = readFileSync(source, "utf8");
+  return createdUnlessPresent(() => createDurableFile(destination, text));
 }
 
 function installPreparedFileIfAbsent(source: string, destination: string): boolean {
+  return createdUnlessPresent(() => linkSync(source, destination));
+}
+
+function createdUnlessPresent(create: () => void): boolean {
   try {
-    linkSync(source, destination);
+    create();
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;

@@ -86,16 +86,17 @@ describe("files that must survive a power cut or a full disk", () => {
     expect(readdirSync(folder)).toEqual(["library.sqlite.device-id"]);
   });
 
-  it("syncs the replacement journal and its name before moving the library", () => {
+  it("syncs the replacement, then the journal and its name, before moving the library", () => {
     const targetPath = join(folder, "library.sqlite");
     const journalPath = join(folder, "library.sqlite.journal.json");
     writeFileSync(targetPath, "old");
     writeFileSync(join(folder, "staged"), "new");
+    const replacement = statSync(join(folder, "staged")).ino;
     const moved: string[] = [];
     replaceFs("renameSync", (from, to) => {
       if (moved.length === 0) {
         expect(JSON.parse(readFileSync(journalPath, "utf8"))).toEqual({ version: 1, hadOriginal: true });
-        expect(synced).toEqual(contentsThenName(journalPath));
+        expect(synced).toEqual([replacement, ...contentsThenName(journalPath)]);
       }
       moved.push(String(from));
       original.renameSync(from, to);
