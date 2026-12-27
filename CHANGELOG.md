@@ -40,6 +40,8 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   cut short brings back the library as it was.
 - Fixed: two copies of Leaflogue opening the same new or older library at once
   no longer both try to set it up or upgrade it.
+- Fixed: an AI agent reading the library while Leaflogue has it locked waits a
+  few seconds instead of failing at once.
 - Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
   contract 27. Deploy the matching Convex bundle before syncing.
 
