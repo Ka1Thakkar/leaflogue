@@ -1793,6 +1793,36 @@ describe("reading status history", () => {
   });
 });
 
+describe("closing a library before its file is replaced", () => {
+  it("waits for a reader, then leaves every change in the library file itself", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-replace-close-"));
+    const path = join(directory, "library.sqlite");
+    const copy = join(directory, "copy.sqlite");
+    try {
+      const library = new LocalLibrary(path);
+      const early = library.createBook({ title: "Read by the agent" });
+      const reader = new DatabaseSync(path, { readOnly: true });
+      reader.exec("BEGIN; SELECT count(*) FROM books");
+      const late = library.createBook({ title: "Written while it reads" });
+
+      expect(() => library.closeForReplacement()).toThrow("still reading your library");
+      expect(library.listBooks()).toHaveLength(2);
+
+      // An agent that is connected but between reads doesn't block it.
+      reader.exec("COMMIT");
+      library.closeForReplacement();
+      copyFileSync(path, copy);
+      reader.close();
+      const copied = new LocalLibrary(copy);
+      const ids = copied.listBooks().map((book) => book.id);
+      copied.close();
+      expect(ids.sort()).toEqual([early.id, late.id].sort());
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 20_000);
+});
+
 describe("rollback-safe file replacement", () => {
   it("restores the original when the replacement cannot be activated", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-file-replace-"));
@@ -1879,6 +1909,61 @@ describe("rollback-safe file replacement", () => {
       expect(readFileSync(targetPath, "utf8")).toBe("known-good");
       expect(existsSync(recoveryPath)).toBe(false);
       expect(existsSync(journalPath)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  // A library is opened in WAL mode, but a pre-upgrade copy starts with a rollback journal.
+  it.each(["wal", "journal"])("does not replay the replacement's -%s file into the library it puts back", (log) => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-file-recover-"));
+    const targetPath = join(directory, "library.sqlite");
+    const recoveryPath = join(directory, "library.sqlite.previous");
+    const journalPath = join(directory, "library.sqlite.restore-state.json");
+    const crashed = join(directory, "crashed.sqlite");
+    const fill = (path: string, title: string) => {
+      const database = new DatabaseSync(path);
+      database.exec(`PRAGMA journal_mode = ${log === "wal" ? "WAL" : "DELETE"}; CREATE TABLE titles (title TEXT)`);
+      const insert = database.prepare("INSERT INTO titles VALUES (?)");
+      database.exec("BEGIN");
+      for (let row = 0; row < 500; row += 1) insert.run(title.padEnd(200));
+      database.exec("COMMIT");
+      return database;
+    };
+    try {
+      fill(recoveryPath, "kept").close();
+      // The files a power cut leaves while the replacement is being written: closing it would tidy its log away.
+      const replacement = fill(targetPath, "from the backup");
+      replacement.exec("PRAGMA cache_size = 2; BEGIN; UPDATE titles SET title = upper(title)");
+      if (log === "wal") replacement.exec("COMMIT");
+      copyFileSync(targetPath, crashed);
+      copyFileSync(`${targetPath}-${log}`, `${crashed}-${log}`);
+      replacement.close();
+      copyFileSync(crashed, targetPath);
+      copyFileSync(`${crashed}-${log}`, `${targetPath}-${log}`);
+      writeFileSync(journalPath, JSON.stringify({ version: 1, hadOriginal: true }), { mode: 0o600 });
+
+      recoverInterruptedFileReplacement({ targetPath, stagedPath: `${targetPath}.restore`, recoveryPath, journalPath });
+      const recovered = new DatabaseSync(targetPath);
+      const titles = recovered.prepare("SELECT DISTINCT trim(title) AS title FROM titles").all();
+      recovered.close();
+      expect(titles).toEqual([{ title: "kept" }]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("removes a half-restored library and its logs when there was none before", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-file-recover-"));
+    const targetPath = join(directory, "library.sqlite");
+    const journalPath = join(directory, "library.sqlite.restore-state.json");
+    try {
+      for (const path of [targetPath, `${targetPath}-wal`, `${targetPath}-shm`, `${targetPath}-journal`]) writeFileSync(path, "unverified");
+      writeFileSync(journalPath, JSON.stringify({ version: 1, hadOriginal: false }), { mode: 0o600 });
+      recoverInterruptedFileReplacement({
+        targetPath, stagedPath: `${targetPath}.restore`, recoveryPath: `${targetPath}.previous`, journalPath,
+      });
+      expect(readdirSync(directory)).toEqual([]);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

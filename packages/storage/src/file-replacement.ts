@@ -1,5 +1,6 @@
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
+import { createDurableFile, syncDirectory, syncFile } from "./durable-file";
 
 export interface FileReplacement<Result> {
   readonly targetPath: string;
@@ -10,21 +11,17 @@ export interface FileReplacement<Result> {
 }
 
 /**
- * Installs a staged file without sacrificing the last known-good target.
- * The recovery copy is deleted only after the replacement has been activated.
+ * Installs a staged library without sacrificing the last known-good target.
+ * The recovery copy is deleted only after the replacement has been activated,
+ * so the replacement must be on disk before anything moves.
  */
 export function replaceFileWithRollback<Result>(options: FileReplacement<Result>): Result {
   const hadOriginal = existsSync(options.targetPath);
   let originalMoved = false;
   let replacementInstalled = false;
 
-  writeFileSync(options.journalPath, `${JSON.stringify({ version: 1, hadOriginal })}\n`, {
-    encoding: "utf8",
-    flag: "wx",
-    mode: 0o600,
-    flush: true,
-  });
-  syncDirectory(dirname(options.targetPath));
+  syncFile(options.stagedPath);
+  createDurableFile(options.journalPath, `${JSON.stringify({ version: 1, hadOriginal })}\n`);
   try {
     if (hadOriginal) {
       renameSync(options.targetPath, options.recoveryPath);
@@ -50,13 +47,14 @@ export function replaceFileWithRollback<Result>(options: FileReplacement<Result>
     const recoveryErrors: unknown[] = [];
     if (replacementInstalled) {
       try {
-        rmSync(options.targetPath, { force: true });
+        removeReplacement(options.targetPath);
         replacementInstalled = false;
       } catch (error) {
         recoveryErrors.push(error);
       }
     }
-    if (originalMoved) {
+    // Beside a leftover log the original is safer where it is; the next start tries again.
+    if (originalMoved && !replacementInstalled) {
       try {
         renameSync(options.recoveryPath, options.targetPath);
         originalMoved = false;
@@ -98,27 +96,24 @@ export function recoverInterruptedFileReplacement(options: Omit<FileReplacement<
   const hadOriginal = (journal as { hadOriginal: boolean }).hadOriginal;
   if (hadOriginal) {
     if (existsSync(options.recoveryPath)) {
-      rmSync(options.targetPath, { force: true });
+      removeReplacement(options.targetPath);
       renameSync(options.recoveryPath, options.targetPath);
     } else if (!existsSync(options.targetPath)) {
       throw new Error(`Leaflogue restore recovery copy is missing: ${options.recoveryPath}`);
     }
   } else {
-    rmSync(options.targetPath, { force: true });
+    removeReplacement(options.targetPath);
   }
   rmSync(options.stagedPath, { force: true });
   rmSync(options.journalPath);
   syncDirectory(dirname(options.targetPath));
 }
 
-function syncDirectory(path: string): void {
-  let descriptor: number | undefined;
-  try {
-    descriptor = openSync(path, "r");
-    fsyncSync(descriptor);
-  } catch {
-    // Directory fsync is unavailable on some supported filesystems/platforms.
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-  }
+/**
+ * Removes a library with its SQLite logs, which would otherwise be replayed
+ * into whatever takes its place, so they must be gone before anything does.
+ */
+function removeReplacement(path: string): void {
+  for (const file of [`${path}-wal`, `${path}-shm`, `${path}-journal`, path]) rmSync(file, { force: true });
+  syncDirectory(dirname(path));
 }

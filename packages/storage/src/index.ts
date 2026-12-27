@@ -1,5 +1,5 @@
 import type { NewWorkReference, RemoveWorkReference, RemoveWorkSource, SaveWorkSource, WorkReference, WorkSource, WorkSourceRepository } from "@leaflogue/contracts";
-import { MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH } from "@leaflogue/contracts";
+import { LIBRARY_BEING_READ, MAX_TAG_NAME_LENGTH, MAX_THREAD_NAME_LENGTH } from "@leaflogue/contracts";
 import type {
   AddEpisodes, AddTracks, TracksAdded, SetContainedStatus, ContainedStatusChange,
   EpisodesAdded,
@@ -152,6 +152,7 @@ import { getDailyMedia, setDailyMedia } from "./daily-media";
 import { LocalWorks, requireUniqueIsbn } from "./works";
 import { LocalWorkSources } from "./work-sources";
 
+export { createDurableFile, syncFile } from "./durable-file";
 export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
@@ -2987,6 +2988,18 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   close(): void {
     this.#database.close();
+  }
+
+  /**
+   * Closes the library with every change in the file itself, so its log can be
+   * discarded. A plain close leaves changes in the log while another process,
+   * such as an agent's MCP server, is reading. If one still is after the busy
+   * timeout, this throws and the library stays open.
+   */
+  closeForReplacement(): void {
+    const checkpoint = this.#database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number } | undefined;
+    if (checkpoint?.busy) throw new Error(LIBRARY_BEING_READ);
+    this.close();
   }
 
   [Symbol.dispose](): void {

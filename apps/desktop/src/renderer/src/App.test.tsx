@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiConfigurationSummary, AppearanceSettingsInput, Book, BookContents, BookId, Highlight, WorkContents, CollectionId, HighlightId, HighlightListEntry, HighlightQuery, LeaflogueBridge, NoteId, NewHighlight, NewWork, ReadingStatusEvent, SetBookCompletionDate, SetBookReadingStatus, TagId, ThreadId, UpdateBookMetadata, UpdateWorkMetadata, Work, WorkId, WorkSource } from "@leaflogue/contracts";
+import { LIBRARY_BEING_READ } from "@leaflogue/contracts";
 import { appearanceConfiguration } from "@leaflogue/appearance";
 import { mediaStatistics } from "@leaflogue/domain";
 import { App } from "./App";
@@ -786,6 +787,21 @@ describe("settings", () => {
     expect(confirmation()?.textContent).toContain("reading positions, bookmarks, and reader settings aren't in backups");
     await click(button("Choose backup", confirmation()));
     expect(status()).toContain("Restored 2 books, 1 film and 3 songs from Leaflogue-backup-2026-11-01.sqlite. Book files, links to files and Calibre, reading positions, bookmarks, and reader settings aren't in backups");
+  });
+
+  it("says to try again when an agent is reading the library, and not that the backup is bad", async () => {
+    const restore = vi.fn()
+      .mockRejectedValueOnce(new Error(`Error invoking remote method 'backup:restore': Error: ${LIBRARY_BEING_READ}`))
+      .mockRejectedValueOnce(new Error("Error invoking remote method 'backup:restore': Error: Backup is damaged"));
+    override({ backups: { restore } });
+    await render("#/settings");
+    const problem = () => document.querySelector("#settings-data [role='alert']")?.textContent;
+    await click(button("Restore backup"));
+    await click(button("Choose backup", confirmation()));
+    expect(problem()).toBe(LIBRARY_BEING_READ);
+    await click(button("Restore backup"));
+    await click(button("Choose backup", confirmation()));
+    expect(problem()).toBe("That backup could not be restored. Your current library was kept.");
   });
 
   it("checks for updates only when asked and asks before installing one", async () => {
