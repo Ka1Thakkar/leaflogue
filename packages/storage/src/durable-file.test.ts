@@ -1,4 +1,4 @@
-import fs, { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { replaceFileWithRollback } from "./file-replacement";
 import { deviceIdentityForLibrary } from "./sync-state";
 
-const original = { fsyncSync: fs.fsyncSync, linkSync: fs.linkSync, writeSync: fs.writeSync };
+const original = { fsyncSync: fs.fsyncSync, linkSync: fs.linkSync, renameSync: fs.renameSync, writeSync: fs.writeSync };
 
 function replaceFs<Name extends keyof typeof original>(name: Name, replacement: (typeof original)[Name]): void {
   Object.assign(fs, { [name]: replacement });
@@ -71,6 +71,13 @@ describe("files that must survive a power cut or a full disk", () => {
     expect(readdirSync(folder)).toEqual(["library.sqlite.device-id"]);
   });
 
+  it.skipIf(process.platform === "win32")("refuses a broken link in the identity's place", () => {
+    const library = join(folder, "library.sqlite");
+    symlinkSync(join(folder, "missing"), `${library}.device-id`);
+    expect(() => deviceIdentityForLibrary(library)).toThrow("EEXIST");
+    expect(readdirSync(folder)).toEqual(["library.sqlite.device-id"]);
+  });
+
   it("works on a disk without hard links", () => {
     const library = join(folder, "library.sqlite");
     replaceFs("linkSync", () => { throw Object.assign(new Error("operation not supported"), { code: "ENOTSUP" }); });
@@ -84,16 +91,23 @@ describe("files that must survive a power cut or a full disk", () => {
     const journalPath = join(folder, "library.sqlite.journal.json");
     writeFileSync(targetPath, "old");
     writeFileSync(join(folder, "staged"), "new");
+    const moved: string[] = [];
+    replaceFs("renameSync", (from, to) => {
+      if (moved.length === 0) {
+        expect(JSON.parse(readFileSync(journalPath, "utf8"))).toEqual({ version: 1, hadOriginal: true });
+        expect(synced).toEqual(contentsThenName(journalPath));
+      }
+      moved.push(String(from));
+      original.renameSync(from, to);
+    });
     replaceFileWithRollback({
       targetPath,
       stagedPath: join(folder, "staged"),
       recoveryPath: join(folder, "recovery"),
       journalPath,
-      activate: () => {
-        expect(JSON.parse(readFileSync(journalPath, "utf8"))).toEqual({ version: 1, hadOriginal: true });
-        expect(synced).toEqual(contentsThenName(journalPath));
-      },
+      activate: () => undefined,
     });
+    expect(moved).toEqual([targetPath, join(folder, "staged")]);
     expect(readFileSync(targetPath, "utf8")).toBe("new");
   });
 });

@@ -26,8 +26,9 @@ function moveWithoutReplacing(from: string, to: string): void {
   try {
     linkSync(from, to);
   } catch (error) {
-    // Some filesystems, such as exFAT, have no hard links.
-    if (existsSync(to)) throw error;
+    // Some filesystems, such as exFAT, have no hard links. `existsSync` alone
+    // would miss a broken symbolic link, which a rename would replace.
+    if ((error as NodeJS.ErrnoException).code === "EEXIST" || existsSync(to)) throw error;
     renameSync(from, to);
   }
 }
