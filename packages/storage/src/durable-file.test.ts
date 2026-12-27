@@ -3,10 +3,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { replaceFileWithRollback } from "./file-replacement";
+import { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 import { deviceIdentityForLibrary } from "./sync-state";
 
-const original = { fsyncSync: fs.fsyncSync, linkSync: fs.linkSync, renameSync: fs.renameSync, writeSync: fs.writeSync };
+const original = { fsyncSync: fs.fsyncSync, linkSync: fs.linkSync, renameSync: fs.renameSync, rmSync: fs.rmSync, writeSync: fs.writeSync };
 
 function replaceFs<Name extends keyof typeof original>(name: Name, replacement: (typeof original)[Name]): void {
   Object.assign(fs, { [name]: replacement });
@@ -110,6 +110,27 @@ describe("files that must survive a power cut or a full disk", () => {
     });
     expect(moved).toEqual([targetPath, join(folder, "staged")]);
     expect(readFileSync(targetPath, "utf8")).toBe("new");
+  });
+
+  it("keeps the library in its recovery copy until a failed replacement can be removed", () => {
+    const paths = {
+      targetPath: join(folder, "library.sqlite"),
+      stagedPath: join(folder, "staged"),
+      recoveryPath: join(folder, "recovery"),
+      journalPath: join(folder, "journal.json"),
+    };
+    writeFileSync(paths.targetPath, "old");
+    writeFileSync(paths.stagedPath, "new");
+    replaceFs("rmSync", (path, options) => {
+      if (path === `${paths.targetPath}-wal`) throw new Error("log is in use");
+      original.rmSync(path, options);
+    });
+    expect(() => replaceFileWithRollback({ ...paths, activate: () => { throw new Error("cannot open"); } })).toThrow(AggregateError);
+    expect(readFileSync(paths.recoveryPath, "utf8")).toBe("old");
+    restoreFs();
+    recoverInterruptedFileReplacement(paths);
+    expect(readFileSync(paths.targetPath, "utf8")).toBe("old");
+    expect(readdirSync(folder)).toEqual(["library.sqlite"]);
   });
 
   it("puts the library back when the replacement cannot be moved into place", () => {
