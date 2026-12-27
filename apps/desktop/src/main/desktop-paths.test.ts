@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalLibrary } from "@leaflogue/storage";
@@ -51,6 +52,27 @@ describe("desktop filesystem layout", () => {
       expect(await migrateDesktopLibrary(fixture.paths)).toEqual([]);
       legacy.close();
     } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it("syncs the device identity before the migrated library appears", async () => {
+    const fixture = desktopFixture();
+    const fsyncSync = fs.fsyncSync;
+    const identityPath = `${fixture.paths.libraryFile}.device-id`;
+    const synced: { readonly file: number; readonly libraryVisible: boolean }[] = [];
+    try {
+      new LocalLibrary(join(fixture.paths.legacyUserDataDirectory, "library.sqlite")).close();
+      fs.fsyncSync = (descriptor) => {
+        synced.push({ file: fs.fstatSync(descriptor).ino, libraryVisible: existsSync(fixture.paths.libraryFile) });
+        fsyncSync(descriptor);
+      };
+      syncBuiltinESMExports();
+      await migrateDesktopLibrary(fixture.paths);
+      expect(synced).toContainEqual({ file: statSync(identityPath).ino, libraryVisible: false });
+    } finally {
+      fs.fsyncSync = fsyncSync;
+      syncBuiltinESMExports();
       fixture.cleanup();
     }
   });

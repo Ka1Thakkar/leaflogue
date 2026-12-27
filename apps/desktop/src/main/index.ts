@@ -37,7 +37,7 @@ import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
 import { localToolReader } from "./local-tool-reader";
 import { assistantSessionsRoot } from "./assistant-session";
-import { chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -268,7 +268,7 @@ import {
   type ReadonlyDatabase,
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
-import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "@leaflogue/storage";
+import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, syncFile, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
@@ -2257,13 +2257,7 @@ async function createBackup(): Promise<BackupReceipt | undefined> {
   try {
     await library.backupTo(temporaryPath);
     chmodSync(temporaryPath, 0o600);
-    // Windows requires a writable handle for FlushFileBuffers/fsync.
-    const descriptor = openSync(temporaryPath, "r+");
-    try {
-      fsyncSync(descriptor);
-    } finally {
-      closeSync(descriptor);
-    }
+    syncFile(temporaryPath);
     renameSync(temporaryPath, selected.filePath);
     return { fileName: basename(selected.filePath) };
   } finally {

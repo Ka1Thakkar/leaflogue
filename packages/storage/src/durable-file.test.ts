@@ -3,10 +3,10 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { replaceFileWithRollback } from "./file-replacement";
+import { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 import { deviceIdentityForLibrary } from "./sync-state";
 
-const original = { fsyncSync: fs.fsyncSync, linkSync: fs.linkSync, renameSync: fs.renameSync, writeSync: fs.writeSync };
+const original = { fsyncSync: fs.fsyncSync, linkSync: fs.linkSync, renameSync: fs.renameSync, rmSync: fs.rmSync, writeSync: fs.writeSync };
 
 function replaceFs<Name extends keyof typeof original>(name: Name, replacement: (typeof original)[Name]): void {
   Object.assign(fs, { [name]: replacement });
@@ -86,16 +86,17 @@ describe("files that must survive a power cut or a full disk", () => {
     expect(readdirSync(folder)).toEqual(["library.sqlite.device-id"]);
   });
 
-  it("syncs the replacement journal and its name before moving the library", () => {
+  it("syncs the replacement, then the journal and its name, before moving the library", () => {
     const targetPath = join(folder, "library.sqlite");
     const journalPath = join(folder, "library.sqlite.journal.json");
     writeFileSync(targetPath, "old");
     writeFileSync(join(folder, "staged"), "new");
+    const replacement = statSync(join(folder, "staged")).ino;
     const moved: string[] = [];
     replaceFs("renameSync", (from, to) => {
       if (moved.length === 0) {
         expect(JSON.parse(readFileSync(journalPath, "utf8"))).toEqual({ version: 1, hadOriginal: true });
-        expect(synced).toEqual(contentsThenName(journalPath));
+        expect(synced).toEqual([replacement, ...contentsThenName(journalPath)]);
       }
       moved.push(String(from));
       original.renameSync(from, to);
@@ -109,5 +110,46 @@ describe("files that must survive a power cut or a full disk", () => {
     });
     expect(moved).toEqual([targetPath, join(folder, "staged")]);
     expect(readFileSync(targetPath, "utf8")).toBe("new");
+  });
+
+  it("keeps the library in its recovery copy until a failed replacement can be removed", () => {
+    const paths = {
+      targetPath: join(folder, "library.sqlite"),
+      stagedPath: join(folder, "staged"),
+      recoveryPath: join(folder, "recovery"),
+      journalPath: join(folder, "journal.json"),
+    };
+    writeFileSync(paths.targetPath, "old");
+    writeFileSync(paths.stagedPath, "new");
+    replaceFs("rmSync", (path, options) => {
+      if (path === `${paths.targetPath}-wal`) throw new Error("log is in use");
+      original.rmSync(path, options);
+    });
+    expect(() => replaceFileWithRollback({ ...paths, activate: () => { throw new Error("cannot open"); } })).toThrow(AggregateError);
+    expect(readFileSync(paths.recoveryPath, "utf8")).toBe("old");
+    restoreFs();
+    recoverInterruptedFileReplacement(paths);
+    expect(readFileSync(paths.targetPath, "utf8")).toBe("old");
+    expect(readdirSync(folder)).toEqual(["library.sqlite"]);
+  });
+
+  it("puts the library back when the replacement cannot be moved into place", () => {
+    const targetPath = join(folder, "library.sqlite");
+    const stagedPath = join(folder, "staged");
+    writeFileSync(targetPath, "old");
+    writeFileSync(stagedPath, "new");
+    replaceFs("renameSync", (from, to) => {
+      if (from === stagedPath) throw new Error("cannot move");
+      original.renameSync(from, to);
+    });
+    expect(() => replaceFileWithRollback({
+      targetPath,
+      stagedPath,
+      recoveryPath: join(folder, "recovery"),
+      journalPath: join(folder, "journal.json"),
+      activate: () => undefined,
+    })).toThrow("cannot move");
+    expect(readFileSync(targetPath, "utf8")).toBe("old");
+    expect(readdirSync(folder).sort()).toEqual(["library.sqlite", "staged"]);
   });
 });

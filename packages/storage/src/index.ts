@@ -152,6 +152,7 @@ import { getDailyMedia, setDailyMedia } from "./daily-media";
 import { LocalWorks, requireUniqueIsbn } from "./works";
 import { LocalWorkSources } from "./work-sources";
 
+export { createDurableFile, syncFile } from "./durable-file";
 export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./file-replacement";
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
