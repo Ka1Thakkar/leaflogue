@@ -38,6 +38,8 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades
   a library no longer leaves it unable to open, and a restore that fails or is
   cut short brings back the library as it was.
+- Fixed: two copies of Leaflogue opening the same new or older library at once
+  no longer both try to set it up or upgrade it.
 - Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
   contract 27. Deploy the matching Convex bundle before syncing.
 

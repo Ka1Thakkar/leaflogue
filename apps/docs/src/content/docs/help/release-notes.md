@@ -41,6 +41,8 @@ your library before trying a beta.
 - **Safer restores and setup.** A power cut or a full disk while a library is
   being set up or upgraded no longer leaves it unable to open, and a restore
   that fails or is cut short brings back your library as it was.
+- **Two copies at once.** If two copies of Leaflogue open the same new or older
+  library together, the second waits while the first sets it up or upgrades it.
 
 If you sync with Convex, update every computer to 1.0.1, then
 [upgrade your deployment](/sync/convex/#upgrading-an-existing-deployment).
