@@ -1,5 +1,6 @@
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
+import { createDurableFile, syncDirectory } from "./durable-file";
 
 export interface FileReplacement<Result> {
   readonly targetPath: string;
@@ -18,13 +19,7 @@ export function replaceFileWithRollback<Result>(options: FileReplacement<Result>
   let originalMoved = false;
   let replacementInstalled = false;
 
-  writeFileSync(options.journalPath, `${JSON.stringify({ version: 1, hadOriginal })}\n`, {
-    encoding: "utf8",
-    flag: "wx",
-    mode: 0o600,
-    flush: true,
-  });
-  syncDirectory(dirname(options.targetPath));
+  createDurableFile(options.journalPath, `${JSON.stringify({ version: 1, hadOriginal })}\n`);
   try {
     if (hadOriginal) {
       renameSync(options.targetPath, options.recoveryPath);
@@ -109,16 +104,4 @@ export function recoverInterruptedFileReplacement(options: Omit<FileReplacement<
   rmSync(options.stagedPath, { force: true });
   rmSync(options.journalPath);
   syncDirectory(dirname(options.targetPath));
-}
-
-function syncDirectory(path: string): void {
-  let descriptor: number | undefined;
-  try {
-    descriptor = openSync(path, "r");
-    fsyncSync(descriptor);
-  } catch {
-    // Directory fsync is unavailable on some supported filesystems/platforms.
-  } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
-  }
 }

@@ -13,8 +13,9 @@ import {
 } from "@leaflogue/contracts";
 import { normalizeLibrarySetting, validateCompletionDate } from "@leaflogue/domain";
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { createDurableFile } from "./durable-file";
 
 /**
  * Local-only synchronization metadata. It deliberately contains no endpoint,
@@ -386,7 +387,7 @@ export function deviceIdentityForLibrary(path: string): string {
   }
   const deviceId = randomUUID();
   try {
-    writeFileSync(identityPath, `${deviceId}\n`, { encoding: "utf8", mode: 0o600, flag: "wx", flush: true });
+    createDurableFile(identityPath, `${deviceId}\n`);
   } catch (error) {
     if (!existsSync(identityPath)) throw error;
     return deviceIdentityForLibrary(path);
