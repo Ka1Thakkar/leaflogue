@@ -53,7 +53,8 @@ export function replaceFileWithRollback<Result>(options: FileReplacement<Result>
         recoveryErrors.push(error);
       }
     }
-    if (originalMoved) {
+    // Beside a leftover log the original is safer where it is; the next start tries again.
+    if (originalMoved && !replacementInstalled) {
       try {
         renameSync(options.recoveryPath, options.targetPath);
         originalMoved = false;
@@ -108,7 +109,11 @@ export function recoverInterruptedFileReplacement(options: Omit<FileReplacement<
   syncDirectory(dirname(options.targetPath));
 }
 
-/** Removes a library with its SQLite log, which would otherwise be replayed into whatever takes its place. */
+/**
+ * Removes a library with its SQLite logs, which would otherwise be replayed
+ * into whatever takes its place, so they must be gone before anything does.
+ */
 function removeReplacement(path: string): void {
-  for (const file of [`${path}-wal`, `${path}-shm`, path]) rmSync(file, { force: true });
+  for (const file of [`${path}-wal`, `${path}-shm`, `${path}-journal`, path]) rmSync(file, { force: true });
+  syncDirectory(dirname(path));
 }

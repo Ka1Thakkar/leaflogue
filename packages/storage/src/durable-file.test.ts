@@ -111,4 +111,24 @@ describe("files that must survive a power cut or a full disk", () => {
     expect(moved).toEqual([targetPath, join(folder, "staged")]);
     expect(readFileSync(targetPath, "utf8")).toBe("new");
   });
+
+  it("puts the library back when the replacement cannot be moved into place", () => {
+    const targetPath = join(folder, "library.sqlite");
+    const stagedPath = join(folder, "staged");
+    writeFileSync(targetPath, "old");
+    writeFileSync(stagedPath, "new");
+    replaceFs("renameSync", (from, to) => {
+      if (from === stagedPath) throw new Error("cannot move");
+      original.renameSync(from, to);
+    });
+    expect(() => replaceFileWithRollback({
+      targetPath,
+      stagedPath,
+      recoveryPath: join(folder, "recovery"),
+      journalPath: join(folder, "journal.json"),
+      activate: () => undefined,
+    })).toThrow("cannot move");
+    expect(readFileSync(targetPath, "utf8")).toBe("old");
+    expect(readdirSync(folder).sort()).toEqual(["library.sqlite", "staged"]);
+  });
 });
