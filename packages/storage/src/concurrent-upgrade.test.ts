@@ -82,15 +82,15 @@ describe("two copies opening the same library", () => {
     const original = Reflect.get(DatabaseSync.prototype, "exec") as (this: DatabaseSync, sql: string) => void;
     let refusals = 0;
     vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
-      if (sql !== "PRAGMA journal_mode = WAL" || refusals > 0) return original.call(this, sql);
-      original.call(other, "BEGIN IMMEDIATE");
+      // The other copy keeps its lock until this one waits for it.
+      if (sql === "BEGIN EXCLUSIVE") original.call(other, "COMMIT");
+      if (sql !== "PRAGMA journal_mode = WAL") return original.call(this, sql);
+      if (refusals === 0) original.call(other, "BEGIN IMMEDIATE");
       try {
         original.call(this, sql);
       } catch (error) {
         refusals += 1;
         throw error;
-      } finally {
-        original.call(other, "COMMIT");
       }
     });
     const library = new LocalLibrary(path);

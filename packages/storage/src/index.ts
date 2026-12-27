@@ -114,7 +114,7 @@ import { readAnnotations } from "./annotations";
 import { existingLibraryWork, importedMedium, importedRecordId, importLibraryRecord, insertImportedWork, requireNoteCapacity, restoreLibraryOrganisation } from "./library-import";
 import { LocalMediumChanges } from "./medium-change";
 import { requireThreadEntryCapacity } from "./membership-capacity";
-import { applyMigrations, latestSchemaVersion } from "./migrations";
+import { applyMigrations, latestSchemaVersion, readSchemaVersion } from "./migrations";
 import { detachNoteMemberships, detachNotesFromContainer, LocalNoteMembership } from "./note-membership";
 import { snapshotBeforeMigration } from "./recovery";
 import {
@@ -212,7 +212,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       }
       const database = new DatabaseSync(path, { readOnly: true, enableForeignKeyConstraints: true });
       try {
-        const version = Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+        const version = readSchemaVersion(database);
         if (version !== latestSchemaVersion) throw new Error("Open this library in the matching Leaflogue desktop app before using MCP");
         database.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000");
         this.#database = database;

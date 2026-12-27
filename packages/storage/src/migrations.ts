@@ -1458,8 +1458,8 @@ export function applyMigrations(
   database.exec("BEGIN IMMEDIATE");
   try {
     // Another copy of the app may have upgraded the library while this one waited for the lock.
-    let applied = supportedSchemaVersion(database, latest);
-    const current = applied;
+    const current = supportedSchemaVersion(database, latest);
+    let applied = current;
     for (const migration of available.filter(({ version }) => version > current)) {
       if (migration.version !== applied + 1) {
         throw new Error(`Missing database migration ${applied + 1}`);

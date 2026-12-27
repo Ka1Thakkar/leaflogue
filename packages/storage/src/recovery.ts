@@ -100,7 +100,7 @@ export function recoverLibraryAfterRollback(
   const live = new DatabaseSync(path);
   let newerSchemaVersion: number;
   try {
-    newerSchemaVersion = Number(live.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+    newerSchemaVersion = readSchemaVersion(live);
     if (!Number.isSafeInteger(newerSchemaVersion) || newerSchemaVersion <= latestSchemaVersion) return { outcome: "not-needed" };
     const checkpoint = live.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
     if (checkpoint?.busy) throw new Error("The Leaflogue library is still in use");
