@@ -2324,12 +2324,13 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
   chmodSync(stagedPath, 0o600);
   try {
     validateLibraryBackup(stagedPath);
+    // The log is discarded below, so nothing may be left in it.
+    library?.closeForReplacement();
   } catch (error) {
     rmSync(stagedPath, { force: true });
     throw error;
   }
 
-  library?.close();
   library = undefined;
   try {
     rmSync(`${liveLibraryPath}-wal`, { force: true });

@@ -1793,6 +1793,36 @@ describe("reading status history", () => {
   });
 });
 
+describe("closing a library before its file is replaced", () => {
+  it("waits for a reader, then leaves every change in the library file itself", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-replace-close-"));
+    const path = join(directory, "library.sqlite");
+    const copy = join(directory, "copy.sqlite");
+    try {
+      const library = new LocalLibrary(path);
+      const early = library.createBook({ title: "Read by the agent" });
+      const reader = new DatabaseSync(path, { readOnly: true });
+      reader.exec("BEGIN; SELECT count(*) FROM books");
+      const late = library.createBook({ title: "Written while it reads" });
+
+      expect(() => library.closeForReplacement()).toThrow("still reading your library");
+      expect(library.listBooks()).toHaveLength(2);
+
+      // An agent that is connected but between reads doesn't block it.
+      reader.exec("COMMIT");
+      library.closeForReplacement();
+      copyFileSync(path, copy);
+      reader.close();
+      const copied = new LocalLibrary(copy);
+      const ids = copied.listBooks().map((book) => book.id);
+      copied.close();
+      expect(ids.sort()).toEqual([early.id, late.id].sort());
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 20_000);
+});
+
 describe("rollback-safe file replacement", () => {
   it("restores the original when the replacement cannot be activated", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-file-replace-"));

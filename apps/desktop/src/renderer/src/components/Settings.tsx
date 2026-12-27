@@ -1,5 +1,5 @@
 import { aiModelName, aiProvider, aiProviderName as providerName, aiTrainsOnFreeTier, isLocalAiProvider, LOCAL_CLAUDE_PROVIDER_ID, type AiConnectionField } from "@leaflogue/ai";
-import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type BackgroundSettings, type ConnectedReader, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
+import { chosenAiConnection, CONVEX_MUTATION_CONTRACT_VERSION, IMPORT_PROVIDER_NAMES, type BackgroundSettings, type ConnectedReader, type ReaderApproval, CONVEX_SCHEMA_VERSION, DEFAULT_ASSISTANT_ACCESS, describeRemoteProvider, isRemoteProviderId, LIBRARY_BEING_READ, REMOTE_PROVIDER_IDS, remoteSetupInput, WORK_MEDIA, type RemoteProviderId, type RestoreReceipt, type SyncBackendUpdate } from "@leaflogue/contracts";
 import { getWorkAdapter } from "@leaflogue/domain";
 import { AiChoicePicker, aiConnectionName, saveAiChoice } from "./AiChoicePicker";
 
@@ -693,7 +693,9 @@ function BackupPanel({ onLibraryReplaced }: { readonly onLibraryReplaced: () => 
                 setMessage(`Restored ${restoredSummary(result)} from ${result.fileName}. ${BACKUP_LEAVES_OUT[0]!.toLocaleUpperCase()}${BACKUP_LEAVES_OUT.slice(1)} aren't in backups, so they stay as they were on this computer.`);
                 onLibraryReplaced();
               }
-            } catch { setError("That backup could not be restored. Your current library was kept."); }
+            } catch (caught) {
+              setError(ipcErrorMessage(caught) === LIBRARY_BEING_READ ? LIBRARY_BEING_READ : "That backup could not be restored. Your current library was kept.");
+            }
             finally { setPending(false); }
           }}><ArchiveRestore size={16} aria-hidden="true" />Restore backup</button>
         </div>
