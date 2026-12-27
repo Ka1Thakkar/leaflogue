@@ -1,7 +1,9 @@
+import { once } from "node:events";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalLibrary, applyMigrations, latestSchemaVersion, migrations } from "./index";
 
@@ -97,6 +99,32 @@ describe("two copies opening the same library", () => {
     library.close();
     other.close();
     expect(refusals).toBe(1);
+  });
+
+  it("waits to read a library the app has locked", async () => {
+    libraryAt(latestSchemaVersion);
+    // The wait blocks this thread, so the lock is held and released on another.
+    const locked = new Int32Array(new SharedArrayBuffer(4));
+    const app = new Worker(`
+      const { DatabaseSync } = require("node:sqlite");
+      const { path, locked } = require("node:worker_threads").workerData;
+      const database = new DatabaseSync(path);
+      database.exec("BEGIN EXCLUSIVE");
+      Atomics.store(locked, 0, 1);
+      Atomics.notify(locked, 0);
+      Atomics.wait(locked, 0, 1, 500);
+      database.exec("COMMIT");
+      database.close();
+    `, { eval: true, workerData: { path, locked } });
+    const finished = once(app, "exit");
+    try {
+      expect(Atomics.wait(locked, 0, 0, 4_000)).not.toBe("timed-out");
+      const reader = new LocalLibrary(path, { readOnly: true });
+      expect(reader.listBooks().map((book) => book.title)).toEqual(["Piranesi"]);
+      reader.close();
+    } finally {
+      await finished;
+    }
   });
 
   it("refuses a library a newer release upgraded while it waited", () => {
