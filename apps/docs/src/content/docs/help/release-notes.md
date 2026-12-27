@@ -38,9 +38,9 @@ your library before trying a beta.
 - **Medium colours** stay distinct for red- and green-blind readers.
 - **Fixed on a Mac:** Leaflogue opens from the Dock or Finder while an AI
   agent is connected to it. Reconnect your agents after updating.
-- **Safer restores and power cuts.** A power cut or a full disk no longer
-  leaves a library that won't open, and a restore that fails or is cut short
-  brings back your library as it was, with your latest changes.
+- **Safer restores and setup.** A power cut or a full disk while a library is
+  being set up or upgraded no longer leaves it unable to open, and a restore
+  that fails or is cut short brings back your library as it was.
 
 If you sync with Convex, update every computer to 1.0.1, then
 [upgrade your deployment](/sync/convex/#upgrading-an-existing-deployment).

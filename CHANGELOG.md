@@ -35,9 +35,9 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   confirmations, Undo, errors and progress.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP.
-- Fixed: a power cut or a full disk while Leaflogue starts no longer leaves a
-  library that won't open, and a restore that fails or is cut short brings back
-  the library as it was, with its latest changes.
+- Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades
+  a library no longer leaves it unable to open, and a restore that fails or is
+  cut short brings back the library as it was.
 - Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
   contract 27. Deploy the matching Convex bundle before syncing.
 
