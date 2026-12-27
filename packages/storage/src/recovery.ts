@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { applyMigrations, latestSchemaVersion, migrations } from "./migrations";
+import { applyMigrations, latestSchemaVersion, migrations, readSchemaVersion } from "./migrations";
 import { resetSyncStateForRestore } from "./sync-state";
 
 /** Pre-upgrade copies kept beside a library, newest schema first. */
@@ -29,27 +29,40 @@ const RETAINED_UPGRADE_SNAPSHOTS = 2;
  * without a way back.
  */
 export function snapshotBeforeMigration(database: DatabaseSync, path: string): void {
-  const current = Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+  const current = readSchemaVersion(database);
   if (!Number.isSafeInteger(current) || current < 1 || current >= latestSchemaVersion) return;
   const directory = dirname(path);
   const stem = basename(path).replace(/\.sqlite$/u, "");
-  const target = join(directory, `${stem}.before-upgrade.schema-${current}.sqlite`);
-  const temporary = `${target}.${randomUUID()}.tmp`;
+  const prefix = `${stem}.before-upgrade.schema-`;
+  const temporary = join(directory, `${prefix}${current}.sqlite.${randomUUID()}.tmp`);
   try {
     database.prepare("VACUUM INTO ?").run(temporary);
     chmodSync(temporary, 0o600);
-    renameSync(temporary, target);
+    // Another copy of the app may have upgraded the library since the check
+    // above. It saved its own copy first, which this one must not replace.
+    const saved = savedSchemaVersion(temporary);
+    if (saved >= latestSchemaVersion) return;
+    renameSync(temporary, join(directory, `${prefix}${saved}.sqlite`));
   } catch (error) {
-    rmSync(temporary, { force: true });
     throw new Error("Leaflogue could not save a copy of the library before upgrading it", { cause: error });
+  } finally {
+    rmSync(temporary, { force: true });
   }
-  const prefix = `${stem}.before-upgrade.schema-`;
   const retained = readdirSync(directory)
     .filter((name) => name.startsWith(prefix) && name.endsWith(".sqlite"))
     .map((name) => ({ name, schema: Number(name.slice(prefix.length, -".sqlite".length)) }))
     .filter((entry) => Number.isSafeInteger(entry.schema) && entry.schema > 0)
     .sort((first, second) => second.schema - first.schema);
   for (const stale of retained.slice(RETAINED_UPGRADE_SNAPSHOTS)) rmSync(join(directory, stale.name), { force: true });
+}
+
+function savedSchemaVersion(path: string): number {
+  const database = new DatabaseSync(path, { readOnly: true });
+  try {
+    return readSchemaVersion(database);
+  } finally {
+    database.close();
+  }
 }
 
 /** What happened to a library this app found newer than it supports after an update was undone. */
@@ -87,7 +100,7 @@ export function recoverLibraryAfterRollback(
   const live = new DatabaseSync(path);
   let newerSchemaVersion: number;
   try {
-    newerSchemaVersion = Number(live.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+    newerSchemaVersion = readSchemaVersion(live);
     if (!Number.isSafeInteger(newerSchemaVersion) || newerSchemaVersion <= latestSchemaVersion) return { outcome: "not-needed" };
     const checkpoint = live.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: number } | undefined;
     if (checkpoint?.busy) throw new Error("The Leaflogue library is still in use");
@@ -130,12 +143,7 @@ function usableUpgradeSnapshot(path: string, notBefore: number): boolean {
     const info = lstatSync(path);
     if (!info.isFile() || info.isSymbolicLink() || info.mtimeMs < notBefore) return false;
     validateLibraryBackup(path);
-    const database = new DatabaseSync(path, { readOnly: true });
-    try {
-      return Number(database.prepare("PRAGMA user_version").get()?.user_version) === latestSchemaVersion;
-    } finally {
-      database.close();
-    }
+    return savedSchemaVersion(path) === latestSchemaVersion;
   } catch {
     return false;
   }

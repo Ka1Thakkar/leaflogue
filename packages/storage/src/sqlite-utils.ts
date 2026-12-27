@@ -5,6 +5,27 @@ export function fingerprint(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+const SQLITE_BUSY = 5;
+
+/**
+ * Switches to write-ahead logging. The switch ignores the busy timeout and
+ * fails at once if another copy of the app is opening the library too, so wait
+ * for that copy with a lock that does honour it, then try again.
+ */
+export function useWriteAheadLog(database: DatabaseSync): void {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      database.exec("PRAGMA journal_mode = WAL");
+      return;
+    } catch (error) {
+      const code = (error as { errcode?: number }).errcode ?? 0;
+      if ((code & 0xff) !== SQLITE_BUSY || attempt === 5) throw error;
+      database.exec("BEGIN EXCLUSIVE");
+      database.exec("COMMIT");
+    }
+  }
+}
+
 /** A coherent read on the caller-owned connection, with no change to write ownership. */
 export function readSnapshot<T>(database: DatabaseSync, read: () => T): T {
   database.exec("BEGIN");
