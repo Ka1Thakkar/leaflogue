@@ -143,7 +143,7 @@ import {
   type ThreadPassageRow,
   type ThreadRow,
 } from "./rows";
-import { fingerprint, readSnapshot, writeTransaction } from "./sqlite-utils";
+import { fingerprint, readSnapshot, useWriteAheadLog, writeTransaction } from "./sqlite-utils";
 import { LocalSync } from "./sync";
 import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LEGACY_SYNC, LocalSyncState, type SyncCapabilities } from "./sync-state";
 import { tombstoneBook } from "./tombstones";
@@ -248,7 +248,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       schemaVersion = applyMigrations(database);
       ensureLocalSyncState(database, deviceIdentityForLibrary(path));
       if (path !== ":memory:") {
-        database.exec("PRAGMA journal_mode = WAL");
+        useWriteAheadLog(database);
         for (const sidecar of [`${path}-wal`, `${path}-shm`]) {
           if (existsSync(sidecar)) chmodSync(sidecar, 0o600);
         }

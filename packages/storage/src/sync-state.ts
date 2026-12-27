@@ -339,13 +339,19 @@ export function resetSyncStateForRestore(database: DatabaseSync): void {
 }
 
 export function ensureLocalSyncState(database: DatabaseSync, deviceId: string): void {
-  const existing = database.prepare("SELECT device_id FROM sync_state WHERE singleton = 1").get() as
+  const readState = () => database.prepare("SELECT device_id FROM sync_state WHERE singleton = 1").get() as
     | { device_id: string }
     | undefined;
-  if (existing?.device_id === deviceId) return;
+  if (readState()?.device_id === deviceId) return;
   const now = Date.now();
   database.exec("BEGIN IMMEDIATE");
   try {
+    // Another copy of the app may have set this up while this one waited for the lock.
+    const existing = readState();
+    if (existing?.device_id === deviceId) {
+      database.exec("COMMIT");
+      return;
+    }
     database.prepare(
       "INSERT OR IGNORE INTO sync_devices (id, created_at, updated_at) VALUES (?, ?, ?)",
     ).run(deviceId, now, now);

@@ -1435,22 +1435,32 @@ function syncClockRepair(): string {
 
 export const latestSchemaVersion = migrations.at(-1)?.version ?? 0;
 
+export function readSchemaVersion(database: DatabaseSync): number {
+  return Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
+}
+
+function supportedSchemaVersion(database: DatabaseSync, latest: number): number {
+  const current = readSchemaVersion(database);
+  if (!Number.isSafeInteger(current) || current < 0 || current > latest) {
+    throw new Error(`Database schema version ${current} is newer than this Leaflogue build supports`);
+  }
+  return current;
+}
+
 export function applyMigrations(
   database: DatabaseSync,
   available: readonly Migration[] = migrations,
 ): number {
-  const current = Number(database.prepare("PRAGMA user_version").get()?.user_version ?? 0);
   const latest = available.reduce((maximum, migration) => Math.max(maximum, migration.version), 0);
-  if (!Number.isSafeInteger(current) || current < 0 || current > latest) {
-    throw new Error(`Database schema version ${current} is newer than this Leaflogue build supports`);
-  }
-  const pending = available.filter((migration) => migration.version > current);
-  if (pending.length === 0) return current;
+  // Opening an up-to-date library must not wait for the write lock.
+  if (supportedSchemaVersion(database, latest) === latest) return latest;
 
-  let applied = current;
   database.exec("BEGIN IMMEDIATE");
   try {
-    for (const migration of pending) {
+    // Another copy of the app may have upgraded the library while this one waited for the lock.
+    let applied = supportedSchemaVersion(database, latest);
+    const current = applied;
+    for (const migration of available.filter(({ version }) => version > current)) {
       if (migration.version !== applied + 1) {
         throw new Error(`Missing database migration ${applied + 1}`);
       }
