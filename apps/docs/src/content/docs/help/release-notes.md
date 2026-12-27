@@ -42,7 +42,8 @@ your library before trying a beta.
   being set up or upgraded no longer leaves it unable to open, and a restore
   that fails or is cut short brings back your library as it was.
 - **Two copies at once.** If two copies of Leaflogue open the same new or older
-  library together, the second waits while the first sets it up or upgrades it.
+  library together, the second waits a few seconds for the first to set it up
+  or upgrade it. An AI agent also waits if Leaflogue has the library locked.
 
 If you sync with Convex, update every computer to 1.0.1, then
 [upgrade your deployment](/sync/convex/#upgrading-an-existing-deployment).
