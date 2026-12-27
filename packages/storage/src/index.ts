@@ -212,9 +212,10 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       }
       const database = new DatabaseSync(path, { readOnly: true, enableForeignKeyConstraints: true });
       try {
+        // Set before the first read, which the app may have locked out.
+        database.exec("PRAGMA busy_timeout = 5000; PRAGMA query_only = ON");
         const version = readSchemaVersion(database);
         if (version !== latestSchemaVersion) throw new Error("Open this library in the matching Leaflogue desktop app before using MCP");
-        database.exec("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000");
         this.#database = database;
         this.#works = new LocalWorks(database);
         this.#mediumChanges = new LocalMediumChanges(database, this.#works);
