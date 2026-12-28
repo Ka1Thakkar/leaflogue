@@ -12,11 +12,11 @@
     },
     {
       "id": "v0.1.1-beta.6",
-      "schemaVersion": 19,
+      "schemaVersion": 20,
       "repo": "../..",
-      "commit": "1bcfb070dda676eb86d8f549c42c31fac2918b58",
-      "date": "2026-11-17T18:26:24+05:30",
-      "subject": "fix: preserve ordinary sync during backend upgrades (#15)",
+      "commit": "19ecf681a31717fb18004728f0631ca14ff152dd",
+      "date": "2026-11-25T11:59:30+05:30",
+      "subject": "ci: dispatch the verified beta refresh without redundant push checks [skip ci]",
       "role": "introduces"
     },
     {

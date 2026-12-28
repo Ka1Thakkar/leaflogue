@@ -36,3 +36,5 @@ jobs:
           working-directory: tests/upgrades
           config: vanwinkle.config.mjs
           check-releases: "true"
+          # When two copies race, one failing without losing data is only a warning.
+          strict: "true"

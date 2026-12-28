@@ -62,9 +62,10 @@ node ../../../vanwinkle/src/cli.ts check --config vanwinkle.config.mjs
 - **You added a migration.** Run `releases discover` instead of `check` and commit
   `releases.json`. If a table or column goes away on purpose, name it with the
   reason under `expect.changes`.
-- **A version with a new schema shipped.** Run `git fetch --tags`, then
-  `releases discover` and `fixtures capture`, and commit what changed. CI fails until
-  that is done, so that new versions do not go untested.
+- **A version with a new schema shipped.** Run `releases discover` and
+  `fixtures capture`, and commit what changed. CI fails until that is done, so that
+  new versions do not go untested. Use a fresh clone, or `git fetch --tags --force`
+  first: a tag that moved keeps its old place in a clone that already had it.
 
 ## Making a change
 

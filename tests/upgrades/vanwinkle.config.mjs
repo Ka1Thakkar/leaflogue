@@ -5,6 +5,27 @@ import { defineConfig, gitReleases } from "vanwinkle";
 /** Sorted, so that two reads of the same library compare equal. */
 const byId = (items) => [...items].sort((first, second) => first.id.localeCompare(second.id));
 
+/** How to build the storage code of a version from its commit. */
+const build = {
+  entry: "packages/storage/src/index.ts",
+  alias: {
+    "@leaflogue/contracts": "packages/contracts/src/index.ts",
+    "@leaflogue/domain": "packages/domain/src/index.ts",
+  },
+  include: ["packages/storage", "packages/contracts", "packages/domain"],
+};
+
+/**
+ * v0.1.1-beta.6 was published on 17 November 2026 with schema 19 and rebuilt
+ * under the same tag eight days later with schema 20. The tag only has the
+ * second build, so the first is named here.
+ */
+const firstBeta6 = {
+  id: "v0.1.1-beta.6-first",
+  schemaVersion: 19,
+  source: { ...build, repo: "../..", commit: "1bcfb070dda676eb86d8f549c42c31fac2918b58" },
+};
+
 export default defineConfig({
   subject: "leaflogue",
   database: "library.sqlite",
@@ -16,14 +37,8 @@ export default defineConfig({
     tags: "v*",
     file: "packages/storage/src/migrations.ts",
   },
-  releases: gitReleases(new URL("./releases.json", import.meta.url), {
-    entry: "packages/storage/src/index.ts",
-    alias: {
-      "@leaflogue/contracts": "packages/contracts/src/index.ts",
-      "@leaflogue/domain": "packages/domain/src/index.ts",
-    },
-    include: ["packages/storage", "packages/contracts", "packages/domain"],
-  }),
+  releases: [firstBeta6, ...gitReleases(new URL("./releases.json", import.meta.url), build)]
+    .sort((first, second) => first.schemaVersion - second.schemaVersion),
   fixtures: { dir: "./fixtures", walPending: 1 },
   crash: { twoCopies: true },
   refusal: /newer than this Leaflogue build/,
