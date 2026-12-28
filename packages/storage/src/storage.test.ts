@@ -1,9 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, normalizeOrganizationName } from "@leaflogue/contracts";
 import type { BookId, SyncedChange } from "@leaflogue/contracts";
 import { LocalLibrary, applyMigrations, latestSchemaVersion, migrations, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "./index";
@@ -74,6 +74,73 @@ describe("SQLite migrations", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  describe("copies an interrupted upgrade or rollback left unfinished", () => {
+    const id = "10000000-0000-4000-8000-000000000000";
+    const leftovers = [
+      `library.before-upgrade.schema-17.sqlite.${id}.tmp`,
+      `library.sqlite.rollback.${id}.tmp`,
+      `library.sqlite.rollback.${id}.tmp-journal`,
+    ];
+    let directory: string;
+    let path: string;
+
+    beforeEach(() => {
+      directory = mkdtempSync(join(tmpdir(), "leaflogue-leftover-copies-"));
+      path = join(directory, "library.sqlite");
+      new LocalLibrary(path).close();
+      for (const name of leftovers) writeFileSync(join(directory, name), "unfinished");
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      rmSync(directory, { recursive: true, force: true });
+    });
+
+    const laterBy = (minutes: number) => {
+      const later = Date.now() + minutes * 60_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+    };
+
+    it("are removed on a later start, even with nothing to upgrade", () => {
+      laterBy(61);
+      new LocalLibrary(path).close();
+      expect(readdirSync(directory).sort()).toEqual(["library.sqlite", "library.sqlite.device-id"]);
+    });
+
+    it("stay while another copy of the app could still be writing them", () => {
+      // A copied file can keep the old modification time of its source.
+      for (const name of leftovers) utimesSync(join(directory, name), 1, 1);
+      laterBy(59);
+      new LocalLibrary(path).close();
+      expect(readdirSync(directory)).toEqual(expect.arrayContaining(leftovers));
+    });
+
+    it("are the only files removed", () => {
+      const others = [
+        "library.before-upgrade.schema-17.sqlite",
+        `library.before-upgrade.schema-17.sqlite.${id}`,
+        "library.before-upgrade.schema-17.sqlite.mine.tmp",
+        `library.newer-schema-99.7.sqlite`,
+        `other.before-upgrade.schema-17.sqlite.${id}.tmp`,
+        `other.sqlite.rollback.${id}.tmp`,
+      ];
+      for (const name of others) writeFileSync(join(directory, name), "kept");
+      laterBy(61);
+      new LocalLibrary(path).close();
+      expect(readdirSync(directory).sort()).toEqual(["library.sqlite", "library.sqlite.device-id", ...others].sort());
+    });
+
+    it("do not keep the library closed or each other in place when one cannot be removed", () => {
+      const stuck = `library.before-upgrade.schema-16.sqlite.${id}.tmp`;
+      mkdirSync(join(directory, stuck));
+      laterBy(61);
+      const library = new LocalLibrary(path);
+      expect(library.listBooks()).toEqual([]);
+      library.close();
+      expect(readdirSync(directory).sort()).toEqual([stuck, "library.sqlite", "library.sqlite.device-id"].sort());
+    });
   });
 
   describe("a library migrated by a newer release that was then undone", () => {

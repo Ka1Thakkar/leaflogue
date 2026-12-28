@@ -116,7 +116,7 @@ import { LocalMediumChanges } from "./medium-change";
 import { requireThreadEntryCapacity } from "./membership-capacity";
 import { applyMigrations, latestSchemaVersion, readSchemaVersion } from "./migrations";
 import { detachNoteMemberships, detachNotesFromContainer, LocalNoteMembership } from "./note-membership";
-import { snapshotBeforeMigration } from "./recovery";
+import { removeAbandonedCopies, snapshotBeforeMigration } from "./recovery";
 import {
   type BookRow,
   BOOKS_ONLY,
@@ -244,6 +244,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
       database.exec("PRAGMA busy_timeout = 5000");
       if (path !== ":memory:") {
         chmodSync(path, 0o600);
+        // First, as they may take the space the next copy needs.
+        removeAbandonedCopies(path);
         snapshotBeforeMigration(database, path);
       }
       schemaVersion = applyMigrations(database);

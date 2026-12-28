@@ -19,6 +19,42 @@ import { resetSyncStateForRestore } from "./sync-state";
 /** Pre-upgrade copies kept beside a library, newest schema first. */
 const RETAINED_UPGRADE_SNAPSHOTS = 2;
 
+/** How long an unfinished copy goes unchanged before no app can still be writing it. */
+const ABANDONED_COPY_AGE_MS = 60 * 60 * 1000;
+
+/**
+ * Removes the unfinished copies `snapshotBeforeMigration` and
+ * `recoverLibraryAfterRollback` leave when the app is killed or the power goes.
+ * Each can be as large as the library, and no later upgrade reuses its name.
+ * They are never the only copy: the library or the finished copy they were
+ * made from is still there. One that cannot be removed waits for a later start,
+ * since it is no reason to keep the library closed.
+ */
+export function removeAbandonedCopies(path: string): void {
+  const directory = dirname(path);
+  const file = basename(path);
+  const prefixes = [`${file.replace(/\.sqlite$/u, "")}.before-upgrade.schema-`, `${file}.rollback.`];
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const prefix = prefixes.find((candidate) => name.startsWith(candidate));
+    if (!prefix || !/^(?:\d+\.sqlite\.)?[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.tmp(?:-journal)?$/u.test(name.slice(prefix.length))) continue;
+    const copy = join(directory, name);
+    try {
+      const info = lstatSync(copy);
+      // Another copy of the app may be writing this one now. The modification
+      // time would not show that, as a copied file can keep its source's.
+      if (info.isFile() && Date.now() - info.ctimeMs > ABANDONED_COPY_AGE_MS) rmSync(copy, { force: true });
+    } catch {
+      // Tried again on the next start.
+    }
+  }
+}
+
 /**
  * Migrations only run forward and an older release refuses a newer library, so
  * without this copy the only way back to the previous release would be a
