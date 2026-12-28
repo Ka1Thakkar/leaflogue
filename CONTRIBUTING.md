@@ -39,6 +39,34 @@ production build. It must pass before a pull request is reviewed. Interface
 changes should also pass `npm run test:e2e` (desktop) and `npm run test:web`
 (the web app against a local server); CI runs both.
 
+### Upgrade tests
+
+`tests/upgrades` upgrades a library from every schema version that shipped to
+the commit being tested. It also kills the upgrade at each step, lets two copies
+upgrade at once, and checks that older versions refuse the result. The tool is
+[vanwinkle](https://github.com/Ka1Thakkar/vanwinkle), and CI runs it when the
+storage code changes. The libraries in `fixtures` were written by the versions
+that shipped, with invented books. They stay as they are: never edit or
+regenerate one.
+
+To run it, clone vanwinkle beside this repository and install it with
+`npm ci --omit=dev`. It needs Node 24 and tests what is committed. From
+`tests/upgrades`:
+
+```sh
+node ../../../vanwinkle/src/cli.ts check --config vanwinkle.config.mjs
+```
+
+- **A check fails.** The job summary names the version it upgraded from and what
+  went wrong, with a command that repeats just that case.
+- **You added a migration.** Run `releases discover` instead of `check` and commit
+  `releases.json`. If a table or column goes away on purpose, name it with the
+  reason under `expect.changes`.
+- **A version with a new schema shipped.** Run `releases discover` and
+  `fixtures capture`, and commit what changed. CI fails until that is done, so that
+  new versions do not go untested. Use a fresh clone, or `git fetch --tags --force`
+  first: a tag that moved keeps its old place in a clone that already had it.
+
 ## Making a change
 
 - Keep a change to one reviewable slice. A reading-data mutation is complete

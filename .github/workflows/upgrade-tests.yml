@@ -1,0 +1,40 @@
+name: Upgrade tests
+
+on:
+  pull_request:
+    paths:
+      - "packages/storage/**"
+      - "packages/contracts/**"
+      - "packages/domain/**"
+      - "tests/upgrades/**"
+      - ".github/workflows/upgrade-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  cancel-in-progress: true
+  group: upgrade-tests-${{ github.ref }}
+
+jobs:
+  upgrades:
+    name: Upgrade from every shipped version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source and every tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The old versions are built from their tags, so nothing has to be installed.
+      - name: Upgrade, interrupt and reopen each library
+        uses: Ka1Thakkar/vanwinkle@aec948a1c09257c06a014bbb9ae9fcea23ae80b9 # main, after 0.3.0
+        with:
+          working-directory: tests/upgrades
+          config: vanwinkle.config.mjs
+          check-releases: "true"
+          # When two copies race, one failing without losing data is only a warning.
+          strict: "true"
