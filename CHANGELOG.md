@@ -34,7 +34,7 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   that stay distinct for red- and green-blind readers; one style of notice for
   confirmations, Undo, errors and progress.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
-  connected to it over MCP.
+  connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades
   a library no longer leaves it unable to open, and a restore that fails or is
   cut short brings back the library as it was.
