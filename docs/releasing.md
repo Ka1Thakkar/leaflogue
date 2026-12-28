@@ -216,6 +216,8 @@ state which provider and runtime checks were actually run.
   beside the library as `library.before-upgrade.schema-<N>.sqlite`, keeping the
   two most recent. It is an ordinary backup that the previous release can
   restore; if it cannot be written, the library stays closed and unmigrated.
+  A copy left unfinished by a crash or a power cut is removed the next time the
+  library opens, once it is an hour old.
 - The first beta has no long-term compatibility guarantee. Consult the exact
   release notes before opening an older development library. JSON exports can
   be imported into another library; they merge data rather than restoring a
