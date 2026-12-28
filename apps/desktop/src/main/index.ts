@@ -623,6 +623,8 @@ void app.whenReady().then(async () => {
     if (process.platform === "darwin" && app.isPackaged) {
       const opening = openBesideMcp(process.execPath, process.argv.slice(1));
       if (opening) app.on("activate", () => {
+        // macOS gave this server a Dock icon when it woke it.
+        app.dock?.hide();
         spawn(opening.command, opening.args, { stdio: "ignore" }).on("error", () => console.error("Leaflogue could not be opened.")).unref();
       });
     }
