@@ -1,0 +1,51 @@
+{
+  "file": "packages/storage/src/migrations.ts",
+  "releases": [
+    {
+      "id": "v0.1.0-beta.1",
+      "schemaVersion": 17,
+      "repo": "../..",
+      "commit": "f7effb81c03b7bf4d9c9a5b779bee0c820252e29",
+      "date": "2026-11-10T16:34:41+05:30",
+      "subject": "docs: disclose experimental beta validation limits",
+      "role": "introduces"
+    },
+    {
+      "id": "v0.1.1-beta.6",
+      "schemaVersion": 19,
+      "repo": "../..",
+      "commit": "1bcfb070dda676eb86d8f549c42c31fac2918b58",
+      "date": "2026-11-17T18:26:24+05:30",
+      "subject": "fix: preserve ordinary sync during backend upgrades (#15)",
+      "role": "introduces"
+    },
+    {
+      "id": "v1.0.0-beta.1",
+      "schemaVersion": 25,
+      "repo": "../..",
+      "commit": "3e1c167b483291992ab88abc8e31e565b8ba9767",
+      "date": "2026-12-06T22:07:02+05:30",
+      "subject": "Merge develop into main for the 1.0.0 betas",
+      "role": "introduces"
+    },
+    {
+      "id": "v1.0.0-beta.5",
+      "schemaVersion": 26,
+      "repo": "../..",
+      "commit": "cc90d70175e9d44a4c34871b8ce5d40e8794e9d9",
+      "date": "2026-12-12T18:03:40+05:30",
+      "subject": "Merge pull request #52 from Ka1Thakkar/develop",
+      "role": "introduces"
+    },
+    {
+      "id": "head",
+      "schemaVersion": 26,
+      "repo": "../..",
+      "commit": "HEAD",
+      "date": "",
+      "subject": "whatever HEAD is when it runs",
+      "role": "head",
+      "unreleased": true
+    }
+  ]
+}
