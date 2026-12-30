@@ -15,6 +15,8 @@ interface CacheManifest {
   readonly contentType: string;
   readonly byteLength: number;
   readonly accent?: string;
+  /** Its size has been looked at; covers saved before that was done lack it. */
+  readonly fitted?: true;
 }
 
 export interface CachedCover {
@@ -26,7 +28,14 @@ export interface CachedCover {
 
 export interface CoverCacheDependencies {
   readonly fetcher: (url: string, init: RequestInit) => Promise<Response>;
-  readonly accentFromImage: (bytes: Uint8Array) => string | undefined;
+  /** Decodes a cover, or throws when it isn't an image. */
+  readonly inspect: (bytes: Uint8Array) => InspectedCover;
+}
+
+export interface InspectedCover {
+  readonly accent?: string;
+  /** A copy to keep instead, when the original is larger than any page needs. */
+  readonly smaller?: { readonly bytes: Uint8Array; readonly contentType: string };
 }
 
 export interface CoverCacheOptions {
@@ -153,6 +162,7 @@ export class CoverCache {
   readonly #queue: CoverJob[] = [];
   readonly #options: Required<CoverCacheOptions>;
   #active = 0;
+  #closed = false;
 
   constructor(cacheDirectory: string, dependencies: CoverCacheDependencies, options: CoverCacheOptions = {}) {
     this.#directory = join(cacheDirectory, "covers", "v1");
@@ -213,6 +223,7 @@ export class CoverCache {
   }
 
   close(): void {
+    this.#closed = true;
     for (const job of this.#jobs.values()) job.controller.abort(new Error("Cover cache closed"));
   }
 
@@ -274,8 +285,43 @@ export class CoverCache {
 
   async #downloadAndStore(key: string, sourceUrl: string, signal: AbortSignal): Promise<CachedCover> {
     const { bytes, contentType } = await download(sourceUrl, this.#dependencies.fetcher, signal);
-    const accent = this.#dependencies.accentFromImage(bytes);
+    const cover = this.#store(key, bytes, contentType);
+    this.#prune();
+    if (!existsSync(cover.path)) throw new Error("Cover image exceeds the cache quota");
+    return cover;
+  }
+
+  /**
+   * Shrinks covers saved before they were shrunk on arrival, one at a time
+   * with a pause between, so a window waits for one cover at most (0.15 s for
+   * the largest measured). One that can't be read is left as it is.
+   */
+  async shrinkSaved(pause: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, 250))): Promise<void> {
+    if (!existsSync(this.#directory)) return;
+    for (const name of readdirSync(this.#directory)) {
+      const key = /^([0-9a-f]{64})\.json$/u.exec(name)?.[1];
+      if (!key) continue;
+      try {
+        const manifest = JSON.parse(readFileSync(join(this.#directory, name), "utf8")) as Partial<CacheManifest>;
+        if (manifest.fitted || typeof manifest.contentType !== "string") continue;
+        const path = join(this.#directory, `${key}.image`);
+        const { atime, mtime } = statSync(path);
+        this.#store(key, readFileSync(path), manifest.contentType);
+        // Still last used when it was, for what the quota lets go of first.
+        utimesSync(path, atime, mtime);
+      } catch {
+        continue;
+      }
+      await pause();
+      if (this.#closed) return;
+    }
+  }
+
+  /** Writes a cover, or the smaller copy worth keeping in its place. */
+  #store(key: string, original: Uint8Array, originalType: string): CachedCover {
+    const { accent, smaller } = this.#dependencies.inspect(original);
     if (accent !== undefined && !ACCENT_PATTERN.test(accent)) throw new Error("Cover accent is invalid");
+    const { bytes, contentType } = smaller ?? { bytes: original, contentType: originalType };
     mkdirSync(this.#directory, { recursive: true, mode: 0o700 });
     const imagePath = join(this.#directory, `${key}.image`);
     const manifestPath = join(this.#directory, `${key}.json`);
@@ -284,15 +330,13 @@ export class CoverCache {
     const temporaryManifest = `${temporaryStem}.json`;
     try {
       writeFileSync(temporaryImage, bytes, { mode: 0o600, flag: "wx" });
-      writeFileSync(temporaryManifest, `${JSON.stringify({ contentType, byteLength: bytes.byteLength, ...(accent ? { accent } : {}) })}\n`, { mode: 0o600, flag: "wx" });
+      writeFileSync(temporaryManifest, `${JSON.stringify({ contentType, byteLength: bytes.byteLength, ...(accent ? { accent } : {}), fitted: true })}\n`, { mode: 0o600, flag: "wx" });
       renameSync(temporaryImage, imagePath);
       renameSync(temporaryManifest, manifestPath);
     } finally {
       if (existsSync(temporaryImage)) rmSync(temporaryImage);
       if (existsSync(temporaryManifest)) rmSync(temporaryManifest);
     }
-    this.#prune();
-    if (!existsSync(imagePath)) throw new Error("Cover image exceeds the cache quota");
     return { key, path: imagePath, contentType, ...(accent ? { accent } : {}) };
   }
 

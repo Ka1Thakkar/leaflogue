@@ -272,8 +272,8 @@ import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRol
 import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
-import { ACCENT_SAMPLE_SIZE, accentFromBitmap } from "./cover-accent";
 import { CoverCache } from "./cover-cache";
+import { inspectCover } from "./cover-image";
 import { fetchPublicResource } from "./public-resource-fetch";
 import { AiDisclosureLedger } from "./ai-disclosures";
 import { createDesktopSyncService } from "./desktop-sync-service";
@@ -425,7 +425,7 @@ let stopAutomaticUpdateChecks: (() => void) | undefined;
 let stopReaderWatch: (() => void) | undefined;
 const coverCache = new CoverCache(desktopPaths.cacheDirectory, {
   fetcher: fetchPublicResource,
-  accentFromImage: dominantCoverAccent,
+  inspect: inspectCover,
 });
 const google = sheetsCredentials(app.getPath("userData"), safeStorage);
 let authorizingGoogle = false;
@@ -443,12 +443,6 @@ const syncTracker = createSyncStatusTracker({
 const developmentRendererUrl = app.isPackaged
   ? undefined
   : validateDevelopmentRendererUrl(process.env.ELECTRON_RENDERER_URL);
-
-function dominantCoverAccent(bytes: Uint8Array): string | undefined {
-  const image = nativeImage.createFromBuffer(Buffer.from(bytes));
-  if (image.isEmpty()) throw new Error("Cover image could not be decoded");
-  return accentFromBitmap(image.resize({ width: ACCENT_SAMPLE_SIZE, height: ACCENT_SAMPLE_SIZE, quality: "good" }).toBitmap());
-}
 
 function updateHealthEnvironment() {
   return { platform: process.platform, directory: desktopPaths.stateDirectory, version: app.getVersion(), executable: process.execPath };
@@ -1665,6 +1659,8 @@ void app.whenReady().then(async () => {
       void syncTracker.run().catch(() => undefined);
     }
   }, 2_000);
+  // Later still: covers from before they were shrunk on arrival.
+  setTimeout(() => { void coverCache.shrinkSaved(); }, 60_000);
   restartAppearanceWatcher();
   nativeTheme.on("updated", () => {
     const appearance = describeAppearance();
