@@ -135,6 +135,9 @@ export async function compressUpgradeCopies(path: string, now = Date.now()): Pro
       const info = lstatSync(copy);
       if (!info.isFile() || now - info.mtimeMs < UPGRADE_COPY_ROLLBACK_MS) continue;
       await pipeline(createReadStream(copy), createGzip(), createWriteStream(temporary, { flags: "wx", mode: 0o600, flush: true }));
+      // Restoring an older backup meanwhile may have saved a new copy under this name.
+      const still = lstatSync(copy);
+      if (still.ino !== info.ino || still.mtimeMs !== info.mtimeMs || still.size !== info.size) continue;
       utimesSync(temporary, info.atime, info.mtime);
       renameSync(temporary, `${copy}.gz`);
       rmSync(copy, { force: true });
