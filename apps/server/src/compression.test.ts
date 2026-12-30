@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { request as httpRequest, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { acceptedEncoding, compressAnswer } from "./compression";
+import { acceptedEncoding, compressAnswer, CompressedFiles } from "./compression";
 import { readConfig } from "./config";
 import { createLeaflogueServer } from "./http";
 
@@ -67,6 +67,16 @@ describe("compressed answers", () => {
     const next = `${SCRIPT}\nexport const more = 1;`;
     await writeFile(join(root, "assets", "index-abc.js"), next);
     expect(brotliDecompressSync((await get("/assets/index-abc.js", "br")).body).toString()).toBe(next);
+  });
+
+  it("keeps one copy of a file however its name is capitalised", async () => {
+    const files = new CompressedFiles();
+    const path = join(root, "assets", "index-abc.js");
+    const kept = await files.read(path, await stat(path), "br");
+    const other = join(root, "assets", "INDEX-ABC.js");
+    // Linux tells the two names apart; there a link stands in for the second name.
+    if (!await stat(other).catch(() => undefined)) await symlink(path, other);
+    expect(await files.read(other, await stat(other), "br")).toBe(kept);
   });
 
   it("compresses a large API answer and leaves a small one", async () => {

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 
@@ -37,13 +37,15 @@ export async function compressAnswer(body: Buffer, encoding: Encoding | undefine
 /**
  * The web client's own files, compressed the first time each is asked for and
  * kept: there are a few dozen, about half a megabyte compressed, and they
- * change only when the client is built again.
+ * change only when the client is built again. Each is kept under its name on
+ * disk: macOS and Windows also open it under any other capitalisation, and
+ * keeping one for each would let requests fill the memory.
  */
 export class CompressedFiles {
   readonly #files = new Map<string, { readonly version: string; readonly body: Promise<Buffer> }>();
 
-  read(path: string, info: { readonly size: number; readonly mtimeMs: number }, encoding: Encoding): Promise<Buffer> {
-    const key = `${encoding}\0${path}`;
+  async read(path: string, info: { readonly size: number; readonly mtimeMs: number }, encoding: Encoding): Promise<Buffer> {
+    const key = `${encoding}\0${await realpath(path)}`;
     const version = `${info.size}:${info.mtimeMs}`;
     const known = this.#files.get(key);
     if (known?.version === version) return known.body;
