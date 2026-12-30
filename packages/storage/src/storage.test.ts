@@ -2151,6 +2151,41 @@ describe("highlight queries", () => {
     }
   });
 
+  it("reads later pages from one order, and works it out again after any change", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-quote-order-"));
+    const path = join(directory, "library.sqlite");
+    const clock = vi.spyOn(Date, "now");
+    let now = 0;
+    clock.mockImplementation(() => (now += 1_000));
+    const library = new LocalLibrary(path);
+    const other = new LocalLibrary(path);
+    try {
+      const book = library.createBook({ title: "Paged" });
+      const quotes = Array.from({ length: 5 }, (_, index) => library.createHighlight({ bookId: book.id, text: `Quote ${index}` }));
+      const page = (offset: number) => library.listHighlights({ sort: "newest", limit: 2, offset });
+      const texts = (offset: number) => page(offset).entries.map(({ text }) => text);
+      expect([...texts(0), ...texts(2), ...texts(4)]).toEqual(["Quote 4", "Quote 3", "Quote 2", "Quote 1", "Quote 0"]);
+      expect(page(2).hasMore).toBe(true);
+      expect(page(4).hasMore).toBe(false);
+      expect(texts(6)).toEqual([]);
+
+      library.updateHighlight({ id: quotes[1]!.id, bookId: book.id, text: "Quote 1, corrected", expectedRevision: 1 });
+      expect(texts(2)).toEqual(["Quote 2", "Quote 1, corrected"]);
+      library.deleteHighlight({ id: quotes[4]!.id, bookId: book.id, expectedRevision: 1 });
+      expect(texts(2)).toEqual(["Quote 1, corrected", "Quote 0"]);
+      // Another copy of the app, or an agent, writing to the same library.
+      other.createHighlight({ bookId: book.id, text: "From elsewhere" });
+      expect(texts(2)).toEqual(["Quote 2", "Quote 1, corrected"]);
+      // Another list doesn't get this one's order.
+      expect(library.listHighlights({ sort: "oldest", limit: 2, offset: 2 }).entries.map(({ text }) => text)).toEqual(["Quote 2", "Quote 3"]);
+    } finally {
+      clock.mockRestore();
+      library.close();
+      other.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("orders search matches by bounded relevance with stable pagination", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
     const library = new LocalLibrary(":memory:");
