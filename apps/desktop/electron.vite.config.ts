@@ -11,7 +11,8 @@ export default defineConfig({
     ],
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, "src/main/index.ts"), "article-worker": resolve(__dirname, "src/main/article-worker.ts") },
+        // `index` picks between the other two; each stays beside it, where the paths they work out expect.
+        input: { index: resolve(__dirname, "src/main/main.ts"), app: resolve(__dirname, "src/main/index.ts"), mcp: resolve(__dirname, "src/main/mcp-app.ts"), "article-worker": resolve(__dirname, "src/main/article-worker.ts") },
         output: {
           format: "es",
         },

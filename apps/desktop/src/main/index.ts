@@ -31,8 +31,6 @@ import { MAX_READER_PLACES_BOOKS, PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READ
 import { readerFileAttached, ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
 import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
-import { serveLocalMcp } from "./mcp-server";
-import { openBesideMcp } from "./open-beside-mcp";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
 import { localToolReader } from "./local-tool-reader";
@@ -43,7 +41,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { lookupWord } from "./dictionary";
 import { createHash, randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
 import {
   app,
   BrowserWindow,
@@ -246,7 +243,8 @@ import { exportableThemeManifest } from "@leaflogue/appearance";
 import { applyNativeAppearance, nativeAppearanceBackground } from "./native-appearance";
 import { createAppearanceWatcher } from "./appearance-watcher";
 import { AppearanceLiveState } from "./appearance-live-state";
-import { migrateDesktopLibrary, prepareDesktopDirectories, resolveDesktopPaths } from "./desktop-paths";
+import { desktopPaths } from "./app-environment";
+import { migrateDesktopLibrary } from "./desktop-paths";
 import {
   extractKoboDatabase,
   extractPocketBookDatabase,
@@ -302,12 +300,6 @@ function handle<C extends BridgeChannel>(
   registerTrustedHandler(ipcMain, channel, () => app.isPackaged, handler);
 }
 
-// The renderer loads local resources only. Optional network integrations use
-// privileged Node transports; Chromium must not discover proxies or phone home.
-app.commandLine.appendSwitch("no-proxy-server");
-app.commandLine.appendSwitch("disable-background-networking");
-app.commandLine.appendSwitch("disable-component-update");
-
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "leaflogue",
@@ -320,24 +312,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-const legacyUserDataDirectory = app.getPath("userData");
-const desktopPaths = resolveDesktopPaths({
-  platform: process.platform,
-  homeDirectory: app.getPath("home"),
-  legacyUserDataDirectory,
-});
-if (process.platform === "linux") {
-  prepareDesktopDirectories(desktopPaths);
-  app.setPath("userData", desktopPaths.dataDirectory);
-  app.setPath("sessionData", desktopPaths.cacheDirectory);
-  app.setPath("crashDumps", desktopPaths.crashDumpsDirectory);
-  app.setAppLogsPath(desktopPaths.logsDirectory);
-}
-const mcpMode = process.argv.includes("--mcp");
-if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1" && process.platform === "darwin") app.setActivationPolicy("prohibited");
-/** The session folder the app made for one Assistant answer, when a subscription CLI started this server. */
-const assistantSession = process.argv.find((arg) => arg.startsWith("--assistant-session="))?.slice("--assistant-session=".length);
-if (!mcpMode && !app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) app.quit();
 // A second launch hands over to the window already open instead of exiting unseen.
 /** Set once every IPC handler is registered: a window opened before then would ask a bridge with nothing behind it. */
 let windowsReady = false;
@@ -360,7 +335,7 @@ let keepRunningPreference = false;
 /** Started by the operating system at login, in the background. */
 let startedInBackground = false;
 let tray: Tray | undefined;
-const keepsRunning = () => !mcpMode && (keepRunningPreference || startedInBackground);
+const keepsRunning = () => keepRunningPreference || startedInBackground;
 const hideFromDock = (hidden: boolean) => {
   if (process.platform !== "darwin" || process.env.LEAFLOGUE_E2E_BACKGROUND === "1") return;
   if (hidden) app.dock?.hide(); else void app.dock?.show();
@@ -603,34 +578,7 @@ function requiresSetup(): boolean {
   }
 }
 
-// Electron creates the Hunspell service as part of Session construction, before
-// app readiness. Clear the default language in the synchronous creation event
-// so its queued loader cannot reach Chromium's dictionary CDN.
-app.on("session-created", (createdSession) => {
-  createdSession.setSpellCheckerLanguages([]);
-  createdSession.setSpellCheckerEnabled(false);
-});
-
 void app.whenReady().then(async () => {
-  if (mcpMode) {
-    app.dock?.hide();
-    if (process.platform === "darwin" && app.isPackaged) {
-      const opening = openBesideMcp(process.execPath, process.argv.slice(1));
-      if (opening) app.on("activate", () => {
-        // macOS gave this server a Dock icon when it woke it.
-        app.dock?.hide();
-        spawn(opening.command, opening.args, { stdio: "ignore" }).on("error", () => console.error("Leaflogue could not be opened.")).unref();
-      });
-    }
-    try {
-      await serveLocalMcp(desktopPaths.libraryFile, mcpAccessFile(desktopPaths.configDirectory), app.getVersion(), () => app.quit(), assistantSession);
-    } catch {
-      console.error("Leaflogue MCP could not start. Enable MCP in Settings and open the library in the matching desktop app first.");
-      app.exit(1);
-    }
-    return;
-  }
-
   // Before the library opens: a Mac update that never started healthily goes
   // back to the previous version instead of trying again (update-native.ts).
   if (app.isPackaged) {
@@ -658,7 +606,7 @@ void app.whenReady().then(async () => {
   };
   const loginStart = loginStartFor({ platform: process.platform, packaged: app.isPackaged, env: process.env, executable: process.execPath, home: app.getPath("home"), loginItems });
   keepRunningPreference = backgroundPreferences.keepRunning;
-  startedInBackground = !mcpMode && loginStart !== undefined
+  startedInBackground = loginStart !== undefined
     && launchedInBackground(process.argv, process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin === true);
   updateTray();
   handle(BACKGROUND_SETTINGS_CHANNEL, (change: unknown) => {
@@ -1688,7 +1636,7 @@ async function runExclusiveFileOperation<Result>(operation: () => Promise<Result
 }
 
 app.on("window-all-closed", () => {
-  if (!mcpMode && process.platform !== "darwin" && !keepsRunning()) app.quit();
+  if (process.platform !== "darwin" && !keepsRunning()) app.quit();
 });
 
 /** Automatic imports this session, so a window opened later lists them too. */

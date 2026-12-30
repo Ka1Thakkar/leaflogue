@@ -53,6 +53,9 @@ export function missingPackages(roots, readManifest) {
 /** Files read by path rather than imported, so nothing else names them. */
 const REQUIRED_FILES = [
   "out/main/index.js",
+  "out/main/app.js",
+  "out/main/mcp.js",
+  "out/main/article-worker.js",
   "out/renderer/index.html",
   "node_modules/pdfjs-dist/legacy/build/pdf.mjs",
   "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
