@@ -188,36 +188,25 @@ describe("library", () => {
     expect(highlight.notes).toEqual([]);
   });
 
-  it("computes statistics from every export page", async () => {
-    transport.on("browse:exportPage", (args) => {
-      const cursor = (args.paginationOpts as { cursor: string | null }).cursor;
-      switch (args.table) {
-        case "books": return { records: [{ ...shelfBook, status: "finished", completedOn: "2025-03-01" }], isDone: true, continueCursor: "1" };
-        case "highlights": return cursor === null
-          ? { records: [{ id: "h1", bookId: BOOK, text: "One", archived: false, revision: 1, createdAt: 1, updatedAt: 1 }], isDone: false, continueCursor: "1" }
-          : { records: [{ id: "h2", bookId: BOOK, text: "Two", archived: false, revision: 1, createdAt: 2, updatedAt: 2, deletedAt: 3 }], isDone: true, continueCursor: "2" };
-        default: return { records: [], isDone: true, continueCursor: "0" };
-      }
-    });
-    const statistics = await bridge().statistics.get();
-    expect(statistics.totals).toMatchObject({ books: 1, finished: 1, highlights: 1 });
-    expect(transport.called("browse:exportPage").filter(({ args }) => args.table === "highlights")).toHaveLength(2);
-    expect(statistics.media.scopes.book?.all.recent.map(({ text }) => text)).toEqual(["One"]);
-    // Every medium's statistics come from the same snapshot, saying what the backend can't provide yet.
-    expect(statistics.media.media).toEqual(["book"]);
-    expect(statistics.media.gaps).toEqual(["work-links"]);
-    expect(statistics.media.scopes.all?.all.quotes).toBe(1);
-    expect(transport.called("browse:exportPage").some(({ args }) => args.table === "threadHighlights")).toBe(true);
+  it("asks the server for statistics by this reader's clock, without downloading the library", async () => {
+    const statistics = { totals: { books: 1 } };
+    const duplicates = { books: [], highlights: [] };
+    transport.on("browse:overview", () => ({ statistics, duplicates }));
+    const web = bridge();
+    expect(await web.statistics.get()).toEqual(statistics);
+    expect(await web.library.findDuplicates()).toEqual(duplicates);
+    expect(transport.called("browse:overview").map(({ args }) => args.timeZone)).toEqual([Intl.DateTimeFormat().resolvedOptions().timeZone]);
+    expect(transport.called("browse:exportPage")).toEqual([]);
   });
 
-  it("reuses one whole-library read across pages until this page changes something or a minute passes", async () => {
+  it("reuses one answer across pages until this page changes something or a minute passes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       transport
-        .on("browse:exportPage", () => ({ records: [], isDone: true, continueCursor: "0" }))
+        .on("browse:overview", () => ({ statistics: {}, duplicates: {} }))
         .on("organizationRuntime:createTag", () => ({ id: TAG, name: "New", createdAt: 1, updatedAt: 1, revision: 1 }));
       const web = bridge();
-      const reads = () => transport.called("browse:exportPage").filter(({ args }) => args.table === "books").length;
+      const reads = () => transport.called("browse:overview").length;
       await web.statistics.get();
       await web.library.findDuplicates();
       expect(reads()).toBe(1);

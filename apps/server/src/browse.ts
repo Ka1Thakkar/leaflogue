@@ -1,4 +1,4 @@
-import { importedHighlightDiffers } from "@leaflogue/domain";
+import { findLibraryDuplicates, hostedLibraryDocument, importedHighlightDiffers, libraryStatistics, type HostedLibraryRows, type LibraryOverview } from "@leaflogue/domain";
 import type { PostgresClient } from "@leaflogue/remote";
 import { isUuid } from "./context";
 import { ServerError } from "./errors";
@@ -374,4 +374,56 @@ export async function exportPage(client: PostgresClient, libraryId: string, args
   );
   const records = rows.rows.slice(0, limit).map((row) => exportRecord(args.table, row));
   return { records, isDone: rows.rows.length <= limit, continueCursor: String(offset + records.length) };
+}
+
+const OVERVIEW_TABLES = ["books", "highlights", "notes", "readingStatusEvents", "threads", "threadHighlights"] as const satisfies readonly ExportTable[];
+
+/**
+ * Statistics and duplicate suggestions for the whole library, worked out here
+ * so a page downloads the answers rather than the library. `timeZone` is the
+ * reader's: statistics group by the hour and day where they are, not where
+ * the server is.
+ */
+export async function overview(client: PostgresClient, libraryId: string, timeZone: string): Promise<LibraryOverview> {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone });
+  } catch {
+    throw invalid("Time zone is not known");
+  }
+  const read = async (table: typeof OVERVIEW_TABLES[number]) => {
+    const source = EXPORT_SOURCES[table];
+    const { rows } = await client.query<Record<string, unknown>>(`SELECT * FROM leaflogue.${source.table} WHERE library_id = $1 ORDER BY ${source.order}`, [libraryId]);
+    return [table, rows.map((row) => exportRecord(table, row))] as const;
+  };
+  const tables: (readonly [string, Record<string, unknown>[]])[] = [];
+  // One moment of the library, so a quote is never counted without its book.
+  await client.query("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+  try {
+    for (const table of OVERVIEW_TABLES) tables.push(await read(table));
+  } finally {
+    await client.query("ROLLBACK").catch(() => undefined);
+  }
+  // This host has no links between works, reflection memberships or settings to read yet.
+  const document = hostedLibraryDocument({
+    workLinks: [], noteTags: [], threadNotes: [], librarySettings: [], ...Object.fromEntries(tables),
+  } as unknown as HostedLibraryRows);
+  return inTimeZone(timeZone, () => ({
+    statistics: libraryStatistics(document, new Date(), { gaps: ["work-links"] }),
+    duplicates: findLibraryDuplicates(document),
+  }));
+}
+
+/**
+ * Runs `work` with dates in `timeZone`. Only for synchronous work: nothing
+ * else runs in between, so no other request sees the changed zone.
+ */
+function inTimeZone<Result>(timeZone: string, work: () => Result extends Promise<unknown> ? never : Result): Result {
+  const previous = process.env.TZ;
+  process.env.TZ = timeZone;
+  try {
+    return work();
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
 }

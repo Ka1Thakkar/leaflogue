@@ -7,7 +7,6 @@ import type {
   HighlightId,
   HighlightMutationResult,
   LeaflogueBridge,
-  LibraryExportDocument,
   MergeBooksReceipt,
   Note,
   NoteId,
@@ -16,18 +15,18 @@ import type {
   ReflectionQuery,
 } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
-import { findLibraryDuplicates, libraryStatistics } from "@leaflogue/domain";
+import { assembleContents, findLibraryDuplicates, libraryStatistics, type LibraryOverview } from "@leaflogue/domain";
 import { BackendError } from "../transport/transport";
 import { allPages, newId, type LibraryClient, type Page } from "./client";
 import { HighlightPages } from "./highlights";
-import { assembleContents, librarySnapshot } from "./snapshot";
+import { librarySnapshot } from "./snapshot";
 import { passageHighlight, passageNotes, toBook, toHighlight, type WireBook, type WireHighlightRow, type WireNoteRow, type WirePassage, type WireShelfBook } from "./wire";
 
 type Library = LeaflogueBridge["library"];
 
 const READING_PAGE = 100;
-/** How long one whole-library read serves statistics and duplicates while nothing changes here. */
-const SNAPSHOT_FRESH_MS = 60_000;
+/** How long one answer serves statistics and duplicates while nothing changes here. */
+const OVERVIEW_FRESH_MS = 60_000;
 /** `browse:reflections` pages hold at most this many. */
 const REFLECTION_PAGE = 50;
 const HISTORY_LIMIT = 100;
@@ -64,18 +63,24 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
   const readingPages = <Row>(name: string, args: Record<string, unknown>) =>
     allPages((cursor) => client.query<Page<Row>>(name, { ...args, paginationOpts: { numItems: READING_PAGE, cursor } }));
 
-  // Duplicates and statistics read the whole library. One read serves every
+  // apps/server works both out beside its database, by this reader's clock, and
+  // sends only the answers. With Convex the whole library is read here.
+  const readOverview = async (): Promise<LibraryOverview> => {
+    if (!everyMedium) return client.query<LibraryOverview>("browse:overview", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const document = await librarySnapshot(client);
+    return { statistics: libraryStatistics(document), duplicates: findLibraryDuplicates(document) };
+  };
+  // Duplicates and statistics count the whole library. One answer serves every
   // page that asks until this page changes something, or for a minute, so
   // changes made on another device still show up.
-  let reading: { readonly at: number; readonly writes: number; readonly document: Promise<LibraryExportDocument> } | undefined;
-  const snapshot = () => {
+  let reading: { readonly at: number; readonly writes: number; readonly overview: Promise<LibraryOverview> } | undefined;
+  const overview = () => {
     const now = Date.now();
-    if (reading && reading.writes === client.writes && now - reading.at < SNAPSHOT_FRESH_MS) return reading.document;
-    const document = librarySnapshot(client, everyMedium);
-    const current = { at: now, writes: client.writes, document };
+    if (reading && reading.writes === client.writes && now - reading.at < OVERVIEW_FRESH_MS) return reading.overview;
+    const current = { at: now, writes: client.writes, overview: readOverview() };
     reading = current;
-    document.catch(() => { if (reading === current) reading = undefined; });
-    return document;
+    current.overview.catch(() => { if (reading === current) reading = undefined; });
+    return current.overview;
   };
 
   // Writing reads reflections in consecutive offset pages from offset 0, so
@@ -110,7 +115,7 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
     },
 
     async findDuplicates() {
-      return findLibraryDuplicates(await snapshot());
+      return (await overview()).duplicates;
     },
 
     createBook: (input) => client.mutation<Book>("runtime:createBook", { id: newId<BookId>(), ...input }),
@@ -215,6 +220,5 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
     setBookCompletionDate: (input) => client.mutation<Book>("runtime:setBookCompletionDate", { ...input }),
     mergeBooks: (input) => client.mutation<MergeBooksReceipt>("runtime:mergeBooks", { ...input }),
   };
-  // apps/server has no links between works yet, so shows' episodes and albums' songs can't be counted there.
-  return { library, statistics: { get: async () => libraryStatistics(await snapshot(), new Date(), { gaps: everyMedium ? [] : ["work-links"] }) } };
+  return { library, statistics: { get: async () => (await overview()).statistics } };
 }
