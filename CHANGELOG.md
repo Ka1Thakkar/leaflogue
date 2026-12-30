@@ -33,6 +33,10 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
 - Statistics charts as columns or an area with their average; medium colours
   that stay distinct for red- and green-blind readers; one style of notice for
   confirmations, Undo, errors and progress.
+- Lighter to run: the installed app leaves out files it never loads (593 MB to
+  370 MB on an Apple silicon Mac), a self-hosted web app compresses what it
+  sends, and Windows is asked for its drives once a minute, not every four
+  seconds.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades
