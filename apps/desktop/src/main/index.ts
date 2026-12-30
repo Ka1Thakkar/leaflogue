@@ -288,8 +288,8 @@ import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate,
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
 import { parseLetterboxdArchive } from "./letterboxd-archive";
-import { mountRoots, watchConnectedReaders, type DetectedReader, type DriveLocator } from "./connected-readers";
-import { windowsDriveLabels, windowsDriveRoots } from "./windows-drives";
+import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
+import { windowsDriveLabels, windowsDriveList } from "./windows-drives";
 import { createAutoImporter, importFingerprint, ReaderApprovals, type StoredApproval } from "./auto-import";
 import { WatchedFolders, watchedReaders } from "./watched-folders";
 import { createUpdateTransport } from "./update-transport";
@@ -1324,16 +1324,19 @@ void app.whenReady().then(async () => {
       if (windows.size === 0) notifyInBackground(event);
     },
   });
-  const drives = readerDrives();
+  // On Windows, readers are drive letters rather than folders under a mount point.
+  const drives = process.platform === "win32" && !readerTestRoot() ? windowsDriveList(() => readerWatch.refresh()) : undefined;
   const readerWatch = watchConnectedReaders({
     roots: readerMountRoots(),
-    ...(drives ? { drives } : {}),
+    ...(drives ? { drives: { volumes: drives.volumes, labelOf: windowsDriveLabels() } } : {}),
     extra: () => watchedReaders(watchedFolders.list()),
     onChange: (readers) => {
       broadcast(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader));
       autoImporter.readersChanged(readers);
     },
   });
+  // Someone who has just plugged a reader in comes back to a window to use it.
+  if (drives) app.on("browser-window-focus", drives.refresh);
   // A reader already plugged in when Leaflogue opens is imported from too.
   autoImporter.readersChanged(readerWatch.current());
   stopReaderWatch = () => { readerWatch.stop(); autoImporter.stop(); };
@@ -2065,12 +2068,6 @@ function readerTestRoot(): string | undefined {
 function readerMountRoots(): string[] {
   const testRoot = readerTestRoot();
   return testRoot ? [testRoot] : mountRoots(process.platform, process.env.USER, process.getuid?.());
-}
-
-/** On Windows, readers are drive letters rather than folders under a mount point. */
-function readerDrives(): DriveLocator | undefined {
-  if (process.platform !== "win32" || readerTestRoot()) return undefined;
-  return { volumes: () => windowsDriveRoots(), labelOf: windowsDriveLabels() };
 }
 
 async function chooseImportFile(): Promise<PendingImport | undefined> {

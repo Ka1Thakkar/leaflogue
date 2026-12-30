@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { parseMountvol, windowsDriveLabels, windowsDriveRoots } from "./windows-drives";
+import { parseMountvol, windowsDriveLabels, windowsDriveList, windowsDriveRoots } from "./windows-drives";
 
 /** What `mountvol` prints with no arguments: its help, then each volume and its drive letter. */
 const MOUNTVOL = `Creates, deletes, or lists a volume mount point.
@@ -38,16 +38,42 @@ describe("Windows drive letters", () => {
     expect(parseMountvol("    A:\\\n    B:\\\n")).toEqual([]);
   });
 
-  it("leaves out the system drive", () => {
-    expect(windowsDriveRoots({ run: () => MOUNTVOL, systemDrive: "C:" })).toEqual(["D:\\", "E:\\"]);
-    expect(windowsDriveRoots({ run: () => MOUNTVOL, systemDrive: "D:" })).toEqual(["C:\\", "E:\\"]);
+  it("leaves out the system drive", async () => {
+    expect(await windowsDriveRoots({ run: () => Promise.resolve(MOUNTVOL), systemDrive: "C:" })).toEqual(["D:\\", "E:\\"]);
+    expect(await windowsDriveRoots({ run: () => Promise.resolve(MOUNTVOL), systemDrive: "D:" })).toEqual(["C:\\", "E:\\"]);
   });
 
-  it("tries each letter from D when mountvol can't run", () => {
+  it("tries each letter from D when mountvol can't run", async () => {
     const exists = vi.fn((root: string) => root === "F:\\" || root === "Z:\\");
-    expect(windowsDriveRoots({ run: () => { throw new Error("not found"); }, systemDrive: "C:", exists })).toEqual(["F:\\", "Z:\\"]);
+    expect(await windowsDriveRoots({ run: () => Promise.reject(new Error("not found")), systemDrive: "C:", exists })).toEqual(["F:\\", "Z:\\"]);
     expect(exists).toHaveBeenCalledTimes(23);
     expect(exists).not.toHaveBeenCalledWith("C:\\");
+  });
+
+  it("lists drives in the background once a minute, however often they are asked for", async () => {
+    let time = 0;
+    let output = MOUNTVOL;
+    const run = vi.fn(() => Promise.resolve(output));
+    const onListed = vi.fn();
+    const list = windowsDriveList(onListed, { run, systemDrive: "C:", now: () => time });
+    expect(list.volumes()).toEqual([]);
+    list.volumes();
+    await vi.waitFor(() => expect(onListed).toHaveBeenCalledTimes(1));
+    expect(list.volumes()).toEqual(["D:\\", "E:\\"]);
+    for (time = 4_000; time < 60_000; time += 4_000) list.volumes();
+    expect(run).toHaveBeenCalledTimes(1);
+
+    // Coming back to a window asks at once; an unchanged list tells no one.
+    list.refresh();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(onListed).toHaveBeenCalledTimes(1);
+
+    output = "    E:\\\n";
+    time += 60_000;
+    list.volumes();
+    await vi.waitFor(() => expect(onListed).toHaveBeenCalledTimes(2));
+    expect(list.volumes()).toEqual(["E:\\"]);
   });
 
   it("asks a drive's name once per disk, and names one without a name by its letter", () => {
@@ -65,11 +91,11 @@ describe("Windows drive letters", () => {
   });
 
   // On a real Windows runner: mountvol runs, and its listing reads as expected.
-  it.runIf(process.platform === "win32")("lists this computer's drives with mountvol", () => {
+  it.runIf(process.platform === "win32")("lists this computer's drives with mountvol", async () => {
     const output = execFileSync("mountvol.exe", [], { encoding: "utf8", windowsHide: true });
     const system = (process.env.SystemDrive ?? "C:").toLocaleUpperCase("en");
     expect(parseMountvol(output)).toContain(`${system}\\`);
-    expect(windowsDriveRoots()).not.toContain(`${system}\\`);
+    expect(await windowsDriveRoots()).not.toContain(`${system}\\`);
     expect(windowsDriveLabels()(`${system}\\`)).toEqual(expect.any(String));
   });
 });

@@ -36,5 +36,7 @@ export default defineConfig({
       },
     },
     plugins: [react()],
+    // electron-vite leaves this off; it halves what each window reads and compiles.
+    build: { minify: "esbuild" },
   },
 });
