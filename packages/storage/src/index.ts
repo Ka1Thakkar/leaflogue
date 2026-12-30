@@ -194,10 +194,10 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
   readonly #noteMembership: LocalNoteMembership;
   readonly #sources: LocalWorkSources;
   /**
-   * Prepared statements by their SQL, most recently used last. Reading the
-   * whole library prepares the same few queries for every work; preparing
-   * each once keeps statistics and duplicate checks quick. Statements that are
-   * iterated are prepared afresh, so a lazy read never shares one.
+   * Prepared statements by their SQL, most recently used last. Reading many
+   * works one by one runs the same few queries for each, so preparing each
+   * query once saves most of the time. A statement a caller can stop reading
+   * part-way is prepared afresh instead; one from here is always read to its end.
    */
   readonly #statements = new Map<string, StatementSync>();
 
