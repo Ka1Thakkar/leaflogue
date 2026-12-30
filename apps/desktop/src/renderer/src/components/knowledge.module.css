@@ -395,6 +395,8 @@
   border-radius: var(--ui-radius-card);
   background: var(--ui-panel);
 }
+/* A card far from view keeps its words and its exact height, nothing else. */
+.annotation[data-resting] { box-sizing: border-box; overflow: hidden; }
 .compactHighlights .passageList > .annotation { padding: 10px 14px 0; }
 .passageList > .annotation:hover { background: color-mix(in srgb, var(--muted) 25%, var(--ui-panel)); }
 .passageList > .annotation > [data-meta] {

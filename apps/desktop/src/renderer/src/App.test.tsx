@@ -2832,6 +2832,7 @@ describe("highlights", () => {
       readonly elements: Element[] = [];
       constructor(readonly callback: IntersectionObserverCallback) { observers.push(this); }
       observe(element: Element) { this.elements.push(element); }
+      unobserve(element: Element) { this.elements.splice(this.elements.indexOf(element) >>> 0, 1); }
       disconnect() { this.elements.length = 0; }
     }
     vi.stubGlobal("IntersectionObserver", FakeObserver);
@@ -2842,7 +2843,8 @@ describe("highlights", () => {
         .mockResolvedValueOnce({ entries: page(20), hasMore: false });
       override({ library: { listHighlights, listBooks: vi.fn().mockResolvedValue([]) } });
       await render("#/highlights");
-      const watching = observers.filter(({ elements }) => elements.length > 0).at(-1)!;
+      // The cards themselves are watched too, by an observer of their own.
+      const watching = observers.filter(({ elements }) => elements.some((element) => element.tagName !== "ARTICLE")).at(-1)!;
       await act(async () => {
         watching.callback([{ isIntersecting: true } as IntersectionObserverEntry], watching as unknown as IntersectionObserver);
         await tick();
