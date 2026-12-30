@@ -3064,5 +3064,5 @@ function importedNoteBody(value: string | undefined): string | undefined {
 
 export { applyMigrations, latestSchemaVersion, migrations } from "./migrations";
 
-export { recoverLibraryAfterRollback, validateLibraryBackup, type LibraryRollbackRecovery } from "./recovery";
+export { compressUpgradeCopies, MAX_BACKUP_BYTES, recoverLibraryAfterRollback, stageLibraryBackup, validateLibraryBackup, type LibraryRollbackRecovery } from "./recovery";
 export type { ApplyIncomingSyncChange, LocalSyncState, SyncCapabilities } from "./sync-state";
