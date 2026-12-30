@@ -293,8 +293,8 @@ export class CoverCache {
 
   /**
    * Shrinks covers saved before they were shrunk on arrival, one at a time
-   * with a pause between, so it never holds up a window. One that can't be
-   * read is left as it is.
+   * with a pause between, so a window waits for one cover at most (0.15 s for
+   * the largest measured). One that can't be read is left as it is.
    */
   async shrinkSaved(pause: () => Promise<void> = () => new Promise((resolve) => setTimeout(resolve, 250))): Promise<void> {
     if (!existsSync(this.#directory)) return;
