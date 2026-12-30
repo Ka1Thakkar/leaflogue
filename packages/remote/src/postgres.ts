@@ -1,6 +1,3 @@
-import pg from "pg";
-
-const { Client } = pg;
 export const REMOTE_SCHEMA_VERSION = 20;
 
 /**
@@ -121,14 +118,28 @@ export async function initializePostgres(
   }
 }
 
+/** The driver loads on the first connection, so an app that never syncs with PostgreSQL never loads it. */
 export function createPostgresClient(connectionString: string): PostgresClient {
-  return new Client({
-    connectionString,
-    application_name: "leaflogue-desktop",
-    connectionTimeoutMillis: 5_000,
-    query_timeout: 15_000,
-    statement_timeout: 15_000,
-  }) as unknown as PostgresClient;
+  let client: PostgresClient | undefined;
+  return {
+    async connect() {
+      const { default: pg } = await import("pg");
+      client = new pg.Client({
+        connectionString,
+        application_name: "leaflogue-desktop",
+        connectionTimeoutMillis: 5_000,
+        query_timeout: 15_000,
+        statement_timeout: 15_000,
+      }) as unknown as PostgresClient;
+      await client.connect();
+    },
+    query(text, values) {
+      return client ? client.query(text, values) : Promise.reject(new Error("PostgreSQL client is not connected"));
+    },
+    async end() {
+      await client?.end();
+    },
+  };
 }
 
 function safeDatabaseProblem(error: unknown): string {
