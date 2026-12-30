@@ -110,12 +110,13 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { backup, DatabaseSync, type StatementSync } from "node:sqlite";
-import { readAnnotations } from "./annotations";
+import { readAllAnnotations, readAnnotations } from "./annotations";
 import { existingLibraryWork, importedMedium, importedRecordId, importLibraryRecord, insertImportedWork, requireNoteCapacity, restoreLibraryOrganisation } from "./library-import";
 import { LocalMediumChanges } from "./medium-change";
 import { requireThreadEntryCapacity } from "./membership-capacity";
 import { applyMigrations, latestSchemaVersion, readSchemaVersion } from "./migrations";
-import { detachNoteMemberships, detachNotesFromContainer, LocalNoteMembership } from "./note-membership";
+import { detachNoteMemberships, detachNotesFromContainer, LocalNoteMembership, readAllNoteMemberships } from "./note-membership";
+import { readAllOrganizations, readOrganization } from "./organization";
 import { removeAbandonedCopies, snapshotBeforeMigration } from "./recovery";
 import {
   type BookRow,
@@ -143,7 +144,7 @@ import {
   type ThreadPassageRow,
   type ThreadRow,
 } from "./rows";
-import { fingerprint, readSnapshot, useWriteAheadLog, writeTransaction } from "./sqlite-utils";
+import { fingerprint, groupBy, type Prepare, readSnapshot, useWriteAheadLog, writeTransaction } from "./sqlite-utils";
 import { LocalSync } from "./sync";
 import { ApplyIncomingSyncChange, deviceIdentityForLibrary, ensureLocalSyncState, LEGACY_SYNC, LocalSyncState, type SyncCapabilities } from "./sync-state";
 import { tombstoneBook } from "./tombstones";
@@ -174,7 +175,16 @@ function workAndContainedParameters(id: string, contained: boolean | undefined):
   return contained ? [id, id] : [id];
 }
 
-export class LocalLibrary implements Disposable, LibraryRepository, WorkRepository, WorkSourceRepository {
+/** Status changes, newest first, of the works `where` picks. */
+function statusEventsOf(where: string): string {
+  return `SELECT id, book_id, status, source, changed_at, completed_on, book_revision
+    FROM reading_status_events ${where}
+    ORDER BY changed_at DESC, sequence DESC`;
+}
+
+export type WholeLibrary = Pick<import("@leaflogue/contracts").LibraryExportDocument, "books" | "works" | "organizations" | "readingStatusEvents" | "noteMemberships">;
+
+export class LocalLibrary implements Disposable,LibraryRepository, WorkRepository, WorkSourceRepository {
   readonly schemaVersion: number;
   readonly #database: DatabaseSync;
   readonly #sync: LocalSync;
@@ -184,10 +194,10 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   readonly #noteMembership: LocalNoteMembership;
   readonly #sources: LocalWorkSources;
   /**
-   * Prepared statements by their SQL, most recently used last. Reading the
-   * whole library prepares the same few queries for every work; preparing
-   * each once keeps statistics and duplicate checks quick. Statements that are
-   * iterated are prepared afresh, so a lazy read never shares one.
+   * Prepared statements by their SQL, most recently used last. Reading many
+   * works one by one runs the same few queries for each, so preparing each
+   * query once saves most of the time. A statement a caller can stop reading
+   * part-way is prepared afresh instead; one from here is always read to its end.
    */
   readonly #statements = new Map<string, StatementSync>();
 
@@ -203,6 +213,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     if (this.#statements.size > 256) this.#statements.delete(this.#statements.keys().next().value!);
     return statement;
   }
+
+  readonly #prepare: Prepare = (sql) => this.#statement(sql);
 
   constructor(path: string, options: { readonly readOnly?: boolean } = {}) {
     if (options.readOnly) {
@@ -374,7 +386,36 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   removeWorkReference(input: RemoveWorkReference): void { this.#sources.removeWorkReference(input); }
   getWorkContents(id: WorkId): WorkContents | undefined {
     const work = this.getWork(id);
-    return work ? { work, ...readAnnotations(this.#database, id) } : undefined;
+    return work ? { work, ...readAnnotations(this.#prepare, id, work.medium) } : undefined;
+  }
+
+  /**
+   * Every live work, archived ones included, with its writing, organization
+   * and status history: what statistics, duplicates and widgets are worked out
+   * from. Each kind of row is read in one query, however many works there are.
+   * Call it inside `readSnapshot`, so that the queries see one state.
+   */
+  readWholeLibrary(): WholeLibrary {
+    const annotationsOf = readAllAnnotations(this.#prepare);
+    const books = this.listBooks({ includeArchived: true }).map((book) => ({ book, ...annotationsOf(book.id, "book") }));
+    const works = this.listAllWorks({ includeArchived: true }).filter(({ medium }) => medium !== "book")
+      .map((work) => ({ work, ...annotationsOf(work.id, work.medium) }));
+    const everything = [
+      ...books.map(({ book, standaloneNotes }) => ({ id: book.id, standaloneNotes })),
+      ...works.map(({ work, standaloneNotes }) => ({ id: work.id, standaloneNotes })),
+    ];
+    const organizationOf = readAllOrganizations(this.#prepare);
+    const events = groupBy(this.#statement(statusEventsOf("")).iterate() as unknown as Iterable<ReadingStatusEventRow>, (row) => row.book_id);
+    const membershipOf = readAllNoteMemberships(this.#prepare);
+    return {
+      books,
+      works,
+      organizations: everything.map(({ id }) => organizationOf(id)),
+      readingStatusEvents: everything.flatMap(({ id }) => (events.get(id) ?? []).map(mapReadingStatusEvent)),
+      noteMemberships: everything.flatMap(({ id, standaloneNotes }) => standaloneNotes
+        .map((note) => ({ workId: id, noteId: note.id, revision: note.revision, ...membershipOf(note.id) }))
+        .filter(({ tagIds, threadIds }) => tagIds.length > 0 || threadIds.length > 0)),
+    };
   }
   listWorks(query?: WorkQuery): WorkPage { return this.#works.listWorks(query); }
 
@@ -547,21 +588,12 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
     if (options.limit !== undefined && (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 10_000)) {
       throw new Error("Reading status history limit is invalid");
     }
-    const rows = this.#statement(
-      `SELECT id, book_id, status, source, changed_at, completed_on, book_revision
-       FROM reading_status_events WHERE book_id = ?
-       ORDER BY changed_at DESC, sequence DESC
-       LIMIT ?`,
-    ).all(id, options.limit ?? -1) as unknown as ReadingStatusEventRow[];
+    const rows = this.#statement(`${statusEventsOf("WHERE book_id = ?")} LIMIT ?`).all(id, options.limit ?? -1) as unknown as ReadingStatusEventRow[];
     return rows.map(mapReadingStatusEvent);
   }
 
   *iterateReadingStatusHistory(id: BookId): IterableIterator<ReadingStatusEvent> {
-    const rows = this.#database.prepare(
-      `SELECT id, book_id, status, source, changed_at, completed_on, book_revision
-       FROM reading_status_events WHERE book_id = ?
-       ORDER BY changed_at DESC, sequence DESC`,
-    ).iterate(id) as Iterable<ReadingStatusEventRow>;
+    const rows = this.#database.prepare(statusEventsOf("WHERE book_id = ?")).iterate(id) as Iterable<ReadingStatusEventRow>;
     for (const row of rows) yield mapReadingStatusEvent(row);
   }
 
@@ -962,40 +994,15 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
 
   getBookOrganization(id: BookId): BookOrganization | undefined {
     if (!this.#statement("SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL").get(id)) return undefined;
-    const collectionIds = this.#statement(
-      `SELECT collection_books.collection_id AS id
-       FROM collection_books JOIN collections ON collections.id = collection_books.collection_id
-       WHERE collection_books.book_id = ? AND collections.deleted_at IS NULL
-       ORDER BY collections.normalized_name, collections.id`,
-    ).all(id) as unknown as Array<{ id: string }>;
-    const tagIds = this.#statement(
-      `SELECT book_tags.tag_id AS id
-       FROM book_tags JOIN tags ON tags.id = book_tags.tag_id
-       WHERE book_tags.book_id = ? AND tags.deleted_at IS NULL
-       ORDER BY tags.normalized_name, tags.id`,
-    ).all(id) as unknown as Array<{ id: string }>;
-    const highlightRows = this.#statement(
-      `SELECT highlight_tags.highlight_id, highlight_tags.tag_id
-       FROM highlight_tags
-       JOIN highlights ON highlights.id = highlight_tags.highlight_id
-       JOIN tags ON tags.id = highlight_tags.tag_id
-       WHERE highlights.book_id = ? AND highlights.archived = 0 AND highlights.deleted = 0
-         AND tags.deleted_at IS NULL
-       ORDER BY highlight_tags.highlight_id, tags.normalized_name, tags.id`,
-    ).all(id) as unknown as Array<{ highlight_id: string; tag_id: string }>;
-    const byHighlight = new Map<HighlightId, TagId[]>();
-    for (const row of highlightRows) {
-      const highlightId = row.highlight_id as HighlightId;
-      const tags = byHighlight.get(highlightId) ?? [];
-      tags.push(row.tag_id as TagId);
-      byHighlight.set(highlightId, tags);
-    }
-    return {
-      bookId: id,
-      collectionIds: collectionIds.map((row) => row.id as CollectionId),
-      tagIds: tagIds.map((row) => row.id as TagId),
-      highlightTags: [...byHighlight].map(([highlightId, tags]) => ({ highlightId, tagIds: tags })),
-    };
+    return readOrganization(this.#prepare, id);
+  }
+
+  /** Every live work's organization, archived works included, in the order `listAllWorks` gives them. */
+  listOrganizations(): BookOrganization[] {
+    return this.readSnapshot(() => {
+      const organizationOf = readAllOrganizations(this.#prepare);
+      return this.listAllWorks({ includeArchived: true }).map((work) => organizationOf(work.id));
+    });
   }
 
   createCollection(input: NewCollection): Collection {
@@ -1567,7 +1574,7 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   getBookContents(id: BookId): BookContents | undefined {
     const book = this.getBook(id);
     if (!book) return undefined;
-    return { book, ...readAnnotations(this.#database, id) };
+    return { book, ...readAnnotations(this.#prepare, id, "book") };
   }
 
   listHighlights(query: HighlightQuery): HighlightPage {
@@ -2739,8 +2746,8 @@ export class LocalLibrary implements Disposable, LibraryRepository, WorkReposito
   }
 
   #annotationsForWork(bookId: BookId): Omit<BookContents, "book"> | undefined {
-    const root = this.#statement("SELECT 1 FROM books WHERE id = ? AND deleted_at IS NULL").get(bookId);
-    return root ? readAnnotations(this.#database, bookId) : undefined;
+    const root = this.#statement("SELECT medium FROM books WHERE id = ? AND deleted_at IS NULL").get(bookId) as { medium: string } | undefined;
+    return root ? readAnnotations(this.#prepare, bookId, root.medium) : undefined;
   }
 
   #requireHighlight(bookId: BookId, highlightId: HighlightId): BookContents["highlights"][number] {
