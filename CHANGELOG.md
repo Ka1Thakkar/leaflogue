@@ -40,7 +40,7 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   the library in a few queries instead of a dozen for every work. Covers are
   saved at the largest size a page shows them, not at the size they came in.
   Each connected AI agent runs one process instead of three, about a third
-  lighter.
+  lighter. Long lists of quotes lay out only the cards on screen.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades

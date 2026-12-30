@@ -36,8 +36,10 @@ your library before trying a beta.
 - **Statistics charts** show the months as columns or an area, with their
   average.
 - **Medium colours** stay distinct for red- and green-blind readers.
-- **Lighter to run.** The app takes about a third less space on disk, does less
-  in the background on Windows, and a web app you host yourself loads faster
+- **Lighter to run.** The app takes about a third less space on disk, covers
+  take less space and memory, and long lists of quotes and your statistics keep
+  up as your library grows. Connected AI agents use less memory, Windows has
+  less to do in the background, and a web app you host yourself loads faster
   over a slow connection.
 - **Fixed on a Mac:** Leaflogue opens from the Dock or Finder while an AI
   agent is connected to it. Reconnect your agents after updating.

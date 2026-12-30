@@ -384,6 +384,9 @@
 /* Every quote is a source-strip card: the words first, then a strip that cites
    where they came from, the way a footnote sits under a passage. */
 .passageList { display: grid; gap: 10px; min-width: 0; }
+/* A card off screen is not laid out or drawn, so a list of thousands stays
+   quick. It keeps the height it last had, or a usual card's before that. */
+.passageList > * { content-visibility: auto; contain-intrinsic-size: auto 170px; }
 .passageList > .annotation {
   display: flex;
   flex-direction: column;
