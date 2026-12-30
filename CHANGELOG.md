@@ -36,7 +36,8 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
 - Lighter to run: the installed app leaves out files it never loads (593 MB to
   370 MB on an Apple silicon Mac), a self-hosted web app compresses what it
   sends, and Windows is asked for its drives once a minute, not every four
-  seconds.
+  seconds. Working out statistics, duplicates and widgets after an edit reads
+  the library in a few queries instead of a dozen for every work.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades

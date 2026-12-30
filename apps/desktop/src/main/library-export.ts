@@ -9,6 +9,7 @@ import type {
   WorkLink,
   WorkRepository,
 } from "@leaflogue/contracts";
+import type { LocalLibrary } from "@leaflogue/storage";
 import { closeSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
@@ -21,7 +22,11 @@ type ExportRepository = Pick<LibraryRepository,
   "listDailySelections" | "listTags" | "listThreadHighlightMemberships" | "listThreads" | "readSnapshot"
 > & Pick<WorkRepository, "getDailyMedia" | "getNoteMembership" | "getWorkContents" | "listWorkLinks" | "listLiveWorkLinks" | "listWorks">;
 
-const CHANGED = "Library changed while it was being exported";
+type SnapshotRepository = Pick<LocalLibrary,
+  "getDailyMedia" | "listCollections" | "listDailySelections" | "listLiveWorkLinks" | "listTags" |
+  "listThreadHighlightMemberships" | "listThreads" | "readSnapshot" | "readWholeLibrary">;
+
+const CHANGED ="Library changed while it was being exported";
 
 /** Every item of a paged list, page by page. */
 function* allPages<T>(read: (offset: number) => { readonly items: readonly T[]; readonly hasMore: boolean }): Generator<T> {
@@ -61,51 +66,27 @@ function membershipOf(repository: Pick<WorkRepository, "getNoteMembership">, wor
   return membership && (membership.tagIds.length > 0 || membership.threadIds.length > 0) ? membership : undefined;
 }
 
+/**
+ * The whole library in memory, for statistics, duplicates and widgets. One
+ * snapshot covers every read, so nothing can change between them.
+ */
 export function createLibraryExport(
-  repository: ExportRepository,
+  repository: SnapshotRepository,
   exportedAt = new Date(),
 ): LibraryExportDocument {
-  return repository.readSnapshot(() => {
-    const books = repository.listBooks({ includeArchived: true }).map((book) => {
-      const contents = repository.getBookContents(book.id);
-      if (!contents || contents.book.revision !== book.revision) throw new Error(CHANGED);
-      return contents;
-    });
-    const otherWorks = listOtherWorks(repository);
-    const works = otherWorks.map((work) => workContents(repository, work));
-    const everything = [
-      ...books.map(({ book, standaloneNotes }) => ({ id: book.id, standaloneNotes })),
-      ...works.map(({ work, standaloneNotes }) => ({ id: work.id, standaloneNotes })),
-    ];
-    const organizations = everything.map(({ id }) => {
-      const organization = repository.getBookOrganization(id);
-      if (!organization) throw new Error(CHANGED);
-      return organization;
-    });
-
-    const threads = repository.listThreads();
-    const document: LibraryExportDocument = {
-      format: "leaflogue-library",
-      formatVersion: 5,
-      exportedAt: exportedAt.toISOString(),
-      books,
-      works,
-      collections: repository.listCollections(),
-      tags: repository.listTags(),
-      organizations,
-      readingStatusEvents: everything.flatMap(({ id }) => [...repository.iterateReadingStatusHistory(id)]),
-      threads,
-      threadHighlightMemberships: repository.listThreadHighlightMemberships(),
-      dailySelections: repository.listDailySelections(),
-      workLinks: listAllWorkLinks(repository, everything.map(({ id }) => id)),
-      noteMemberships: everything.flatMap(({ id, standaloneNotes }) => standaloneNotes.flatMap((note) => membershipOf(repository, id, note.id) ?? [])),
-      dailyMedia: { media: repository.getDailyMedia().media },
-    };
-    assertBookRevisionsUnchanged(repository, books.map(({ book }) => book));
-    assertWorkRevisionsUnchanged(repository, otherWorks);
-    assertThreadRevisionsUnchanged(repository, threads);
-    return document;
-  });
+  return repository.readSnapshot(() => ({
+    format: "leaflogue-library",
+    formatVersion: 5,
+    exportedAt: exportedAt.toISOString(),
+    ...repository.readWholeLibrary(),
+    collections: repository.listCollections(),
+    tags: repository.listTags(),
+    threads: repository.listThreads(),
+    threadHighlightMemberships: repository.listThreadHighlightMemberships(),
+    dailySelections: repository.listDailySelections(),
+    workLinks: repository.listLiveWorkLinks(),
+    dailyMedia: { media: repository.getDailyMedia().media },
+  }));
 }
 
 export function countLibraryExport(document: LibraryExportDocument): {

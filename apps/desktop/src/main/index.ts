@@ -1165,8 +1165,7 @@ void app.whenReady().then(async () => {
   // The shelf's filters read every work's organisation: one call, not one per work.
   handle(ORGANIZATION_LIST_BOOKS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
-    const current = library;
-    return current.readSnapshot(() => current.listAllWorks({ includeArchived: true }).flatMap((work) => current.getBookOrganization(work.id as BookId) ?? []));
+    return library.listOrganizations();
   });
   handle(ORGANIZATION_CREATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
