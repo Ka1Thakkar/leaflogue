@@ -101,6 +101,8 @@ export const FUNCTIONS: Readonly<Record<string, ServerFunction>> = {
   "browse:readingHistory": define("read", object({ libraryId, bookId: id }), async (context, args) => browse.readingHistory(context.client, args.libraryId, args.bookId)),
   "browse:exportPage": define("read", object({ libraryId, table: literal(...browse.EXPORT_TABLES), paginationOpts }),
     async (context, { libraryId: library, ...args }) => browse.exportPage(context.client, library, args)),
+  "browse:overview": define("read", object({ libraryId, timeZone: string(64) }),
+    async (context, args) => browse.overview(context.client, args.libraryId, args.timeZone)),
 
   "runtime:createBook": mutation(object({ libraryId, id, title: text, authors: optional(array(text, 50)), isbn13: optionalText, ...bookDetails }),
     (mutations, input) => mutations.createBook(input as never)),

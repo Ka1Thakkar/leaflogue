@@ -1,6 +1,6 @@
 import { useWorkspaceArtwork } from "./ArtworkWorkspace";
 import { Icon, KeyHint, MultiSelect, type Crumb, type IconName, type MultiSelectProps } from "@leaflogue/ui";
-import { Component, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, ChevronDown, ChevronUp, SlidersHorizontal, StickyNote, X, type AppIcon as LucideIcon } from "../components/icons";
 import type { Book, ReadingStatus, ResolvedCoverImage, WorkId, WorkMedium } from "@leaflogue/contracts";
 import { INHERITS_COVER, parentCover } from "./parent-covers";
@@ -187,6 +187,12 @@ export function Dialog({
   const id = useId();
   const close = useCallback(() => setOpen(false), []);
   const modal = useModalDialog(open, close);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const { ref: dialog } = modal;
+  useLayoutEffect(() => {
+    // It opened empty, so focus is on the dialog itself unless a field inside has just taken it.
+    if (open && !dialog.current?.querySelector(":focus")) closeButton.current?.focus();
+  }, [open, dialog]);
   return (
     <>
       <button
@@ -212,7 +218,7 @@ export function Dialog({
         {...modal}
         className={presentation === "sidebar" ? "ui-companion" : `ll-dialog ${styles.dialog}`}
         data-pinned={pinned ? "" : undefined}
-        aria-labelledby={id}
+        aria-labelledby={open ? id : undefined}
         onClose={(event) => {
           // A close event is delivered as its own task: on a slow machine the
           // dialog may already be open again by then, and must stay open.
@@ -221,15 +227,18 @@ export function Dialog({
           (returnFocusTo ?? trigger).current?.focus();
         }}
       >
-        <div className={presentation === "sidebar" ? "ui-companion-heading" : styles.dialogHeading}>
-          <h2 id={id}>{title}</h2>
-          <button type="button" className="ll-icon-button" onClick={close} aria-label="Close dialog" title="Close dialog">
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-        {open && (presentation === "sidebar"
-          ? <div className="ui-companion-body">{children(close)}</div>
-          : children(close))}
+        {/* Nothing inside until it opens: a quote card has several of these, and a page has many cards. */}
+        {open && <>
+          <div className={presentation === "sidebar" ? "ui-companion-heading" : styles.dialogHeading}>
+            <h2 id={id}>{title}</h2>
+            <button ref={closeButton} type="button" className="ll-icon-button" onClick={close} aria-label="Close dialog" title="Close dialog">
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          {presentation === "sidebar"
+            ? <div className="ui-companion-body">{children(close)}</div>
+            : children(close)}
+        </>}
       </dialog>
     </>
   );

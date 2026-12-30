@@ -266,7 +266,7 @@ import {
   type ReadonlyDatabase,
 } from "@leaflogue/importers";
 import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
-import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, syncFile, validateLibraryBackup } from "@leaflogue/storage";
+import { compressUpgradeCopies, LocalLibrary, MAX_BACKUP_BYTES, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, stageLibraryBackup, syncFile, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
@@ -285,7 +285,7 @@ import type { UpdateChannel } from "./update-manifest";
 import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate, markNativeUpdateHealthy, nativeUpdateNoticeText, nativeUpdateUnavailable, readNativeUpdateNotice } from "./update-native";
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
-import { parseLetterboxdArchive } from "./letterboxd-archive";
+import { SharedReads } from "./shared-reads";
 import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
 import { windowsDriveLabels, windowsDriveList } from "./windows-drives";
 import { createAutoImporter, importFingerprint, ReaderApprovals, type StoredApproval } from "./auto-import";
@@ -883,13 +883,20 @@ void app.whenReady().then(async () => {
   };
   handle(WORKS_LIST_CHANNEL, (query: unknown) => works().listWorks(validateWorkQuery(query)));
   handle(WORKS_GET_CHANNEL, (id: unknown) => works().getWork(workId(id)));
-  handle(WORKS_CONTENTS_CHANNEL, (id: unknown) => works().getWorkContents(workId(id)));
+  const sharedReads = new SharedReads();
+  handle(WORKS_CONTENTS_CHANNEL, (id: unknown) => {
+    const asked = workId(id);
+    return sharedReads.read(works(), `work:${asked}`, (current) => current.getWorkContents(asked));
+  });
   handle(WORKS_CREATE_CHANNEL, (input: unknown) => works().createWork(validateNewWork(input)));
   handle(WORKS_UPDATE_METADATA_CHANNEL, (input: unknown) => works().updateWorkMetadata(validateUpdateWorkMetadata(input)));
   handle(WORKS_SET_STATUS_CHANNEL, (input: unknown) => works().setWorkReadingStatus(validateSetBookReadingStatus(input)));
-  handle(WORKS_LIST_ALL_CHANNEL, (query: unknown) => works().listAllWorks(validateListAllWorks(query)));
+  handle(WORKS_LIST_ALL_CHANNEL, (query: unknown) => {
+    const asked = validateListAllWorks(query);
+    return sharedReads.read(works(), `works:${JSON.stringify(asked ?? {})}`, (current) => current.listAllWorks(asked));
+  });
   handle(WORKS_GET_MANY_CHANNEL, (ids: unknown) => works().getWorks(validateWorkIds(ids)));
-  handle(WORKS_LIST_CONTAINS_LINKS_CHANNEL, () => works().listContainsLinks());
+  handle(WORKS_LIST_CONTAINS_LINKS_CHANNEL, () => sharedReads.read(works(), "contains-links", (current) => current.listContainsLinks()));
   handle(WORKS_SET_CONTAINED_STATUS_CHANNEL, (input: unknown) => works().setContainedStatus(validateSetContainedStatus(input)));
   handle(WORKS_PIN_QUOTE_CHANNEL, (input: unknown) => works().pinQuote(validatePinQuote(input)));
   handle(WORKS_PREVIEW_MEDIUM_CHANNEL, (id: unknown, medium: unknown) => {
@@ -1023,7 +1030,7 @@ void app.whenReady().then(async () => {
     if (!library || typeof id !== "string" || !isUuid(id)) {
       throw new Error("Book request is invalid");
     }
-    return library.getBookContents(id as BookId);
+    return sharedReads.read(library, `book:${id}`, (current) => current.getBookContents(id as BookId));
   });
   handle(LIBRARY_LIST_HIGHLIGHTS_CHANNEL, (query: unknown) => {
     if (!library) throw new Error("Local library unavailable");
@@ -1107,7 +1114,7 @@ void app.whenReady().then(async () => {
   // The shelf's filters read every work's organisation: one call, not one per work.
   handle(ORGANIZATION_LIST_BOOKS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
-    return library.listOrganizations();
+    return sharedReads.read(library, "organizations", (current) => current.listOrganizations());
   });
   handle(ORGANIZATION_CREATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
@@ -1607,8 +1614,11 @@ void app.whenReady().then(async () => {
       void syncTracker.run().catch(() => undefined);
     }
   }, 2_000);
-  // Later still: covers from before they were shrunk on arrival.
-  setTimeout(() => { void coverCache.shrinkSaved(); }, 60_000);
+  // Later still: covers from before they were shrunk on arrival, and the copies kept from older upgrades.
+  setTimeout(() => {
+    void coverCache.shrinkSaved();
+    if (libraryPath) void compressUpgradeCopies(libraryPath);
+  }, 60_000);
   restartAppearanceWatcher();
   nativeTheme.on("updated", () => {
     const appearance = describeAppearance();
@@ -2130,7 +2140,10 @@ async function inspectImportCopy(path: string, size: number, originalPath: strin
     }
     return { provider: "goodreads", preview: parseGoodreadsCsv(source) };
   }
-  if (extension === ".zip") return { provider: "letterboxd", preview: await parseLetterboxdArchive(readFileSync(path)) };
+  if (extension === ".zip") {
+    const { parseLetterboxdArchive } = await import("./letterboxd-archive");
+    return { provider: "letterboxd", preview: await parseLetterboxdArchive(readFileSync(path)) };
+  }
   if (extension === ".txt") {
     if (size > 16 * 1024 * 1024) throw new Error("Text file exceeds 16 MiB");
     const source = readFileSync(path, "utf8");
@@ -2248,13 +2261,14 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
     title: "Restore a Leaflogue backup",
     buttonLabel: "Restore backup",
     properties: ["openFile"],
-    filters: [{ name: "Leaflogue backup", extensions: ["sqlite", "db"] }],
+    // `gz` for the copies kept from before an upgrade, once they are a week old.
+    filters: [{ name: "Leaflogue backup", extensions: ["sqlite", "db", "gz"] }],
   });
   const selectedPath = selected.filePaths[0];
   if (selected.canceled || !selectedPath) return undefined;
   assertSafeExportDestination(selectedPath, liveLibraryPath);
   const info = statSync(selectedPath);
-  if (!info.isFile() || info.size < 100 || info.size > 2 * 1024 * 1024 * 1024) {
+  if (!info.isFile() || info.size < 100 || info.size > MAX_BACKUP_BYTES) {
     throw new Error("Backup file size is invalid");
   }
 
@@ -2262,8 +2276,7 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
   const previousPath = `${liveLibraryPath}.previous`;
   const journalPath = `${liveLibraryPath}.restore-state.json`;
   recoverInterruptedRestore(liveLibraryPath);
-  copyFileSync(selectedPath, stagedPath);
-  chmodSync(stagedPath, 0o600);
+  await stageLibraryBackup(selectedPath, stagedPath);
   try {
     validateLibraryBackup(stagedPath);
     // The log is discarded below, so nothing may be left in it.

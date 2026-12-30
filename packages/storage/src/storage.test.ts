@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, normalizeOrganizationName } from "@leaflogue/contracts";
 import type { BookId, SyncedChange } from "@leaflogue/contracts";
-import { LocalLibrary, applyMigrations, latestSchemaVersion, migrations, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "./index";
+import { LocalLibrary, applyMigrations, compressUpgradeCopies, latestSchemaVersion, migrations, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, stageLibraryBackup, validateLibraryBackup } from "./index";
 
 describe("SQLite migrations", () => {
   it("creates and reopens a durable library", () => {
@@ -71,6 +71,54 @@ describe("SQLite migrations", () => {
 
       new LocalLibrary(path).close();
       expect(statSync(snapshot).isFile()).toBe(true);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("compresses a pre-upgrade copy once a week old, and restores it either way", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-upgrade-compress-"));
+    const path = join(directory, "library.sqlite");
+    const previous = latestSchemaVersion - 1;
+    const recent = join(directory, `library.before-upgrade.schema-${previous}.sqlite`);
+    const old = join(directory, `library.before-upgrade.schema-${previous - 1}.sqlite`);
+    const day = 24 * 60 * 60 * 1000;
+    const copies = () => readdirSync(directory).filter((name) => name.includes("before-upgrade")).sort();
+    const write = (file: string, schema: number) => {
+      const database = new DatabaseSync(file);
+      applyMigrations(database, migrations.slice(0, schema));
+      database.close();
+    };
+    try {
+      write(recent, previous);
+      write(old, previous - 1);
+      const original = readFileSync(old);
+      const writtenAt = new Date(Date.now() - 8 * day);
+      utimesSync(old, writtenAt, writtenAt);
+
+      await compressUpgradeCopies(path);
+      expect(copies()).toEqual([`${old.slice(directory.length + 1)}.gz`, recent.slice(directory.length + 1)].sort());
+      expect(statSync(`${old}.gz`).size).toBeLessThan(original.length / 2);
+      expect(statSync(`${old}.gz`).mode & 0o777).toBe(0o600);
+      expect(Math.abs(statSync(`${old}.gz`).mtimeMs - writtenAt.getTime())).toBeLessThan(1_000);
+
+      const staged = join(directory, "staged.sqlite");
+      await stageLibraryBackup(`${old}.gz`, staged);
+      expect(readFileSync(staged).equals(original)).toBe(true);
+      validateLibraryBackup(staged);
+      await stageLibraryBackup(recent, staged);
+      expect(readFileSync(staged).equals(readFileSync(recent))).toBe(true);
+      // One that unpacks to more than a backup may hold is refused, leaving nothing behind.
+      await expect(stageLibraryBackup(`${old}.gz`, staged, 1_000)).rejects.toThrow("Backup file size is invalid");
+      expect(existsSync(staged)).toBe(false);
+
+      // The next upgrade counts a compressed copy among the two it keeps.
+      writeFileSync(join(directory, "library.before-upgrade.schema-1.sqlite.gz"), "stale");
+      writeFileSync(`${recent}.gz`, "older");
+      rmSync(recent);
+      write(path, previous);
+      new LocalLibrary(path).close();
+      expect(copies()).toEqual([`${old.slice(directory.length + 1)}.gz`, recent.slice(directory.length + 1)].sort());
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -17,6 +17,7 @@ import styles from "./context-panel.module.css";
 import { announceAnnotationsChanged } from "./annotations-changed";
 import { ReaderJump } from "./reader-jump";
 import { useDesktop } from "../host";
+import { bookTitle } from "./works-list";
 
 /** `source` is the open work's own view (Lyrics, Tracks, Transcript, Episodes or References); `reader` is a book's. */
 type Tab = "source" | "reader" | "assistant" | "dictionary";
@@ -118,9 +119,9 @@ export function ContextWorkspaceProvider({ children }: { readonly children: Reac
   useEffect(() => {
     if (!routeBookId) return;
     let active = true;
-    void window.leaflogue.library.getBookContents(routeBookId).then((contents) => {
-      if (!active || !contents) return;
-      setBook({ id: contents.book.id, title: contents.book.title });
+    void bookTitle(routeBookId).then((title) => {
+      if (!active || title === undefined) return;
+      setBook({ id: routeBookId, title });
       if (readerLink === undefined) return;
       const [sha256 = "", ...numbers] = readerLink.split(":");
       const [chapter, paragraph, offset] = numbers.map(Number);

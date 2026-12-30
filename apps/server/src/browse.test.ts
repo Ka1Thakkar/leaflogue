@@ -177,6 +177,26 @@ describe("browsing a PostgreSQL library", () => {
       .filter((row) => row.id === orchard);
     expect(exportedBook).toMatchObject({ title: "The Glass Orchard", status: "finished", completedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u) });
   });
+
+  it("works out statistics and duplicates by the reader's clock", async () => {
+    await shelf();
+    await library.createBook({ id: randomUUID() as never, title: "The Glass Orchard", authors: ["Imogen Vale"] });
+    const zone = process.env.TZ;
+    const london = await browse.overview(client, libraryId, "Europe/London");
+    // As on the desktop: an archived book isn't counted but its quotes are, and a deleted quote isn't.
+    expect(london.statistics.totals).toMatchObject({ books: 3, highlights: 4 });
+    expect(london.statistics.media.gaps).toEqual(["work-links"]);
+    expect(london.duplicates.books).toHaveLength(1);
+
+    // Noon in London is already the next morning in Kiritimati, 14 hours ahead.
+    const kiritimati = await browse.overview(client, libraryId, "Pacific/Kiritimati");
+    const quoted = (overview: typeof london) => overview.statistics.books.find(({ title }) => title === "The Glass Orchard");
+    expect(quoted(london)).toMatchObject({ firstDay: "2026-01-02", lastDay: "2026-01-03" });
+    expect(quoted(kiritimati)).toMatchObject({ firstDay: "2026-01-03", lastDay: "2026-01-04" });
+    expect(process.env.TZ).toBe(zone);
+
+    await expect(browse.overview(client, libraryId, "Middle/Earth")).rejects.toThrow("Time zone is not known");
+  });
 });
 
 it("deletes an archived item with a web tombstone and removes it from browse results", async () => {
