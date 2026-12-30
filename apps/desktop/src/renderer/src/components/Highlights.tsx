@@ -93,11 +93,11 @@ export function StripDate({ at }: { readonly at: number }) {
   );
 }
 
-const Annotation = memo(function Annotation(props: Omit<AnnotationProps, "cardRef">) {
+const Annotation = memo(function Annotation(props: Omit<AnnotationProps, "cardRef" | "restedHeight">) {
   const { highlight, focused = false, active = false } = props;
   // The one in hand stays whole: a link scrolls to it, and the palette acts on it from anywhere on the page.
   const { near, height, ref } = useNearScreen(focused || active);
-  if (near) return <AnnotationCard {...props} cardRef={ref} />;
+  if (near) return <AnnotationCard {...props} cardRef={ref} restedHeight={height} />;
   // Its words stay on the page, for the browser's own find and for a fast scroll to land on.
   return (
     <article id={`highlight-${highlight.id}`} ref={ref} className={styles.annotation} data-resting="" style={{ height }} aria-label={cardLabel(highlight)}>
@@ -110,6 +110,8 @@ const cardLabel = (highlight: HighlightListEntry) => `${highlight.medium ? "Quot
 
 interface AnnotationProps {
   readonly cardRef: (element: HTMLElement | null) => (() => void) | undefined;
+  /** How tall it was before it rested, 0 if it hasn't: a new element starts from the usual card's height, which would move the page. */
+  readonly restedHeight: number;
   readonly highlight: HighlightListEntry;
   /** The passage the reader last focused or a link opened: the palette's "this passage". */
   readonly active?: boolean;
@@ -122,7 +124,7 @@ interface AnnotationProps {
   readonly refreshList: () => Promise<void>;
 }
 
-function AnnotationCard({ cardRef, highlight, showBook, place, work, focused = false, active = false, refreshList }: AnnotationProps) {
+function AnnotationCard({ cardRef, restedHeight, highlight, showBook, place, work, focused = false, active = false, refreshList }: AnnotationProps) {
   const contextWorkspace = useContextActions();
   const palette = useHighlightPalette();
   const highlightInk = palette[highlightColour(highlight)].ink;
@@ -193,7 +195,7 @@ function AnnotationCard({ cardRef, highlight, showBook, place, work, focused = f
       ref={cardRef}
       className={styles.annotation}
       {...(showBook ? { "data-opens": "", onClick: (event: ReactMouseEvent<HTMLElement>) => { if (opensFromCard(event)) openFromWriting(); } } : {})}
-      style={{ "--passage-colour": highlightInk, ...(art?.accent ? { "--tint": art.accent } : {}) } as CSSProperties}
+      style={{ "--passage-colour": highlightInk, ...(art?.accent ? { "--tint": art.accent } : {}), ...(restedHeight ? { containIntrinsicSize: `auto ${restedHeight}px` } : {}) } as CSSProperties}
       {...(art?.accent ? { "data-tinted": "" } : {})}
       aria-label={cardLabel(highlight)}
       onFocus={() => setActiveId?.(highlight.id)}

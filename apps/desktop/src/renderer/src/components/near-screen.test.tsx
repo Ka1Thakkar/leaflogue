@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Notify = (entries: { target: Element; isIntersecting: boolean; boundingClientRect: { height: number } }[]) => void;
 
 let notify: Notify;
+let options: IntersectionObserverInit;
 let watched: Set<Element>;
 let root: Root;
 let host: HTMLElement;
@@ -16,7 +17,7 @@ beforeEach(() => {
   // Each test gets its own shared observer.
   vi.resetModules();
   vi.stubGlobal("IntersectionObserver", class {
-    constructor(callback: Notify) { notify = callback; }
+    constructor(callback: Notify, given: IntersectionObserverInit) { notify = callback; options = given; }
     observe(element: Element) { watched.add(element); }
     unobserve(element: Element) { watched.delete(element); }
   });
@@ -69,6 +70,20 @@ describe("useNearScreen", () => {
     expect(resting()).toBe(false);
     host.querySelector("button")!.blur();
     await see(false, 0);
+    expect(resting()).toBe(false);
+  });
+
+  it("measures from what scrolls the list, so the margin reaches past its edge", async () => {
+    host.style.overflowY = "auto";
+    await card();
+    expect(options.root).toBe(host);
+  });
+
+  it("keeps a card whole while a reflection deleted from it can be undone", async () => {
+    await card();
+    article().append(Object.assign(document.createElement("span"), { hidden: true }));
+    article().lastElementChild!.setAttribute("data-awaiting-undo", "");
+    await see(false);
     expect(resting()).toBe(false);
   });
 
