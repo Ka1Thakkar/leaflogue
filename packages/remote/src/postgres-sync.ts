@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { syncOperationId, type ResolvedSyncChange, type SyncCursor } from "@leaflogue/contracts";
 import type { PostgresClient } from "./postgres";
 import { PostgresLibraryMutations } from "./postgres-library";
+import { applyNewSyncedChanges, newChangeRun } from "./postgres-sync-batch";
 import type { SyncBootstrapSource, SyncChangeSource, SyncPullPage, SyncSubmission, SyncTransport } from "./sync";
 
 /**
@@ -53,10 +54,12 @@ export async function ensurePostgresSyncLibrary(client: PostgresClient, deviceId
 export class PostgresSyncTransport implements SyncTransport, SyncChangeSource, SyncBootstrapSource {
   readonly #library: PostgresLibraryMutations;
   readonly #client: PostgresClient;
+  readonly #libraryId: string;
   #cancelled = false;
 
   constructor(client: PostgresClient, libraryId: string) {
     this.#client = client;
+    this.#libraryId = libraryId;
     this.#library = new PostgresLibraryMutations(client, libraryId);
   }
 
@@ -66,17 +69,40 @@ export class PostgresSyncTransport implements SyncTransport, SyncChangeSource, S
     await this.#client.end();
   }
 
-  /** Apply in order, one transaction each; stop at the first failure and report what landed. */
+  /**
+   * Apply in order; stop at the first failure and report what landed. Records
+   * the library has never seen go in together, everything else in a transaction
+   * of its own.
+   */
   async submit(changes: readonly ResolvedSyncChange[], signal?: AbortSignal): Promise<SyncSubmission> {
     const operationIds: string[] = [];
-    for (const { change, entries } of changes) {
-      if (signal?.aborted) break;
-      try {
-        await this.#library.applySyncedChange(change);
-      } catch (failure) {
-        return { operationIds, failure };
+    const incoming = changes.map(({ change }) => change);
+    let landed = 0;
+    const acknowledge = (count: number) => {
+      for (const { entries } of changes.slice(landed, landed + count)) operationIds.push(...entries.map(syncOperationId));
+      landed += count;
+    };
+    while (landed < changes.length && !signal?.aborted) {
+      const run = newChangeRun(incoming, landed);
+      let single = 1;
+      if (run.length > 1) {
+        try {
+          const batch = await applyNewSyncedChanges(this.#client, this.#library, this.#libraryId, run);
+          acknowledge(batch.applied);
+          single = batch.single;
+        } catch {
+          // None of it landed. One at a time finds the change at fault and keeps those before it.
+          single = run.length;
+        }
       }
-      operationIds.push(...entries.map(syncOperationId));
+      for (; single > 0 && !signal?.aborted; single -= 1) {
+        try {
+          await this.#library.applySyncedChange(incoming[landed]!);
+        } catch (failure) {
+          return { operationIds, failure };
+        }
+        acknowledge(1);
+      }
     }
     return { operationIds };
   }

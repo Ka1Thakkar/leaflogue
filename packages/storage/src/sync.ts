@@ -449,15 +449,18 @@ export class LocalSync {
       if (!state) throw new Error("Local synchronization state is unavailable");
       if (state.snapshot_required !== 1) throw new Error("This library already has a sync cursor");
       let enqueued = 0;
+      // Collections, tags and threads go first. A page is sent with whatever its
+      // records need that is still queued, so queued last they would go out
+      // again with every page.
       for (const [type, table, deleted] of [
+        ["collection", "collections", "deleted_at IS NOT NULL"],
+        ["tag", "tags", "deleted_at IS NOT NULL"],
+        ["thread", "threads", "deleted_at IS NOT NULL"],
         ["book", "books", "deleted_at IS NOT NULL"],
         // Nothing in this build archives a passage, and sending one would
         // unarchive it elsewhere, so an archived passage is left out.
         ["highlight", "highlights", "deleted = 1"],
         ["note", "notes", "deleted = 1"],
-        ["collection", "collections", "deleted_at IS NOT NULL"],
-        ["tag", "tags", "deleted_at IS NOT NULL"],
-        ["thread", "threads", "deleted_at IS NOT NULL"],
         ["daily-selection", "daily_selections", "0"],
         ["work-link", "work_links", "deleted_at IS NOT NULL"],
         ["setting", "settings", "0"],
@@ -525,7 +528,7 @@ export class LocalSync {
           (state.remote_checkpoint ?? undefined) !== input.expectedCursor.checkpoint) {
         throw new Error("Incoming sync cursor no longer matches local state");
       }
-      const pendingBefore = Number((this.#database.prepare("SELECT count(*) AS count FROM sync_outbox").get() as { count: number }).count);
+      const lastQueued = this.#lastQueuedSequence();
       // Outbox triggers are deliberately state-gated. Removing this singleton
       // inside the same transaction suppresses echo operations; rollback puts
       // it back if any entity, conflict, or cursor write fails.
@@ -536,14 +539,18 @@ export class LocalSync {
           (singleton, device_id, remote_generation, remote_sequence, remote_checkpoint, snapshot_required, updated_at)
          VALUES (1, ?, ?, ?, ?, 0, ?)`,
       ).run(state.device_id, input.nextCursor.generation, input.nextCursor.afterSequence, input.nextCursor.checkpoint ?? null, Date.now());
-      const pendingAfter = Number((this.#database.prepare("SELECT count(*) AS count FROM sync_outbox").get() as { count: number }).count);
-      if (pendingAfter !== pendingBefore) throw new Error("Incoming sync change attempted to append to the outbox");
+      if (this.#lastQueuedSequence() !== lastQueued) throw new Error("Incoming sync change attempted to append to the outbox");
       this.#database.exec("COMMIT");
       return outcome;
     } catch (error) {
       this.#database.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  /** The newest sequence the outbox has given out. Counting its rows instead would read them all for every change received. */
+  #lastQueuedSequence(): number {
+    return (this.#database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'sync_outbox'").get() as { seq: number } | undefined)?.seq ?? 0;
   }
 
   #applyIncomingChange(change: SyncedChange): SyncedChangeOutcome {
