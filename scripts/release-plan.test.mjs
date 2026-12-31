@@ -34,12 +34,12 @@ test("finds the newest published beta, ignoring drafts and stable releases", () 
   assert.equal(latestBeta([{ tagName: "v1.0.0", isPrerelease: false, isDraft: false }]), undefined);
 });
 
-test("keeps the latest stable and the two latest betas, and hides the rest", () => {
+test("keeps the two latest releases on each channel, and hides the rest", () => {
   const stable = (tagName) => ({ tagName, isPrerelease: false, isDraft: false });
   const beta = (tagName) => ({ tagName, isPrerelease: true, isDraft: false });
   assert.deepEqual(outdatedReleases([
-    beta("v1.0.2-beta.1"), beta("v1.0.1-beta.10"), beta("v1.0.1-beta.9"), stable("v1.0.0"), stable("v1.0.1"),
-  ]), ["v1.0.0", "v1.0.1-beta.9"]);
+    beta("v1.0.2-beta.1"), beta("v1.0.1-beta.10"), beta("v1.0.1-beta.9"), stable("v0.9.0"), stable("v1.0.1"), stable("v1.0.0"),
+  ]), ["v0.9.0", "v1.0.1-beta.9"]);
   // A draft is hidden already, and must not push a published release out.
   assert.deepEqual(outdatedReleases([
     { ...beta("v1.0.1-beta.7"), isDraft: true }, { ...stable("v1.0.1"), isDraft: true },

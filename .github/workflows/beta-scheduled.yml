@@ -78,9 +78,9 @@ jobs:
       channel: beta
     secrets: inherit
 
-  # An installed beta reads GitHub's whole list of releases, and betas before
-  # 1.0.1-beta.6 give up when it passes 1 MB, so old releases become drafts.
-  # Their files and tags stay, and publishing the draft brings one back.
+  # Versions before 1.0.1-beta.6 can't find a beta once GitHub's list of
+  # releases passes 1 MB, so old releases become drafts. Their files and tags
+  # stay (docs/releasing.md says how to bring one back).
   hide-outdated:
     name: Hide outdated releases
     needs: [plan, release]

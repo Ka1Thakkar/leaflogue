@@ -45,9 +45,9 @@ export function latestBeta(releases) {
   return published(releases, BETA).at(-1);
 }
 
-/** Everything published except the latest stable, the latest beta and the beta before it, which is the way back from a broken one. */
+/** Everything published except the two latest on each channel: the current release, and the one before it as the way back from a broken one. */
 export function outdatedReleases(releases) {
-  return [...published(releases, STABLE).slice(0, -1), ...published(releases, BETA).slice(0, -2)];
+  return [...published(releases, STABLE).slice(0, -2), ...published(releases, BETA).slice(0, -2)];
 }
 
 export function stableFromBeta(tag) {
