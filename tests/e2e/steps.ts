@@ -58,7 +58,7 @@ export async function importFile(session: Session, path: string, review: ImportR
   await expect(dialog.getByText(review.fileLabel)).toBeVisible();
   const tile = (label: string) => dialog.locator(".ui-tile").filter({ hasText: label });
   await expect(tile("Books to import").locator(".ui-figure")).toHaveText(String(review.books));
-  await expect(tile("With a highlight date").locator(".ui-sub")).toHaveText(`of ${review.annotations} annotation${review.annotations === 1 ? "" : "s"}`);
+  await expect(tile("With a highlight date").locator(".ui-sub")).toHaveText(`of ${review.annotations.toLocaleString("en")} annotation${review.annotations === 1 ? "" : "s"}`);
   const listed = dialog.getByRole("table", { name: "Books to import" });
   for (const title of review.titles) await expect(listed.getByText(title, { exact: true })).toBeVisible();
   await expect(dialog.getByRole("combobox", { name: "Import source" })).toContainText("Create a new source");

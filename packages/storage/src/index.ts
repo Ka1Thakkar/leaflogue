@@ -158,6 +158,8 @@ export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./fi
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
 const MAX_DAILY_PASSAGE_BYTES = 1024 * 1024;
+/** How long a write waits for another connection: long enough for a large import being saved there. */
+const WRITE_WAIT_MS = 30_000;
 
 /**
  * A condition on `column` for one work, or with `contained` also the works
@@ -255,7 +257,7 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
     let schemaVersion: number;
     try {
       database.exec("PRAGMA foreign_keys = ON");
-      database.exec("PRAGMA busy_timeout = 5000");
+      database.exec(`PRAGMA busy_timeout = ${WRITE_WAIT_MS}`);
       if (path !== ":memory:") {
         chmodSync(path, 0o600);
         // First, as they may take the space the next copy needs.
@@ -3022,12 +3024,16 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
   /**
    * Closes the library with every change in the file itself, so its log can be
    * discarded. A plain close leaves changes in the log while another process,
-   * such as an agent's MCP server, is reading. If one still is after the busy
-   * timeout, this throws and the library stays open.
+   * such as an agent's MCP server, is reading. If one still is after five
+   * seconds, this throws and the library stays open.
    */
   closeForReplacement(): void {
+    this.#database.exec("PRAGMA busy_timeout = 5000");
     const checkpoint = this.#database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number } | undefined;
-    if (checkpoint?.busy) throw new Error(LIBRARY_BEING_READ);
+    if (checkpoint?.busy) {
+      this.#database.exec(`PRAGMA busy_timeout = ${WRITE_WAIT_MS}`);
+      throw new Error(LIBRARY_BEING_READ);
+    }
     this.close();
   }
 

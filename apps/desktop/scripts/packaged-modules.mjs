@@ -56,6 +56,7 @@ const REQUIRED_FILES = [
   "out/main/app.js",
   "out/main/mcp.js",
   "out/main/article-worker.js",
+  "out/main/import-worker.js",
   "out/renderer/index.html",
   "node_modules/pdfjs-dist/legacy/build/pdf.mjs",
   "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",

@@ -38,7 +38,6 @@ import { assistantSessionsRoot } from "./assistant-session";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DatabaseSync } from "node:sqlite";
 import { lookupWord } from "./dictionary";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -245,27 +244,9 @@ import { createAppearanceWatcher } from "./appearance-watcher";
 import { AppearanceLiveState } from "./appearance-live-state";
 import { desktopPaths } from "./app-environment";
 import { migrateDesktopLibrary } from "./desktop-paths";
-import {
-  extractKoboDatabase,
-  extractPocketBookDatabase,
-  isPocketBookDatabase,
-  looksLikeBooxExport,
-  looksLikeTolinoNotes,
-  MAX_KOBO_FILE_BYTES,
-  parseBooxExport,
-  parseBooxExports,
-  parseKindleClippings,
-  parseKOReaderSidecars,
-  letterboxdFileName,
-  looksLikeLetterboxdCsv,
-  MAX_LIBRARY_EXPORT_BYTES,
-  parseLetterboxdExport,
-  parseLeaflogueJson,
-  parseTolinoNotes,
-  parseGoodreadsCsv,
-  type ReadonlyDatabase,
-} from "@leaflogue/importers";
-import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
+import { looksLikeBooxExport, MAX_KOBO_FILE_BYTES } from "@leaflogue/importers";
+import { inspectFolder, inspectImport, saveImport } from "./import-jobs";
+import { collectBooxExports } from "./reader-folders";
 import { compressUpgradeCopies, LocalLibrary, MAX_BACKUP_BYTES, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, stageLibraryBackup, syncFile, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
@@ -393,6 +374,9 @@ let libraryPath: string | undefined;
 const applicationDirectory = dirname(fileURLToPath(import.meta.url));
 const pendingImports = new Map<string, PendingImport & { readonly pathHintHash: string }>();
 const committingImports = new Set<string>();
+/** Folders holding a private copy of a file being read for import; quitting part-way removes them. */
+const importCopies = new Set<string>();
+const removeImportCopy = (directory: string) => { rmSync(directory, { recursive: true, force: true }); importCopies.delete(directory); };
 let fileOperationInProgress = false;
 const appearanceState = new AppearanceLiveState();
 let stopAppearanceWatcher: (() => void) | undefined;
@@ -1212,9 +1196,9 @@ void app.whenReady().then(async () => {
     readerImports.set(pending.token, reader);
     return pending;
   };
-  const commitImport = (input: CommitImport): ImportReceipt => {
+  const commitImport = async (input: CommitImport): Promise<ImportReceipt> => {
     const pending = pendingImports.get(input.token);
-    if (!pending || !library) throw new Error("Import review has expired");
+    if (!pending || !library || !libraryPath) throw new Error("Import review has expired");
     const existingSource = pending.sourceProfiles.find(({ id }) => id === input.sourceId);
     if (!existingSource && input.sourceId !== pending.newSourceId) throw new Error("Import source was not reviewed");
     if (!existingSource && !input.newSourceName) throw new Error("Import source name is required");
@@ -1231,7 +1215,7 @@ void app.whenReady().then(async () => {
     if (committingImports.has(input.token)) throw new Error("Import is already being committed");
     committingImports.add(input.token);
     try {
-      const receipt = library.importDocument({
+      const receipt = await saveImport(library, libraryPath, {
         document,
         ...(input.bookSelections ? { bookSelections: input.bookSelections.filter(({ providerRecordId }) => included.has(providerRecordId)) } : {}),
         fileName: pending.fileName,
@@ -1255,13 +1239,14 @@ void app.whenReady().then(async () => {
       return receipt;
     } finally {
       committingImports.delete(input.token);
+      if (quitting && committingImports.size === 0) app.quit();
     }
   };
   const autoImporter = createAutoImporter({
     approvals,
     prepare: prepareReader,
-    commit: (input) => {
-      const receipt = commitImport(input);
+    commit: async (input) => {
+      const receipt = await commitImport(input);
       broadcast(LIBRARY_CHANGED_CHANNEL);
       return receipt;
     },
@@ -1670,6 +1655,11 @@ let shutdownReady = false;
 app.on("before-quit", (event) => {
   saveWorkspace();
   quitting = true;
+  // An import being saved finishes first, then quits (see `commitImport`).
+  if (committingImports.size > 0) {
+    event.preventDefault();
+    return;
+  }
   if (syncService.isRunning && !shutdownReady) {
     event.preventDefault();
     void syncService.shutdown().finally(() => {
@@ -1685,6 +1675,7 @@ app.on("before-quit", (event) => {
   stopAutomaticUpdateChecks = undefined;
   stopReaderWatch?.();
   stopReaderWatch = undefined;
+  for (const directory of importCopies) try { removeImportCopy(directory); } catch { /* Windows keeps a file that is still being read. */ }
   library?.close();
   library = undefined;
 });
@@ -2059,31 +2050,28 @@ async function prepareImport(selectedPath: string): Promise<PendingImport> {
   if (!selectedInfo.isFile()) throw new Error("Choose a regular file");
   if (selectedInfo.size > MAX_KOBO_FILE_BYTES) throw new Error("That file is too large to import");
   const directory = mkdtempSync(join(app.getPath("temp"), "leaflogue-import-"));
+  importCopies.add(directory);
   const copyPath = join(directory, `source${extname(selectedPath).toLocaleLowerCase("en")}`);
   try {
     copyFileSync(selectedPath, copyPath);
     copyWriteAheadLog(selectedPath, copyPath);
     const info = statSync(copyPath);
     if (!info.isFile()) throw new Error("Choose a regular file");
-    const { provider, preview } = await inspectImportCopy(copyPath, info.size, selectedPath);
+    const { provider, preview } = await inspectImport({ path: copyPath, size: info.size, originalPath: selectedPath });
     return holdImport(provider, preview, selectedPath);
   } catch {
     throw new Error("Leaflogue could not safely read that file");
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    removeImportCopy(directory);
   }
 }
 
-/**
- * A folder or device: every KOReader sidecar under it or, failing that, the
- * Boox exports directly inside it. Files are read in place without copying.
- */
+/** Inspect and hold a folder's highlights for review; see `inspectImportFolder`. */
 async function prepareFolderImport(folder: string): Promise<PendingImport> {
   try {
     if (!statSync(folder).isDirectory()) throw new Error("Choose a folder");
-    const sidecars = collectKOReaderSidecars(folder);
-    if (sidecars.length > 0) return holdImport("koreader", await parseKOReaderSidecars(sidecars), folder);
-    return holdImport("boox", await parseBooxExports(collectBooxExports(folder, looksLikeBooxExport)), folder);
+    const { provider, preview } = await inspectFolder(folder);
+    return holdImport(provider, preview, folder);
   } catch {
     throw new Error("Leaflogue could not find highlights in that folder");
   }
@@ -2128,56 +2116,6 @@ function holdImport(provider: ImportProvider, preview: ImportPreview, selectedPa
     ...(suggestedSourceId ? { suggestedSourceId } : {}),
     suggestedSourceName: pending.suggestedSourceName,
   };
-}
-
-async function inspectImportCopy(path: string, size: number, originalPath: string): Promise<{ provider: ImportProvider; preview: ImportPreview }> {
-  const extension = extname(path).toLocaleLowerCase("en");
-  if (extension === ".csv") {
-    if (size > 16 * 1024 * 1024) throw new Error("CSV exceeds 16 MiB");
-    const source = readFileSync(path, "utf8");
-    if (looksLikeLetterboxdCsv(source)) {
-      return { provider: "letterboxd", preview: parseLetterboxdExport([{ name: letterboxdFileName(basename(originalPath), source), text: source }]) };
-    }
-    return { provider: "goodreads", preview: parseGoodreadsCsv(source) };
-  }
-  if (extension === ".zip") {
-    const { parseLetterboxdArchive } = await import("./letterboxd-archive");
-    return { provider: "letterboxd", preview: await parseLetterboxdArchive(readFileSync(path)) };
-  }
-  if (extension === ".txt") {
-    if (size > 16 * 1024 * 1024) throw new Error("Text file exceeds 16 MiB");
-    const source = readFileSync(path, "utf8");
-    // Kindle's separator is a line of ten "=", Tolino's and Boox's are dashes.
-    if (/^={10}\s*$/mu.test(source)) return { provider: "kindle", preview: await parseKindleClippings(source) };
-    if (looksLikeBooxExport(source)) return { provider: "boox", preview: await parseBooxExport(source) };
-    if (looksLikeTolinoNotes(source)) return { provider: "tolino", preview: await parseTolinoNotes(source) };
-    return { provider: "kindle", preview: await parseKindleClippings(source) };
-  }
-  if (extension === ".json") {
-    if (size > MAX_LIBRARY_EXPORT_BYTES) throw new Error("Leaflogue export exceeds 64 MiB");
-    return { provider: "portable", preview: parseLeaflogueJson(readFileSync(path, "utf8")) };
-  }
-  if (extension === ".lua") {
-    if (size > 8 * 1024 * 1024) throw new Error("KOReader sidecar exceeds 8 MiB");
-    // The sidecar's own folder name ("Title.sdr") is the title when the file has none.
-    const sidecarPath = join(basename(dirname(originalPath)), basename(originalPath));
-    return { provider: "koreader", preview: await parseKOReaderSidecars([{ path: sidecarPath, source: readFileSync(path, "utf8") }]) };
-  }
-  if (size < 100 || size > MAX_KOBO_FILE_BYTES) throw new Error("Database size is invalid");
-  // A copied write-ahead log holds the reader's latest changes. Opening the
-  // private copy read-write lets SQLite fold it in; queries stay read-only.
-  const hasLog = existsSync(`${path}-wal`);
-  const database = new DatabaseSync(path, { readOnly: !hasLog });
-  try {
-    database.exec("PRAGMA query_only = ON");
-    const readonlyDatabase = database as unknown as ReadonlyDatabase;
-    if (isPocketBookDatabase(readonlyDatabase)) {
-      return { provider: "pocketbook", preview: await extractPocketBookDatabase(readonlyDatabase) };
-    }
-    return { provider: "kobo", preview: extractKoboDatabase(readonlyDatabase) };
-  } finally {
-    database.close();
-  }
 }
 
 /**
@@ -2279,6 +2217,7 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
   await stageLibraryBackup(selectedPath, stagedPath);
   try {
     validateLibraryBackup(stagedPath);
+    if (committingImports.size > 0) throw new Error("An import is still being saved. Restore again once it has finished.");
     // The log is discarded below, so nothing may be left in it.
     library?.closeForReplacement();
   } catch (error) {
