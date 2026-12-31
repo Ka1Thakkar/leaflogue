@@ -271,13 +271,16 @@ async function insertRecords(client: PostgresClient, libraryId: string, type: Ba
     INSERT INTO leaflogue.sync_changes (library_id, entity_type, entity_id, revision)
     SELECT $1, $2, id, 1 FROM unnest($3::uuid[]) WITH ORDINALITY AS record(id, place) ORDER BY place
   `, [libraryId, type, records.map(({ id }) => id)]);
-  const parents = unique(records.map(({ parentId }) => parentId));
-  // Each book moves on once for the whole run, not once for each quote in it.
+  const parents = records.flatMap(({ parentId }) => parentId ?? []);
+  // Each book is announced once for the whole run, but still moves on once for
+  // each quote or note in it: a later web edit claims the book at this revision,
+  // and must not fall behind the device that sent them.
   if (parents.length > 0) await client.query(`
     WITH touched AS (
-      UPDATE leaflogue.books SET revision = revision + 1, updated_at = now()
-      WHERE library_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL
-      RETURNING id, revision
+      UPDATE leaflogue.books AS book SET revision = book.revision + added.records, updated_at = now()
+      FROM (SELECT id, count(*) AS records FROM unnest($2::uuid[]) AS parent(id) GROUP BY id) AS added
+      WHERE book.library_id = $1 AND book.id = added.id AND book.deleted_at IS NULL
+      RETURNING book.id, book.revision
     )
     INSERT INTO leaflogue.sync_changes (library_id, entity_type, entity_id, revision)
     SELECT $1, 'book', id, revision FROM touched
