@@ -91,7 +91,7 @@ export default defineConfig({
     changes: {
       sync_deferred_colours: "migration 21 applies the deferred colours and drops the table",
       "highlights.revision": "migration 21 sends deferred colours again, as a new revision",
-      sync_outbox: "migration 21 queues those highlights again",
+      sync_outbox: "migration 21 queues those highlights again; migration 27 clears the queue of a library that never synced, as connecting queues every record afresh",
     },
     // Migration 21 takes these from SQLite's clock, which is not frozen.
     volatile: ["highlights.updated_at", "sync_outbox.created_at"],

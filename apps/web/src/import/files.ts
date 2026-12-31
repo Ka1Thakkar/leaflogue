@@ -21,9 +21,6 @@ export interface ReadImport {
   readonly fileName: string;
 }
 
-/** What the file picker offers: the same files the desktop's import dialog does. */
-export const IMPORT_ACCEPT = ".sqlite,.sqlite3,.db,.sqlite-wal,.db-wal,.txt,.json,.lua,.csv";
-
 const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 const MAX_SIDECAR_BYTES = 8 * 1024 * 1024;
 const SQLITE_MAGIC = "SQLite format 3\0";

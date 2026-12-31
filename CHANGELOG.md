@@ -41,10 +41,18 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   saved at the largest size a page shows them, not at the size they came in.
   Each connected AI agent runs one process instead of three, about a third
   lighter. Long lists of quotes build only the cards near the screen, and
-  changing one quote redraws only its card. `apps/server` works out statistics
+  changing one quote redraws only its card. The order of a quote list is worked
+  out once for all its pages. `apps/server` works out statistics
   and duplicates (`browse:overview`) instead of sending the whole library.
   Pre-upgrade copies are compressed after a week. The e-book and PostgreSQL
-  code loads when first used.
+  code loads when first used, as do the web app's calendar, importers and
+  Convex client. A library that never synced no longer keeps a record of every
+  addition and edit for a sync that connecting would start afresh anyway;
+  upgrading clears the ones it has (schema 27). A first sync sends
+  records in groups rather than one at a time (`syncRuntime:pushSyncedChanges`
+  on Convex; a backend without it still takes them singly). The desktop app reads
+  PDFs, and reads and saves large imports, in a worker, so its windows keep
+  responding.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades
@@ -54,7 +62,9 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   no longer both try to set it up or upgrade it.
 - Fixed: an AI agent reading the library while Leaflogue has it locked waits a
   few seconds instead of failing at once.
-- Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
+- Fixed: with PostgreSQL, a web app edit to something a desktop had changed
+  several times before first sending it is no longer ignored there.
+- Compatibility: SQLite 27; PostgreSQL 20; Convex schema 20 / mutation
   contract 27. Deploy the matching Convex bundle before syncing.
 
 ## 1.0.0 — 2026-12-20

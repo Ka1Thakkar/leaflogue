@@ -158,6 +158,8 @@ export { recoverInterruptedFileReplacement, replaceFileWithRollback } from "./fi
 
 const MAX_THREAD_DETAIL_BYTES = 8 * 1024 * 1024;
 const MAX_DAILY_PASSAGE_BYTES = 1024 * 1024;
+/** How long a write waits for another connection: long enough for a large import being saved there. */
+const WRITE_WAIT_MS = 30_000;
 
 /**
  * A condition on `column` for one work, or with `contained` also the works
@@ -200,6 +202,8 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
    * part-way is prepared afresh instead; one from here is always read to its end.
    */
   readonly #statements = new Map<string, StatementSync>();
+
+  #keptHighlightOrder: { readonly version: string; readonly key: string; readonly ids: readonly string[] } | undefined;
 
   #statement(sql: string): StatementSync {
     const cached = this.#statements.get(sql);
@@ -253,7 +257,7 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
     let schemaVersion: number;
     try {
       database.exec("PRAGMA foreign_keys = ON");
-      database.exec("PRAGMA busy_timeout = 5000");
+      database.exec(`PRAGMA busy_timeout = ${WRITE_WAIT_MS}`);
       if (path !== ":memory:") {
         chmodSync(path, 0o600);
         // First, as they may take the space the next copy needs.
@@ -1659,27 +1663,25 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
         ? "highlights.updated_at DESC, highlights.id DESC"
         : "COALESCE(highlights.source_created_at, highlights.created_at), highlights.created_at, highlights.id";
     return this.readSnapshot(() => {
-      const rows = this.#statement(
-        `SELECT highlights.id, highlights.book_id, highlights.text, highlights.colour, highlights.source_location,
-                highlights.location_json, highlights.source_created_at, highlights.created_at, highlights.updated_at,
-                highlights.revision, books.title AS book_title, books.authors_json, books.medium,
-                ${imported} AS imported
-         FROM highlights JOIN books ON books.id = highlights.book_id
-         WHERE ${conditions.join(" AND ")}
-         ORDER BY ${order}
-         LIMIT ? OFFSET ?`,
-      ).all(...parameters, ...orderParameters, limit + 1, offset) as unknown as (HighlightRow & {
-        book_title: string;
-        authors_json: string;
-        medium: WorkMedium;
-        imported: number;
-      })[];
-      const page = rows.slice(0, limit);
-      const ids = page.map((row) => row.id);
+      const found = this.#highlightOrder(
+        `SELECT highlights.id FROM highlights JOIN books ON books.id = highlights.book_id
+         WHERE ${conditions.join(" AND ")} ORDER BY ${order}`,
+        [...parameters, ...orderParameters], offset, limit + 1);
+      const ids = found.slice(0, limit);
+      let page: (HighlightRow & { book_title: string; authors_json: string; medium: WorkMedium; imported: number })[] = [];
       const notesByHighlight = new Map<string, Note[]>();
       const tagsByHighlight = new Map<string, TagId[]>();
       if (ids.length > 0) {
         const placeholders = ids.map(() => "?").join(", ");
+        const rows = new Map((this.#statement(
+          `SELECT highlights.id, highlights.book_id, highlights.text, highlights.colour, highlights.source_location,
+                  highlights.location_json, highlights.source_created_at, highlights.created_at, highlights.updated_at,
+                  highlights.revision, books.title AS book_title, books.authors_json, books.medium,
+                  ${imported} AS imported
+           FROM highlights JOIN books ON books.id = highlights.book_id
+           WHERE highlights.id IN (${placeholders})`,
+        ).all(...ids) as unknown as typeof page).map((row) => [row.id, row]));
+        page = ids.map((id) => rows.get(id)!);
         const notes = (this.#statement(
           `SELECT id, book_id, highlight_id, markdown, origin, created_at, updated_at, revision
            FROM notes WHERE highlight_id IN (${placeholders}) AND deleted = 0
@@ -1721,9 +1723,28 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
           imported: row.imported === 1,
           tagIds: tagsByHighlight.get(row.id) ?? [],
         })),
-        hasMore: rows.length > limit,
+        hasMore: found.length > limit,
       };
     });
+  }
+
+  /**
+   * The ids of one page of quotes, in order. A list reads on page by page, and
+   * reads every page again after a change; sorting the whole library for each
+   * one took most of the time, so past the first page the order is worked out
+   * once and kept until the library changes.
+   */
+  #highlightOrder(sql: string, parameters: readonly (string | number)[], offset: number, count: number): readonly string[] {
+    const version = this.changeVersion();
+    const key = JSON.stringify([sql, parameters]);
+    const kept = this.#keptHighlightOrder;
+    if (kept?.version === version && kept.key === key) return kept.ids.slice(offset, offset + count);
+    const ids = (limit: number) => (this.#statement(`${sql} LIMIT ?`).all(...parameters, limit) as { id: string }[]).map(({ id }) => id);
+    // Most lists and searches are never read past their first page.
+    if (offset === 0) return ids(count);
+    const all = ids(-1);
+    this.#keptHighlightOrder = { version, key, ids: all };
+    return all.slice(offset, offset + count);
   }
 
   createHighlight(input: NewHighlight): BookContents["highlights"][number] {
@@ -3003,12 +3024,16 @@ export class LocalLibrary implements Disposable,LibraryRepository, WorkRepositor
   /**
    * Closes the library with every change in the file itself, so its log can be
    * discarded. A plain close leaves changes in the log while another process,
-   * such as an agent's MCP server, is reading. If one still is after the busy
-   * timeout, this throws and the library stays open.
+   * such as an agent's MCP server, is reading. If one still is after five
+   * seconds, this throws and the library stays open.
    */
   closeForReplacement(): void {
+    this.#database.exec("PRAGMA busy_timeout = 5000");
     const checkpoint = this.#database.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number } | undefined;
-    if (checkpoint?.busy) throw new Error(LIBRARY_BEING_READ);
+    if (checkpoint?.busy) {
+      this.#database.exec(`PRAGMA busy_timeout = ${WRITE_WAIT_MS}`);
+      throw new Error(LIBRARY_BEING_READ);
+    }
     this.close();
   }
 
