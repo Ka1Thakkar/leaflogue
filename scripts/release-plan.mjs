@@ -31,14 +31,23 @@ export function nextBetaVersion({ packageVersion, tags }) {
   return `${text(base)}-beta.${Math.max(0, ...numbers) + 1}`;
 }
 
-/** The newest published (not draft) beta's tag, from `gh release list --json tagName,isPrerelease,isDraft`. */
-export function latestBeta(releases) {
-  const betas = releases
-    .filter((release) => !release.isDraft && release.isPrerelease)
-    .map((release) => ({ tag: release.tagName, match: BETA.exec(release.tagName) }))
+/** Tags of the published (not draft) releases on a channel, oldest first, from `gh release list --json tagName,isPrerelease,isDraft`. */
+function published(releases, pattern) {
+  return releases
+    .filter((release) => !release.isDraft && release.isPrerelease === (pattern === BETA))
+    .map((release) => ({ tag: release.tagName, match: pattern.exec(release.tagName) }))
     .filter(({ match }) => match)
-    .sort((a, b) => compareCore(core(a.match), core(b.match)) || Number(a.match[4]) - Number(b.match[4]));
-  return betas.at(-1)?.tag;
+    .sort((a, b) => compareCore(core(a.match), core(b.match)) || Number(a.match[4] ?? 0) - Number(b.match[4] ?? 0))
+    .map(({ tag }) => tag);
+}
+
+export function latestBeta(releases) {
+  return published(releases, BETA).at(-1);
+}
+
+/** Everything published except the two latest on each channel: the current release, and the one before it as the way back from a broken one. */
+export function outdatedReleases(releases) {
+  return [...published(releases, STABLE).slice(0, -2), ...published(releases, BETA).slice(0, -2)];
 }
 
 export function stableFromBeta(tag) {
@@ -57,8 +66,9 @@ function main([command, ...rest]) {
     return nextBetaVersion({ packageVersion: version, tags: [...tags, ...releases] });
   }
   if (command === "latest-beta") return latestBeta(JSON.parse(readFileSync(0, "utf8"))) ?? "";
+  if (command === "outdated") return outdatedReleases(JSON.parse(readFileSync(0, "utf8"))).join("\n");
   if (command === "stable-from-beta") return stableFromBeta(rest[0]);
-  throw new Error("Usage: release-plan.mjs next-beta < releases.json | latest-beta < releases.json | stable-from-beta <tag>");
+  throw new Error("Usage: release-plan.mjs next-beta < releases.json | latest-beta < releases.json | outdated < releases.json | stable-from-beta <tag>");
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

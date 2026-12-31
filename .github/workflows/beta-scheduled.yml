@@ -77,3 +77,34 @@ jobs:
       sha: ${{ needs.plan.outputs.sha }}
       channel: beta
     secrets: inherit
+
+  # Versions before 1.0.1-beta.6 can't find a beta once GitHub's list of
+  # releases passes 1 MB, so old releases become drafts. Their files and tags
+  # stay (docs/releasing.md says how to bring one back).
+  hide-outdated:
+    name: Hide outdated releases
+    needs: [plan, release]
+    # Explicit, because a beta always skips one job of the build: signing the stable feeds.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .nvmrc
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          releases="$(gh release list --limit 100 --json tagName,isPrerelease,isDraft)"
+          outdated="$(node scripts/release-plan.mjs outdated <<< "$releases")"
+          for tag in $outdated; do
+            gh release edit "$tag" --draft=true
+            echo "Hid $tag." >> "$GITHUB_STEP_SUMMARY"
+          done

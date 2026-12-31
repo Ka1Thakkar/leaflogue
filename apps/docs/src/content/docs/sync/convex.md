@@ -24,6 +24,8 @@ Convex account.
 
 ## 1. Deploy the backend
 
+Update Leaflogue first: only recent releases stay available to download.
+
 From the [release](https://github.com/Ka1Thakkar/leaflogue/releases) that
 **exactly matches** your Leaflogue, download these into an empty folder:
 
