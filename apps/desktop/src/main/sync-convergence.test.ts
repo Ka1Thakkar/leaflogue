@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MAX_NOTES_PER_HIGHLIGHT, type ResolvedSyncChange, type SyncedChange } from "@leaflogue/contracts";
 import { initializePostgres, POSTGRES_SYNC_CAPABILITIES, PostgresLibraryMutations, PostgresSyncTransport, type PostgresClient } from "@leaflogue/remote";
 import { LocalLibrary } from "@leaflogue/storage";
 import { createSyncRunner } from "./sync-runner";
@@ -756,5 +757,154 @@ describe("two-device sync convergence through PostgreSQL", () => {
     await fresh.sync();
     expect(reading(fresh.library)).toEqual(reading(receiver.library));
     expect(organization(fresh.library)).toEqual(organization(receiver.library));
+  });
+});
+
+describe("sending many new records to PostgreSQL together", () => {
+  /** Every kind of record, with memberships, history, positions and links. */
+  function variedLibrary(): LocalLibrary {
+    const { library } = device("varied");
+    const collection = library.createCollection({ name: "Labyrinths" });
+    const tag = library.createTag({ name: "Architecture" });
+    const thread = library.createThread({ name: "Tides" });
+    const works = [
+      library.createBook({ title: "Piranesi", authors: ["Susanna Clarke"], isbn13: "9781635575637" }),
+      library.createBook({ title: "Jonathan Strange", authors: ["Susanna Clarke"] }),
+      library.createWork({ medium: "film", title: "Arrival", releaseYear: 2016, details: { durationSeconds: 6_960 } }),
+      library.createWork({ medium: "show", title: "Mushishi" }),
+      library.createWork({ medium: "film", title: "Stalker" }),
+    ];
+    const [book, second, film, show, other] = works as [typeof works[0], ...typeof works];
+    for (const number of [1, 2]) library.createContainedWork({ parentId: show!.id, work: { medium: "episode", title: `Episode ${number}` }, season: 1, number });
+    library.createWorkLink({ kind: "adaptation", fromWorkId: film!.id, toWorkId: book.id });
+    library.createWorkLink({ kind: "adaptation", fromWorkId: other!.id, toWorkId: book.id });
+    library.createWorkLink({ kind: "same-story", fromWorkId: film!.id, toWorkId: second!.id });
+    for (const work of [book, second!]) library.setBookCollectionMembership({ bookId: work.id, collectionId: collection.id, included: true });
+    library.setBookTagMembership({ bookId: book.id, tagId: tag.id, included: true });
+    library.setBookReadingStatus({ id: book.id, status: "reading", expectedRevision: library.getBook(book.id)!.revision });
+    library.setBookReadingStatus({ id: book.id, status: "finished", expectedRevision: library.getBook(book.id)!.revision });
+    for (let index = 0; index < 12; index += 1) {
+      const quote = library.createHighlight({ bookId: index % 3 ? book.id : second!.id, text: `Passage ${index} "ünïcödé" \\ ✓`,
+        ...(index % 2 ? { sourceLocation: `loc ${index}`, colour: "purple" as const } : { location: { kind: "page", version: 1, page: index + 1 } as const }),
+        ...(index % 4 ? {} : { noteMarkdown: `A note on ${index}` }) });
+      if (index % 5 === 0) library.setHighlightTagMembership({ bookId: quote.bookId, highlightId: quote.id, tagId: tag.id, included: true });
+      if (index % 6 === 0) library.setHighlightThreadMembership({ bookId: quote.bookId, highlightId: quote.id, threadIds: [thread.id], expectedHighlightRevision: library.getBookContents(quote.bookId)!.highlights.find(({ id }) => id === quote.id)!.revision });
+    }
+    const reflection = library.createNote({ bookId: film!.id, markdown: "A reflection" });
+    library.setNoteMembership({ workId: film!.id, noteId: reflection.id, expectedRevision: 1, tagIds: [tag.id], threadIds: [thread.id] });
+    library.createNote({ bookId: book.id, markdown: "Another\n\nwith a line" });
+    const gone = library.createNote({ bookId: book.id, markdown: "Gone" });
+    library.deleteNote({ id: gone.id, bookId: book.id, expectedRevision: 1 });
+    return library;
+  }
+
+  function changesOf(library: LocalLibrary): ResolvedSyncChange[] {
+    const ledger = library.syncLedgerFor(POSTGRES_SYNC_CAPABILITIES);
+    ledger.bootstrapSync({ generation: 1, afterSequence: 0 });
+    const batch = ledger.resolvePendingSyncChanges();
+    expect(batch.hasMore).toBe(false);
+    return [...batch.changes];
+  }
+
+  async function emptyLibrary(): Promise<string> {
+    const id = randomUUID();
+    await client.query("INSERT INTO leaflogue.libraries (id, name) VALUES ($1, 'Compared')", [id]);
+    return id;
+  }
+
+  /** What a library holds, without the clock, the change numbers and how often a book was touched. */
+  async function stored(id: string): Promise<Record<string, unknown>> {
+    const membership = ["created_at", "added_at"];
+    const ignored: Record<string, readonly string[]> = {
+      books: ["created_at", "revision"], highlights: [], notes: [], collections: [], tags: [], threads: [], work_links: [],
+      collection_books: membership, book_tags: membership, highlight_tags: membership, thread_highlights: membership,
+      note_tags: membership, thread_notes: membership, reading_status_events: ["sequence"], synced_writers: ["applied_at"],
+      sync_tombstones: [], sync_conflicts: [],
+    };
+    const held: Record<string, unknown> = {};
+    for (const [table, columns] of Object.entries(ignored)) {
+      const rows = await client.query<{ row: Record<string, unknown> }>(
+        `SELECT to_jsonb(t) - $2::text[] AS row FROM leaflogue.${table} AS t WHERE library_id = $1`,
+        [id, ["library_id", "updated_at", "deleted_at", ...columns]]);
+      held[table] = rows.rows.map(({ row }) => JSON.stringify(row)).sort();
+    }
+    held.announced = (await client.query("SELECT DISTINCT entity_type, entity_id::text AS id FROM leaflogue.sync_changes WHERE library_id = $1 ORDER BY 1, 2", [id])).rows;
+    return held;
+  }
+
+  it("stores exactly what sending them one at a time does, and takes a repeat as delivered", async () => {
+    const changes = changesOf(variedLibrary());
+    const [single, together] = [await emptyLibrary(), await emptyLibrary()];
+    const mutations = new PostgresLibraryMutations(client, single);
+    for (const { change } of changes) await expect(mutations.applySyncedChange(change)).resolves.toBe("applied");
+    const expected = await stored(single);
+    expect((expected.highlights as string[]).length).toBe(12);
+
+    const transport = new PostgresSyncTransport(client, together);
+    const operations = changes.flatMap(({ entries }) => entries.map((entry) => `${entry.deviceId}:${entry.sequence}`));
+    await expect(transport.submit(changes)).resolves.toEqual({ operationIds: operations });
+    expect(await stored(together)).toEqual(expected);
+    // Delivered again, as after a lost acknowledgement: nothing changes.
+    await expect(transport.submit(changes)).resolves.toEqual({ operationIds: operations });
+    expect(await stored(together)).toEqual(expected);
+  });
+
+  it("keeps the changes before one that fails, and names its reason", async () => {
+    const { library } = device("failing");
+    const book = library.createBook({ title: "Piranesi" });
+    for (let index = 0; index < 6; index += 1) library.createHighlight({ bookId: book.id, text: `Passage ${index}` });
+    const changes = changesOf(library);
+    const broken = changes.map((resolved, index) => index === 4 && resolved.change.entityType === "highlight" && resolved.change.operation === "upsert"
+      ? { ...resolved, change: { ...resolved.change, highlight: { ...resolved.change.highlight, bookId: randomUUID() as typeof book.id } } } : resolved);
+    const result = await new PostgresSyncTransport(client, libraryId).submit(broken);
+    expect(result.failure).toMatchObject({ message: expect.stringMatching(/no longer exists/) });
+    expect(result.operationIds).toEqual(changes.slice(0, 4).flatMap(({ entries }) => entries.map((entry) => `${entry.deviceId}:${entry.sequence}`)));
+    expect((await client.query("SELECT id FROM leaflogue.highlights WHERE library_id = $1", [libraryId])).rows).toHaveLength(3);
+  });
+
+  it("leaves a record another device already sent to the usual rules, and still sends the rest", async () => {
+    const { library } = device("mixed");
+    const book = library.createBook({ title: "Piranesi" });
+    const quotes = Array.from({ length: 5 }, (_, index) => library.createHighlight({ bookId: book.id, text: `Passage ${index}` }));
+    const changes = changesOf(library);
+    const target = changes.findIndex(({ change }) => change.entityType === "highlight" && change.operation === "upsert" && change.highlight.id === quotes[2]!.id);
+    const mutations = new PostgresLibraryMutations(client, libraryId);
+    await mutations.applySyncedChange(changes[0]!.change);
+    const mine = changes[target]!.change as Extract<SyncedChange, { entityType: "highlight"; operation: "upsert" }>;
+    await mutations.applySyncedChange({ ...mine, deviceId: "ffffffff-0000-4000-8000-000000000000", deviceRevision: 9,
+      highlight: { ...mine.highlight, text: "Theirs" } });
+    await expect(new PostgresSyncTransport(client, libraryId).submit(changes)).resolves.not.toHaveProperty("failure");
+    const texts = (await client.query<{ text: string }>("SELECT text FROM leaflogue.highlights WHERE library_id = $1 ORDER BY text", [libraryId])).rows.map(({ text }) => text);
+    expect(texts).toEqual(["Passage 0", "Passage 1", "Passage 3", "Passage 4", "Theirs"]);
+    // The losing words are kept for review, as when it is sent alone.
+    expect((await client.query("SELECT losing_body FROM leaflogue.sync_conflicts WHERE library_id = $1", [libraryId])).rows).toEqual([{ losing_body: "Passage 2" }]);
+  });
+
+  it("holds a quote to its limit of notes across one batch", async () => {
+    const { library } = device("many-notes");
+    const book = library.createBook({ title: "Piranesi" });
+    const quote = library.createHighlight({ bookId: book.id, text: "The House" });
+    const note = library.createNote({ bookId: book.id, highlightId: quote.id, markdown: "First" });
+    const changes = changesOf(library);
+    const own = changes.find(({ change }) => change.entityType === "note")!;
+    const template = own.change as Extract<SyncedChange, { entityType: "note"; operation: "upsert" }>;
+    expect(template.note.id).toBe(note.id);
+    const many = Array.from({ length: MAX_NOTES_PER_HIGHLIGHT + 1 }, () => ({ entries: own.entries,
+      change: { ...template, note: { ...template.note, id: randomUUID() as typeof note.id } } }));
+    const result = await new PostgresSyncTransport(client, libraryId).submit([...changes.filter((change) => change !== own), ...many]);
+    expect(result.failure).toBeInstanceOf(Error);
+    expect((await client.query("SELECT id FROM leaflogue.notes WHERE library_id = $1", [libraryId])).rows).toHaveLength(MAX_NOTES_PER_HIGHLIGHT);
+  });
+
+  it("sends a page of new quotes in a few statements", async () => {
+    const { library } = device("counted");
+    const book = library.createBook({ title: "Piranesi" });
+    for (let index = 0; index < 80; index += 1) library.createHighlight({ bookId: book.id, text: `Passage ${index}` });
+    const changes = changesOf(library);
+    let queries = 0;
+    const counting: PostgresClient = { ...client, query: (text, values) => { queries += 1; return client.query(text, values); } };
+    await expect(new PostgresSyncTransport(counting, libraryId).submit(changes)).resolves.not.toHaveProperty("failure");
+    // The one book goes alone; the 80 quotes, once over a dozen statements each, share one transaction.
+    expect(queries).toBeLessThan(30);
   });
 });

@@ -64,6 +64,26 @@ it("queues nothing until a provider is connected, then sends every record, delet
   expect(library.listPendingSyncChanges().filter(({ entityId }) => entityId === thread.id)).toHaveLength(1);
 });
 
+it("sends collections, tags and threads once, before the pages that need them", () => {
+  using library = new LocalLibrary(":memory:");
+  const book = library.createBook({ title: "Piranesi" });
+  const tag = library.createTag({ name: "Tides" });
+  for (let index = 0; index < 6; index += 1) {
+    const highlight = library.createHighlight({ bookId: book.id, text: `Passage ${index}` });
+    library.setHighlightTagMembership({ bookId: book.id, highlightId: highlight.id, tagId: tag.id, included: true });
+  }
+  library.bootstrapSync(cursor);
+  const sent: string[] = [];
+  for (;;) {
+    const batch = library.resolvePendingSyncChanges(2);
+    if (batch.changes.length === 0) break;
+    sent.push(...batch.changes.map(({ change }) => change.entityType));
+    const entries = batch.changes.flatMap((resolved) => resolved.entries);
+    library.acknowledgeSyncChanges(entries, { operationIds: entries.map((entry) => `${entry.deviceId}:${entry.sequence}`) });
+  }
+  expect(sent).toEqual(["tag", "book", ...Array.from({ length: 6 }, () => "highlight")]);
+});
+
 it("clears what a library that never synced had queued, and still sends it all on connecting", () => {
   withFile((path) => {
     olderLibrary(path);

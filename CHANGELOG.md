@@ -48,7 +48,8 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   code loads when first used, as do the web app's calendar, importers and
   Convex client. A library that never synced no longer keeps a record of every
   addition and edit for a sync that connecting would start afresh anyway;
-  upgrading clears the ones it has (schema 27).
+  upgrading clears the ones it has (schema 27). With PostgreSQL, a first sync
+  sends new records in groups rather than one at a time.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades

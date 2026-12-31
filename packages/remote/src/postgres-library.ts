@@ -70,9 +70,13 @@ import type {
   WorkLinkId,
   WorkMedium,
 } from "@leaflogue/contracts";
-import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
+import { WEB_DEVICE_ID, MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_CHANGE_PAGE, dailySelectionWins, MAX_STATUS_EVENTS_PER_BOOK, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_THREADS_PER_HIGHLIGHT, normalizeOrganizationName } from "@leaflogue/contracts";
 import { chooseDailyHighlightId, getWorkAdapter, includesSyncedWorkFields, normalizeBookMetadata, normalizeIsbn13, normalizeQuoteLocation, containsLinkSurvives, normalizeDailyMedia, normalizeLibrarySetting, normalizeSyncedWork, normalizeWorkLinkBetween, quoteLocationClearance, resolveLocalDay, settleWorkLinkSlot, workLinkSlotHolders, validateCompletionDate } from "@leaflogue/domain";
 import type { PostgresClient } from "./postgres";
+import {
+  requireStatusEvents, requireSyncedClaim, requireSyncIds, syncedBookContainerIds, syncedBookRow, syncedHighlightContainerIds,
+  syncedHighlightRow, syncedNoteContainerIds, syncedNoteRow, syncedStatusEventRows, validEpoch,
+} from "./postgres-synced-rows";
 import type { SyncPullPage } from "./sync";
 
 interface HighlightRow extends Record<string, unknown> {
@@ -345,11 +349,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
    * same way and therefore converges on without a shared clock. See ADR 0005.
    */
   async applySyncedChange(change: SyncedChange): Promise<SyncedChangeOutcome> {
-    if (!isCanonicalUuid(change.deviceId) || !Number.isSafeInteger(change.deviceRevision) || change.deviceRevision < 1) {
-      throw new Error("Synced change revision is invalid");
-    }
-    const entityId = syncedEntityId(change);
-    if (!isCanonicalUuid(entityId)) throw new Error("Synced change entity is invalid");
+    const entityId = requireSyncedClaim(change);
     const incomingBody = syncedBody(change);
     return this.#transaction(async () => {
       const current = change.entityType === "highlight" || change.entityType === "note" ? (await this.#client.query<SyncedAnnotationState>(`
@@ -436,16 +436,13 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
         return "applied";
       }
 
-      const collectionIds = await this.#activeSyncedContainers("collection", requireSyncIds(change.collectionIds, "Book collection membership"));
-      const tagIds = await this.#activeSyncedContainers("tag", requireSyncIds(change.tagIds, "Book tag membership"));
-      const { title, authors, ...details } = normalizeBookMetadata(change.book);
-      const work = change.work === undefined ? undefined : normalizeSyncedWork(change.book, change.work);
-      const completedOn = change.book.status === "finished"
-        ? validateCompletionDate(change.book.completedOn)
-        : undefined;
-      // A plain root payload is a book. A winning change to another medium
-      // first makes the work's quotes and links fit, as every desktop does.
-      const medium = work?.medium ?? "book";
+      const containers = syncedBookContainerIds(change);
+      const collectionIds = await this.#activeSyncedContainers("collection", containers.collectionIds);
+      const tagIds = await this.#activeSyncedContainers("tag", containers.tagIds);
+      const row = syncedBookRow(change);
+      const { medium } = row;
+      // A winning change to another medium first makes the work's quotes and
+      // links fit, as every desktop does.
       const stored = (await this.#client.query<{ medium: WorkMedium }>(
         "SELECT medium FROM leaflogue.books WHERE library_id = $1 AND id = $2 FOR UPDATE", [this.#libraryId, entityId],
       )).rows[0];
@@ -463,9 +460,9 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
               revision = leaflogue.books.revision + 1, updated_at = now()
         RETURNING revision
       `, [
-        this.#libraryId, entityId, title, JSON.stringify(authors), JSON.stringify(details),
-        change.book.status, change.book.archived, completedOn ?? null,
-        medium, work?.releaseYear ?? null, JSON.stringify(work?.details ?? {}), work?.pinnedHighlightId ?? null,
+        this.#libraryId, entityId, row.title, JSON.stringify(row.authors), JSON.stringify(row.metadata),
+        row.status, row.archived, row.completedOn,
+        medium, row.releaseYear, JSON.stringify(row.details), row.pinnedHighlightId,
       ]);
       const revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced book could not be written");
@@ -606,21 +603,14 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       );
       revision = await this.#recordSyncedTombstone("highlight", entityId, currentBookId ?? bookId, removed.rows[0]?.revision);
     } else {
-      const tagIds = await this.#activeSyncedContainers("tag", requireSyncIds(change.tagIds, "Passage tag membership"));
-      const threadIds = await this.#activeSyncedContainers("thread",
-        requireSyncIds(change.threadIds, "Passage thread membership", MAX_THREADS_PER_HIGHLIGHT));
-      const colour = normalizeHighlightColour(change.highlight.colour);
-      const text = requiredText(change.highlight.text, "Highlight", 100_000);
-      const location = optionalText(change.highlight.sourceLocation, 2_000);
-      let quoteLocation;
-      if (change.highlight.location !== undefined) {
-        const parent = (await this.#client.query<{ medium: string }>(
-          "SELECT medium FROM leaflogue.books WHERE library_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
-          [this.#libraryId, bookId],
-        )).rows[0];
-        if (!parent) throw new Error("Synced highlight's work no longer exists");
-        quoteLocation = normalizeQuoteLocation(getWorkAdapter(parent.medium).medium, change.highlight.location);
-      }
+      const containers = syncedHighlightContainerIds(change);
+      const tagIds = await this.#activeSyncedContainers("tag", containers.tagIds);
+      const threadIds = await this.#activeSyncedContainers("thread", containers.threadIds);
+      const parent = change.highlight.location === undefined ? undefined : (await this.#client.query<{ medium: string }>(
+        "SELECT medium FROM leaflogue.books WHERE library_id = $1 AND id = $2 AND deleted_at IS NULL FOR UPDATE",
+        [this.#libraryId, bookId],
+      )).rows[0];
+      const row = syncedHighlightRow(change, parent?.medium);
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.highlights
           (library_id, id, book_id, text, source_location, location_json, source_created_at, colour, archived, revision, created_at, updated_at)
@@ -633,9 +623,8 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
           source_created_at = excluded.source_created_at, archived = false, deleted_at = NULL,
           revision = leaflogue.highlights.revision + 1, updated_at = now()
         RETURNING revision
-      `, [this.#libraryId, entityId, bookId, text, location ?? null,
-        validEpoch(change.highlight.sourceCreatedAt, true), validEpoch(change.highlight.createdAt), colour ?? null,
-        quoteLocation === undefined ? null : JSON.stringify(quoteLocation)]);
+      `, [this.#libraryId, entityId, bookId, row.text, row.sourceLocation, row.sourceCreatedAt, row.createdAt, row.colour,
+        row.location === null ? null : JSON.stringify(row.location)]);
       revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced highlight's book no longer exists");
       await this.#client.query(
@@ -680,16 +669,10 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       await this.#detachSyncedNote(entityId);
       revision = await this.#recordSyncedTombstone("note", entityId, currentBookId ?? bookId, removed.rows[0]?.revision);
     } else {
-      const markdown = requiredNote(change.note.markdown);
-      if (!["reader", "import", "ai"].includes(change.note.origin)) throw new Error("Synced note origin is invalid");
-      if (change.note.highlightId && ((change.tagIds?.length ?? 0) > 0 || (change.threadIds?.length ?? 0) > 0)) {
-        throw new Error("Only a reflection can join tags and threads");
-      }
-      // Absent membership comes only from an older client: keep what is stored.
-      const tagIds = change.tagIds === undefined ? undefined
-        : await this.#activeSyncedContainers("tag", requireSyncIds(change.tagIds, "Reflection tag membership"));
-      const threadIds = change.threadIds === undefined ? undefined
-        : await this.#activeSyncedContainers("thread", requireSyncIds(change.threadIds, "Reflection thread membership", MAX_THREADS_PER_HIGHLIGHT));
+      const row = syncedNoteRow(change);
+      const containers = syncedNoteContainerIds(change);
+      const tagIds = containers.tagIds && await this.#activeSyncedContainers("tag", containers.tagIds);
+      const threadIds = containers.threadIds && await this.#activeSyncedContainers("thread", containers.threadIds);
       const written = await this.#client.query<{ revision: number }>(`
         INSERT INTO leaflogue.notes
           (library_id, id, book_id, highlight_id, markdown, origin, revision, created_at, updated_at)
@@ -713,8 +696,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
           origin = excluded.origin, deleted_at = NULL,
           revision = leaflogue.notes.revision + 1, updated_at = now()
         RETURNING revision
-      `, [this.#libraryId, entityId, bookId, change.note.highlightId ?? null, markdown,
-        change.note.origin, validEpoch(change.note.createdAt)]);
+      `, [this.#libraryId, entityId, bookId, row.highlightId, row.markdown, row.origin, row.createdAt]);
       revision = written.rows[0]?.revision;
       if (revision === undefined) throw new Error("Synced note's book or highlight no longer exists");
       await this.#clearSyncedTombstone("note", entityId);
@@ -836,7 +818,7 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
   /** Insert unknown events; a winning snapshot may also move an event onto this book. Returns whether anything changed. */
   async #mergeStatusEvents(bookId: string, events: readonly ReadingStatusEvent[] | undefined, allowMove: boolean): Promise<boolean> {
     if (!events?.length) return false;
-    const valid = requireStatusEvents(events, bookId);
+    const rows = syncedStatusEventRows(events, bookId);
     const inserted = await this.#client.query(`
       INSERT INTO leaflogue.reading_status_events
         (library_id, id, book_id, status, source, changed_at, completed_on, book_revision)
@@ -847,17 +829,14 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       ORDER BY event.changed_at
       ON CONFLICT (library_id, id) DO NOTHING
       RETURNING id
-    `, [this.#libraryId, bookId, JSON.stringify(valid.map((event) => ({
-      id: event.id, status: event.status, source: event.source, changed_at: event.changedAt,
-      completed_on: event.completedOn ?? null, book_revision: event.bookRevision,
-    })))]);
+    `, [this.#libraryId, bookId, JSON.stringify(rows)]);
     let changed = inserted.rows.length > 0;
     if (allowMove) {
       const moved = await this.#client.query(`
         UPDATE leaflogue.reading_status_events SET book_id = $2
         WHERE library_id = $1 AND id = ANY($3::uuid[]) AND book_id <> $2
         RETURNING id
-      `, [this.#libraryId, bookId, valid.map(({ id }) => id)]);
+      `, [this.#libraryId, bookId, rows.map(({ id }) => id)]);
       changed ||= moved.rows.length > 0;
     }
     return changed;
@@ -2653,40 +2632,6 @@ function parseStatusEvents(value: unknown): ReadingStatusEvent[] {
     ...(typeof event.completedOn === "string" ? { completedOn: event.completedOn } : {}),
     bookRevision: Number(event.bookRevision),
   }));
-}
-
-function requireStatusEvents(events: readonly ReadingStatusEvent[], bookId: string): ReadingStatusEvent[] {
-  // `Array.isArray` would widen this readonly array to any[]; callers pass arrays.
-  if (events.length > MAX_SYNCED_STATUS_EVENTS_PER_BOOK ||
-      new Set(events.map(({ id }) => id)).size !== events.length ||
-      !events.every((event) => isCanonicalUuid(event.id) && event.bookId === bookId &&
-        ["unread", "reading", "finished", "paused"].includes(event.status) &&
-        ["reader", "merge", "kindle", "kobo", "portable"].includes(event.source) &&
-        Number.isSafeInteger(event.changedAt) && event.changedAt >= 0 &&
-        Number.isSafeInteger(event.bookRevision) && event.bookRevision > 0 &&
-        (event.completedOn === undefined || validateCompletionDate(event.completedOn) === event.completedOn))) {
-    throw new Error("Book reading history is invalid");
-  }
-  return [...events];
-}
-
-function requireSyncIds(value: unknown, label: string, maximum = MAX_SYNC_ORGANIZATION_MEMBERSHIPS): string[] {
-  const parsed = typeof value === "string" ? JSON.parse(value) as unknown : value;
-  if (!Array.isArray(parsed) || parsed.length > maximum ||
-      new Set(parsed).size !== parsed.length ||
-      !parsed.every((id) => typeof id === "string" && isCanonicalUuid(id))) {
-    throw new Error(`${label} is invalid`);
-  }
-  return parsed as string[];
-}
-
-function validEpoch(value: number | undefined, optional = false): number | null {
-  if (value === undefined) {
-    if (optional) return null;
-    throw new Error("Synced timestamp is invalid");
-  }
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error("Synced timestamp is invalid");
-  return value;
 }
 
 /** The shared causal rule, for writer values as PostgreSQL returns them (nullable, bigint as text). */
