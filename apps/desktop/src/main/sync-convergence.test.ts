@@ -812,11 +812,11 @@ describe("sending many new records to PostgreSQL together", () => {
     return id;
   }
 
-  /** What a library holds, without the clock, the change numbers and how often a book was touched. */
+  /** What a library holds, without the clock and the change numbers. */
   async function stored(id: string): Promise<Record<string, unknown>> {
     const membership = ["created_at", "added_at"];
     const ignored: Record<string, readonly string[]> = {
-      books: ["created_at", "revision"], highlights: [], notes: [], collections: [], tags: [], threads: [], work_links: [],
+      books: ["created_at"], highlights: [], notes: [], collections: [], tags: [], threads: [], work_links: [],
       collection_books: membership, book_tags: membership, highlight_tags: membership, thread_highlights: membership,
       note_tags: membership, thread_notes: membership, reading_status_events: ["sequence"], synced_writers: ["applied_at"],
       sync_tombstones: [], sync_conflicts: [],
@@ -894,6 +894,17 @@ describe("sending many new records to PostgreSQL together", () => {
     const result = await new PostgresSyncTransport(client, libraryId).submit([...changes.filter((change) => change !== own), ...many]);
     expect(result.failure).toBeInstanceOf(Error);
     expect((await client.query("SELECT id FROM leaflogue.notes WHERE library_id = $1", [libraryId])).rows).toHaveLength(MAX_NOTES_PER_HIGHLIGHT);
+  });
+
+  it("lets a rename on the web reach the device that sent the book with many quotes", async () => {
+    const { library, sync } = device("renamed-on-web");
+    const book = library.createBook({ title: "Piranesi" });
+    for (let index = 0; index < 50; index += 1) library.createHighlight({ bookId: book.id, text: `Passage ${index}` });
+    await sync();
+    const { revision } = (await client.query<{ revision: number }>("SELECT revision::integer AS revision FROM leaflogue.books WHERE id = $1", [book.id])).rows[0]!;
+    await new PostgresLibraryMutations(client, libraryId).updateBookMetadata({ id: book.id, title: "Piranesi, renamed", authors: [], expectedRevision: revision });
+    await sync();
+    expect(library.getBook(book.id)?.title).toBe("Piranesi, renamed");
   });
 
   it("sends a page of new quotes in a few statements", async () => {
