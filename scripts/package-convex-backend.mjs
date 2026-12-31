@@ -113,7 +113,7 @@ function writePackageFiles(staging, version) {
     type: "module",
     license: "AGPL-3.0-or-later",
     engines: { node: ">=22.22.2" },
-    overrides: { ws: "^8.23.1" },
+    overrides: { ws: "^8.23.4" },
     dependencies: {
       "@auth/core": AUTH_CORE_VERSION,
       "@convex-dev/auth": CONVEX_AUTH_VERSION,
