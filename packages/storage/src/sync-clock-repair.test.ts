@@ -19,6 +19,7 @@ it("lifts replicas left below the claim they received, and re-sends edits that l
   const path = join(directory, "library.sqlite");
   try {
     const library = new LocalLibrary(path);
+    library.bootstrapSync({ generation: 1, afterSequence: 0 });
     const stale = library.createBook({ title: "Received, never edited here" });
     const lost = library.createBook({ title: "Edited here after it was received" });
     const healthy = library.createBook({ title: "Received after the fix" });
@@ -38,7 +39,7 @@ it("lifts replicas left below the claim they received, and re-sends edits that l
     older.prepare("UPDATE books SET revision = 5 WHERE id = ?").run(healthy.id);
     older.prepare("DELETE FROM sync_outbox WHERE entity_id = ?").run(healthy.id);
     writer.run(healthy.id, OTHER_DEVICE, 5, 5);
-    older.exec(`PRAGMA user_version = ${latestSchemaVersion - 1}`);
+    older.exec("PRAGMA user_version = 25");
     older.close();
 
     using upgraded = new LocalLibrary(path);

@@ -47,6 +47,7 @@ export default defineConfig({
   expect: {
     changes: {
       sync_deferred_colours: "migration 21 applies the deferred colours and drops the table",
+      sync_outbox: "migration 27 clears the queue of a library that never synced, as every fixture is; connecting queues every record afresh",
     },
     leftovers: {
       "library.before-upgrade.schema-*.sqlite.<uuid>.tmp": {

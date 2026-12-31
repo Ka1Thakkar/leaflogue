@@ -46,7 +46,9 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   and duplicates (`browse:overview`) instead of sending the whole library.
   Pre-upgrade copies are compressed after a week. The e-book and PostgreSQL
   code loads when first used, as do the web app's calendar, importers and
-  Convex client.
+  Convex client. A library that never synced no longer keeps a record of every
+  addition and edit for a sync that connecting would start afresh anyway;
+  upgrading clears the ones it has (schema 27).
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades
@@ -56,7 +58,7 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   no longer both try to set it up or upgrade it.
 - Fixed: an AI agent reading the library while Leaflogue has it locked waits a
   few seconds instead of failing at once.
-- Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
+- Compatibility: SQLite 27; PostgreSQL 20; Convex schema 20 / mutation
   contract 27. Deploy the matching Convex bundle before syncing.
 
 ## 1.0.0 — 2026-12-20
