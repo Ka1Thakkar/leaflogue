@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeFunctionReference } from "convex/server";
+import { MAX_CONVEX_PUSH_GROUP } from "@leaflogue/contracts";
 import { CONVEX_SYNC_CAPABILITIES, ConvexSyncTransport, assertCompatibleConvexDeployment, ensureConvexLibrary } from "@leaflogue/remote";
 import { LocalLibrary } from "@leaflogue/storage";
 import schema from "../../../../convex/schema";
@@ -317,10 +318,11 @@ describe("two-device sync convergence through Convex", () => {
     const first = await device("first");
     await first.sync();
     const book = first.library.createBook({ title: "Piranesi" });
-    for (const text of ["One", "Two", "Three", "Four"]) first.library.createHighlight({ bookId: book.id, text });
+    const texts = Array.from({ length: MAX_CONVEX_PUSH_GROUP + 10 }, (_, index) => `Passage ${index}`);
+    for (const text of texts) first.library.createHighlight({ bookId: book.id, text });
     const queued = first.library.listPendingSyncChanges().length;
     const { deviceId } = first.library.getSyncState();
-    let remaining = 3;
+    let remaining = 2;
     const online = convexFetch(() => backend);
     const flaky = new ConvexSyncTransport({
       deploymentUrl: DEPLOYMENT,
@@ -341,7 +343,94 @@ describe("two-device sync convergence through Convex", () => {
     expect(first.library.listPendingSyncChanges()).toEqual([]);
     const second = await device("second");
     await second.sync();
-    expect(reading(second.library)[0]!.highlights.map(({ text }) => text).sort()).toEqual(["Four", "One", "Three", "Two"]);
+    expect(reading(second.library)[0]!.highlights.map(({ text }) => text).sort()).toEqual([...texts].sort());
+  });
+
+  describe("sending several changes in one request", () => {
+    const PUSH_ONE = "syncRuntime:pushSyncedChange";
+    const PUSH_GROUP = "syncRuntime:pushSyncedChanges";
+
+    /** A transport that records each push, and may answer one itself instead of the backend. */
+    function watched(deviceId: string, answer: (path: string, forward: () => Promise<Response>) => Promise<Response> = (_path, forward) => forward()) {
+      const pushes: string[] = [];
+      const online = convexFetch(() => backend);
+      const transport = new ConvexSyncTransport({ deploymentUrl: DEPLOYMENT, syncKey: SYNC_KEY, session: { libraryId, deviceId },
+        fetch: async (input, init) => {
+          const { path } = JSON.parse(String(init?.body)) as { path: string };
+          if (path !== PUSH_ONE && path !== PUSH_GROUP) return online(input, init);
+          pushes.push(path);
+          return answer(path, () => online(input, init));
+        } });
+      return { transport, pushes };
+    }
+
+    async function quoted(count: number) {
+      const { library } = await device("quoted");
+      const book = library.createBook({ title: "Piranesi" });
+      for (let index = 0; index < count; index += 1) library.createHighlight({ bookId: book.id, text: `Passage ${index}` });
+      const ledger = library.syncLedgerFor(CONVEX_SYNC_CAPABILITIES);
+      ledger.bootstrapSync({ generation: 1, afterSequence: 0 });
+      const { changes } = ledger.resolvePendingSyncChanges();
+      return { changes, deviceId: library.getSyncState().deviceId,
+        operations: changes.flatMap(({ entries }) => entries.map((entry) => `${entry.deviceId}:${entry.sequence}`)) };
+    }
+
+    /** What the deployment holds, without the clock. */
+    const stored = () => backend.run(async (ctx) => {
+      const held: Record<string, unknown[]> = {};
+      for (const table of ["books", "highlights", "syncedWriters", "syncChanges"] as const) {
+        held[table] = (await ctx.db.query(table).collect()).map((row) => Object.fromEntries(Object.entries(row as Record<string, unknown>)
+          .filter(([key]) => !["_id", "_creationTime", "createdAt", "updatedAt", "changedAt", "appliedAt", "libraryId"].includes(key))));
+      }
+      return held;
+    });
+
+    it("stores exactly what sending them singly does, in a fraction of the requests", async () => {
+      const { changes, deviceId, operations } = await quoted(60);
+      const together = watched(deviceId);
+      await expect(together.transport.submit(changes)).resolves.toEqual({ operationIds: operations });
+      expect(together.pushes).toEqual([PUSH_GROUP, PUSH_GROUP, PUSH_GROUP]);
+      const expected = await stored();
+      expect(expected.highlights).toHaveLength(60);
+
+      backend = convexTest(schema, modules);
+      libraryId = await ensureConvexLibrary({ deploymentUrl: DEPLOYMENT, syncKey: SYNC_KEY, fetch: convexFetch(() => backend) });
+      const single = watched(deviceId);
+      for (const change of changes) await single.transport.submit([change]);
+      expect(new Set(single.pushes)).toEqual(new Set([PUSH_ONE]));
+      expect(await stored()).toEqual(expected);
+    });
+
+    it("sends singly to a backend from before groups", async () => {
+      const { changes, deviceId, operations } = await quoted(30);
+      const { transport, pushes } = watched(deviceId, async (path, forward) => path === PUSH_GROUP
+        ? Response.json({ status: "error", errorMessage: "Could not find public function", logLines: [] }, { status: 560 }) : forward());
+      await expect(transport.submit(changes)).resolves.toEqual({ operationIds: operations });
+      expect(pushes).toEqual([PUSH_GROUP, ...changes.map(() => PUSH_ONE)]);
+    });
+
+    it("applies a group once when its answer is lost", async () => {
+      const { changes, deviceId, operations } = await quoted(20);
+      const { transport } = watched(deviceId, async (path, forward) => {
+        const response = await forward();
+        if (path === PUSH_GROUP) throw new TypeError("connection reset");
+        return response;
+      });
+      await expect(transport.submit(changes)).resolves.toEqual({ operationIds: operations });
+      expect((await stored()).highlights).toHaveLength(20);
+      expect((await stored()).syncChanges!.filter((change) => (change as { entityType: string }).entityType === "highlight")).toHaveLength(20);
+    });
+
+    it("keeps the changes before one that is refused", async () => {
+      const { changes, deviceId, operations } = await quoted(10);
+      const broken = changes.map((resolved, index) => index === 5 && resolved.change.entityType === "highlight" && resolved.change.operation === "upsert"
+        ? { ...resolved, change: { ...resolved.change, highlight: { ...resolved.change.highlight, bookId: "44444444-4444-4444-8444-444444444444" as typeof resolved.change.highlight.bookId } } } : resolved);
+      const result = await watched(deviceId).transport.submit(broken);
+      expect(result.failure).toBeInstanceOf(Error);
+      expect(result.operationIds).toEqual(changes.slice(0, 5).flatMap(({ entries }) => entries.map((entry) => `${entry.deviceId}:${entry.sequence}`)));
+      expect(operations.length).toBeGreaterThan(result.operationIds.length);
+      expect((await stored()).highlights).toHaveLength(4);
+    });
   });
 
   it("lets a newly joined device bootstrap from the provider history", async () => {
