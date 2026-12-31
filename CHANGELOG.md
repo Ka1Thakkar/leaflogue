@@ -54,6 +54,8 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   no longer both try to set it up or upgrade it.
 - Fixed: an AI agent reading the library while Leaflogue has it locked waits a
   few seconds instead of failing at once.
+- Fixed: with PostgreSQL, a web app edit to something a desktop had changed
+  several times before first sending it is no longer ignored there.
 - Compatibility: SQLite 26; PostgreSQL 20; Convex schema 20 / mutation
   contract 27. Deploy the matching Convex bundle before syncing.
 

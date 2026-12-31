@@ -2343,6 +2343,8 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
   async #recordWebChange(entityType: SyncEntityType, entityId: string, revision: number): Promise<void> {
     const table = WEB_CLAIM_TABLES[entityType];
     // One statement: the change, then the claim at the entity's current revision.
+    // A desktop's claim can run ahead of that. The web's edit came after it, so
+    // it must outrank it, or desktops would keep their own.
     await this.#client.query(`
       WITH change AS (
         INSERT INTO leaflogue.sync_changes (library_id, entity_type, entity_id, revision)
@@ -2356,7 +2358,8 @@ export class PostgresLibraryMutations implements OnlineLibraryMutations, OnlineO
       SELECT $1, $2, $3, $5, entity.revision, CASE WHEN entity.deleted THEN 'tombstone' ELSE 'upsert' END
       FROM entity
       ON CONFLICT (library_id, entity_type, entity_id) DO UPDATE
-        SET device_id = excluded.device_id, device_revision = excluded.device_revision,
+        SET device_id = excluded.device_id,
+            device_revision = greatest(excluded.device_revision, leaflogue.synced_writers.device_revision + 1),
             operation = excluded.operation, applied_at = now()
     `, [this.#libraryId, entityType, entityId, revision, WEB_DEVICE_ID]);
   }

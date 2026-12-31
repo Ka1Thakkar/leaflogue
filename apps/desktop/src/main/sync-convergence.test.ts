@@ -110,6 +110,33 @@ describe("two-device sync convergence through PostgreSQL", () => {
     expect(updated.location).toBeUndefined();
   });
 
+  it("takes an edit made on the web to records changed several times before their first sync", async () => {
+    const { library, sync } = device("edited-before-sync");
+    const web = new PostgresLibraryMutations(client, libraryId);
+    const book = library.createBook({ title: "Piranesi" });
+    for (const status of ["reading", "paused", "reading", "finished"] as const) {
+      library.setBookReadingStatus({ id: book.id, status, expectedRevision: library.getBook(book.id)!.revision });
+    }
+    const quote = library.createHighlight({ bookId: book.id, text: "The House" });
+    for (const text of ["The Beauty of the House", "The Beauty of the House is immeasurable"]) {
+      library.updateHighlight({ bookId: book.id, id: quote.id, text, expectedRevision: library.getBookContents(book.id)!.highlights[0]!.revision });
+    }
+    await sync();
+    const revisionOf = async (table: "books" | "highlights", id: string) =>
+      (await client.query<{ revision: number }>(`SELECT revision::integer AS revision FROM leaflogue.${table} WHERE id = $1`, [id])).rows[0]!.revision;
+
+    await web.updateHighlight({ bookId: book.id, id: quote.id, text: "Its kindness infinite", expectedRevision: await revisionOf("highlights", quote.id) });
+    await web.updateBookMetadata({ id: book.id, title: "Piranesi, renamed", authors: [], expectedRevision: await revisionOf("books", book.id) });
+    await sync();
+    expect(library.getBook(book.id)?.title).toBe("Piranesi, renamed");
+    expect(library.getBookContents(book.id)!.highlights[0]!.text).toBe("Its kindness infinite");
+
+    // The desktop's next edit follows the web's, so it is taken in turn.
+    library.setBookReadingStatus({ id: book.id, status: "reading", expectedRevision: library.getBook(book.id)!.revision });
+    await sync();
+    expect((await client.query("SELECT title, status FROM leaflogue.books WHERE id = $1", [book.id])).rows).toEqual([{ title: "Piranesi, renamed", status: "reading" }]);
+  });
+
   it("brings a film with its medium, year and details to another device and edits back", async () => {
     const laptop = device("film-laptop");
     const phone = device("film-phone");
