@@ -28,11 +28,11 @@ import { isTimedSource, readablePlace, textSourceKind } from "@leaflogue/domain"
 import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_LYRICS_CHANNEL, CATALOG_FIND_SUBTITLES_CHANNEL, CATALOG_SAVE_SUBTITLES_CHANNEL, SUBTITLES_DESCRIBE_CHANNEL, SUBTITLES_SAVE_SETTINGS_CHANNEL } from "@leaflogue/contracts";
 import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { MAX_READER_PLACES_BOOKS, PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_PLACES_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
+import { extractPdfOffThread } from "./pdf-extraction";
+import { parseReaderDocument } from "./reader-formats";
 import { readerFileAttached, ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
 import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
-import { serveLocalMcp } from "./mcp-server";
-import { openBesideMcp } from "./open-beside-mcp";
 import type { LocalCliMcp, McpCommand } from "./local-cli";
 import { answerWithAssistant } from "./assistant-answer";
 import { localToolReader } from "./local-tool-reader";
@@ -40,10 +40,8 @@ import { assistantSessionsRoot } from "./assistant-session";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DatabaseSync } from "node:sqlite";
 import { lookupWord } from "./dictionary";
 import { createHash, randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
 import {
   app,
   BrowserWindow,
@@ -246,34 +244,17 @@ import { exportableThemeManifest } from "@leaflogue/appearance";
 import { applyNativeAppearance, nativeAppearanceBackground } from "./native-appearance";
 import { createAppearanceWatcher } from "./appearance-watcher";
 import { AppearanceLiveState } from "./appearance-live-state";
-import { migrateDesktopLibrary, prepareDesktopDirectories, resolveDesktopPaths } from "./desktop-paths";
-import {
-  extractKoboDatabase,
-  extractPocketBookDatabase,
-  isPocketBookDatabase,
-  looksLikeBooxExport,
-  looksLikeTolinoNotes,
-  MAX_KOBO_FILE_BYTES,
-  parseBooxExport,
-  parseBooxExports,
-  parseKindleClippings,
-  parseKOReaderSidecars,
-  letterboxdFileName,
-  looksLikeLetterboxdCsv,
-  MAX_LIBRARY_EXPORT_BYTES,
-  parseLetterboxdExport,
-  parseLeaflogueJson,
-  parseTolinoNotes,
-  parseGoodreadsCsv,
-  type ReadonlyDatabase,
-} from "@leaflogue/importers";
-import { collectBooxExports, collectKOReaderSidecars } from "./reader-folders";
-import { LocalLibrary, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, syncFile, validateLibraryBackup } from "@leaflogue/storage";
+import { desktopPaths } from "./app-environment";
+import { migrateDesktopLibrary } from "./desktop-paths";
+import { looksLikeBooxExport, MAX_KOBO_FILE_BYTES } from "@leaflogue/importers";
+import { inspectFolder, inspectImport, saveImport } from "./import-jobs";
+import { collectBooxExports } from "./reader-folders";
+import { compressUpgradeCopies, LocalLibrary, MAX_BACKUP_BYTES, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, stageLibraryBackup, syncFile, validateLibraryBackup } from "@leaflogue/storage";
 import { CURRENT_SETUP_VERSION, acceptAiConnectionTerms, loadAiRuntime, removeAiConnection, saveAiConnection, writeAiSettings, writeAssistantAccess, canonicalConfigPath, importThemeFile, loadUpdatePreferences, writeUpdatePreferences, loadShortcutOverrides, writeShortcutOverrides, loadSubtitleSettings, loadSubtitleRuntime, writeSubtitleSettings, loadDashboardLayouts, writeDashboardLayout, writeCustomWidget, deleteCustomWidget, importCustomWidgetFiles, writeCustomWidgetExport, loadAppearanceConfig, loadRemoteConfig, resolveAppearanceFiles, setupCompletedVersion, summarizeAiConfig, summarizeRemoteConfig, writeAppearanceConfig, writeRemoteConfig, writeSetupCompletion, writeThemeExport, checkRemoteConnection, initializeRemoteConnection, parseRemoteConnectionInput, remoteAddress, remoteConfigReady } from "@leaflogue/remote";
 import { readingStatusHistoryPage, registerTrustedHandler, validateAiChatRequest, validateAiChoice, validateChatHistory, validateAiConnection, validateAiConnectionId, validateAiSettings, validateCommitImport, validateConflictResolution, validateDailyRequest, validateExternalUrl, validateHighlightQuery, validateReflectionQuery, validateNoteOrigin, validateQuoteLocationInput, validateSetBookCompletionDate, validateSetBookReadingStatus, validateSyncConflictResolution, validateSyncRunOptions, validateThreadCreate, validateThreadDelete, validateThreadMembership, validateThreadUpdate } from "./ipc-security";
 import { applicationMenuTemplate } from "./application-menu";
-import { ACCENT_SAMPLE_SIZE, accentFromBitmap } from "./cover-accent";
 import { CoverCache } from "./cover-cache";
+import { inspectCover } from "./cover-image";
 import { fetchPublicResource } from "./public-resource-fetch";
 import { AiDisclosureLedger } from "./ai-disclosures";
 import { createDesktopSyncService } from "./desktop-sync-service";
@@ -287,9 +268,9 @@ import type { UpdateChannel } from "./update-manifest";
 import { checkNativeUpdateStartup, clearNativeUpdateNotice, installNativeUpdate, markNativeUpdateHealthy, nativeUpdateNoticeText, nativeUpdateUnavailable, readNativeUpdateNotice } from "./update-native";
 import { scheduleAutomaticUpdateChecks } from "./update-scheduler";
 import { writeMarkdownExport } from "./markdown-export";
-import { parseLetterboxdArchive } from "./letterboxd-archive";
-import { mountRoots, watchConnectedReaders, type DetectedReader, type DriveLocator } from "./connected-readers";
-import { windowsDriveLabels, windowsDriveRoots } from "./windows-drives";
+import { SharedReads } from "./shared-reads";
+import { mountRoots, watchConnectedReaders, type DetectedReader } from "./connected-readers";
+import { windowsDriveLabels, windowsDriveList } from "./windows-drives";
 import { createAutoImporter, importFingerprint, ReaderApprovals, type StoredApproval } from "./auto-import";
 import { WatchedFolders, watchedReaders } from "./watched-folders";
 import { createUpdateTransport } from "./update-transport";
@@ -301,12 +282,6 @@ function handle<C extends BridgeChannel>(
 ): void {
   registerTrustedHandler(ipcMain, channel, () => app.isPackaged, handler);
 }
-
-// The renderer loads local resources only. Optional network integrations use
-// privileged Node transports; Chromium must not discover proxies or phone home.
-app.commandLine.appendSwitch("no-proxy-server");
-app.commandLine.appendSwitch("disable-background-networking");
-app.commandLine.appendSwitch("disable-component-update");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -320,24 +295,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-const legacyUserDataDirectory = app.getPath("userData");
-const desktopPaths = resolveDesktopPaths({
-  platform: process.platform,
-  homeDirectory: app.getPath("home"),
-  legacyUserDataDirectory,
-});
-if (process.platform === "linux") {
-  prepareDesktopDirectories(desktopPaths);
-  app.setPath("userData", desktopPaths.dataDirectory);
-  app.setPath("sessionData", desktopPaths.cacheDirectory);
-  app.setPath("crashDumps", desktopPaths.crashDumpsDirectory);
-  app.setAppLogsPath(desktopPaths.logsDirectory);
-}
-const mcpMode = process.argv.includes("--mcp");
-if (process.env.LEAFLOGUE_E2E_BACKGROUND === "1" && process.platform === "darwin") app.setActivationPolicy("prohibited");
-/** The session folder the app made for one Assistant answer, when a subscription CLI started this server. */
-const assistantSession = process.argv.find((arg) => arg.startsWith("--assistant-session="))?.slice("--assistant-session=".length);
-if (!mcpMode && !app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) app.quit();
 // A second launch hands over to the window already open instead of exiting unseen.
 /** Set once every IPC handler is registered: a window opened before then would ask a bridge with nothing behind it. */
 let windowsReady = false;
@@ -360,7 +318,7 @@ let keepRunningPreference = false;
 /** Started by the operating system at login, in the background. */
 let startedInBackground = false;
 let tray: Tray | undefined;
-const keepsRunning = () => !mcpMode && (keepRunningPreference || startedInBackground);
+const keepsRunning = () => keepRunningPreference || startedInBackground;
 const hideFromDock = (hidden: boolean) => {
   if (process.platform !== "darwin" || process.env.LEAFLOGUE_E2E_BACKGROUND === "1") return;
   if (hidden) app.dock?.hide(); else void app.dock?.show();
@@ -418,6 +376,9 @@ let libraryPath: string | undefined;
 const applicationDirectory = dirname(fileURLToPath(import.meta.url));
 const pendingImports = new Map<string, PendingImport & { readonly pathHintHash: string }>();
 const committingImports = new Set<string>();
+/** Folders holding a private copy of a file being read for import; quitting part-way removes them. */
+const importCopies = new Set<string>();
+const removeImportCopy = (directory: string) => { rmSync(directory, { recursive: true, force: true }); importCopies.delete(directory); };
 let fileOperationInProgress = false;
 const appearanceState = new AppearanceLiveState();
 let stopAppearanceWatcher: (() => void) | undefined;
@@ -425,7 +386,7 @@ let stopAutomaticUpdateChecks: (() => void) | undefined;
 let stopReaderWatch: (() => void) | undefined;
 const coverCache = new CoverCache(desktopPaths.cacheDirectory, {
   fetcher: fetchPublicResource,
-  accentFromImage: dominantCoverAccent,
+  inspect: inspectCover,
 });
 const google = sheetsCredentials(app.getPath("userData"), safeStorage);
 let authorizingGoogle = false;
@@ -443,12 +404,6 @@ const syncTracker = createSyncStatusTracker({
 const developmentRendererUrl = app.isPackaged
   ? undefined
   : validateDevelopmentRendererUrl(process.env.ELECTRON_RENDERER_URL);
-
-function dominantCoverAccent(bytes: Uint8Array): string | undefined {
-  const image = nativeImage.createFromBuffer(Buffer.from(bytes));
-  if (image.isEmpty()) throw new Error("Cover image could not be decoded");
-  return accentFromBitmap(image.resize({ width: ACCENT_SAMPLE_SIZE, height: ACCENT_SAMPLE_SIZE, quality: "good" }).toBitmap());
-}
 
 function updateHealthEnvironment() {
   return { platform: process.platform, directory: desktopPaths.stateDirectory, version: app.getVersion(), executable: process.execPath };
@@ -609,34 +564,7 @@ function requiresSetup(): boolean {
   }
 }
 
-// Electron creates the Hunspell service as part of Session construction, before
-// app readiness. Clear the default language in the synchronous creation event
-// so its queued loader cannot reach Chromium's dictionary CDN.
-app.on("session-created", (createdSession) => {
-  createdSession.setSpellCheckerLanguages([]);
-  createdSession.setSpellCheckerEnabled(false);
-});
-
 void app.whenReady().then(async () => {
-  if (mcpMode) {
-    app.dock?.hide();
-    if (process.platform === "darwin" && app.isPackaged) {
-      const opening = openBesideMcp(process.execPath, process.argv.slice(1));
-      if (opening) app.on("activate", () => {
-        // macOS gave this server a Dock icon when it woke it.
-        app.dock?.hide();
-        spawn(opening.command, opening.args, { stdio: "ignore" }).on("error", () => console.error("Leaflogue could not be opened.")).unref();
-      });
-    }
-    try {
-      await serveLocalMcp(desktopPaths.libraryFile, mcpAccessFile(desktopPaths.configDirectory), app.getVersion(), () => app.quit(), assistantSession);
-    } catch {
-      console.error("Leaflogue MCP could not start. Enable MCP in Settings and open the library in the matching desktop app first.");
-      app.exit(1);
-    }
-    return;
-  }
-
   // Before the library opens: a Mac update that never started healthily goes
   // back to the previous version instead of trying again (update-native.ts).
   if (app.isPackaged) {
@@ -664,7 +592,7 @@ void app.whenReady().then(async () => {
   };
   const loginStart = loginStartFor({ platform: process.platform, packaged: app.isPackaged, env: process.env, executable: process.execPath, home: app.getPath("home"), loginItems });
   keepRunningPreference = backgroundPreferences.keepRunning;
-  startedInBackground = !mcpMode && loginStart !== undefined
+  startedInBackground = loginStart !== undefined
     && launchedInBackground(process.argv, process.platform === "darwin" && app.getLoginItemSettings().wasOpenedAtLogin === true);
   updateTray();
   handle(BACKGROUND_SETTINGS_CHANNEL, (change: unknown) => {
@@ -763,7 +691,7 @@ void app.whenReady().then(async () => {
   const readerStore = () => {
     if (!libraryPath) throw new Error("Local library unavailable");
     const root = `${libraryPath}.epubs`;
-    if (readerStoreInstance?.root !== root) readerStoreInstance = { root, store: new ReaderStore(root, (reference) => calibre().resolve(reference)) };
+    if (readerStoreInstance?.root !== root) readerStoreInstance = { root, store: new ReaderStore(root, (reference) => calibre().resolve(reference), (bytes) => parseReaderDocument(bytes, extractPdfOffThread)) };
     return readerStoreInstance.store;
   };
   let articleService: ArticleCapture | undefined;
@@ -941,13 +869,20 @@ void app.whenReady().then(async () => {
   };
   handle(WORKS_LIST_CHANNEL, (query: unknown) => works().listWorks(validateWorkQuery(query)));
   handle(WORKS_GET_CHANNEL, (id: unknown) => works().getWork(workId(id)));
-  handle(WORKS_CONTENTS_CHANNEL, (id: unknown) => works().getWorkContents(workId(id)));
+  const sharedReads = new SharedReads();
+  handle(WORKS_CONTENTS_CHANNEL, (id: unknown) => {
+    const asked = workId(id);
+    return sharedReads.read(works(), `work:${asked}`, (current) => current.getWorkContents(asked));
+  });
   handle(WORKS_CREATE_CHANNEL, (input: unknown) => works().createWork(validateNewWork(input)));
   handle(WORKS_UPDATE_METADATA_CHANNEL, (input: unknown) => works().updateWorkMetadata(validateUpdateWorkMetadata(input)));
   handle(WORKS_SET_STATUS_CHANNEL, (input: unknown) => works().setWorkReadingStatus(validateSetBookReadingStatus(input)));
-  handle(WORKS_LIST_ALL_CHANNEL, (query: unknown) => works().listAllWorks(validateListAllWorks(query)));
+  handle(WORKS_LIST_ALL_CHANNEL, (query: unknown) => {
+    const asked = validateListAllWorks(query);
+    return sharedReads.read(works(), `works:${JSON.stringify(asked ?? {})}`, (current) => current.listAllWorks(asked));
+  });
   handle(WORKS_GET_MANY_CHANNEL, (ids: unknown) => works().getWorks(validateWorkIds(ids)));
-  handle(WORKS_LIST_CONTAINS_LINKS_CHANNEL, () => works().listContainsLinks());
+  handle(WORKS_LIST_CONTAINS_LINKS_CHANNEL, () => sharedReads.read(works(), "contains-links", (current) => current.listContainsLinks()));
   handle(WORKS_SET_CONTAINED_STATUS_CHANNEL, (input: unknown) => works().setContainedStatus(validateSetContainedStatus(input)));
   handle(WORKS_PIN_QUOTE_CHANNEL, (input: unknown) => works().pinQuote(validatePinQuote(input)));
   handle(WORKS_PREVIEW_MEDIUM_CHANNEL, (id: unknown, medium: unknown) => {
@@ -1081,7 +1016,7 @@ void app.whenReady().then(async () => {
     if (!library || typeof id !== "string" || !isUuid(id)) {
       throw new Error("Book request is invalid");
     }
-    return library.getBookContents(id as BookId);
+    return sharedReads.read(library, `book:${id}`, (current) => current.getBookContents(id as BookId));
   });
   handle(LIBRARY_LIST_HIGHLIGHTS_CHANNEL, (query: unknown) => {
     if (!library) throw new Error("Local library unavailable");
@@ -1165,8 +1100,7 @@ void app.whenReady().then(async () => {
   // The shelf's filters read every work's organisation: one call, not one per work.
   handle(ORGANIZATION_LIST_BOOKS_CHANNEL, () => {
     if (!library) throw new Error("Local library unavailable");
-    const current = library;
-    return current.readSnapshot(() => current.listAllWorks({ includeArchived: true }).flatMap((work) => current.getBookOrganization(work.id as BookId) ?? []));
+    return sharedReads.read(library, "organizations", (current) => current.listOrganizations());
   });
   handle(ORGANIZATION_CREATE_COLLECTION_CHANNEL, (input: unknown) => {
     if (!library) throw new Error("Local library unavailable");
@@ -1264,9 +1198,9 @@ void app.whenReady().then(async () => {
     readerImports.set(pending.token, reader);
     return pending;
   };
-  const commitImport = (input: CommitImport): ImportReceipt => {
+  const commitImport = async (input: CommitImport): Promise<ImportReceipt> => {
     const pending = pendingImports.get(input.token);
-    if (!pending || !library) throw new Error("Import review has expired");
+    if (!pending || !library || !libraryPath) throw new Error("Import review has expired");
     const existingSource = pending.sourceProfiles.find(({ id }) => id === input.sourceId);
     if (!existingSource && input.sourceId !== pending.newSourceId) throw new Error("Import source was not reviewed");
     if (!existingSource && !input.newSourceName) throw new Error("Import source name is required");
@@ -1283,7 +1217,7 @@ void app.whenReady().then(async () => {
     if (committingImports.has(input.token)) throw new Error("Import is already being committed");
     committingImports.add(input.token);
     try {
-      const receipt = library.importDocument({
+      const receipt = await saveImport(library, libraryPath, {
         document,
         ...(input.bookSelections ? { bookSelections: input.bookSelections.filter(({ providerRecordId }) => included.has(providerRecordId)) } : {}),
         fileName: pending.fileName,
@@ -1307,13 +1241,14 @@ void app.whenReady().then(async () => {
       return receipt;
     } finally {
       committingImports.delete(input.token);
+      if (quitting && committingImports.size === 0) app.quit();
     }
   };
   const autoImporter = createAutoImporter({
     approvals,
     prepare: prepareReader,
-    commit: (input) => {
-      const receipt = commitImport(input);
+    commit: async (input) => {
+      const receipt = await commitImport(input);
       broadcast(LIBRARY_CHANGED_CHANNEL);
       return receipt;
     },
@@ -1324,16 +1259,19 @@ void app.whenReady().then(async () => {
       if (windows.size === 0) notifyInBackground(event);
     },
   });
-  const drives = readerDrives();
+  // On Windows, readers are drive letters rather than folders under a mount point.
+  const drives = process.platform === "win32" && !readerTestRoot() ? windowsDriveList(() => readerWatch.refresh()) : undefined;
   const readerWatch = watchConnectedReaders({
     roots: readerMountRoots(),
-    ...(drives ? { drives } : {}),
+    ...(drives ? { drives: { volumes: drives.volumes, labelOf: windowsDriveLabels() } } : {}),
     extra: () => watchedReaders(watchedFolders.list()),
     onChange: (readers) => {
       broadcast(IMPORT_READERS_CHANGED_CHANNEL, readers.map(publicReader));
       autoImporter.readersChanged(readers);
     },
   });
+  // Someone who has just plugged a reader in comes back to a window to use it.
+  if (drives) app.on("browser-window-focus", drives.refresh);
   // A reader already plugged in when Leaflogue opens is imported from too.
   autoImporter.readersChanged(readerWatch.current());
   stopReaderWatch = () => { readerWatch.stop(); autoImporter.stop(); };
@@ -1663,6 +1601,11 @@ void app.whenReady().then(async () => {
       void syncTracker.run().catch(() => undefined);
     }
   }, 2_000);
+  // Later still: covers from before they were shrunk on arrival, and the copies kept from older upgrades.
+  setTimeout(() => {
+    void coverCache.shrinkSaved();
+    if (libraryPath) void compressUpgradeCopies(libraryPath);
+  }, 60_000);
   restartAppearanceWatcher();
   nativeTheme.on("updated", () => {
     const appearance = describeAppearance();
@@ -1690,7 +1633,7 @@ async function runExclusiveFileOperation<Result>(operation: () => Promise<Result
 }
 
 app.on("window-all-closed", () => {
-  if (!mcpMode && process.platform !== "darwin" && !keepsRunning()) app.quit();
+  if (process.platform !== "darwin" && !keepsRunning()) app.quit();
 });
 
 /** Automatic imports this session, so a window opened later lists them too. */
@@ -1714,6 +1657,11 @@ let shutdownReady = false;
 app.on("before-quit", (event) => {
   saveWorkspace();
   quitting = true;
+  // An import being saved finishes first, then quits (see `commitImport`).
+  if (committingImports.size > 0) {
+    event.preventDefault();
+    return;
+  }
   if (syncService.isRunning && !shutdownReady) {
     event.preventDefault();
     void syncService.shutdown().finally(() => {
@@ -1729,6 +1677,7 @@ app.on("before-quit", (event) => {
   stopAutomaticUpdateChecks = undefined;
   stopReaderWatch?.();
   stopReaderWatch = undefined;
+  for (const directory of importCopies) try { removeImportCopy(directory); } catch { /* Windows keeps a file that is still being read. */ }
   library?.close();
   library = undefined;
 });
@@ -2067,12 +2016,6 @@ function readerMountRoots(): string[] {
   return testRoot ? [testRoot] : mountRoots(process.platform, process.env.USER, process.getuid?.());
 }
 
-/** On Windows, readers are drive letters rather than folders under a mount point. */
-function readerDrives(): DriveLocator | undefined {
-  if (process.platform !== "win32" || readerTestRoot()) return undefined;
-  return { volumes: () => windowsDriveRoots(), labelOf: windowsDriveLabels() };
-}
-
 async function chooseImportFile(): Promise<PendingImport | undefined> {
   if (!lastFocusedWindow) throw new Error("Application window unavailable");
   const selected = await dialog.showOpenDialog(originWindow(), {
@@ -2109,31 +2052,28 @@ async function prepareImport(selectedPath: string): Promise<PendingImport> {
   if (!selectedInfo.isFile()) throw new Error("Choose a regular file");
   if (selectedInfo.size > MAX_KOBO_FILE_BYTES) throw new Error("That file is too large to import");
   const directory = mkdtempSync(join(app.getPath("temp"), "leaflogue-import-"));
+  importCopies.add(directory);
   const copyPath = join(directory, `source${extname(selectedPath).toLocaleLowerCase("en")}`);
   try {
     copyFileSync(selectedPath, copyPath);
     copyWriteAheadLog(selectedPath, copyPath);
     const info = statSync(copyPath);
     if (!info.isFile()) throw new Error("Choose a regular file");
-    const { provider, preview } = await inspectImportCopy(copyPath, info.size, selectedPath);
+    const { provider, preview } = await inspectImport({ path: copyPath, size: info.size, originalPath: selectedPath });
     return holdImport(provider, preview, selectedPath);
   } catch {
     throw new Error("Leaflogue could not safely read that file");
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    removeImportCopy(directory);
   }
 }
 
-/**
- * A folder or device: every KOReader sidecar under it or, failing that, the
- * Boox exports directly inside it. Files are read in place without copying.
- */
+/** Inspect and hold a folder's highlights for review; see `inspectImportFolder`. */
 async function prepareFolderImport(folder: string): Promise<PendingImport> {
   try {
     if (!statSync(folder).isDirectory()) throw new Error("Choose a folder");
-    const sidecars = collectKOReaderSidecars(folder);
-    if (sidecars.length > 0) return holdImport("koreader", await parseKOReaderSidecars(sidecars), folder);
-    return holdImport("boox", await parseBooxExports(collectBooxExports(folder, looksLikeBooxExport)), folder);
+    const { provider, preview } = await inspectFolder(folder);
+    return holdImport(provider, preview, folder);
   } catch {
     throw new Error("Leaflogue could not find highlights in that folder");
   }
@@ -2178,53 +2118,6 @@ function holdImport(provider: ImportProvider, preview: ImportPreview, selectedPa
     ...(suggestedSourceId ? { suggestedSourceId } : {}),
     suggestedSourceName: pending.suggestedSourceName,
   };
-}
-
-async function inspectImportCopy(path: string, size: number, originalPath: string): Promise<{ provider: ImportProvider; preview: ImportPreview }> {
-  const extension = extname(path).toLocaleLowerCase("en");
-  if (extension === ".csv") {
-    if (size > 16 * 1024 * 1024) throw new Error("CSV exceeds 16 MiB");
-    const source = readFileSync(path, "utf8");
-    if (looksLikeLetterboxdCsv(source)) {
-      return { provider: "letterboxd", preview: parseLetterboxdExport([{ name: letterboxdFileName(basename(originalPath), source), text: source }]) };
-    }
-    return { provider: "goodreads", preview: parseGoodreadsCsv(source) };
-  }
-  if (extension === ".zip") return { provider: "letterboxd", preview: await parseLetterboxdArchive(readFileSync(path)) };
-  if (extension === ".txt") {
-    if (size > 16 * 1024 * 1024) throw new Error("Text file exceeds 16 MiB");
-    const source = readFileSync(path, "utf8");
-    // Kindle's separator is a line of ten "=", Tolino's and Boox's are dashes.
-    if (/^={10}\s*$/mu.test(source)) return { provider: "kindle", preview: await parseKindleClippings(source) };
-    if (looksLikeBooxExport(source)) return { provider: "boox", preview: await parseBooxExport(source) };
-    if (looksLikeTolinoNotes(source)) return { provider: "tolino", preview: await parseTolinoNotes(source) };
-    return { provider: "kindle", preview: await parseKindleClippings(source) };
-  }
-  if (extension === ".json") {
-    if (size > MAX_LIBRARY_EXPORT_BYTES) throw new Error("Leaflogue export exceeds 64 MiB");
-    return { provider: "portable", preview: parseLeaflogueJson(readFileSync(path, "utf8")) };
-  }
-  if (extension === ".lua") {
-    if (size > 8 * 1024 * 1024) throw new Error("KOReader sidecar exceeds 8 MiB");
-    // The sidecar's own folder name ("Title.sdr") is the title when the file has none.
-    const sidecarPath = join(basename(dirname(originalPath)), basename(originalPath));
-    return { provider: "koreader", preview: await parseKOReaderSidecars([{ path: sidecarPath, source: readFileSync(path, "utf8") }]) };
-  }
-  if (size < 100 || size > MAX_KOBO_FILE_BYTES) throw new Error("Database size is invalid");
-  // A copied write-ahead log holds the reader's latest changes. Opening the
-  // private copy read-write lets SQLite fold it in; queries stay read-only.
-  const hasLog = existsSync(`${path}-wal`);
-  const database = new DatabaseSync(path, { readOnly: !hasLog });
-  try {
-    database.exec("PRAGMA query_only = ON");
-    const readonlyDatabase = database as unknown as ReadonlyDatabase;
-    if (isPocketBookDatabase(readonlyDatabase)) {
-      return { provider: "pocketbook", preview: await extractPocketBookDatabase(readonlyDatabase) };
-    }
-    return { provider: "kobo", preview: extractKoboDatabase(readonlyDatabase) };
-  } finally {
-    database.close();
-  }
 }
 
 /**
@@ -2308,13 +2201,14 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
     title: "Restore a Leaflogue backup",
     buttonLabel: "Restore backup",
     properties: ["openFile"],
-    filters: [{ name: "Leaflogue backup", extensions: ["sqlite", "db"] }],
+    // `gz` for the copies kept from before an upgrade, once they are a week old.
+    filters: [{ name: "Leaflogue backup", extensions: ["sqlite", "db", "gz"] }],
   });
   const selectedPath = selected.filePaths[0];
   if (selected.canceled || !selectedPath) return undefined;
   assertSafeExportDestination(selectedPath, liveLibraryPath);
   const info = statSync(selectedPath);
-  if (!info.isFile() || info.size < 100 || info.size > 2 * 1024 * 1024 * 1024) {
+  if (!info.isFile() || info.size < 100 || info.size > MAX_BACKUP_BYTES) {
     throw new Error("Backup file size is invalid");
   }
 
@@ -2322,10 +2216,10 @@ async function restoreBackup(): Promise<RestoreReceipt | undefined> {
   const previousPath = `${liveLibraryPath}.previous`;
   const journalPath = `${liveLibraryPath}.restore-state.json`;
   recoverInterruptedRestore(liveLibraryPath);
-  copyFileSync(selectedPath, stagedPath);
-  chmodSync(stagedPath, 0o600);
+  await stageLibraryBackup(selectedPath, stagedPath);
   try {
     validateLibraryBackup(stagedPath);
+    if (committingImports.size > 0) throw new Error("An import is still being saved. Restore again once it has finished.");
     // The log is discarded below, so nothing may be left in it.
     library?.closeForReplacement();
   } catch (error) {

@@ -4,7 +4,7 @@ import {
 } from "@leaflogue/contracts";
 import type { DatabaseSync } from "node:sqlite";
 import { requireThreadEntryCapacity } from "./membership-capacity";
-import { writeTransaction } from "./sqlite-utils";
+import { groupBy, type Prepare, writeTransaction } from "./sqlite-utils";
 
 const CONTAINERS = {
   tag: { table: "tags", membership: "note_tags", column: "tag_id", timestamp: "created_at", maximum: MAX_SYNC_ORGANIZATION_MEMBERSHIPS },
@@ -76,6 +76,24 @@ function containerIds(database: DatabaseSync, kind: keyof typeof CONTAINERS, not
      JOIN ${policy.table} AS container ON container.id = membership.${policy.column} AND container.deleted_at IS NULL
      WHERE membership.note_id = ? ORDER BY membership.${policy.column}`,
   ).all(noteId) as unknown as { id: string }[]).map(({ id }) => id);
+}
+
+/** Every note's membership in two queries, each as `noteMembershipIds` gives it. */
+export function readAllNoteMemberships(prepare: Prepare): (noteId: string) => { tagIds: TagId[]; threadIds: ThreadId[] } {
+  const all = (kind: keyof typeof CONTAINERS) => {
+    const policy = CONTAINERS[kind];
+    return groupBy(prepare(
+      `SELECT membership.note_id, membership.${policy.column} AS id FROM ${policy.membership} AS membership
+       JOIN ${policy.table} AS container ON container.id = membership.${policy.column} AND container.deleted_at IS NULL
+       ORDER BY membership.${policy.column}`,
+    ).iterate() as unknown as Iterable<{ note_id: string; id: string }>, (row) => row.note_id);
+  };
+  const tags = all("tag");
+  const threads = all("thread");
+  return (noteId) => ({
+    tagIds: (tags.get(noteId) ?? []).map(({ id }) => id as TagId),
+    threadIds: (threads.get(noteId) ?? []).map(({ id }) => id as ThreadId),
+  });
 }
 
 /** Called inside a container deletion transaction; removed memberships must travel in note revisions. */

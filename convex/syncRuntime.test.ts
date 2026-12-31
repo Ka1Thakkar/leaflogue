@@ -3,7 +3,7 @@
 import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_NOTE_BYTES } from "@leaflogue/contracts";
+import { MAX_CONVEX_PUSH_GROUP, MAX_NOTE_BYTES } from "@leaflogue/contracts";
 import schema from "./schema";
 import { convexModules } from "./test.setup";
 
@@ -22,6 +22,12 @@ const apply = makeFunctionReference<"mutation", {
   deviceId: string;
   change: Record<string, unknown>;
 }, "applied" | "superseded">("syncRuntime:pushSyncedChange");
+const applyGroup = makeFunctionReference<"mutation", {
+  libraryId: string;
+  syncKey: string;
+  deviceId: string;
+  changes: Array<Record<string, unknown>>;
+}, Array<"applied" | "superseded">>("syncRuntime:pushSyncedChanges");
 const bootstrapCursor = makeFunctionReference<"query", {
   libraryId: string;
   syncKey: string;
@@ -61,6 +67,23 @@ const migrate = makeFunctionReference<"mutation", {
 describe("sync-key-gated Convex sync", () => {
   beforeEach(() => { vi.stubEnv("LEAFLOGUE_SYNC_KEY", KEY); });
   afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("holds a group to the same checks as one change, and applies all of it or none", async () => {
+    const t = convexTest(schema, convexModules);
+    const { libraryId } = await t.mutation(ensureLibrary, { syncKey: KEY });
+    const args = { libraryId, syncKey: KEY, deviceId: DEVICE };
+    const book = bookUpsert(DEVICE, 1);
+    const orphan = { entityType: "note", operation: "upsert", deviceId: DEVICE, deviceRevision: 1,
+      note: { id: MISSING_NOTE, bookId: MISSING_BOOK, markdown: "Nowhere", createdAt: 1, updatedAt: 1, revision: 1 } };
+    await expect(t.mutation(applyGroup, { ...args, syncKey: "x".repeat(44), changes: [book] })).rejects.toThrow("LEAFLOGUE_SYNC_KEY_INVALID");
+    await expect(t.mutation(applyGroup, { ...args, changes: [book, bookUpsert(OTHER_DEVICE, 2)] })).rejects.toThrow("does not belong to this device");
+    await expect(t.mutation(applyGroup, { ...args, changes: [] })).rejects.toThrow("group is invalid");
+    await expect(t.mutation(applyGroup, { ...args, changes: Array.from({ length: MAX_CONVEX_PUSH_GROUP + 1 }, () => book) })).rejects.toThrow("group is invalid");
+    await expect(t.mutation(applyGroup, { ...args, changes: [book, orphan] })).rejects.toThrow();
+    expect(await t.run((ctx) => ctx.db.query("books").collect())).toEqual([]);
+    await expect(t.mutation(applyGroup, { ...args, changes: [book, book] })).resolves.toEqual(["applied", "superseded"]);
+    expect(await t.run((ctx) => ctx.db.query("books").collect())).toHaveLength(1);
+  });
 
   it("refuses every call until the deployment has a sync key, and refuses a wrong key", async () => {
     const t = convexTest(schema, convexModules);

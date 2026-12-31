@@ -248,9 +248,6 @@ describe("the library snapshot", () => {
     expect(snapshot.books.map(({ book: entry }) => entry.id)).toEqual([BOOK]);
     expect(snapshot.works.map(({ work }) => [work.id, work.medium, work.highlightCount])).toEqual([[FILM, "film", 1]]);
     expect(snapshot.works[0]?.highlights[0]?.location).toEqual(TIME);
-    // apps/server keeps no links, memberships or settings, so none are read.
-    expect(transport.called("browse:exportPage").map(({ args }) => args.table)).not.toContain("workLinks");
-    expect(snapshot.workLinks).toEqual([]);
   });
 
   it("reads Convex's links, reflection memberships and daily-media choice", async () => {
@@ -267,16 +264,31 @@ describe("the library snapshot", () => {
       };
       return { records: records[String(args.table)] ?? [], isDone: true, continueCursor: "" };
     });
-    const snapshot = await librarySnapshot(new LibraryClient(transport, LIBRARY), true);
+    const snapshot = await librarySnapshot(new LibraryClient(transport, LIBRARY));
     // A link to a deleted work, or a deleted link, is left out.
     expect(snapshot.workLinks.map(({ id }) => id)).toEqual(["l1"]);
     expect(snapshot.noteMemberships).toEqual([{ workId: FILM, noteId: "n1", revision: 2, tagIds: ["t1"], threadIds: ["th1"] }]);
     expect(snapshot.dailyMedia).toEqual({ media: ["film"] });
   });
 
-  it("says statistics lack links only on the backend that has none", async () => {
-    transport.on("browse:exportPage", () => ({ records: [], isDone: true, continueCursor: "" }));
-    expect((await convex().statistics.get()).media.gaps).toEqual([]);
-    expect((await server().statistics.get()).media.gaps).toEqual(["work-links"]);
+  it("computes Convex's statistics from every export page", async () => {
+    transport.on("browse:exportPage", (args) => {
+      const cursor = (args.paginationOpts as { cursor: string | null }).cursor;
+      const row = { bookId: BOOK, archived: false, revision: 1, createdAt: 1, updatedAt: 1 };
+      switch (args.table) {
+        case "books": return { records: [{ ...book, status: "finished", completedOn: "2025-03-01" }], isDone: true, continueCursor: "1" };
+        case "highlights": return cursor === null
+          ? { records: [{ ...row, id: "h1", text: "One" }], isDone: false, continueCursor: "1" }
+          : { records: [{ ...row, id: "h2", text: "Two", deletedAt: 3 }], isDone: true, continueCursor: "2" };
+        default: return { records: [], isDone: true, continueCursor: "0" };
+      }
+    });
+    const statistics = await convex().statistics.get();
+    expect(statistics.totals).toMatchObject({ books: 1, finished: 1, highlights: 1 });
+    expect(transport.called("browse:exportPage").filter(({ args }) => args.table === "highlights")).toHaveLength(2);
+    expect(statistics.media.scopes.book?.all.recent.map(({ text }) => text)).toEqual(["One"]);
+    expect(statistics.media.media).toEqual(["book"]);
+    expect(statistics.media.gaps).toEqual([]);
+    expect(statistics.media.scopes.all?.all.quotes).toBe(1);
   });
 });

@@ -53,6 +53,23 @@ export function writeKoboDatabase(directory: string): string {
   return path;
 }
 
+/** A `My Clippings.txt` large enough to be read and saved in the import worker. */
+export function writeLargeKindleClippings(directory: string, books: number, highlightsPerBook: number): string {
+  const path = join(directory, "My Clippings.txt");
+  const entries: string[] = [];
+  for (let book = 1; book <= books; book += 1) for (let place = 1; place <= highlightsPerBook; place += 1) {
+    entries.push(
+      `Harbour Volume ${book} (Tomas Reyes)`,
+      `- Your Highlight on Location ${place * 10}-${place * 10 + 2} | Added on Monday, January 5, 2026 9:15:00 PM`,
+      "",
+      `Lamp ${place} of volume ${book} was lit before the ships could ask for it, and nobody wrote that down.`,
+      "==========",
+    );
+  }
+  writeFileSync(path, [...entries, ""].join("\r\n"));
+  return path;
+}
+
 /** An English Kindle `My Clippings.txt` with one highlight and its note. */
 export function writeKindleClippings(directory: string): string {
   const path = join(directory, "My Clippings.txt");

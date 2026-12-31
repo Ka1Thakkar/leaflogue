@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { useCombobox } from "downshift";
-import { DayPicker } from "react-day-picker";
 import { Icon } from "./icons";
 import { controlPortalRoot } from "./controls";
+
+// A date can still be typed if the calendar's code can't be fetched.
+const Calendar = lazy<typeof import("./calendar").default>(() => import("./calendar")
+  .catch(() => ({ default: () => <p className="ui-picker-empty">The calendar couldn’t load. Type the date instead.</p> })));
 
 type TextProps = Omit<ComponentPropsWithoutRef<"input">, "value" | "defaultValue" | "onChange" | "type" | "list">;
 
@@ -106,10 +109,12 @@ export function DatePicker({ value, defaultValue = "", onValueChange, className 
     </Popover.Anchor>
     <Popover.Portal container={controlPortalRoot(input)}>
       <Popover.Content className="ui-popup ui-date-popup" sideOffset={5} collisionPadding={12} aria-label="Choose a date" onInteractOutside={() => { outside.current = true; }} onCloseAutoFocus={event => { event.preventDefault(); if (!outside.current) input?.focus(); }}>
-        <DayPicker className="ui-calendar" mode="single" selected={parseDate(chosen)} defaultMonth={parseDate(chosen)} autoFocus showOutsideDays fixedWeeks onSelect={date => {
-          commit(date ? formatDate(date) : "");
-          setOpen(false);
-        }} disabled={[...(min && parseDate(min) ? [{ before: parseDate(min)! }] : []), ...(max && parseDate(max) ? [{ after: parseDate(max)! }] : [])]} />
+        <Suspense fallback={<div className="ui-calendar-space" />}>
+          <Calendar selected={parseDate(chosen)} min={parseDate(min ?? "")} max={parseDate(max ?? "")} onSelect={date => {
+            commit(date ? formatDate(date) : "");
+            setOpen(false);
+          }} />
+        </Suspense>
         <button type="button" className="ui-picker-clear" onClick={() => { commit(""); setOpen(false); }}>Clear date</button>
       </Popover.Content>
     </Popover.Portal>

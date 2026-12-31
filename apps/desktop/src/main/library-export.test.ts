@@ -91,13 +91,21 @@ const organizationRepository = {
   listDailySelections: () => dailySelections,
 };
 
+const snapshotRepository = {
+  ...organizationRepository,
+  listLiveWorkLinks: () => [workLink],
+  readWholeLibrary: () => ({
+    books: [...contents.values()],
+    works: [...works.values()],
+    organizations: [...contents.keys(), ...works.keys()].map((id) => organizationRepository.getBookOrganization(id)!),
+    readingStatusEvents: [...readingStatusEvents.values()].flat(),
+    noteMemberships: [noteMembership],
+  }),
+};
+
 describe("library export", () => {
   it("exports active and archived reading data without configuration state", () => {
-    const document = createLibraryExport({
-      ...organizationRepository,
-      listBooks: () => [...contents.values()].map(({ book }) => book),
-      getBookContents: (id) => contents.get(id),
-    }, new Date(timestamp));
+    const document = createLibraryExport(snapshotRepository, new Date(timestamp));
 
     expect(document).toMatchObject({
       format: "leaflogue-library",
@@ -121,11 +129,7 @@ describe("library export", () => {
   });
 
   it("exports films, shows, music and games with their quotes, links, reflection threads and daily media", () => {
-    const document = createLibraryExport({
-      ...organizationRepository,
-      listBooks: () => [...contents.values()].map(({ book }) => book),
-      getBookContents: (id) => contents.get(id),
-    }, new Date(timestamp));
+    const document = createLibraryExport(snapshotRepository, new Date(timestamp));
 
     expect(document.formatVersion).toBe(5);
     expect(document.works).toEqual([works.get(film), works.get(show)]);
@@ -136,11 +140,17 @@ describe("library export", () => {
   });
 
   it("fails instead of writing a partial snapshot", () => {
-    expect(() => createLibraryExport({
-      ...organizationRepository,
-      listBooks: () => [{ ...contents.get(firstBook)!.book }],
-      getBookContents: () => undefined,
-    })).toThrow("Library changed while it was being exported");
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-export-partial-"));
+    try {
+      expect(() => writeLibraryExport(join(directory, "library.json"), {
+        ...organizationRepository,
+        listBooks: () => [{ ...contents.get(firstBook)!.book }],
+        getBookContents: () => undefined,
+      })).toThrow("Library changed while it was being exported");
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("atomically replaces the destination with a protected JSON file", () => {
@@ -148,11 +158,7 @@ describe("library export", () => {
     const path = join(directory, "library.json");
     try {
       writeFileSync(path, "stale", { mode: 0o644 });
-      const document = createLibraryExport({
-        ...organizationRepository,
-        listBooks: () => [...contents.values()].map(({ book }) => book),
-        getBookContents: (id) => contents.get(id),
-      }, new Date(timestamp));
+      const document = createLibraryExport(snapshotRepository, new Date(timestamp));
 
       const counts = writeLibraryExport(path, {
         ...organizationRepository,

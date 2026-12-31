@@ -902,6 +902,8 @@ export function isSyncEntityType(value: unknown): value is SyncEntityType {
 }
 export type SyncOperation = "upsert" | "tombstone";
 export const MAX_SYNC_CHANGE_PAGE = 100;
+/** Changes one Convex transaction applies together, well inside what Convex lets it read and write. */
+export const MAX_CONVEX_PUSH_GROUP = 25;
 /** Keeps one owner snapshot bounded while still allowing unusually rich organization. */
 export const MAX_SYNC_ORGANIZATION_MEMBERSHIPS = 1_000;
 /** Reading-status events kept per book on every provider, so a book snapshot stays bounded. */

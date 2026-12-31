@@ -36,6 +36,25 @@ your library before trying a beta.
 - **Statistics charts** show the months as columns or an area, with their
   average.
 - **Medium colours** stay distinct for red- and green-blind readers.
+- **Lighter to run.** The app takes about a third less space on disk, covers
+  and old upgrade copies take less space, a library you don't sync grows more
+  slowly, long lists of quotes use less than
+  half the memory, and your statistics keep up as your library grows. Connected
+  AI agents use less memory, Windows has less to do in the background, and a
+  web app you host yourself loads faster over a slow connection.
+- **No more freezing on big files.** Leaflogue keeps responding while it
+  imports thousands of highlights or opens a long PDF.
+- **A quicker first sync.** A large library, or a large import, is sent in
+  groups instead of one item at a time. With Convex,
+  [upgrade your deployment](/sync/convex/#upgrading-an-existing-deployment) to
+  get it.
+- **Web edits that stick.** With PostgreSQL, a change you make in the web app is
+  no longer ignored when the same book or quote had been edited several times
+  on your computer before it first synced. If you host the web app, update it
+  too.
+- **Beta updates work again.** Betas before 1.0.1-beta.6 stopped finding newer
+  ones on 22 December. If yours can't check for updates,
+  [install the newest one by hand](/start/install/) once.
 - **Fixed on a Mac:** Leaflogue opens from the Dock or Finder while an AI
   agent is connected to it. Reconnect your agents after updating.
 - **Safer restores and setup.** A power cut or a full disk while a library is
@@ -76,9 +95,6 @@ read, watch, play and listen to.
 - **Google Sheets sync** (experimental).
 - **Stable and beta update channels**, which organisations can
   [manage](/help/managed-updates/).
-
-If you're on 1.0.0-beta.1, install beta.2 or later by hand once; later betas
-update in the app.
 
 ## Before you update
 

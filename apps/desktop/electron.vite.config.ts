@@ -11,7 +11,8 @@ export default defineConfig({
     ],
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, "src/main/index.ts"), "article-worker": resolve(__dirname, "src/main/article-worker.ts") },
+        // `index` picks between the other two; each stays beside it, where the paths they work out expect.
+        input: { index: resolve(__dirname, "src/main/main.ts"), app: resolve(__dirname, "src/main/index.ts"), mcp: resolve(__dirname, "src/main/mcp-app.ts"), "article-worker": resolve(__dirname, "src/main/article-worker.ts"), "import-worker": resolve(__dirname, "src/main/import-worker.ts"), "pdf-worker": resolve(__dirname, "src/main/pdf-worker.ts") },
         output: {
           format: "es",
         },
@@ -36,5 +37,7 @@ export default defineConfig({
       },
     },
     plugins: [react()],
+    // electron-vite leaves this off; it halves what each window reads and compiles.
+    build: { minify: "esbuild" },
   },
 });

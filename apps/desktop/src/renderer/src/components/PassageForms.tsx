@@ -204,8 +204,9 @@ export function NoteCard({ note, readOnly, onSaved, focused = false }: {
       </div>
     );
   }
-  // Waiting out its Undo: off the page until the delete is sent or undone.
-  if (deleted) return null;
+  // Waiting out its Undo: off the page until the delete is sent or undone. The
+  // mark keeps the quote's card whole meanwhile, or scrolling away and back would show it again.
+  if (deleted) return <span hidden data-awaiting-undo="" />;
   return (
     <aside ref={record} id={`note-${note.id}`} className={styles.localNoteRecord} aria-label={note.origin === "import" ? "Imported reflection" : "Your reflection"}
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}>

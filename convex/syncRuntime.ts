@@ -10,7 +10,7 @@ import type {
 import { makeFunctionReference, mutationGeneric, queryGeneric } from "convex/server";
 import type { Infer } from "convex/values";
 import { v } from "convex/values";
-import { MAX_SYNC_CHANGE_PAGE, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT } from "@leaflogue/contracts";
+import { MAX_CONVEX_PUSH_GROUP, MAX_SYNC_CHANGE_PAGE, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, MAX_SYNCED_STATUS_EVENTS_PER_BOOK, MAX_THREADS_PER_HIGHLIGHT } from "@leaflogue/contracts";
 import type { SyncedChange, SyncedChangeOutcome } from "@leaflogue/contracts";
 import { accessFailure, requireGeneration } from "./accessControl";
 import { requireSyncKey } from "./syncKey";
@@ -175,6 +175,28 @@ export const pushSyncedChange = mutation({
     await requireLibrary(ctx, args.libraryId);
     await requireMigrationsComplete(ctx, args.libraryId);
     return ctx.runMutation(applyInternal, { libraryId: args.libraryId, change: args.change });
+  },
+});
+
+/**
+ * Replay several changes in order, all or none, to save a request for each.
+ * When one fails the device sends them singly, which names the one at fault.
+ */
+export const pushSyncedChanges = mutation({
+  args: { ...syncArgs(), deviceId: v.string(), changes: v.array(syncedChangeValidator) },
+  returns: v.array(syncedChangeOutcomeValidator),
+  handler: async (ctx, args) => {
+    await requireSyncKey(args.syncKey);
+    requireDeviceId(args.deviceId);
+    if (args.changes.length < 1 || args.changes.length > MAX_CONVEX_PUSH_GROUP) throw new Error("Synced change group is invalid");
+    if (args.changes.some((change) => change.deviceId !== args.deviceId)) throw new Error("Synced change does not belong to this device");
+    await requireLibrary(ctx, args.libraryId);
+    await requireMigrationsComplete(ctx, args.libraryId);
+    const outcomes: SyncedChangeOutcome[] = [];
+    for (const change of args.changes) {
+      outcomes.push(await ctx.runMutation(applyInternal, { libraryId: args.libraryId, change }));
+    }
+    return outcomes;
   },
 });
 

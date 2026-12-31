@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
+
+/** Prepares a statement, or gives back the one prepared before. */
+export type Prepare = (sql: string) => StatementSync;
+
+export { groupBy } from "@leaflogue/domain";
 
 export function fingerprint(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");

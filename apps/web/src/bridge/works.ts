@@ -1,11 +1,10 @@
 import type {
   Book, BookContents, DailyMediaSetting, LeaflogueBridge, Work, WorkContents, WorkId, WorkLink, WorkLinkId, WorkMediumChangePreview, WorkReadingStatusChange,
 } from "@leaflogue/contracts";
-import { getWorkAdapter } from "@leaflogue/domain";
+import { assembleWorkContents, getWorkAdapter } from "@leaflogue/domain";
 import { desktopOnly, newId, type LibraryClient } from "./client";
 import { readAnnotationRows } from "./library";
 import type { ShelfReads } from "./organization";
-import { assembleWorkContents } from "./snapshot";
 import { toWork, type WireShelfBook } from "./wire";
 
 /**

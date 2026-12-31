@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { beginSignIn, completeSignIn, endSession, localReader, SESSION_COOKIE, SESSION_DAYS, sessionUser, STATE_COOKIE } from "./auth";
 import type { PostgresClient } from "@leaflogue/remote";
+import { acceptedEncoding, compressAnswer, CompressedFiles, isCompressible } from "./compression";
 import type { ServerConfig } from "./config";
 import type { Fetch, RequestContext } from "./context";
 import type { Database } from "./database";
@@ -65,6 +66,20 @@ function send(response: ServerResponse, status: number, body: unknown, headers: 
     ...headers,
   });
   response.end(payload);
+}
+
+/** An API answer, compressed when the client takes it: a whole library is read this way. */
+async function sendAnswer(request: IncomingMessage, response: ServerResponse, body: unknown): Promise<void> {
+  const answer = await compressAnswer(Buffer.from(JSON.stringify(body)), acceptedEncoding(request.headers["accept-encoding"]));
+  response.writeHead(200, {
+    ...SECURITY_HEADERS,
+    "cache-control": "no-store",
+    "content-type": "application/json; charset=utf-8",
+    "content-length": String(answer.body.byteLength),
+    ...(answer.encoding ? { "content-encoding": answer.encoding } : {}),
+    vary: "Accept-Encoding",
+  });
+  response.end(answer.body);
 }
 
 function redirect(response: ServerResponse, location: string, headers: Record<string, string | string[]> = {}): void {
@@ -142,7 +157,7 @@ const WEB_CONTENT_SECURITY_POLICY = [
 ].join("; ");
 
 /** Serve the built web client; unknown paths get index.html so client-side routes work. */
-async function serveStatic(response: ServerResponse, root: string, pathname: string): Promise<boolean> {
+async function serveStatic(request: IncomingMessage, response: ServerResponse, root: string, pathname: string, compressed: CompressedFiles): Promise<boolean> {
   const base = resolve(root);
   let decoded: string;
   try {
@@ -161,20 +176,28 @@ async function serveStatic(response: ServerResponse, root: string, pathname: str
     if (!info?.isFile()) return false;
   }
   const hashed = decoded.startsWith("/assets/");
+  const extension = extname(file).toLowerCase();
+  const compressible = isCompressible(extension, info.size);
+  const encoding = compressible ? acceptedEncoding(request.headers["accept-encoding"]) : undefined;
+  const body = encoding ? await compressed.read(file, info, encoding) : undefined;
   response.writeHead(200, {
     ...SECURITY_HEADERS,
-    "content-type": CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
-    "content-length": String(info.size),
+    "content-type": CONTENT_TYPES[extension] ?? "application/octet-stream",
+    "content-length": String(body?.byteLength ?? info.size),
+    ...(encoding ? { "content-encoding": encoding } : {}),
+    ...(compressible ? { vary: "Accept-Encoding" } : {}),
     "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
     "content-security-policy": WEB_CONTENT_SECURITY_POLICY,
   });
-  createReadStream(file).pipe(response);
+  if (body) response.end(body);
+  else createReadStream(file).pipe(response);
   return true;
 }
 
 export function createLeaflogueServer(options: ServerOptions): Server {
   const { config, database } = options;
   const fetchImplementation: Fetch = options.fetch ?? ((input, init) => fetch(input, init));
+  const compressed = new CompressedFiles();
   const log = options.log ?? ((message: string, error?: unknown) => console.error(message, error));
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -234,13 +257,13 @@ export function createLeaflogueServer(options: ServerOptions): Server {
         const context: RequestContext = { client, config, user: await reader(client), fetch: fetchImplementation };
         return callFunction(context, path, args);
       });
-      return send(response, 200, { status: "success", value: value === undefined ? null : value });
+      return sendAnswer(request, response, { status: "success", value: value === undefined ? null : value });
     }
 
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/")) {
       throw new ServerError("LEAFLOGUE_NOT_FOUND", "Not found", 404);
     }
-    if (config.webRoot && (method === "GET" || method === "HEAD") && await serveStatic(response, config.webRoot, url.pathname)) return;
+    if (config.webRoot && (method === "GET" || method === "HEAD") && await serveStatic(request, response, config.webRoot, url.pathname, compressed)) return;
     throw new ServerError("LEAFLOGUE_NOT_FOUND", "Not found", 404);
   }
 

@@ -1,56 +1,27 @@
 import type {
-  Book,
   BookId,
   Collection,
   CollectionId,
   Highlight,
   HighlightId,
   HighlightListEntry,
-  HighlightMutationResult,
   Note,
   NoteId,
-  ReadingStatus,
   Tag,
   TagId,
-  Thread,
-  ThreadId,
-  Work,
-  WorkDetailsByMedium,
   WorkMedium,
 } from "@leaflogue/contracts";
-import { bookAsWork } from "@leaflogue/domain";
+import { toHighlight, type WireBook, type WireThread } from "@leaflogue/domain";
 
 /**
  * What the backend's `browse:*` and `reading:*` functions return (the same on
  * apps/server and Convex), and how each becomes the shape the interface uses.
+ * The rows the whole library is counted from are in `@leaflogue/domain`, which
+ * apps/server reads them with too.
  */
 
-export interface WireBook {
-  readonly id: BookId;
-  readonly title: string;
-  readonly authors: readonly string[];
-  readonly description?: string;
-  readonly publisher?: string;
-  readonly series?: string;
-  readonly seriesNumber?: string;
-  readonly language?: string;
-  readonly isbn13?: string;
-  readonly coverUrl?: string;
-  /** Left out for books; Convex's work reads name every other medium. */
-  readonly medium?: WorkMedium;
-  readonly releaseYear?: number;
-  readonly details?: WorkDetailsByMedium[WorkMedium];
-  /** The quote kept at the top of the work, when one is pinned. */
-  readonly pinnedHighlightId?: HighlightId;
-  readonly status: ReadingStatus;
-  readonly completedOn?: string;
-  readonly archived: boolean;
-  readonly deletedAt?: number;
-  readonly highlightCount?: number;
-  readonly revision: number;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-}
+export { toBook, toHighlight, toThread, toWork } from "@leaflogue/domain";
+export type { WireBook, WireHighlightRow, WireNoteRow, WireThread } from "@leaflogue/domain";
 
 export interface WireShelfBook extends WireBook {
   readonly collectionIds: readonly CollectionId[];
@@ -88,17 +59,6 @@ export interface WirePassage {
   readonly updatedAt: number;
 }
 
-/** A raw row from `reading:listHighlights`, with its quote location when it has one. */
-export interface WireHighlightRow extends HighlightMutationResult {
-  readonly archived: boolean;
-  readonly deletedAt?: number;
-}
-
-/** A raw row from `reading:listNotes`. */
-export interface WireNoteRow extends Note {
-  readonly deletedAt?: number;
-}
-
 export interface WireCollection {
   readonly id: CollectionId;
   readonly name: string;
@@ -120,52 +80,8 @@ export interface WireTag {
   readonly createdAt?: number;
 }
 
-export interface WireThread {
-  readonly id: ThreadId;
-  readonly name: string;
-  readonly description?: string;
-  readonly passageCount: number;
-  readonly revision: number;
-  readonly updatedAt: number;
-  readonly createdAt?: number;
-}
-
 export interface WireThreadDetails extends WireThread {
   readonly passages: readonly (WirePassage & { readonly addedAt: number })[];
-}
-
-const OPTIONAL_BOOK_FIELDS = ["description", "publisher", "series", "seriesNumber", "language", "isbn13", "coverUrl", "completedOn"] as const;
-
-/** Only the fields a `Book` has: the wire shape also carries counts and memberships. */
-export function toBook(book: WireBook, highlightCount = book.highlightCount ?? 0): Book {
-  const details: Partial<Record<typeof OPTIONAL_BOOK_FIELDS[number], string>> = {};
-  for (const key of OPTIONAL_BOOK_FIELDS) if (book[key] !== undefined) details[key] = book[key];
-  return {
-    id: book.id,
-    title: book.title,
-    authors: book.authors,
-    ...details,
-    status: book.status,
-    archived: book.archived,
-    createdAt: book.createdAt,
-    updatedAt: book.updatedAt,
-    revision: book.revision,
-    highlightCount,
-  };
-}
-
-/**
- * A row as a work of its medium. Books keep every book field; another medium
- * leaves out what only books have, and a song has no status of its own, as
- * the desktop's works do. An episode has one: watched or not.
- */
-export function toWork(wire: WireBook, highlightCount = wire.highlightCount ?? 0): Work {
-  return bookAsWork(toBook(wire, highlightCount), {
-    medium: wire.medium ?? "book",
-    details: wire.details ?? {},
-    ...(wire.releaseYear !== undefined ? { releaseYear: wire.releaseYear } : {}),
-    ...(wire.pinnedHighlightId !== undefined ? { pinnedHighlightId: wire.pinnedHighlightId } : {}),
-  });
 }
 
 export function toNote(note: WirePassageNote, bookId: BookId, highlightId?: HighlightId): Note {
@@ -178,22 +94,6 @@ export function toNote(note: WirePassageNote, bookId: BookId, highlightId?: High
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
     revision: note.revision,
-  };
-}
-
-export function toHighlight(result: HighlightMutationResult, notes: readonly Note[]): Highlight {
-  return {
-    id: result.id,
-    bookId: result.bookId,
-    text: result.text,
-    ...(result.colour !== undefined ? { colour: result.colour } : {}),
-    ...(result.sourceLocation !== undefined ? { sourceLocation: result.sourceLocation } : {}),
-    ...(result.location !== undefined ? { location: result.location } : {}),
-    ...(result.sourceCreatedAt !== undefined ? { sourceCreatedAt: result.sourceCreatedAt } : {}),
-    createdAt: result.createdAt,
-    updatedAt: result.updatedAt,
-    revision: result.revision,
-    notes,
   };
 }
 
@@ -216,8 +116,8 @@ export function toHighlightEntry(passage: WirePassage): HighlightListEntry {
   };
 }
 
-// The backend does not keep when a collection, tag, or thread was created;
-// its last change is the closest it has.
+// The backend does not keep when a collection or tag was created; its last
+// change is the closest it has.
 
 export function toCollection(collection: WireCollection): Collection {
   return {
@@ -241,17 +141,5 @@ export function toTag(tag: WireTag): Tag {
     createdAt: tag.createdAt ?? tag.updatedAt,
     updatedAt: tag.updatedAt,
     revision: tag.revision,
-  };
-}
-
-export function toThread(thread: WireThread): Thread {
-  return {
-    id: thread.id,
-    name: thread.name,
-    ...(thread.description !== undefined ? { description: thread.description } : {}),
-    passageCount: thread.passageCount,
-    createdAt: thread.createdAt ?? thread.updatedAt,
-    updatedAt: thread.updatedAt,
-    revision: thread.revision,
   };
 }

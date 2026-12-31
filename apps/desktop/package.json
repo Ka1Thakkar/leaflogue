@@ -91,7 +91,14 @@
     "afterPack": "scripts/after-pack.mjs",
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!**/node_modules/{@tabler,@fontsource,@fontsource-variable,@radix-ui,@floating-ui,@date-fns,@leaflogue,@esbuild,@napi-rs}/**",
+      "!**/node_modules/{convex,esbuild,prettier,date-fns,downshift,react,react-dom,react-day-picker}/**",
+      "!**/node_modules/**/*.{map,d.ts,d.mts,d.cts}",
+      "!**/node_modules/pdfjs-dist/{build,cmaps,iccs,image_decoders,standard_fonts,types,wasm,web}/**",
+      "!**/node_modules/pdfjs-dist/legacy/{image_decoders,web}/**",
+      "!**/node_modules/pdfjs-dist/legacy/build/{*.min.mjs,pdf.renderer.mjs,pdf.sandbox.mjs}",
+      "!**/node_modules/wordnet-db/dict/index.sense"
     ],
     "linux": {
       "category": "Office",

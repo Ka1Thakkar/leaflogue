@@ -14,6 +14,8 @@ coverage/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+# Made up by the seed in tests/upgrades, not anybody's library.
+!/tests/upgrades/fixtures/*.sqlite
 *.db
 *.db-shm
 *.db-wal

@@ -22,6 +22,8 @@ jobs:
       docs: ${{ steps.classify.outputs.docs }}
       product: ${{ steps.classify.outputs.product }}
       security: ${{ steps.classify.outputs.security }}
+      # What an upgrade of a reader's library runs through.
+      upgrades: ${{ steps.classify.outputs.upgrades }}
       # Native Mac/Windows builds and Linux release packages are slow and only
       # matter for what ships, so they run for pull requests into main (the
       # release branch), tags and manual runs, not for every feature PR.
@@ -55,13 +57,19 @@ jobs:
             echo "docs=true" >> "$GITHUB_OUTPUT"
             echo "product=true" >> "$GITHUB_OUTPUT"
             echo "security=true" >> "$GITHUB_OUTPUT"
+            # Not for a tag: the version it names has shipped by then, and the
+            # tests ask for a version with a new schema to be recorded next.
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "upgrades=true" >> "$GITHUB_OUTPUT"
+            fi
             exit 0
           fi
 
-          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+          if [[ -z "$BASE_SHA" ||"$BASE_SHA" =~ ^0+$ ]]; then
             echo "docs=true" >> "$GITHUB_OUTPUT"
             echo "product=true" >> "$GITHUB_OUTPUT"
             echo "security=true" >> "$GITHUB_OUTPUT"
+            echo "upgrades=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -79,8 +87,33 @@ jobs:
           const docs = files.some(documentationFile);
           const product = files.some((file) => !documentationFile(file));
           const security = product || files.includes(".github/workflows/quality.yml");
-          appendFileSync(process.env.GITHUB_OUTPUT, `docs=${docs}\nproduct=${product}\nsecurity=${security}\n`);
+          const upgrades = files.some((file) => file === ".github/workflows/quality.yml" ||
+            ["packages/storage/", "packages/contracts/", "packages/domain/", "tests/upgrades/"].some((folder) => file.startsWith(folder)));
+          appendFileSync(process.env.GITHUB_OUTPUT, `docs=${docs}\nproduct=${product}\nsecurity=${security}\nupgrades=${upgrades}\n`);
           NODE
+
+  upgrades:
+    name: Upgrade from every shipped version
+    needs: changes
+    if: needs.changes.outputs.upgrades == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source and every tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The old versions are built from their tags, so nothing has to be installed.
+      - name: Upgrade, interrupt and reopen each library
+        uses: Ka1Thakkar/vanwinkle@92bc7a59018478507f1072af9eb1413e8232f85e # v0.7.0
+        with:
+          working-directory: tests/upgrades
+          config: vanwinkle.config.mjs
+          check-releases: "true"
+          # When two copies race, one failing without losing data is only a warning.
+          strict: "true"
 
   docs:
     name: Documentation checks
@@ -444,6 +477,7 @@ jobs:
       [
         changes,
         docs,
+        upgrades,
         quality,
         visual-regression,
         web-e2e,
@@ -463,8 +497,11 @@ jobs:
           DOCS_CHANGED: ${{ needs.changes.outputs.docs }}
           PRODUCT_CHANGED: ${{ needs.changes.outputs.product }}
           SECURITY_CHANGED: ${{ needs.changes.outputs.security }}
+          UPGRADES_CHANGED: ${{ needs.changes.outputs.upgrades }}
           FULL_RUN: ${{ needs.changes.outputs.full }}
+          CHANGES_RESULT: ${{ needs.changes.result }}
           DOCS_RESULT: ${{ needs.docs.result }}
+          UPGRADES_RESULT: ${{ needs.upgrades.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           VISUAL_RESULT: ${{ needs.visual-regression.result }}
           WEB_RESULT: ${{ needs.web-e2e.result }}
@@ -487,8 +524,15 @@ jobs:
             fi
           }
 
+          # Without it every lane below looks not applicable.
+          require_success "Classify changed files" "$CHANGES_RESULT"
+
           if [[ "$DOCS_CHANGED" == "true" ]]; then
             require_success "Documentation checks" "$DOCS_RESULT"
+          fi
+
+          if [[ "$UPGRADES_CHANGED" == "true" ]]; then
+            require_success "Upgrade from every shipped version" "$UPGRADES_RESULT"
           fi
 
           if [[ "$SECURITY_CHANGED" == "true" ]]; then

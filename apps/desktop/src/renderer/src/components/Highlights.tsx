@@ -15,6 +15,8 @@ import { useQuotePlace } from "./quote-place";
 import { findSourceCue, getWorkAdapter, textSourceKind } from "@leaflogue/domain";
 import { listAllWorks } from "./works-list";
 import { useRestoredScroll, useSessionState } from "./session-state";
+import { useNearScreen } from "./near-screen";
+import { keepUnchanged } from "./keep-unchanged";
 import { useSearchMarks } from "./search-marks";
 import { href, navigate } from "../router";
 import { useAppStateContribution } from "../app-state";
@@ -91,7 +93,25 @@ export function StripDate({ at }: { readonly at: number }) {
   );
 }
 
-const Annotation = memo(function Annotation({ highlight, showBook, place, work, focused = false, active = false, refreshList }: {
+const Annotation = memo(function Annotation(props: Omit<AnnotationProps, "cardRef" | "restedHeight">) {
+  const { highlight, focused = false, active = false } = props;
+  // The one in hand stays whole: a link scrolls to it, and the palette acts on it from anywhere on the page.
+  const { near, height, ref } = useNearScreen(focused || active);
+  if (near) return <AnnotationCard {...props} cardRef={ref} restedHeight={height} />;
+  // Its words stay on the page, for the browser's own find and for a fast scroll to land on.
+  return (
+    <article id={`highlight-${highlight.id}`} ref={ref} className={styles.annotation} data-resting="" style={{ height }} aria-label={cardLabel(highlight)}>
+      <blockquote className={styles.quote}>{highlight.text}</blockquote>
+    </article>
+  );
+});
+
+const cardLabel = (highlight: HighlightListEntry) => `${highlight.medium ? "Quote" : "Highlight"} from ${highlight.bookTitle}`;
+
+interface AnnotationProps {
+  readonly cardRef: (element: HTMLElement | null) => (() => void) | undefined;
+  /** How tall it was before it rested, 0 if it hasn't: a new element starts from the usual card's height, which would move the page. */
+  readonly restedHeight: number;
   readonly highlight: HighlightListEntry;
   /** The passage the reader last focused or a link opened: the palette's "this passage". */
   readonly active?: boolean;
@@ -102,7 +122,9 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
   readonly work?: Work;
   readonly focused?: boolean;
   readonly refreshList: () => Promise<void>;
-}) {
+}
+
+function AnnotationCard({ cardRef, restedHeight, highlight, showBook, place, work, focused = false, active = false, refreshList }: AnnotationProps) {
   const contextWorkspace = useContextActions();
   const palette = useHighlightPalette();
   const highlightInk = palette[highlightColour(highlight)].ink;
@@ -170,11 +192,12 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
   return (
     <article
       id={`highlight-${highlight.id}`}
+      ref={cardRef}
       className={styles.annotation}
       {...(showBook ? { "data-opens": "", onClick: (event: ReactMouseEvent<HTMLElement>) => { if (opensFromCard(event)) openFromWriting(); } } : {})}
-      style={{ "--passage-colour": highlightInk, ...(art?.accent ? { "--tint": art.accent } : {}) } as CSSProperties}
+      style={{ "--passage-colour": highlightInk, ...(art?.accent ? { "--tint": art.accent } : {}), ...(restedHeight ? { containIntrinsicSize: `auto ${restedHeight}px` } : {}) } as CSSProperties}
       {...(art?.accent ? { "data-tinted": "" } : {})}
-      aria-label={`${highlight.medium ? "Quote" : "Highlight"} from ${highlight.bookTitle}`}
+      aria-label={cardLabel(highlight)}
       onFocus={() => setActiveId?.(highlight.id)}
       // The passage a link opened, e.g. from Today's highlight: marked so the eye lands on it.
       {...(focused ? { "data-focused": "", "aria-current": "true" as const, tabIndex: -1 } : {})}
@@ -253,7 +276,7 @@ const Annotation = memo(function Annotation({ highlight, showBook, place, work, 
       <InlineError>{error}</InlineError>
     </article>
   );
-});
+}
 
 export interface HighlightFilters {
   readonly search: string;
@@ -396,15 +419,16 @@ export function HighlightList({
       all.push(...page.entries);
       if (!page.hasMore) break;
     }
-    setReflections(all);
+    setReflections((existing) => keepUnchanged(existing, all));
   }, [reflectionKey]);
   useEffect(() => { loadReflections().catch(() => setReflections([])); }, [loadReflections, version]);
 
-  const fetchRange = useCallback(async (count: number) => {
+  const fetchRange = useCallback(async (count: number, wanted: () => boolean) => {
     const parsed = JSON.parse(queryKey) as HighlightQuery;
     const entries: HighlightListEntry[] = [];
     let more = true;
-    while (more && entries.length < count) {
+    // One change is announced more than once, each reading the list again: only the last read goes on.
+    while (more && entries.length < count && wanted()) {
       const limit = Math.min(100, count - entries.length);
       const page = await window.leaflogue.library.listHighlights({ ...parsed, offset: entries.length, limit });
       entries.push(...page.entries);
@@ -419,10 +443,10 @@ export function HighlightList({
     request.current = current;
     setError("");
     try {
-      const page = await fetchRange(count);
+      const page = await fetchRange(count, () => request.current === current);
       if (request.current !== current) return;
       loaded.current = page.entries.length;
-      setResults(page.entries);
+      setResults((existing) => keepUnchanged(existing, page.entries));
       setHasMore(page.more);
     } catch {
       if (request.current === current) {
@@ -621,13 +645,13 @@ export function HighlightBrowser({
   const [aiEnabled, setAiEnabled] = useState(false);
   useEffect(() => {
     let active = true;
-    void window.leaflogue.organization.listTags().then((next) => active && setTags(next), () => undefined);
+    void window.leaflogue.organization.listTags().then((next) => active && setTags((current) => keepUnchanged(current, next)), () => undefined);
     // A disabled provider must not leave an AI action visible on a passage.
     void window.leaflogue.ai.describe().then(
       (summary) => active && setAiEnabled(aiAvailable(summary)),
       () => undefined,
     );
-    if (!fixedBookId) void listAllWorks().then((next) => active && setBooks(next), () => active && setBooks([]));
+    if (!fixedBookId) void listAllWorks().then((next) => active && setBooks((current) => keepUnchanged(current, next)), () => active && setBooks([]));
     return () => { active = false; };
   }, [fixedBookId, version]);
   const change = <K extends keyof HighlightFilters>(key: K, value: HighlightFilters[K]) =>

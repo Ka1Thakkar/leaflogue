@@ -181,6 +181,8 @@ export function importedHighlightDiffers(
 }
 
 export * from "./works";
+export * from "./group-by";
+export * from "./hosted-library";
 export * from "./work-links";
 export * from "./episodes";
 export * from "./tracks";

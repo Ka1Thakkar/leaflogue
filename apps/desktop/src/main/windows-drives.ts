@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { existsSync, lstatSync } from "node:fs";
+import { promisify } from "node:util";
 
 /**
  * Where an e-reader shows up on Windows: as a drive letter, such as `E:\`.
@@ -23,8 +24,14 @@ export function parseMountvol(output: string): string[] {
   return [...letters].filter((letter) => letter.charCodeAt(0) >= FIRST_LETTER).sort().map((letter) => `${letter}:\\`);
 }
 
-function mountvol(): string {
-  return execFileSync("mountvol.exe", [], { encoding: "utf8", timeout: RUN_TIMEOUT_MS, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+async function mountvol(): Promise<string> {
+  return (await promisify(execFile)("mountvol.exe", [], { encoding: "utf8", timeout: RUN_TIMEOUT_MS, windowsHide: true })).stdout;
+}
+
+interface DriveOptions {
+  readonly run?: () => Promise<string>;
+  readonly systemDrive?: string | undefined;
+  readonly exists?: (path: string) => boolean;
 }
 
 /**
@@ -32,20 +39,51 @@ function mountvol(): string {
  * letter from D is tried instead; Windows answers at once for one with no
  * disk in it.
  */
-export function windowsDriveRoots(options: {
-  readonly run?: () => string;
-  readonly systemDrive?: string | undefined;
-  readonly exists?: (path: string) => boolean;
-} = {}): string[] {
+export async function windowsDriveRoots(options: DriveOptions = {}): Promise<string[]> {
   const system = (options.systemDrive ?? process.env.SystemDrive ?? "C:").slice(0, 1).toLocaleUpperCase("en");
   let roots: string[];
   try {
-    roots = parseMountvol((options.run ?? mountvol)());
+    roots = parseMountvol(await (options.run ?? mountvol)());
   } catch {
     const exists = options.exists ?? existsSync;
     roots = Array.from({ length: 23 }, (_, index) => `${String.fromCharCode("D".charCodeAt(0) + index)}:\\`).filter((root) => exists(root));
   }
   return roots.filter((root) => !root.startsWith(`${system}:`));
+}
+
+/** How old the list of drives may get before Windows is asked again. */
+const LIST_AGE_MS = 60_000;
+
+/**
+ * The drives last listed, for a check that runs every few seconds. Listing
+ * them starts a program, so it is done in the background and at most once a
+ * minute, or when `refresh` is called because the reader came back to a
+ * window. `onListed` runs when the drives turn out to have changed. A drive
+ * unplugged in between simply has no reader's files on it.
+ */
+export function windowsDriveList(onListed: () => void, options: DriveOptions & { readonly now?: () => number } = {}): { readonly volumes: () => readonly string[]; readonly refresh: () => void } {
+  const now = options.now ?? Date.now;
+  let roots: readonly string[] = [];
+  let listedAt = Number.NEGATIVE_INFINITY;
+  let listing = false;
+  const refresh = () => {
+    if (listing) return;
+    listing = true;
+    void windowsDriveRoots(options).then((next) => {
+      const changed = next.join() !== roots.join();
+      roots = next;
+      listing = false;
+      listedAt = now();
+      if (changed) onListed();
+    });
+  };
+  return {
+    volumes: () => {
+      if (now() - listedAt >= LIST_AGE_MS) refresh();
+      return roots;
+    },
+    refresh,
+  };
 }
 
 /** A drive's name as Windows shows it, or undefined when it has none or can't be asked. */

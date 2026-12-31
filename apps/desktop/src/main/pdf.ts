@@ -4,15 +4,15 @@ import { detectHeadings, type PageLine } from "./reader-toc";
 const escape = (value: string) => value.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;");
 /** Parse only page geometry and text. PDF scripts, forms, links and attachments never enter the application DOM. */
 const parsed = new Map<string, Promise<ReaderDocument>>();
-export function parsePdf(bytes: Buffer): Promise<ReaderDocument> {
+export function parsePdf(bytes: Buffer, extract: (bytes: Buffer) => Promise<ReaderDocument> = extractPdf): Promise<ReaderDocument> {
   const hash = createHash("sha256").update(bytes).digest("hex");
   const known = parsed.get(hash); if (known) return known;
-  const pending = extractPdf(bytes); parsed.set(hash, pending);
+  const pending = extract(bytes); parsed.set(hash, pending);
   if (parsed.size > 2) parsed.delete(parsed.keys().next().value!);
   void pending.catch(() => parsed.delete(hash));
   return pending;
 }
-async function extractPdf(bytes: Buffer): Promise<ReaderDocument> {
+export async function extractPdf(bytes: Uint8Array): Promise<ReaderDocument> {
   if (bytes.length > 50 * 1024 * 1024) throw new Error("PDF exceeds the 50 MB limit.");
   const { getDocument, Util } = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = getDocument({ data: new Uint8Array(bytes), enableXfa: false, useSystemFonts: false, disableFontFace: true, useWorkerFetch: false });

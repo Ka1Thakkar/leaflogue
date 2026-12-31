@@ -1,12 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_NOTE_BYTES, MAX_NOTES_PER_HIGHLIGHT, MAX_SYNC_ORGANIZATION_MEMBERSHIPS, normalizeOrganizationName } from "@leaflogue/contracts";
 import type { BookId, SyncedChange } from "@leaflogue/contracts";
-import { LocalLibrary, applyMigrations, latestSchemaVersion, migrations, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, validateLibraryBackup } from "./index";
+import { LocalLibrary, applyMigrations, compressUpgradeCopies, latestSchemaVersion, migrations, recoverInterruptedFileReplacement, recoverLibraryAfterRollback, replaceFileWithRollback, stageLibraryBackup, validateLibraryBackup } from "./index";
 
 describe("SQLite migrations", () => {
   it("creates and reopens a durable library", () => {
@@ -74,6 +74,121 @@ describe("SQLite migrations", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  it("compresses a pre-upgrade copy once a week old, and restores it either way", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-upgrade-compress-"));
+    const path = join(directory, "library.sqlite");
+    const previous = latestSchemaVersion - 1;
+    const recent = join(directory, `library.before-upgrade.schema-${previous}.sqlite`);
+    const old = join(directory, `library.before-upgrade.schema-${previous - 1}.sqlite`);
+    const day = 24 * 60 * 60 * 1000;
+    const copies = () => readdirSync(directory).filter((name) => name.includes("before-upgrade")).sort();
+    const write = (file: string, schema: number) => {
+      const database = new DatabaseSync(file);
+      applyMigrations(database, migrations.slice(0, schema));
+      database.close();
+    };
+    try {
+      write(recent, previous);
+      write(old, previous - 1);
+      const original = readFileSync(old);
+      const writtenAt = new Date(Date.now() - 8 * day);
+      utimesSync(old, writtenAt, writtenAt);
+
+      await compressUpgradeCopies(path);
+      expect(copies()).toEqual([`${old.slice(directory.length + 1)}.gz`, recent.slice(directory.length + 1)].sort());
+      expect(statSync(`${old}.gz`).size).toBeLessThan(original.length / 2);
+      expect(statSync(`${old}.gz`).mode & 0o777).toBe(0o600);
+      expect(Math.abs(statSync(`${old}.gz`).mtimeMs - writtenAt.getTime())).toBeLessThan(1_000);
+
+      const staged = join(directory, "staged.sqlite");
+      await stageLibraryBackup(`${old}.gz`, staged);
+      expect(readFileSync(staged).equals(original)).toBe(true);
+      validateLibraryBackup(staged);
+      await stageLibraryBackup(recent, staged);
+      expect(readFileSync(staged).equals(readFileSync(recent))).toBe(true);
+      // One that unpacks to more than a backup may hold is refused, leaving nothing behind.
+      await expect(stageLibraryBackup(`${old}.gz`, staged, 1_000)).rejects.toThrow("Backup file size is invalid");
+      expect(existsSync(staged)).toBe(false);
+
+      // The next upgrade counts a compressed copy among the two it keeps.
+      writeFileSync(join(directory, "library.before-upgrade.schema-1.sqlite.gz"), "stale");
+      writeFileSync(`${recent}.gz`, "older");
+      rmSync(recent);
+      write(path, previous);
+      new LocalLibrary(path).close();
+      expect(copies()).toEqual([`${old.slice(directory.length + 1)}.gz`, recent.slice(directory.length + 1)].sort());
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  describe("copies an interrupted upgrade or rollback left unfinished", () => {
+    const id = "10000000-0000-4000-8000-000000000000";
+    const leftovers = [
+      `library.before-upgrade.schema-17.sqlite.${id}.tmp`,
+      `library.sqlite.rollback.${id}.tmp`,
+      `library.sqlite.rollback.${id}.tmp-journal`,
+    ];
+    let directory: string;
+    let path: string;
+
+    beforeEach(() => {
+      directory = mkdtempSync(join(tmpdir(), "leaflogue-leftover-copies-"));
+      path = join(directory, "library.sqlite");
+      new LocalLibrary(path).close();
+      for (const name of leftovers) writeFileSync(join(directory, name), "unfinished");
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      rmSync(directory, { recursive: true, force: true });
+    });
+
+    const laterBy = (minutes: number) => {
+      const later = Date.now() + minutes * 60_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+    };
+
+    it("are removed on a later start, even with nothing to upgrade", () => {
+      laterBy(61);
+      new LocalLibrary(path).close();
+      expect(readdirSync(directory).sort()).toEqual(["library.sqlite", "library.sqlite.device-id"]);
+    });
+
+    it("stay while another copy of the app could still be writing them", () => {
+      // A copied file can keep the old modification time of its source.
+      for (const name of leftovers) utimesSync(join(directory, name), 1, 1);
+      laterBy(59);
+      new LocalLibrary(path).close();
+      expect(readdirSync(directory)).toEqual(expect.arrayContaining(leftovers));
+    });
+
+    it("are the only files removed", () => {
+      const others = [
+        "library.before-upgrade.schema-17.sqlite",
+        `library.before-upgrade.schema-17.sqlite.${id}`,
+        "library.before-upgrade.schema-17.sqlite.mine.tmp",
+        `library.newer-schema-99.7.sqlite`,
+        `other.before-upgrade.schema-17.sqlite.${id}.tmp`,
+        `other.sqlite.rollback.${id}.tmp`,
+      ];
+      for (const name of others) writeFileSync(join(directory, name), "kept");
+      laterBy(61);
+      new LocalLibrary(path).close();
+      expect(readdirSync(directory).sort()).toEqual(["library.sqlite", "library.sqlite.device-id", ...others].sort());
+    });
+
+    it("do not keep the library closed or each other in place when one cannot be removed", () => {
+      const stuck = `library.before-upgrade.schema-16.sqlite.${id}.tmp`;
+      mkdirSync(join(directory, stuck));
+      laterBy(61);
+      const library = new LocalLibrary(path);
+      expect(library.listBooks()).toEqual([]);
+      library.close();
+      expect(readdirSync(directory).sort()).toEqual([stuck, "library.sqlite", "library.sqlite.device-id"].sort());
+    });
   });
 
   describe("a library migrated by a newer release that was then undone", () => {
@@ -261,7 +376,7 @@ describe("SQLite migrations", () => {
       expect(applyMigrations(database, migrations.slice(0, 8))).toBe(8);
       database.exec(`
         INSERT INTO sync_devices (id, created_at, updated_at) VALUES ('device', 1, 1);
-        INSERT INTO sync_state (singleton, device_id, updated_at) VALUES (1, 'device', 1);
+        INSERT INTO sync_state (singleton, device_id, snapshot_required, updated_at) VALUES (1, 'device', 0, 1);
       `);
       database.prepare(`INSERT INTO books
         (id, title, authors_json, status, archived, created_at, updated_at, revision)
@@ -697,6 +812,7 @@ describe("SQLite migrations", () => {
         snapshotRequired: true,
       });
       expect(initialState.remoteCursor).toBeUndefined();
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
 
       const book = library.createBook({ title: "Piranesi" });
       const highlight = library.createHighlight({ bookId: book.id, text: "A passage" });
@@ -722,7 +838,8 @@ describe("SQLite migrations", () => {
       const reopened = new LocalLibrary(path);
       expect(reopened.getSyncState()).toEqual({
         deviceId: initialState.deviceId,
-        snapshotRequired: true,
+        remoteCursor: { generation: 1, afterSequence: 0 },
+        snapshotRequired: false,
       });
       reopened.close();
     } finally {
@@ -859,6 +976,7 @@ describe("SQLite migrations", () => {
   it("resolves pending entries to collapsed current state, including organization", () => {
     const library = new LocalLibrary(":memory:");
     try {
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const { deviceId } = library.getSyncState();
       const collection = library.createCollection({ name: "Shelf" });
       const book = library.createBook({ title: "Piranesi" });
@@ -903,6 +1021,7 @@ describe("SQLite migrations", () => {
   it("sends a pending parent ahead of a moved child and bounds the page", () => {
     const library = new LocalLibrary(":memory:");
     try {
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const source = library.createBook({ title: "Duplicate" });
       const highlight = library.createHighlight({ bookId: source.id, text: "A passage" });
       const target = library.createBook({ title: "Canonical" });
@@ -930,6 +1049,7 @@ describe("SQLite migrations", () => {
     const path = join(directory, "library.sqlite");
     try {
       let library = new LocalLibrary(path);
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "Local title" });
       library.close();
       const setup = new DatabaseSync(path);
@@ -1056,6 +1176,7 @@ describe("SQLite migrations", () => {
     const remoteDeviceId = "70000000-0000-4000-8000-000000000000";
     try {
       let library = new LocalLibrary(path);
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "A local copy" });
       const pending = library.listPendingSyncChanges();
       library.close();
@@ -1249,6 +1370,7 @@ describe("SQLite migrations", () => {
     const path = join(directory, "library.sqlite");
     try {
       let library = new LocalLibrary(path);
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "Piranesi" });
       const highlight = library.createHighlight({ bookId: book.id, text: "The House" });
       const thread = library.createThread({ name: "Architecture" });
@@ -1290,6 +1412,7 @@ describe("SQLite migrations", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-organization-sync-"));
     try {
       const library = new LocalLibrary(join(directory, "library.sqlite"));
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "Piranesi" });
       const collection = library.createCollection({ name: "Keepers" });
       const tag = library.createTag({ name: "Revisit" });
@@ -1440,7 +1563,7 @@ describe("SQLite migrations", () => {
     applyMigrations(database);
     database.exec(`
       INSERT INTO sync_devices (id, created_at, updated_at) VALUES ('device', 1, 1);
-      INSERT INTO sync_state (singleton, device_id, updated_at) VALUES (1, 'device', 1);
+      INSERT INTO sync_state (singleton, device_id, snapshot_required, updated_at) VALUES (1, 'device', 0, 1);
       INSERT INTO books (id, title, created_at, updated_at) VALUES ('book', 'Book', 1, 1);
       INSERT INTO highlights (id, book_id, text, created_at, updated_at) VALUES ('highlight', 'book', 'Passage', 1, 1);
       UPDATE highlights SET deleted = 1, updated_at = 2, revision = revision + 1 WHERE id = 'highlight';
@@ -1693,6 +1816,7 @@ describe("reading status history", () => {
     const directory = mkdtempSync(join(tmpdir(), "leaflogue-reading-status-"));
     try {
       const library = new LocalLibrary(join(directory, "library.sqlite"));
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "Piranesi" });
       const pendingBeforeStatusChange = library.listPendingSyncChanges();
       const changed = library.setBookReadingStatus({ id: book.id, status: "reading", expectedRevision: book.revision });
@@ -1763,6 +1887,7 @@ describe("reading status history", () => {
     const path = join(directory, "library.sqlite");
     try {
       const setup = new LocalLibrary(path);
+      setup.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = setup.createBook({ title: "Piranesi" });
       setup.close();
 
@@ -2036,6 +2161,41 @@ describe("highlight queries", () => {
     }
   });
 
+  it("reads later pages from one order, and works it out again after any change", () => {
+    const directory = mkdtempSync(join(tmpdir(), "leaflogue-quote-order-"));
+    const path = join(directory, "library.sqlite");
+    const clock = vi.spyOn(Date, "now");
+    let now = 0;
+    clock.mockImplementation(() => (now += 1_000));
+    const library = new LocalLibrary(path);
+    const other = new LocalLibrary(path);
+    try {
+      const book = library.createBook({ title: "Paged" });
+      const quotes = Array.from({ length: 5 }, (_, index) => library.createHighlight({ bookId: book.id, text: `Quote ${index}` }));
+      const page = (offset: number) => library.listHighlights({ sort: "newest", limit: 2, offset });
+      const texts = (offset: number) => page(offset).entries.map(({ text }) => text);
+      expect([...texts(0), ...texts(2), ...texts(4)]).toEqual(["Quote 4", "Quote 3", "Quote 2", "Quote 1", "Quote 0"]);
+      expect(page(2).hasMore).toBe(true);
+      expect(page(4).hasMore).toBe(false);
+      expect(texts(6)).toEqual([]);
+
+      library.updateHighlight({ id: quotes[1]!.id, bookId: book.id, text: "Quote 1, corrected", expectedRevision: 1 });
+      expect(texts(2)).toEqual(["Quote 2", "Quote 1, corrected"]);
+      library.deleteHighlight({ id: quotes[4]!.id, bookId: book.id, expectedRevision: 1 });
+      expect(texts(2)).toEqual(["Quote 1, corrected", "Quote 0"]);
+      // Another copy of the app, or an agent, writing to the same library.
+      other.createHighlight({ bookId: book.id, text: "From elsewhere" });
+      expect(texts(2)).toEqual(["Quote 2", "Quote 1, corrected"]);
+      // Another list doesn't get this one's order.
+      expect(library.listHighlights({ sort: "oldest", limit: 2, offset: 2 }).entries.map(({ text }) => text)).toEqual(["Quote 2", "Quote 3"]);
+    } finally {
+      clock.mockRestore();
+      library.close();
+      other.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("orders search matches by bounded relevance with stable pagination", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
     const library = new LocalLibrary(":memory:");
@@ -2072,6 +2232,7 @@ describe("annotation deletion", () => {
   it("tombstones a passage with its notes, removes memberships, and advances every container", () => {
     const library = new LocalLibrary(":memory:");
     try {
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "Piranesi" });
       const kept = library.createHighlight({ bookId: book.id, text: "Kept" });
       const doomed = library.createHighlight({ bookId: book.id, text: "Doomed" });
@@ -2164,6 +2325,7 @@ describe("book metadata", () => {
   it("replaces metadata revision-safely without disturbing reading state", () => {
     const library = new LocalLibrary(":memory:");
     try {
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "Draft title", authors: ["Someone"] });
       library.createBook({ title: "Holder", isbn13: "9781635575637" });
       library.setBookReadingStatus({ id: book.id, status: "reading", expectedRevision: 1 });
@@ -3310,6 +3472,7 @@ describe("importing on a second synced installation", () => {
     const first = new LocalLibrary(":memory:"), laptop = new LocalLibrary(":memory:");
     try {
       first.importDocument({ document: twoMarks, source, provider: "kobo", fileName: "KoboReader.sqlite", warnings: [] });
+      first.bootstrapSync({ generation: 1, afterSequence: 0 });
       laptop.bootstrapSync({ generation: 1, afterSequence: 0 });
       let sequence = 0;
       const syncToLaptop = () => {
@@ -3339,6 +3502,7 @@ describe("importing on a second synced installation", () => {
   it("reattaches reviewed synced books and exact annotations without changing their IDs or notes", () => {
     const first = new LocalLibrary(":memory:"), laptop = new LocalLibrary(":memory:");
     try {
+      first.bootstrapSync({ generation: 1, afterSequence: 0 });
       first.importDocument({ document, source, provider: "kobo", fileName: "KoboReader.sqlite", warnings: [] });
       const editedBook = first.listBooks()[0]!;
       first.updateBookMetadata({ id: editedBook.id, expectedRevision: editedBook.revision, title: "My renamed edition", authors: ["My corrected author"] });
@@ -3506,6 +3670,7 @@ describe("shared highlight colours", () => {
     try {
       const book = first.createBook({ title: "A shared book", authors: [] });
       const highlight = first.createHighlight({ bookId: book.id, text: "A shared passage", colour: "purple" });
+      first.bootstrapSync({ generation: 1, afterSequence: 0 });
       second.bootstrapSync({ generation: 1, afterSequence: 0 });
       let sequence = 0;
       const changes = first.resolvePendingSyncChanges().changes;
@@ -3530,6 +3695,7 @@ describe("deleting archived library items", () => {
   it("requires an archived current revision and hides writing through the existing tombstone", () => {
     const library = new LocalLibrary(":memory:");
     try {
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const book = library.createBook({ title: "Saved article" });
       library.createHighlight({ bookId: book.id, text: "A passage", noteMarkdown: "An attached note" });
       library.createNote({ bookId: book.id, markdown: "A reflection" });
@@ -3695,7 +3861,9 @@ describe("works for every medium (schema 22, ADR 0010)", () => {
     const path = join(directory, "library.sqlite");
     const film = "c0000000-0000-4000-8000-000000000000";
     try {
-      new LocalLibrary(path).close();
+      const empty = new LocalLibrary(path);
+      empty.bootstrapSync({ generation: 1, afterSequence: 0 });
+      empty.close();
       const raw = new DatabaseSync(path, { enableForeignKeyConstraints: true });
       raw.exec(`
         INSERT INTO books (id, title, medium, release_year, created_at, updated_at) VALUES ('${film}', 'Arrival', 'film', 2016, 1, 1);

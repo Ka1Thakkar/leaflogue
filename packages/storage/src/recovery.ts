@@ -1,23 +1,73 @@
 import { randomUUID } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
+  createReadStream,
+  createWriteStream,
   existsSync,
   constants as fsConstants,
   linkSync,
   lstatSync,
+  openSync,
   readdirSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
+  utimesSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { pipeline } from "node:stream/promises";
+import { createGunzip, createGzip } from "node:zlib";
 import { applyMigrations, latestSchemaVersion, migrations, readSchemaVersion } from "./migrations";
 import { resetSyncStateForRestore } from "./sync-state";
 
 /** Pre-upgrade copies kept beside a library, newest schema first. */
 const RETAINED_UPGRADE_SNAPSHOTS = 2;
+
+/** How long an unfinished copy goes unchanged before no app can still be writing it. */
+const ABANDONED_COPY_AGE_MS = 60 * 60 * 1000;
+
+/** How long a pre-upgrade copy stays as it was written, for an update that is undone. */
+const UPGRADE_COPY_ROLLBACK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The largest backup that can be restored. */
+export const MAX_BACKUP_BYTES = 2 * 1024 * 1024 * 1024;
+
+/**
+ * Removes the unfinished copies `snapshotBeforeMigration` and
+ * `recoverLibraryAfterRollback` leave when the app is killed or the power goes.
+ * Each can be as large as the library, and no later upgrade reuses its name.
+ * They are never the only copy: the library or the finished copy they were
+ * made from is still there. One that cannot be removed waits for a later start,
+ * since it is no reason to keep the library closed.
+ */
+export function removeAbandonedCopies(path: string): void {
+  const directory = dirname(path);
+  const file = basename(path);
+  const prefixes = [`${file.replace(/\.sqlite$/u, "")}.before-upgrade.schema-`, `${file}.rollback.`];
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const prefix = prefixes.find((candidate) => name.startsWith(candidate));
+    if (!prefix || !/^(?:\d+\.sqlite\.)?[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.tmp(?:-journal)?$/u.test(name.slice(prefix.length))) continue;
+    const copy = join(directory, name);
+    try {
+      const info = lstatSync(copy);
+      // Another copy of the app may be writing this one now. The modification
+      // time would not show that, as a copied file can keep its source's.
+      if (info.isFile() && Date.now() - info.ctimeMs > ABANDONED_COPY_AGE_MS) rmSync(copy, { force: true });
+    } catch {
+      // Tried again on the next start.
+    }
+  }
+}
 
 /**
  * Migrations only run forward and an older release refuses a newer library, so
@@ -48,12 +98,85 @@ export function snapshotBeforeMigration(database: DatabaseSync, path: string): v
   } finally {
     rmSync(temporary, { force: true });
   }
-  const retained = readdirSync(directory)
-    .filter((name) => name.startsWith(prefix) && name.endsWith(".sqlite"))
-    .map((name) => ({ name, schema: Number(name.slice(prefix.length, -".sqlite".length)) }))
-    .filter((entry) => Number.isSafeInteger(entry.schema) && entry.schema > 0)
-    .sort((first, second) => second.schema - first.schema);
-  for (const stale of retained.slice(RETAINED_UPGRADE_SNAPSHOTS)) rmSync(join(directory, stale.name), { force: true });
+  const saved = readdirSync(directory).flatMap((name) => {
+    const [, schema, compressed] = name.startsWith(prefix) ? /^(\d+)\.sqlite(\.gz)?$/u.exec(name.slice(prefix.length)) ?? [] : [];
+    return Number(schema) > 0 ? [{ name, schema: Number(schema), compressed: compressed !== undefined }] : [];
+  });
+  const retained = [...new Set(saved.map(({ schema }) => schema))].sort((first, second) => second - first).slice(0, RETAINED_UPGRADE_SNAPSHOTS);
+  for (const { name, schema, compressed } of saved) {
+    // A compressed copy of a schema that was just saved again is the older of the two.
+    const replaced = compressed && saved.some((other) => !other.compressed && other.schema === schema);
+    if (replaced || !retained.includes(schema)) rmSync(join(directory, name), { force: true });
+  }
+}
+
+/**
+ * Compresses the copies `snapshotBeforeMigration` left, to about a third of
+ * their size. A copy from the last week is left as it is: undoing a Mac
+ * update puts it back, in a release that may not read a compressed one. After
+ * that it is only there for the reader to restore, which takes either. A copy
+ * that can't be compressed now is tried again on a later start.
+ */
+export async function compressUpgradeCopies(path: string, now = Date.now()): Promise<void> {
+  const directory = dirname(path);
+  const prefix = `${basename(path).replace(/\.sqlite$/u, "")}.before-upgrade.schema-`;
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !/^\d+\.sqlite$/u.test(name.slice(prefix.length))) continue;
+    const copy = join(directory, name);
+    // Named like any unfinished copy, so removeAbandonedCopies clears one a crash leaves.
+    const temporary = `${copy}.${randomUUID()}.tmp`;
+    try {
+      const info = lstatSync(copy);
+      if (!info.isFile() || now - info.mtimeMs < UPGRADE_COPY_ROLLBACK_MS) continue;
+      await pipeline(createReadStream(copy), createGzip(), createWriteStream(temporary, { flags: "wx", mode: 0o600, flush: true }));
+      // Restoring an older backup meanwhile may have saved a new copy under this name.
+      const still = lstatSync(copy);
+      if (still.ino !== info.ino || still.mtimeMs !== info.mtimeMs || still.size !== info.size) continue;
+      utimesSync(temporary, info.atime, info.mtime);
+      renameSync(temporary, `${copy}.gz`);
+      rmSync(copy, { force: true });
+    } catch {
+      // The uncompressed copy is still there.
+    } finally {
+      rmSync(temporary, { force: true });
+    }
+  }
+}
+
+/** Copies a backup the reader chose to `staged`, unpacking one `compressUpgradeCopies` made. */
+export async function stageLibraryBackup(source: string, staged: string, maxBytes = MAX_BACKUP_BYTES): Promise<void> {
+  const descriptor = openSync(source, "r");
+  const start = Buffer.alloc(2);
+  try {
+    readSync(descriptor, start, 0, 2, 0);
+  } finally {
+    closeSync(descriptor);
+  }
+  if (start[0] !== 0x1f || start[1] !== 0x8b) {
+    copyFileSync(source, staged);
+    chmodSync(staged, 0o600);
+    return;
+  }
+  let size = 0;
+  try {
+    await pipeline(createReadStream(source), createGunzip(), async function* (chunks: AsyncIterable<Buffer>) {
+      for await (const chunk of chunks) {
+        size += chunk.length;
+        if (size > maxBytes) throw new Error("Backup file size is invalid");
+        yield chunk;
+      }
+    }, createWriteStream(staged, { mode: 0o600, flush: true }));
+    chmodSync(staged, 0o600);
+  } catch (error) {
+    rmSync(staged, { force: true });
+    throw error;
+  }
 }
 
 function savedSchemaVersion(path: string): number {

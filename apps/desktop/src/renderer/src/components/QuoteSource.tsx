@@ -7,6 +7,7 @@ import { onAnnotationsChanged } from "./annotations-changed";
 import { useQuotePlace } from "./quote-place";
 import { useReaderJump } from "./reader-jump";
 import { creatorsLabel, useArtWash } from "./shared";
+import { bookTitle } from "./works-list";
 
 /** Opens the book in the side reader at the quote; where there is no reader (the web), it stays words. */
 export function ReaderLink({ bookId, highlightId, children, onlyWithReader }: { readonly bookId: BookId; readonly highlightId: HighlightId; readonly children: ReactNode; readonly onlyWithReader?: boolean }) {
@@ -14,9 +15,7 @@ export function ReaderLink({ bookId, highlightId, children, onlyWithReader }: { 
   if (!showReaderAt || !window.leaflogue.reader) return onlyWithReader ? null : <span>{children}</span>;
   const open = async (event: MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
-    const works = window.leaflogue.works;
-    const title = (works?.getMany ? (await works.getMany([bookId]).catch(() => []))[0]?.title : undefined)
-      ?? (await window.leaflogue.library.getBookContents(bookId).catch(() => undefined))?.book.title ?? "Book";
+    const title = await bookTitle(bookId) ?? "Book";
     // The reader opens the attached file; a link that no longer resolves says so in the panel.
     await window.leaflogue.reader?.open(bookId).catch(() => undefined);
     showReaderAt(bookId, title, highlightId);

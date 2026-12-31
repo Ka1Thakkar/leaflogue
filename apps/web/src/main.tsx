@@ -6,7 +6,6 @@ import { createRoot } from "react-dom/client";
 import type { LeaflogueBridge } from "@leaflogue/contracts";
 import { startLeaflogue } from "@leaflogue/renderer/boot";
 import { createWebBridge } from "./bridge/web-bridge";
-import { ConvexEntry } from "./ConvexApp";
 import { loadWebConfig } from "./config";
 import { serverSession } from "./session/server";
 import { SignIn, StartFailed } from "./SignIn";
@@ -23,9 +22,11 @@ function install(bridge: LeaflogueBridge): void {
 
 async function main(root: HTMLElement): Promise<void> {
   // A copy built for one Convex deployment needn't ask the host which backend it has.
-  if (import.meta.env.VITE_LEAFLOGUE_CONVEX_URL) return show(root, <ConvexEntry install={install} />);
-  const config = await loadWebConfig();
-  if (config.backend === "convex") return show(root, <ConvexEntry install={install} />);
+  if (import.meta.env.VITE_LEAFLOGUE_CONVEX_URL || (await loadWebConfig()).backend === "convex") {
+    // Convex's client is only fetched where it is the backend.
+    const { ConvexEntry } = await import("./ConvexApp");
+    return show(root, <ConvexEntry install={install} />);
+  }
   const session = await serverSession();
   if (!session.signedIn) {
     const error = new URLSearchParams(window.location.search).get("sign_in_error") ?? undefined;
