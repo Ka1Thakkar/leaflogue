@@ -107,7 +107,7 @@ jobs:
 
       # The old versions are built from their tags, so nothing has to be installed.
       - name: Upgrade, interrupt and reopen each library
-        uses: Ka1Thakkar/vanwinkle@0264e8d9b6645f9c713cef264e05664eb1302613 # v0.5.0
+        uses: Ka1Thakkar/vanwinkle@92bc7a59018478507f1072af9eb1413e8232f85e # v0.7.0
         with:
           working-directory: tests/upgrades
           config: vanwinkle.config.mjs

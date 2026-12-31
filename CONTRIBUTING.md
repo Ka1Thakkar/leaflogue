@@ -47,7 +47,9 @@ upgrade at once, and checks that older versions refuse the result. The tool is
 [vanwinkle](https://github.com/Ka1Thakkar/vanwinkle), and CI runs it when the
 storage code changes. A failure blocks the merge. The libraries in `fixtures` were written by the versions
 that shipped, with invented books. They stay as they are: never edit or
-regenerate one.
+regenerate one. The `synced` ones also hold an import, highlight colours and
+changes from another device. To test other data, add a name to `fixtures.seeds`
+and write it in `seed`; `fixtures capture` then adds a library per version.
 
 To run it, clone vanwinkle beside this repository and install it with
 `npm ci --omit=dev`. It needs Node 24 and tests what is committed. From
