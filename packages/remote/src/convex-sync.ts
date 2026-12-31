@@ -2,6 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import {
+  MAX_CONVEX_PUSH_GROUP,
   syncOperationId,
   type ResolvedSyncChange,
   type SyncChangePage,
@@ -15,6 +16,7 @@ import type { SyncBootstrapSource, SyncChangeSource, SyncPullPage, SyncSubmissio
 const DEFAULT_TIMEOUT_MS = 20_000;
 /** Four state documents per pull stay below two MiB; leave headroom for encoding. */
 const MAX_SYNC_RESPONSE_BYTES = 4 * 1024 * 1024;
+const MAX_PUSH_GROUP_CHARACTERS = 512 * 1024;
 
 /**
  * Where and how to reach a deployment. The sync key is the operator-chosen
@@ -51,6 +53,9 @@ type ConvexCursor = { readonly generation: number; readonly afterSequence: numbe
 type SessionArgs = { readonly libraryId: string; readonly syncKey: string };
 const pushReference = makeFunctionReference<"mutation", SessionArgs & { deviceId: string; change: Record<string, unknown> }, SyncedChangeOutcome>(
   "syncRuntime:pushSyncedChange",
+);
+const pushGroupReference = makeFunctionReference<"mutation", SessionArgs & { deviceId: string; changes: Array<Record<string, unknown>> }, SyncedChangeOutcome[]>(
+  "syncRuntime:pushSyncedChanges",
 );
 const bootstrapReference = makeFunctionReference<"query", SessionArgs, ConvexCursor>("syncRuntime:bootstrapCursor");
 const validateReference = makeFunctionReference<"query", SessionArgs & { cursor: ConvexCursor }, boolean>(
@@ -152,25 +157,39 @@ export class ConvexSyncTransport implements SyncTransport, SyncChangeSource, Syn
     this.#connection.cancel();
   }
 
-  /** Apply in order, one provider transaction each; stop at the first failure and report what landed. */
+  /**
+   * Apply in order, a group of upserts or one other change to a provider
+   * transaction; stop at the first failure and report what landed. When a group
+   * fails, it and the rest go singly: that names the change at fault, and is all
+   * a backend from before groups can take.
+   */
   async submit(changes: readonly ResolvedSyncChange[], signal?: AbortSignal): Promise<SyncSubmission> {
     const operationIds: string[] = [];
-    for (const { change, entries } of changes) {
-      if (signal?.aborted) break;
-      try {
-        const payload = convexSyncedChange(change);
-        const outcome = await this.#connection.call(signal, (client) => client.mutation(pushReference, {
-          ...this.#session, deviceId: this.#deviceId, change: payload,
-        }));
-        if (outcome !== "applied" && outcome !== "superseded") {
-          throw codedError("Convex returned an invalid sync outcome", "LEAFLOGUE_PROVIDER_PROTOCOL");
-        }
-      } catch (failure) {
-        return { operationIds, failure };
+    let grouping = true;
+    for (let next = 0; next < changes.length && !signal?.aborted;) {
+      const group = grouping ? upsertGroup(changes, next) : [];
+      if (group.length > 1) {
+        try { await this.#push(group, signal); }
+        catch { grouping = false; continue; }
+      } else {
+        try { await this.#push([convexSyncedChange(changes[next]!.change)], signal); }
+        catch (failure) { return { operationIds, failure }; }
       }
-      operationIds.push(...entries.map(syncOperationId));
+      const end = next + Math.max(1, group.length);
+      operationIds.push(...changes.slice(next, end).flatMap(({ entries }) => entries.map(syncOperationId)));
+      next = end;
     }
     return { operationIds };
+  }
+
+  async #push(changes: ReadonlyArray<Record<string, unknown>>, signal: AbortSignal | undefined): Promise<void> {
+    const session = { ...this.#session, deviceId: this.#deviceId };
+    const outcomes = await this.#connection.call(signal, async (client) => changes.length > 1
+      ? client.mutation(pushGroupReference, { ...session, changes: [...changes] })
+      : [await client.mutation(pushReference, { ...session, change: changes[0]! })]);
+    if (!Array.isArray(outcomes) || outcomes.length !== changes.length || !outcomes.every((outcome) => outcome === "applied" || outcome === "superseded")) {
+      throw codedError("Convex returned an invalid sync outcome", "LEAFLOGUE_PROVIDER_PROTOCOL");
+    }
   }
 
   async bootstrapCursor(signal?: AbortSignal): Promise<SyncCursor> {
@@ -311,6 +330,25 @@ function hasExactKeys(value: object, keys: readonly string[]): boolean {
 
 function convexCursor(cursor: SyncCursor): ConvexCursor {
   return { generation: cursor.generation, afterSequence: cursor.afterSequence };
+}
+
+/**
+ * The run of upserts from `start` that one transaction can take. Deletions go
+ * alone, as one can touch everything a work holds.
+ */
+function upsertGroup(changes: readonly ResolvedSyncChange[], start: number): Array<Record<string, unknown>> {
+  const group: Array<Record<string, unknown>> = [];
+  let size = 0;
+  for (const { change } of changes.slice(start, start + MAX_CONVEX_PUSH_GROUP)) {
+    if (change.operation !== "upsert") break;
+    let payload: Record<string, unknown>;
+    // Sent alone, a change that cannot be expressed reports why.
+    try { payload = convexSyncedChange(change); } catch { break; }
+    size += JSON.stringify(payload).length;
+    if (size > MAX_PUSH_GROUP_CHARACTERS) break;
+    group.push(payload);
+  }
+  return group;
 }
 
 /**
