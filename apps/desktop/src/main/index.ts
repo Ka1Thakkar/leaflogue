@@ -28,6 +28,8 @@ import { isTimedSource, readablePlace, textSourceKind } from "@leaflogue/domain"
 import { CATALOG_ADD_TRACKS_CHANNEL, CATALOG_FIND_ALBUMS_CHANNEL, CATALOG_FIND_LYRICS_CHANNEL, CATALOG_FIND_SUBTITLES_CHANNEL, CATALOG_SAVE_SUBTITLES_CHANNEL, SUBTITLES_DESCRIBE_CHANNEL, SUBTITLES_SAVE_SETTINGS_CHANNEL } from "@leaflogue/contracts";
 import { CATALOG_ADD_EPISODES_CHANNEL, CATALOG_FIND_SHOWS_CHANNEL, CATALOG_SEARCH_CHANNEL, CATALOG_SEARCH_WORKS_CHANNEL, CATALOG_WORK_MEDIA, type CatalogWorkMedium } from "@leaflogue/contracts";
 import { MAX_READER_PLACES_BOOKS, PDF_BYTES_CHANNEL, READER_ANCHOR_CHANNEL, READER_BOOKMARKS_CHANNEL, READER_ATTACH_CHANNEL, READER_OPEN_CHANNEL, READER_PLACES_CHANNEL, READER_POSITION_CHANNEL, READER_RELOCATE_CHANNEL } from "@leaflogue/contracts";
+import { extractPdfOffThread } from "./pdf-extraction";
+import { parseReaderDocument } from "./reader-formats";
 import { readerFileAttached, ReaderStore } from "./reader-store";
 import { mcpAccessFile, readMcpAccess, saveMcpAccess } from "./mcp-access";
 import { listOutsideSuggestions, outsideSuggestionsFolder, removeOutsideSuggestion } from "./outside-suggestions";
@@ -689,7 +691,7 @@ void app.whenReady().then(async () => {
   const readerStore = () => {
     if (!libraryPath) throw new Error("Local library unavailable");
     const root = `${libraryPath}.epubs`;
-    if (readerStoreInstance?.root !== root) readerStoreInstance = { root, store: new ReaderStore(root, (reference) => calibre().resolve(reference)) };
+    if (readerStoreInstance?.root !== root) readerStoreInstance = { root, store: new ReaderStore(root, (reference) => calibre().resolve(reference), (bytes) => parseReaderDocument(bytes, extractPdfOffThread)) };
     return readerStoreInstance.store;
   };
   let articleService: ArticleCapture | undefined;
