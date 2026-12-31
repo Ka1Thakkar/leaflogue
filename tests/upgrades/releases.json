@@ -38,8 +38,17 @@
       "role": "introduces"
     },
     {
-      "id": "head",
+      "id": "v1.0.1-beta.5",
       "schemaVersion": 26,
+      "repo": "../..",
+      "commit": "229b053a142b2d8a18df9d06e5e1200092af1fbc",
+      "date": "2026-12-28T10:39:57+05:30",
+      "subject": "Merge pull request #109 from Ka1Thakkar/develop",
+      "role": "last"
+    },
+    {
+      "id": "head",
+      "schemaVersion": 27,
       "repo": "../..",
       "commit": "HEAD",
       "date": "",
