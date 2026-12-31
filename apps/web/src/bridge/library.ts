@@ -15,11 +15,10 @@ import type {
   ReflectionQuery,
 } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
-import { assembleContents, findLibraryDuplicates, libraryStatistics, type LibraryOverview } from "@leaflogue/domain";
+import { assembleContents, type LibraryOverview } from "@leaflogue/domain";
 import { BackendError } from "../transport/transport";
 import { allPages, newId, type LibraryClient, type Page } from "./client";
 import { HighlightPages } from "./highlights";
-import { librarySnapshot } from "./snapshot";
 import { passageHighlight, passageNotes, toBook, toHighlight, type WireBook, type WireHighlightRow, type WireNoteRow, type WirePassage, type WireShelfBook } from "./wire";
 
 type Library = LeaflogueBridge["library"];
@@ -67,8 +66,8 @@ export function createLibrary(client: LibraryClient, everyMedium = false): { rea
   // sends only the answers. With Convex the whole library is read here.
   const readOverview = async (): Promise<LibraryOverview> => {
     if (!everyMedium) return client.query<LibraryOverview>("browse:overview", { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-    const document = await librarySnapshot(client);
-    return { statistics: libraryStatistics(document), duplicates: findLibraryDuplicates(document) };
+    const { computeOverview } = await import("./overview");
+    return computeOverview(client);
   };
   // Duplicates and statistics count the whole library. One answer serves every
   // page that asks until this page changes something, or for a minute, so

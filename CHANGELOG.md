@@ -45,7 +45,8 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   out once for all its pages. `apps/server` works out statistics
   and duplicates (`browse:overview`) instead of sending the whole library.
   Pre-upgrade copies are compressed after a week. The e-book and PostgreSQL
-  code loads when first used.
+  code loads when first used, as do the web app's calendar, importers and
+  Convex client.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades
