@@ -5,6 +5,47 @@ import { defineConfig, gitReleases } from "vanwinkle";
 /** Sorted, so that two reads of the same library compare equal. */
 const byId = (items) => [...items].sort((first, second) => first.id.localeCompare(second.id));
 
+/** An import, colours, and changes from another device: what sync and import tables hold. */
+function synced(library) {
+  const mine = library.createBook({ title: "Book: Synced" });
+  library.createHighlight({ bookId: mine.id, text: "Green words.", colour: "green" });
+  const document = (note) => ({
+    formatVersion: 1,
+    books: [{ providerRecordId: "book-1", title: "Book: Imported", authors: ["Dee Demo"] }],
+    annotations: [{ providerRecordId: "mark-1", bookProviderRecordId: "book-1", text: "Imported words. é", note }],
+  });
+  const source = { id: "5a540f21-7f61-44d7-89a5-f1b4643ce26c", name: "My export" };
+  for (const note of ["First note", "Changed note"]) {
+    library.importDocument({ document: document(note), fileName: "export.json", provider: "portable", source, warnings: [] });
+  }
+  // What the app does when the sync server does not know colours yet; schemas 19 and 20 only.
+  library.prepareHighlightColourSync?.(23);
+
+  library.bootstrapSync({ generation: 1, afterSequence: 0 });
+  const deviceId = "ffffffff-0000-4000-8000-000000000000";
+  const bookId = "10000000-0000-4000-8000-000000000000";
+  const at = { createdAt: 1700000000000, updatedAt: 1700000000000, revision: 1 };
+  const highlight = (id, text) => ({
+    entityType: "highlight", operation: "upsert", deviceId, deviceRevision: 1, tagIds: [], threadIds: [], highlight: { id, bookId, text, ...at },
+  });
+  const gone = "21000000-0000-4000-8000-000000000000";
+  [
+    {
+      entityType: "book", operation: "upsert", deviceId, deviceRevision: 1, collectionIds: [], tagIds: [],
+      book: { id: bookId, title: "Book: From elsewhere", authors: ["Eve Else"], status: "unread", archived: false, highlightCount: 0, ...at },
+    },
+    highlight("20000000-0000-4000-8000-000000000000", "Written on another device."),
+    highlight(gone, "Deleted on another device."),
+    { entityType: "highlight", operation: "tombstone", deviceId, deviceRevision: 2, bookId, entityId: gone, deletedAt: 1700000001000 },
+  ].forEach((change, index) => {
+    const outcome = library.applyIncomingSyncedChange({
+      change, sequence: index + 1,
+      expectedCursor: { generation: 1, afterSequence: index }, nextCursor: { generation: 1, afterSequence: index + 1 },
+    });
+    if (outcome !== "applied") throw new Error(`${change.entityType} ${change.operation}: ${outcome}`);
+  });
+}
+
 /** How to build the storage code of a version from its commit. */
 const build = {
   entry: "packages/storage/src/index.ts",
@@ -39,7 +80,7 @@ export default defineConfig({
   },
   releases: [firstBeta6, ...gitReleases(new URL("./releases.json", import.meta.url), build)]
     .sort((first, second) => first.schemaVersion - second.schemaVersion),
-  fixtures: { dir: "./fixtures", walPending: 1 },
+  fixtures: { dir: "./fixtures", walPending: 1, seeds: ["synced"] },
   crash: { twoCopies: true },
   refusal: /newer than this Leaflogue build/,
   // Newer versions may show more about a book than older ones, but not less.
@@ -47,7 +88,12 @@ export default defineConfig({
   expect: {
     changes: {
       sync_deferred_colours: "migration 21 applies the deferred colours and drops the table",
+      "highlights.revision": "migration 21 sends deferred colours again, as a new revision",
+      sync_outbox: "migration 21 queues those highlights again",
     },
+    // Migration 21 takes these from SQLite's clock, which is not frozen.
+    volatile: ["highlights.updated_at", "sync_outbox.created_at"],
+    empty: { settings: "no version has ever written to it" },
     leftovers: {
       "library.before-upgrade.schema-*.sqlite.<uuid>.tmp": {
         reason: "another copy of the app may be writing it",
@@ -58,13 +104,16 @@ export default defineConfig({
   invariants: [
     // Migration 22 turned books into works. Every fixture's books must still be books.
     { name: "a book is still a book", sql: "SELECT id FROM books WHERE title LIKE 'Book: %' AND medium != 'book'" },
+    // The queue also records what this device wrote, so a library that has synced needs it.
+    { name: "a synced library keeps its queue", sql: "SELECT 1 FROM sync_state WHERE snapshot_required = 0 AND NOT EXISTS (SELECT 1 FROM sync_outbox)" },
   ],
   runtime: {
     open: (storage, path) => new storage.LocalLibrary(path),
     close: (library) => library.close(),
 
-    // Runs once per schema version, on the version that shipped it.
-    seed(library) {
+    // Runs on the version that shipped each schema: once as is, and once named "synced".
+    seed(library, release, storage, name) {
+      if (name === "synced") synced(library);
       const garden = library.createBook({ title: "Book: The Glass Garden", authors: ["Ada Example"] });
       const harbour = library.createBook({ title: "Book: A Quiet Harbour", authors: ["Ben Sample", "Cleo Test"] });
       const archived = library.createBook({ title: "Book: Put away" });

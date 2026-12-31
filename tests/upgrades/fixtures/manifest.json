@@ -19,6 +19,24 @@
       "createdAt": "2026-12-28T06:55:15.216Z"
     },
     {
+      "id": "schema-17-synced",
+      "release": "v0.1.0-beta.1",
+      "schemaVersion": 17,
+      "file": "schema-17-synced.sqlite",
+      "sha256": "d9d501f394be0cb6aeae7f6f01cc079dab85977a8f3db3bc8c02482fbf8eee0a",
+      "kind": "seeded",
+      "seed": "synced",
+      "sidecars": [
+        {
+          "name": "library.sqlite.device-id",
+          "file": "schema-17-synced.sidecar.library.sqlite.device-id",
+          "sha256": "107206d3a34083f01e541f625eab323b1643e26f9961d0be123cd4a3e3ee75b6"
+        }
+      ],
+      "sqliteVersion": "3.53.0",
+      "createdAt": "2026-12-31T06:40:52.932Z"
+    },
+    {
       "id": "schema-19",
       "release": "v0.1.1-beta.6-first",
       "schemaVersion": 19,
@@ -34,6 +52,24 @@
       ],
       "sqliteVersion": "3.53.0",
       "createdAt": "2026-12-28T06:55:15.379Z"
+    },
+    {
+      "id": "schema-19-synced",
+      "release": "v0.1.1-beta.6-first",
+      "schemaVersion": 19,
+      "file": "schema-19-synced.sqlite",
+      "sha256": "48694075dd92f0ae15b161669b86986737dce50c8b4629e2caaab26780c633fe",
+      "kind": "seeded",
+      "seed": "synced",
+      "sidecars": [
+        {
+          "name": "library.sqlite.device-id",
+          "file": "schema-19-synced.sidecar.library.sqlite.device-id",
+          "sha256": "197f6b07228fd0d8d52ad589428079c589b61d873f0aa240b77967ee3a73bf88"
+        }
+      ],
+      "sqliteVersion": "3.53.0",
+      "createdAt": "2026-12-31T06:40:53.118Z"
     },
     {
       "id": "schema-20",
@@ -53,6 +89,24 @@
       "createdAt": "2026-12-28T06:55:15.619Z"
     },
     {
+      "id": "schema-20-synced",
+      "release": "v0.1.1-beta.6",
+      "schemaVersion": 20,
+      "file": "schema-20-synced.sqlite",
+      "sha256": "d49102dcea969c85815c35d187f6bceeacd68d5aa8d95ad0de4df778039f947d",
+      "kind": "seeded",
+      "seed": "synced",
+      "sidecars": [
+        {
+          "name": "library.sqlite.device-id",
+          "file": "schema-20-synced.sidecar.library.sqlite.device-id",
+          "sha256": "a9eb1268f48f0b91e7390a4efa6ffc2eab61eda58252058efcb267989fb6625c"
+        }
+      ],
+      "sqliteVersion": "3.53.0",
+      "createdAt": "2026-12-31T06:40:53.306Z"
+    },
+    {
       "id": "schema-25",
       "release": "v1.0.0-beta.1",
       "schemaVersion": 25,
@@ -70,6 +124,24 @@
       "createdAt": "2026-12-28T06:55:15.813Z"
     },
     {
+      "id": "schema-25-synced",
+      "release": "v1.0.0-beta.1",
+      "schemaVersion": 25,
+      "file": "schema-25-synced.sqlite",
+      "sha256": "344fa857d2fa7bb913c202b6dc934ed236b01e263481fcbb18a2efb97507dc35",
+      "kind": "seeded",
+      "seed": "synced",
+      "sidecars": [
+        {
+          "name": "library.sqlite.device-id",
+          "file": "schema-25-synced.sidecar.library.sqlite.device-id",
+          "sha256": "8363f6facc7a689319c6d117fbae54e96f58bba8803aefdec375a038378e23f0"
+        }
+      ],
+      "sqliteVersion": "3.53.0",
+      "createdAt": "2026-12-31T06:41:04.237Z"
+    },
+    {
       "id": "schema-26",
       "release": "v1.0.0-beta.5",
       "schemaVersion": 26,
@@ -85,6 +157,24 @@
       ],
       "sqliteVersion": "3.53.0",
       "createdAt": "2026-12-28T06:55:16.008Z"
+    },
+    {
+      "id": "schema-26-synced",
+      "release": "v1.0.0-beta.5",
+      "schemaVersion": 26,
+      "file": "schema-26-synced.sqlite",
+      "sha256": "8021e917622b6340d6c988b77f181191f774bb23c9cd4bbaa802251ce14f4cc8",
+      "kind": "seeded",
+      "seed": "synced",
+      "sidecars": [
+        {
+          "name": "library.sqlite.device-id",
+          "file": "schema-26-synced.sidecar.library.sqlite.device-id",
+          "sha256": "77b9edd7f0955f62715843ed68571c77b3d51f62aa7493f04a3ae4e03c3a80af"
+        }
+      ],
+      "sqliteVersion": "3.53.0",
+      "createdAt": "2026-12-31T06:41:04.560Z"
     },
     {
       "id": "schema-26-wal-pending",
