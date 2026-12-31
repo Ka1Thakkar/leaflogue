@@ -117,9 +117,9 @@ describe("main-process sync runner", () => {
     library.createBook({ title: "Before sync" });
     const provider = new ReplayingProvider();
     provider.feed.push({ sequence: 1, entityId: remoteBookId, change: remoteBook("Already on the provider") });
-    // The book was already queued when it was written, so bootstrap adds no second entry for it.
+    // Nothing was queued before connecting, so bootstrap queues the book.
     await expect(createSyncRunner({ ledger: library, transport: provider }).run())
-      .resolves.toEqual({ status: "complete", bootstrapped: 0, pushed: 1, superseded: 0, pulled: 1 });
+      .resolves.toEqual({ status: "complete", bootstrapped: 1, pushed: 1, superseded: 0, pulled: 1 });
     expect(provider.received.map((change) => change.entityType)).toEqual(["book"]);
     expect(library.getSyncState()).toMatchObject({ snapshotRequired: false, remoteCursor: { generation: 1, afterSequence: 1 } });
     expect(library.getBook(remoteBookId as never)?.title).toBe("Already on the provider");
@@ -166,7 +166,7 @@ describe("main-process sync runner", () => {
     await expect(createSyncRunner({ ledger: library, transport: provider }).run())
       .resolves.toEqual({ status: "snapshot-required", bootstrapped: 0, pushed: 0, superseded: 0, pulled: 0 });
     expect([provider.submits, provider.pulls]).toEqual([0, 0]);
-    expect(library.listPendingSyncChanges()).toHaveLength(1);
+    expect(library.getSyncState().snapshotRequired).toBe(true);
     library.close();
   });
 

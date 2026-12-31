@@ -1382,7 +1382,56 @@ export const migrations: readonly Migration[] = [
     version: 26,
     sql: syncClockRepair(),
   },
+  {
+    version: 27,
+    sql: queueOnlyOnceConnected(),
+  },
 ];
+
+/**
+ * Connecting a provider queues every current record (`bootstrapSync`), so what
+ * a library queued before that is never needed. Until now each addition and
+ * edit in a library that never synced still added a row, for good.
+ *
+ * The triggers now wait for that first snapshot, and the rows such a library
+ * already holds go. A library that has synced and must rebuild keeps its rows:
+ * they are its claims to what it wrote. Edits made while it waits are picked
+ * up by the snapshot, at the revision they reached.
+ */
+function queueOnlyOnceConnected(): string {
+  const byDate = "NEW.deleted_at IS NOT NULL";
+  const tables = [
+    ["book", "books", byDate, byDate],
+    // An update's `deleted_at` follows in a second trigger, so only the flag counts.
+    ["highlight", "highlights", "NEW.deleted = 1 OR NEW.deleted_at IS NOT NULL", "NEW.deleted = 1"],
+    ["note", "notes", "NEW.deleted = 1 OR NEW.deleted_at IS NOT NULL", "NEW.deleted = 1"],
+    ["collection", "collections", byDate, byDate],
+    ["tag", "tags", byDate, byDate],
+    ["thread", "threads", byDate, byDate],
+    ["daily-selection", "daily_selections", "0", "0"],
+    ["work-link", "work_links", byDate, byDate],
+    ["setting", "settings", "0", "0"],
+  ] as const;
+  const connected = "EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1 AND snapshot_required = 0)";
+  const queue = (type: string, deleted: string) => `
+      BEGIN
+        INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
+        SELECT device_id, '${type}', NEW.id, NEW.revision,
+          CASE WHEN ${deleted} THEN 'tombstone' ELSE 'upsert' END, NEW.updated_at
+        FROM sync_state WHERE singleton = 1;
+      END;`;
+  return `${tables.map(([type, table, inserted, updated]) => `
+      DROP TRIGGER sync_outbox_${table}_insert;
+      DROP TRIGGER sync_outbox_${table}_update;
+      CREATE TRIGGER sync_outbox_${table}_insert AFTER INSERT ON ${table}
+      WHEN ${connected}${queue(type, inserted)}
+      CREATE TRIGGER sync_outbox_${table}_update AFTER UPDATE ON ${table}
+      WHEN NEW.revision != OLD.revision AND ${connected}${queue(type, updated)}`).join("")}
+      DELETE FROM sync_outbox
+      WHERE EXISTS (SELECT 1 FROM sync_state WHERE singleton = 1 AND snapshot_required = 1)
+        AND NOT EXISTS (SELECT 1 FROM sync_incoming_writers)
+        AND NOT EXISTS (SELECT 1 FROM sync_outbox WHERE acknowledged_at IS NOT NULL);`;
+}
 
 /**
  * Before replicas inherited the writer's clock (schema 25's build), applying

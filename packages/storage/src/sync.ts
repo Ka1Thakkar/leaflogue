@@ -464,7 +464,7 @@ export class LocalSync {
       ] as const) {
         // Only library settings sync; older device-only keys may share the table.
         const scope = type === "highlight" ? "entity.archived = 0 AND "
-          : type === "setting" ? `entity.key IN (${Object.keys(LIBRARY_SETTING_IDS).map((key) => `'${key}'`).join(", ")}) AND ` : "";
+          : type === "setting" ? `entity.key IN (${SYNCED_SETTING_KEYS}) AND ` : "";
         const result = this.#database.prepare(
           `INSERT INTO sync_outbox (device_id, entity_type, entity_id, revision, operation, created_at)
            SELECT ?, ?, entity.id, entity.revision,
@@ -1142,6 +1142,9 @@ function replicaRevision(current: number | undefined, deviceRevision: number, en
   return Math.max(current === undefined ? 1 : current + 1, deviceRevision, entityRevision);
 }
 
+/** The settings that sync, as a SQL list. */
+const SYNCED_SETTING_KEYS = Object.keys(LIBRARY_SETTING_IDS).map((key) => `'${key}'`).join(", ");
+
 /** Removed when work payloads join the exact-version sync contract in step 5. Never discard unsupported local state. */
 function requireCurrentWorkSync(database: DatabaseSync, capabilities: SyncCapabilities): void {
   const unsupported = database.prepare(`SELECT 1 WHERE
@@ -1149,7 +1152,8 @@ function requireCurrentWorkSync(database: DatabaseSync, capabilities: SyncCapabi
     OR (? = 0 AND (EXISTS (SELECT 1 FROM work_links) OR EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'work-link')))
     OR (? = 0 AND (EXISTS (SELECT 1 FROM note_tags) OR EXISTS (SELECT 1 FROM thread_notes)))
     OR (? = 0 AND EXISTS (SELECT 1 FROM highlights WHERE location_json IS NOT NULL))
-    OR (? = 0 AND EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'setting'))`)
+    OR (? = 0 AND (EXISTS (SELECT 1 FROM sync_outbox WHERE entity_type = 'setting')
+      OR EXISTS (SELECT 1 FROM settings, sync_state WHERE snapshot_required = 1 AND key IN (${SYNCED_SETTING_KEYS}))))`)
     .get(capabilities.workMetadata ? 1 : 0, capabilities.workLinks ? 1 : 0, capabilities.reflectionMembership ? 1 : 0,
       capabilities.typedQuoteLocations ? 1 : 0, capabilities.librarySettings ? 1 : 0);
   if (unsupported) throw new Error("Multimedia sync requires the coordinated backend and client upgrade; local changes remain queued");

@@ -133,8 +133,10 @@ revision, while an unchanged selection is reused throughout the same local day.
 Every mutable record has a UUID, monotonically increasing revision, updated
 timestamp, and tombstone where deletion must propagate. `sync_outbox` stores
 committed operation envelopes after local transactions; `sync_state` stores the
-server cursor and device identity. These tables can exist before sync is enabled,
-but local-only mode performs no network activity.
+server cursor and device identity. These tables exist before sync is enabled,
+but local-only mode performs no network activity, and since schema 27 it queues
+nothing: connecting a provider queues every current record, deletions included,
+so earlier rows would only take space.
 
 The shared protocol identifies each outbox operation as `deviceId:sequence`.
 Providers acknowledge that identity idempotently, not merely an entity revision.

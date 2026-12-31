@@ -1,6 +1,6 @@
 import { suggestedImportSourceName } from "@leaflogue/contracts";
 import type { ImportBook, ImportProvider, ImportReceipt, ImportSourceProfile, LeaflogueBridge, PendingImport } from "@leaflogue/contracts";
-import { IMPORT_ACCEPT, readImportFiles, type ReadImport } from "../import/files";
+import type { ReadImport } from "../import/files";
 import { BackendError } from "../transport/transport";
 import { newId, type LibraryClient } from "./client";
 
@@ -10,6 +10,12 @@ type Imports = Pick<LeaflogueBridge["imports"], "chooseFile" | "commit"> & {
   /** Drop a held review that will not be committed. */
   discard(token: string): void;
 };
+
+/** What the file picker offers: the same files the desktop's import dialog does. */
+const IMPORT_ACCEPT = ".sqlite,.sqlite3,.db,.sqlite-wal,.db-wal,.txt,.json,.lua,.csv";
+
+/** The importers load when there is a file to read. */
+const readImportFiles = async (files: readonly File[]): Promise<ReadImport> => (await import("../import/files")).readImportFiles(files);
 
 /** Reviews held at once: one the reader has open, and any automatic imports alongside it. */
 const MAX_HELD = 4;

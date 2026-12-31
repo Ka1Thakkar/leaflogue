@@ -37,7 +37,8 @@ your library before trying a beta.
   average.
 - **Medium colours** stay distinct for red- and green-blind readers.
 - **Lighter to run.** The app takes about a third less space on disk, covers
-  and old upgrade copies take less space, long lists of quotes use less than
+  and old upgrade copies take less space, a library you don't sync grows more
+  slowly, long lists of quotes use less than
   half the memory, and your statistics keep up as your library grows. Connected
   AI agents use less memory, Windows has less to do in the background, and a
   web app you host yourself loads faster over a slow connection.

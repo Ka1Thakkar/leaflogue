@@ -727,6 +727,7 @@ describe("two-device sync convergence through PostgreSQL", () => {
 
   it("resumes cleanly after the connection drops part-way through a delivery", async () => {
     const first = device("first");
+    await first.sync();
     const book = first.library.createBook({ title: "Piranesi" });
     for (const text of ["One", "Two", "Three", "Four"]) first.library.createHighlight({ bookId: book.id, text });
     const queued = first.library.listPendingSyncChanges().length;
