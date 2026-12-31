@@ -219,6 +219,7 @@ it("does not re-normalize existing book metadata to edit its writing", () => {
 
 it("tombstones links when an archived work is permanently deleted", () => {
   using library = new LocalLibrary(":memory:");
+  library.bootstrapSync({ generation: 1, afterSequence: 0 });
   const book = library.createBook({ title: "Book" });
   const film = library.createWork({ medium: "film", title: "Film" });
   const link = library.createWorkLink({ kind: "adaptation", fromWorkId: film.id, toWorkId: book.id });
@@ -231,6 +232,7 @@ it("tombstones links when an archived work is permanently deleted", () => {
 
 it("deletes a show's episodes with it, but keeps an album's songs", () => {
   using library = new LocalLibrary(":memory:");
+  library.bootstrapSync({ generation: 1, afterSequence: 0 });
   const show = library.createWork({ medium: "show", title: "Mushishi" });
   const { work: episode } = library.createContainedWork({ parentId: show.id, work: { medium: "episode", title: "The Green Seat" }, season: 1, number: 1 });
   const album = library.createWork({ medium: "album", title: "Kid A" });
@@ -271,7 +273,10 @@ it("lists every work, and every live contains link, in one read each", () => {
 it("keeps multimedia queued instead of projecting it into the old book-only protocol", () => {
   using library = new LocalLibrary(":memory:");
   library.createWork({ medium: "film", title: "Arrival" });
+  library.setDailyMedia(["film"], 0);
   const pending = library.countPendingSyncChanges();
+  // Refused before anything is queued, so the library can still connect after the upgrade.
+  expect(() => library.syncLedgerFor({ workMetadata: true }).bootstrapSync({ generation: 1, afterSequence: 0 })).toThrow("Multimedia sync requires");
   const state = library.getSyncState();
   expect(() => library.bootstrapSync({ generation: 1, afterSequence: 0 })).toThrow("Multimedia sync requires");
   expect(library.getSyncState()).toEqual(state);
@@ -937,6 +942,7 @@ it("restores the daily media preference after reopening and queues only changed 
   try {
     {
       using library = new LocalLibrary(path);
+      library.bootstrapSync({ generation: 1, afterSequence: 0 });
       const initial = library.getDailyMedia();
       expect(initial.revision).toBe(0);
       expect(library.setDailyMedia([...initial.media].reverse(), 0)).toEqual(initial);
@@ -977,6 +983,7 @@ describe("episodes and their show", () => {
 
   it("starts a show you want to watch with its first episode, and finishes it with the last", () => {
     using library = new LocalLibrary(":memory:");
+    library.bootstrapSync({ generation: 1, afterSequence: 0 });
     const { show, episodes: [first, second] } = showWith(library, 2);
     const started = watch(library, first!.id);
     expect(started.parent?.work).toMatchObject({ id: show.id, status: "reading" });
