@@ -374,6 +374,9 @@ let libraryPath: string | undefined;
 const applicationDirectory = dirname(fileURLToPath(import.meta.url));
 const pendingImports = new Map<string, PendingImport & { readonly pathHintHash: string }>();
 const committingImports = new Set<string>();
+/** Folders holding a private copy of a file being read for import; quitting part-way removes them. */
+const importCopies = new Set<string>();
+const removeImportCopy = (directory: string) => { rmSync(directory, { recursive: true, force: true }); importCopies.delete(directory); };
 let fileOperationInProgress = false;
 const appearanceState = new AppearanceLiveState();
 let stopAppearanceWatcher: (() => void) | undefined;
@@ -1672,6 +1675,7 @@ app.on("before-quit", (event) => {
   stopAutomaticUpdateChecks = undefined;
   stopReaderWatch?.();
   stopReaderWatch = undefined;
+  for (const directory of importCopies) try { removeImportCopy(directory); } catch { /* Windows keeps a file that is still being read. */ }
   library?.close();
   library = undefined;
 });
@@ -2046,6 +2050,7 @@ async function prepareImport(selectedPath: string): Promise<PendingImport> {
   if (!selectedInfo.isFile()) throw new Error("Choose a regular file");
   if (selectedInfo.size > MAX_KOBO_FILE_BYTES) throw new Error("That file is too large to import");
   const directory = mkdtempSync(join(app.getPath("temp"), "leaflogue-import-"));
+  importCopies.add(directory);
   const copyPath = join(directory, `source${extname(selectedPath).toLocaleLowerCase("en")}`);
   try {
     copyFileSync(selectedPath, copyPath);
@@ -2057,7 +2062,7 @@ async function prepareImport(selectedPath: string): Promise<PendingImport> {
   } catch {
     throw new Error("Leaflogue could not safely read that file");
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    removeImportCopy(directory);
   }
 }
 
