@@ -53,6 +53,9 @@ Quotes as cards, and an Assistant that shows its work. Full notes:
   on Convex; a backend without it still takes them singly). The desktop app reads
   PDFs, and reads and saves large imports, in a worker, so its windows keep
   responding.
+- Fixed: the beta channel finds updates again. GitHub's release list had
+  outgrown the 1 MB the app accepted. Betas before 1.0.1-beta.6 need one manual
+  install.
 - Fixed on macOS: Leaflogue opens from the Dock or Finder while an AI agent is
   connected to it over MCP, without a second icon in the Dock.
 - Fixed: a power cut or a full disk while Leaflogue first sets up or upgrades

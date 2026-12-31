@@ -41,6 +41,21 @@ describe("signed beta updates", () => {
     ])));
     expect(await discoverUpdateFeed({ getBytes, download: vi.fn() }, "beta", "x64", "mac")).toEqual({ base: "https://github.com/Ka1Thakkar/leaflogue/releases/download/v0.1.0-beta.10", version: "0.1.0-beta.10" });
   });
+  it("still finds the newest beta when every listed release is as large as GitHub makes them", async () => {
+    // GitHub describes each asset in about 1.8 KB and a release has 44 to 55, so one release is 75 to 100 KB.
+    const assets = Array.from({ length: 60 }, (_, index) => ({ name: `asset-${index}`, uploader: "x".repeat(1_800) }));
+    const count = Number(new URL(BETA_RELEASES_API).searchParams.get("per_page"));
+    const releases = Array.from({ length: count }, (_, index) => {
+      const release = listing("mac", `1.0.1-beta.${count - index}`, { body: "x".repeat(8_000) });
+      return { ...release, assets: [...assets, ...release.assets] };
+    });
+    const bytes = Buffer.from(JSON.stringify(releases));
+    const getBytes = vi.fn(async (_url: string, maxBytes: number) => {
+      if (bytes.byteLength > maxBytes) throw new Error("Update response is larger than allowed");
+      return bytes;
+    });
+    expect((await discoverUpdateFeed({ getBytes, download: vi.fn() }, "beta", "x64", "mac")).version).toBe(`1.0.1-beta.${count}`);
+  });
   it("rejects a signed manifest whose version differs from its release tag", async () => {
     const updater = new DesktopUpdater({ currentVersion: "0.1.0-beta.1", channel: "beta", platform: "mac", architecture: "x64", appImagePath: undefined, packaged: true, flatpak: false, trustedKeys, temporaryDirectory: tmpdir(), installNative: vi.fn(), transport: transport("mac", "0.1.0-beta.3"), relaunch: vi.fn() });
     expect(await updater.check()).toMatchObject({ state: "failed", problem: "verification" });
