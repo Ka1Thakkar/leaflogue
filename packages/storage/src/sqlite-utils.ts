@@ -4,17 +4,7 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 /** Prepares a statement, or gives back the one prepared before. */
 export type Prepare = (sql: string) => StatementSync;
 
-/** Rows by key, each group in the order the rows came. */
-export function groupBy<T>(rows: Iterable<T>, keyOf: (row: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const key = keyOf(row);
-    const group = groups.get(key);
-    if (group) group.push(row);
-    else groups.set(key, [row]);
-  }
-  return groups;
-}
+export { groupBy } from "@leaflogue/domain";
 
 export function fingerprint(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");

@@ -23,6 +23,7 @@ import type {
   WorkMedium,
 } from "@leaflogue/contracts";
 import { WORK_MEDIA } from "@leaflogue/contracts";
+import { groupBy } from "./group-by";
 import { bookAsWork } from "./works";
 
 /**
@@ -184,8 +185,8 @@ export function assembleWorkContents(work: WireBook, highlightRows: readonly Wir
 
 /** Reflections with a tag or a thread, each once, as the desktop's export lists them. */
 function noteMemberships(notes: readonly WireNoteRow[], tagRows: HostedLibraryRows["noteTags"], threadRows: HostedLibraryRows["threadNotes"]): NoteMembership[] {
-  const tags = Map.groupBy(tagRows, (row) => row.noteId);
-  const threads = Map.groupBy(threadRows, (row) => row.noteId);
+  const tags = groupBy(tagRows, (row) => row.noteId);
+  const threads = groupBy(threadRows, (row) => row.noteId);
   return notes.filter((note) => note.deletedAt === undefined && !note.highlightId && (tags.has(note.id) || threads.has(note.id)))
     .map((note) => ({
       workId: note.bookId, noteId: note.id, revision: note.revision,
@@ -223,8 +224,8 @@ export interface LibraryOverview {
  * are left out; archived ones stay, as on the desktop.
  */
 export function hostedLibraryDocument(rows: HostedLibraryRows): LibraryExportDocument {
-  const highlightsByBook = Map.groupBy(rows.highlights, (row) => row.bookId);
-  const notesByBook = Map.groupBy(rows.notes, (row) => row.bookId);
+  const highlightsByBook = groupBy(rows.highlights, (row) => row.bookId);
+  const notesByBook = groupBy(rows.notes, (row) => row.bookId);
   const live = rows.books.filter((book) => book.deletedAt === undefined);
   const liveIds = new Set(live.map(({ id }) => id));
   const rowsOf = (book: WireBook) => [book, highlightsByBook.get(book.id) ?? [], notesByBook.get(book.id) ?? []] as const;
