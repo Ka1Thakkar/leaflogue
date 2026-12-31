@@ -34,6 +34,11 @@ checked-in version only sets which release the betas lead to.
 3. It runs the full check and production audit, builds Linux x64/ARM64, Mac
    ARM64/Intel and Windows x64 on native runners, signs the beta feeds, and
    publishes a prerelease that is never marked latest.
+4. It turns every other published release back into a draft, except the latest
+   stable and the beta before this one. An installed beta reads GitHub's whole
+   list of releases, and betas before 1.0.1-beta.6 can't read one over 1 MB.
+   The files and tags stay. Publish a draft to bring its download page back,
+   until the next beta hides it again.
 
 Runs never overlap, and share the `leaflogue-release` queue with stable
 promotion. A failed run leaves its draft; delete it before retrying that
@@ -45,7 +50,7 @@ packages, and their notes say so.
 ### Stable releases
 
 `.github/workflows/release-stable.yml` (dispatch only) promotes the latest
-published beta, or a named one. It rebuilds that beta's exact commit at the
+published beta, or a named one that isn't hidden. It rebuilds that beta's exact commit at the
 version the beta led to (`1.0.0-beta.3` becomes `1.0.0`), so stable never
 ships code beta users haven't run. It signs both stable and beta feeds, so
 beta installs move up to it too, and leaves the release as a **draft**. A
