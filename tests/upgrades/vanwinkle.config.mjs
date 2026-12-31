@@ -5,7 +5,7 @@ import { defineConfig, gitReleases } from "vanwinkle";
 /** Sorted, so that two reads of the same library compare equal. */
 const byId = (items) => [...items].sort((first, second) => first.id.localeCompare(second.id));
 
-/** An import, colours, and changes from another device: what sync and import tables hold. */
+/** An import, colours, a setting, and changes from another device: what sync and import tables hold. */
 function synced(library) {
   const mine = library.createBook({ title: "Book: Synced" });
   library.createHighlight({ bookId: mine.id, text: "Green words.", colour: "green" });
@@ -44,6 +44,8 @@ function synced(library) {
     });
     if (outcome !== "applied") throw new Error(`${change.entityType} ${change.operation}: ${outcome}`);
   });
+  // The only setting kept in the library, since 1.0.0. Set last: with it, an older sync server is refused.
+  library.setDailyMedia?.(["book", "film"], 0);
 }
 
 /** How to build the storage code of a version from its commit. */
@@ -93,7 +95,7 @@ export default defineConfig({
     },
     // Migration 21 takes these from SQLite's clock, which is not frozen.
     volatile: ["highlights.updated_at", "sync_outbox.created_at"],
-    empty: { settings: "no version has ever written to it" },
+    empty: { settings: "no version wrote to it before 1.0.0" },
     leftovers: {
       "library.before-upgrade.schema-*.sqlite.<uuid>.tmp": {
         reason: "another copy of the app may be writing it",
