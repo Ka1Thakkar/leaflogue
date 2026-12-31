@@ -60,8 +60,9 @@ version from the Releases page instead. Copies from Flathub are updated by
 your software centre. On a work computer, updates may be
 [managed for you](/help/managed-updates/).
 
-If you're on 1.0.0-beta.1, install beta.2 or later by hand once; later betas
-update in the app.
+If you're on a beta older than 1.0.1-beta.6 and it can't check for updates,
+download the newest version from the Releases page and install it once by hand.
+After that, betas update in the app again.
 
 ### Stable or beta
 
