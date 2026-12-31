@@ -423,11 +423,12 @@ export function HighlightList({
   }, [reflectionKey]);
   useEffect(() => { loadReflections().catch(() => setReflections([])); }, [loadReflections, version]);
 
-  const fetchRange = useCallback(async (count: number) => {
+  const fetchRange = useCallback(async (count: number, wanted: () => boolean) => {
     const parsed = JSON.parse(queryKey) as HighlightQuery;
     const entries: HighlightListEntry[] = [];
     let more = true;
-    while (more && entries.length < count) {
+    // One change is announced more than once, each reading the list again: only the last read goes on.
+    while (more && entries.length < count && wanted()) {
       const limit = Math.min(100, count - entries.length);
       const page = await window.leaflogue.library.listHighlights({ ...parsed, offset: entries.length, limit });
       entries.push(...page.entries);
@@ -442,7 +443,7 @@ export function HighlightList({
     request.current = current;
     setError("");
     try {
-      const page = await fetchRange(count);
+      const page = await fetchRange(count, () => request.current === current);
       if (request.current !== current) return;
       loaded.current = page.entries.length;
       setResults((existing) => keepUnchanged(existing, page.entries));

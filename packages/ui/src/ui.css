@@ -801,6 +801,8 @@ textarea.ui-field { height: auto; min-height: 90px; padding: 8px 10px; line-heig
 .ui-picker-clear { display: block; width: 100%; margin-top: 8px; padding: 6px; border: 1px solid var(--ui-control); border-radius: var(--ui-radius-sm); background: var(--ui-panel); color: var(--ui-text); font: inherit; cursor: pointer; }
 .ui-picker-clear:focus-visible { outline: var(--ui-focus-ring); outline-offset: 2px; }
 .ui-calendar { --rdp-accent-color: var(--ui-text); --rdp-accent-background-color: var(--ui-raised); --rdp-today-color: var(--ui-text); --rdp-day-height: 34px; --rdp-day-width: 34px; --rdp-day_button-height: 32px; --rdp-day_button-width: 32px; --rdp-day_button-border-radius: var(--ui-radius-sm); --rdp-selected-border: 0; font: var(--ui-text-md)/1.4 var(--ui-font); }
+/* Holds the calendar's place while its code loads. */
+.ui-calendar-space { width: 238px; height: 281px; }
 .ui-calendar .rdp-caption_label { font: 600 var(--ui-text-lg)/1.4 var(--ui-font-condensed); }
 .ui-calendar .rdp-selected .rdp-day_button { background: var(--ui-text); color: var(--ui-panel); }
 .ui-calendar .rdp-day_button:focus-visible { outline: var(--ui-focus-ring); outline-offset: 1px; }
